@@ -290,6 +290,60 @@ export function TypeTile({ t, href, children }) {
   );
 }
 
+/**
+ * The kinds of documents as a tidy directory: one card per job, each kind a row with its name and a
+ * one-line description. href(t): where a row goes (the whole row is a link). action(t): something on
+ * the right of a row instead (Share), with below(t) shown under that row when it is open.
+ */
+export function TypeList({ data, href, action, below }) {
+  return (
+    <Box sx={{ columnCount: { xs: 1, md: 2 }, columnGap: "24px" }}>
+      {groupTypes(data).map((g) => (
+        <Card key={g.job.key} size="small" sx={{ breakInside: "avoid", mb: 3, display: "inline-block", width: "100%" }}>
+          <Typography variant="bodyLarge" bold sx={{ display: "block", mb: 1 }}>
+            {g.job.name}
+          </Typography>
+          <Stack divider={<Box sx={{ borderTop: 1, borderColor: "divider" }} />}>
+            {g.types.map((t) => {
+              const text = (
+                <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
+                  <Typography variant="bodyRegular" sx={{ color: href ? "primary.main" : undefined }}>
+                    {t.name}
+                  </Typography>
+                  {t.shortDescription ? (
+                    <Typography variant="bodySmall" lightened sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {t.shortDescription}
+                    </Typography>
+                  ) : null}
+                </Stack>
+              );
+              return (
+                <Box key={t.id}>
+                  {href ? (
+                    <ButtonBase
+                      component={NextLink}
+                      href={href(t)}
+                      sx={{ display: "flex", width: "100%", textAlign: "left", py: 1.25, px: 1, mx: -1, borderRadius: 1, "&:hover": { bgcolor: "action.hover" } }}
+                    >
+                      {text}
+                    </ButtonBase>
+                  ) : (
+                    <Stack direction="row" spacing={2} alignItems="center" sx={{ py: 1.25 }}>
+                      {text}
+                      {action ? action(t) : null}
+                    </Stack>
+                  )}
+                  {below ? below(t) : null}
+                </Box>
+              );
+            })}
+          </Stack>
+        </Card>
+      ))}
+    </Box>
+  );
+}
+
 /** Material types grouped under their job, with "Other" last. */
 export function groupTypes({ types, jobs }) {
   const groups = jobs.map((j) => ({ job: j, types: types.filter((t) => t.jobKey === j.key) })).filter((g) => g.types.length);

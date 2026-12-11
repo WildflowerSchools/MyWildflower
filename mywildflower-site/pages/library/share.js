@@ -21,7 +21,7 @@ import {
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
-import { groupTypes } from "@components/library/Materials";
+import { TypeList } from "@components/library/Materials";
 import { RubricBar } from "@components/library/Markdown";
 import { libraryApi, fullDate, NOT_RUNNING } from "@lib/library";
 
@@ -422,54 +422,34 @@ const Share = () => {
       {ready && data ? <MyMaterials types={data.types} reloadKey={reloadKey} /> : null}
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={200} /> : null}
-      {data
-        ? groupTypes(data).map((g) => (
-            <Stack key={g.job.key} spacing={1.5}>
-              <Typography variant="bodyLarge" bold>
-                {g.job.name}
-              </Typography>
-              <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" } }}>
-                {g.types.map((t) => (
-                  <Card key={t.id} size="small" sx={{ gridColumn: open === t.key ? "1 / -1" : undefined }}>
-                    <Stack direction="row" justifyContent="space-between" spacing={2} alignItems="flex-start">
-                      <Stack spacing={0.5}>
-                        <Typography variant="bodyRegular" bold>
-                          {t.name}
-                        </Typography>
-                        {t.shortDescription ? (
-                          <Typography variant="bodySmall" lightened>
-                            {t.shortDescription}
-                          </Typography>
-                        ) : null}
-                      </Stack>
-                      <Button size="small" variant={open === t.key ? "text" : "outlined"} onClick={() => toggle(t.key)} sx={{ flexShrink: 0 }}>
-                        {open === t.key ? "Close" : "Share"}
-                      </Button>
-                    </Stack>
-                    {open === t.key ? <ShareForm typeKey={t.key} typeName={t.name} onDone={done} /> : null}
-                  </Card>
-                ))}
-              </Box>
-            </Stack>
-          ))
-        : null}
       {data ? (
-        <Card size="small">
-          <Stack direction="row" justifyContent="space-between" spacing={2} alignItems="flex-start">
-            <Stack spacing={0.5}>
-              <Typography variant="bodyRegular" bold>
-                Something else
-              </Typography>
-              <Typography variant="bodySmall" lightened>
-                A resource that does not fit the types above is welcome too.
-              </Typography>
-            </Stack>
-            <Button size="small" variant={open === "__other" ? "text" : "outlined"} onClick={() => toggle("__other")} sx={{ flexShrink: 0 }}>
+        <Stack spacing={2}>
+          <Typography variant="bodyLarge" bold>
+            What would you like to share?
+          </Typography>
+          <TypeList
+            data={data}
+            action={(t) => (
+              <Button size="small" variant="text" onClick={() => toggle(t.key)} sx={{ flexShrink: 0 }}>
+                {open === t.key ? "Close" : "Share"}
+              </Button>
+            )}
+            below={(t) => (open === t.key ? <Box sx={{ pb: 2 }}><ShareForm typeKey={t.key} typeName={t.name} onDone={done} /></Box> : null)}
+          />
+          <Stack direction="row" spacing={2} alignItems="center">
+            <Typography variant="bodyRegular" lightened>
+              Something that fits none of these?
+            </Typography>
+            <Button size="small" variant={open === "__other" ? "text" : "outlined"} onClick={() => toggle("__other")}>
               {open === "__other" ? "Close" : "Share a resource"}
             </Button>
           </Stack>
-          {open === "__other" ? <ShareForm typeKey={null} typeName="resource" onDone={done} /> : null}
-        </Card>
+          {open === "__other" ? (
+            <Card size="small">
+              <ShareForm typeKey={null} typeName="resource" onDone={done} />
+            </Card>
+          ) : null}
+        </Stack>
       ) : null}
     </LibraryPage>
   );
