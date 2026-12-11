@@ -1,0 +1,79 @@
+// The Library sub-app on a scratch database (never the app's): migrations and seed into the "wisdom"
+// schema twice over, the beta-switch gate, sign-in matching, and the read routes on a sample resource.
+//   DATABASE_URL=... npx tsx server/wisdom/tests/library.test.ts
+// Needs no OpenAI key: search then runs on keywords only.
+import express from "express";
+import pg from "pg";
+import { mountLibrary } from "../mount";
+import { getPool } from "../db/index";
+
+const ok = (c: unknown, m: string) => { console.log(c ? "PASS" : "FAIL", m); if (!c) process.exitCode = 1; };
+const people: Record<string, { mwUserId: number; email: string; name: string; isAdmin: boolean; features: string[] }> = {
+  tess: { mwUserId: 2, email: "Tess@x.org", name: "Tess Tester", isAdmin: false, features: ["library"] },
+  ada: { mwUserId: 1, email: "ada@x.org", name: "Ada Admin", isAdmin: true, features: ["library"] },
+  nope: { mwUserId: 3, email: "nope@x.org", name: "No Switch", isAdmin: false, features: [] },
+};
+const app = express();
+const identify = async (req: express.Request) => people[String(req.get("x-who"))] ?? null;
+let mod: any = null;
+const byId = async (id: number) => Object.values(people).find((p) => p.mwUserId === id) ?? null;
+ok(await mountLibrary(app, { identify, connector: { register: (m) => { mod = m; }, base: "https://mw.example", identifyById: byId } }), "mounts (migrate + seed)");
+ok(await mountLibrary(express(), { identify }), "mounts again on the same database (idempotent)");
+
+const db = getPool();
+const [{ n: jobs }] = (await db.query("select count(*)::int n from wisdom.jobs")).rows;
+ok(jobs > 0, `seeded jobs into wisdom schema (${jobs})`);
+const pub = (await db.query("select to_regclass('public.items') t")).rows[0].t;
+ok(pub === null, "nothing created in public");
+
+// One sample resource placed in the first sub-job.
+const [{ id: subjob, key: subKey }] = (await db.query("select id, key from wisdom.subjobs order by key limit 1")).rows;
+const [{ id: item }] = (await db.query(`insert into wisdom.items (source_kind, source_id, title, description, url, body_html, body_text, has_text, language)
+  values ('native', 990001, 'Board meeting minutes template', 'A template for minutes', 'https://example.org/x', '<p>Use this for board minutes.</p>', 'Use this for board minutes.', true, 'en') returning id`)).rows;
+await db.query("insert into wisdom.placements (item_id, subjob_id, is_primary, source) values ($1, $2, true, 'staff')", [item, subjob]);
+
+const srv = app.listen(0); const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}/library-api`;
+const get = async (p: string, who?: string) => { const r = await fetch(base + p, { headers: who ? { "x-who": who } : {} }); return [r.status, await r.json().catch(() => null)] as const; };
+
+ok((await get("/map"))[0] === 404, "signed out: 404");
+ok((await get("/map", "nope"))[0] === 404, "switch off: 404");
+let [s, b] = await get("/me", "tess");
+ok(s === 200 && b.user?.email === "tess@x.org" && b.user.role === "teacher_leader", "tester signed in, matched by lower-cased email");
+const tessId = b.user.id;
+[s, b] = await get("/me", "tess");
+ok(b.user.id === tessId, "same Wisdom user on the next request");
+[s, b] = await get("/me", "ada");
+ok(b.user?.role === "staff", "MyWildflower admin is Wisdom staff");
+[s, b] = await get("/map", "tess");
+ok(s === 200 && Array.isArray(b.jobs ?? b), "map of jobs");
+[s, b] = await get(`/map/subjob/${subKey}`, "tess");
+ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), "sub-job lists the resource");
+[s, b] = await get(`/map/item/${item}`, "tess");
+ok(s === 200 && JSON.stringify(b).includes("Use this for board minutes."), "resource page");
+[s, b] = await get(`/search?q=${encodeURIComponent("board minutes")}`, "tess");
+ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), `keyword search finds it (${s})`);
+ok((await get("/admin/settings", "ada"))[0] === 404, "admin routes are not mounted");
+
+// The connector tools, as the app's connector would call them for a signed-in person.
+const tools = new Map<string, any>();
+const asWho = (subject: string | null) => ({ subjectFor: async () => subject });
+mod.register({ registerTool: (n: string, cfg: any, h: any) => tools.set(n, { cfg, h }) }, asWho("2"));
+ok(mod.name === "library" && tools.size === 10 && tools.has("search_wisdom") && !tools.has("staff_people") && !tools.has("create_resource"), `connector: reader tools only (${[...tools.keys()].join(", ")})`);
+const call = async (subject: string | null, name: string, args: unknown) => {
+  const t = new Map<string, any>();
+  mod.register({ registerTool: (n: string, _c: any, h: any) => t.set(n, h) }, asWho(subject));
+  return t.get(name)(args, {});
+};
+let r = await call("2", "search_wisdom", { question: "Where is a template for board minutes?", search_words: "board minutes" });
+ok(!r.isError && r.content[0].text.includes("Board meeting minutes template") && r.content[0].text.includes(`https://mw.example/library/item/${item}`), "connector: search finds it, linked to the Library page");
+r = await call("2", "get_resource", { id: item });
+ok(!r.isError && r.content[0].text.includes("Use this for board minutes."), "connector: get_resource");
+r = await call("3", "search_wisdom", { question: "board minutes" });
+ok(r.isError && r.content[0].text.includes("beta"), "connector: switch off is refused");
+r = await call(null, "browse_map", {});
+ok(r.isError && r.content[0].text.includes("No MyWildflower account"), "connector: no MyWildflower account is refused");
+r = await call("2", "rate_resource", { id: item, helpful: true });
+const [{ n: sig }] = (await db.query("select count(*)::int n from wisdom.signals s join wisdom.users u on u.id = s.user_id where u.email = 'tess@x.org'")).rows;
+ok(!r.isError && sig > 0, "connector: rating recorded for the right person");
+
+srv.close(); await db.end();

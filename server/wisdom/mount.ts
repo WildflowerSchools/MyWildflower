@@ -1,0 +1,162 @@
+// The Library: Wildflower Wisdom inside MyWildflower. Wisdom's server code (./api, ./db, ./shared,
+// copied from its own repository) runs here as a sub-app at /library-api, on Express 5 as it was
+// written, with its tables in the "wisdom" schema of the app's database.
+//
+// It is behind the "library" beta switch (Admin > Beta access): for anyone the switch is off for,
+// every /library-api address answers 404. People sign in with their MyWildflower account.
+//
+// First round: reading only (the map of jobs and sub-jobs, resources, search, the reader's language
+// and region choices, ratings, files). Contributing, curation, the Ask screen and the nightly sync
+// from Connected and Google are not mounted yet, and no scheduled job runs.
+import express from "express5";
+import type { Request as Req4, Response as Res4, NextFunction as Next4, Express as Express4 } from "express";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { resolveUser, setIdentify, wisdomUserFor, type MwIdentity } from "./api/auth.js";
+import { registerWisdomTools, setToolSite } from "./api/mcp/tools.js";
+import type { SessionUser } from "./shared/index.js";
+import { mapRouter } from "./api/routes/map.js";
+import { meRouter } from "./api/routes/me.js";
+import { searchRouter } from "./api/routes/search.js";
+import { signalsRouter } from "./api/routes/signals.js";
+import { filesRouter } from "./api/routes/files.js";
+import { nativeFilesRouter } from "./api/routes/native.js";
+import { typesRouter } from "./api/routes/types.js";
+import { OpenAIError } from "./api/lib/openai.js";
+import { getPool } from "./db/index.js";
+import { migrateWisdom } from "./db/migrate.js";
+import { seed } from "./db/seed.js";
+import { loadVectors } from "./api/services/vectors.js";
+
+export const LIBRARY_PATH = "/library-api";
+export const LIBRARY_FEATURE = "library";
+const WHO = Symbol("mywildflower identity");
+
+type Who = MwIdentity & { features: string[] };
+
+export interface MountLibraryOptions {
+  /** The signed-in MyWildflower user of a request, or null. */
+  identify: (req: Req4) => Promise<Who | null>;
+  /** Puts the Library's tools on the app's Claude connector. Left out, there are none. */
+  connector?: {
+    /** The app's registerConnectorModule. */
+    register: (m: { name: string; instructions?: string; register(server: McpServer, ctx: { subjectFor(p: "email"): Promise<string | null> }): void }) => void;
+    /** The site's address, for links, e.g. https://mywildflower.replit.app */
+    base: string;
+    /** A MyWildflower user by id, or null. */
+    identifyById: (mwUserId: number) => Promise<Who | null>;
+  };
+}
+
+/**
+ * Set up the wisdom schema (migrations and the idempotent seed, which only adds what is missing),
+ * then mount the Library. Never throws: if anything fails, the Library is left off and the rest of
+ * the app carries on.
+ */
+export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Promise<boolean> {
+  try {
+    await migrateWisdom();
+    await seed();
+  } catch (err) {
+    console.error("[wisdom] database setup failed; the Library is not mounted:", (err as Error).message);
+    return false;
+  }
+
+  // Wisdom's own user lookup reads the person the switch check found (kept on the request).
+  setIdentify(async (req) => (req as unknown as { [WHO]?: MwIdentity })[WHO] ?? null);
+
+  const lib = express();
+  lib.disable("x-powered-by");
+  lib.use(async (req, res, next) => {
+    try {
+      const who = await opts.identify(req as unknown as Req4);
+      if (!who || !who.features.includes(LIBRARY_FEATURE)) { res.status(404).json({ error: "Not found" }); return; }
+      (req as unknown as { [WHO]?: MwIdentity })[WHO] = who;
+      next();
+    } catch (err) { next(err); }
+  });
+  lib.use((_req, res, next) => { res.setHeader("cache-control", "private, no-store"); next(); });
+  lib.use(express.json({ limit: "2mb" }));
+  lib.use(resolveUser);
+  lib.get("/me", (req, res) => { res.json({ user: req.wisdomUser ?? null }); });
+  lib.use("/map", mapRouter);
+  lib.use("/me", meRouter);
+  lib.use("/search", searchRouter);
+  lib.use("/signals", signalsRouter);
+  lib.use("/types", typesRouter);
+  lib.use("/files/native", nativeFilesRouter);
+  lib.use("/files", filesRouter);
+  lib.use((_req, res) => { res.status(404).json({ error: "Not found" }); });
+  lib.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (error && typeof error === "object" && (error as { name?: string }).name === "ZodError") { res.status(400).json({ error: "Invalid request" }); return; }
+    if (error instanceof OpenAIError) { res.status(502).json({ error: error.message }); return; }
+    console.error("[wisdom] request failed:", error);
+    res.status(500).json({ error: "Request failed" });
+  });
+
+  if (opts.connector) registerLibraryConnector(opts.connector);
+  app.use(LIBRARY_PATH, lib as unknown as (req: Req4, res: Res4, next: Next4) => void);
+  void loadVectors().catch((e) => console.warn("[wisdom] search index load failed:", (e as Error).message));
+  console.log(`[wisdom] Library mounted at ${LIBRARY_PATH} (behind the "${LIBRARY_FEATURE}" switch)`);
+  return true;
+}
+
+/**
+ * The tools Claude gets for the Library, with the same names the Wisdom connector used, so the
+ * wisdom-* skills keep working. First round: finding, reading, ratings, the person's stage, review
+ * guidance and logging questions. Contributing and the staff_ tools come later.
+ */
+export const LIBRARY_TOOLS = [
+  "search_wisdom", "get_resource", "browse_map", "whats_new", "my_profile", "set_my_stage",
+  "rate_resource", "log_question", "list_review_types", "get_review_guide",
+] as const;
+
+const LIBRARY_INSTRUCTIONS = `The Library (Wildflower Wisdom, inside MyWildflower): guides, templates, examples and policies for teacher leaders starting or running a school. It is in beta, so only people it has been turned on for can use these tools.
+- To answer a question, call search_wisdom first with the person's question in their own words as "question". Answer only from what the Library returns, read a resource with get_resource before relying on details the passages do not show, and link each resource you relied on. Never state a Wildflower policy, number or requirement the Library did not give you. If it does not cover the question, say so plainly.
+- When you have answered, or found you cannot, call log_question once, with whether the Library answered it and which resources you cited.
+- Also: browse_map (the jobs a school does, and what the Library has for each), whats_new, list_review_types and get_review_guide (to review a draft against Wildflower's guidance), rate_resource, my_profile and set_my_stage.
+- Adding resources and the staff tools are not available here yet.`;
+
+type Captured = { config: Record<string, unknown>; handler: (args: unknown, extra: unknown) => Promise<unknown> };
+
+/** Wisdom's tools for one person, caught instead of put on a server, so each can be called directly. */
+function toolsFor(user: SessionUser): Map<string, Captured> {
+  const found = new Map<string, Captured>();
+  const catcher = { registerTool: (name: string, config: Record<string, unknown>, handler: Captured["handler"]) => { found.set(name, { config, handler }); } };
+  registerWisdomTools(catcher as unknown as Pick<McpServer, "registerTool">, user);
+  return found;
+}
+
+function registerLibraryConnector(c: NonNullable<MountLibraryOptions["connector"]>): void {
+  setToolSite(c.base);
+  // The tools' descriptions and input schemas are the same for everyone, so read them once.
+  const shapes = toolsFor({ id: "00000000-0000-0000-0000-000000000000", email: "", name: "", role: "teacher_leader", resourceLanguage: "all", resourceRegions: [] } as unknown as SessionUser);
+  const fail = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
+  c.register({
+    name: "library",
+    instructions: LIBRARY_INSTRUCTIONS,
+    register(server, ctx) {
+      for (const name of LIBRARY_TOOLS) {
+        const shape = shapes.get(name);
+        if (!shape) continue;
+        (server.registerTool as unknown as (n: string, cfg: unknown, h: (a: unknown, e: unknown) => Promise<unknown>) => void)(name, shape.config, async (args, extra) => {
+          try {
+            const subject = await ctx.subjectFor("email");
+            const who = subject == null ? null : await c.identifyById(Number(subject));
+            if (!who) return fail(`No MyWildflower account is tied to this sign-in. Sign in at ${c.base}/login with the email address MyWildflower knows, then connect again.`);
+            if (!who.features.includes(LIBRARY_FEATURE)) return fail("The Library is in beta and is not turned on for this person yet. A MyWildflower administrator can turn it on under Admin > Beta access.");
+            const user = await wisdomUserFor(who);
+            if (!user) return fail("The Library could not find this person's account just now. Try again in a moment.");
+            const tool = toolsFor(user).get(name);
+            if (!tool) return fail("That tool is not available.");
+            return await tool.handler(args, extra);
+          } catch (err) {
+            console.error(`[wisdom] connector tool ${name} failed:`, err);
+            return fail("The Library could not answer just now. Try again in a moment.");
+          }
+        });
+      }
+    },
+  });
+}
+
+export const closeLibrary = () => getPool().end();
