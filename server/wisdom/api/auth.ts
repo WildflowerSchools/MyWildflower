@@ -43,7 +43,8 @@ export async function logout(_req: Request, res: Response): Promise<void> { res.
  * the old Wisdom site (questions, ratings, language choices) carries over. Staff means a MyWildflower
  * administrator.
  */
-export interface MwIdentity { mwUserId: number; email: string; name: string; isAdmin: boolean }
+/** schoolStage: where the person's school is in the journey (see the host), the Library's default stage. */
+export interface MwIdentity { mwUserId: number; email: string; name: string; isAdmin: boolean; schoolStage?: string | null }
 let identify: ((req: Request) => Promise<MwIdentity | null>) | null = null;
 export function setIdentify(fn: (req: Request) => Promise<MwIdentity | null>): void { identify = fn; }
 

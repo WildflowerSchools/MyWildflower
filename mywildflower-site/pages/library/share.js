@@ -21,7 +21,7 @@ import {
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
-import { groupTypes } from "@components/library/Materials";
+import { TypeList } from "@components/library/Materials";
 import { RubricBar } from "@components/library/Markdown";
 import { libraryApi, fullDate, NOT_RUNNING } from "@lib/library";
 
@@ -407,95 +407,49 @@ const Share = () => {
   };
   const toggle = (k) => setOpen(open === k ? null : k);
   return (
-    <LibraryPage tab="share" crumbs={[{ label: "Share your materials" }]} search={false}>
-      <Stack spacing={1}>
-        <Typography variant="h3" bold>
-          Share your materials
-        </Typography>
-        <Typography variant="bodyRegular" lightened>
-          Two ways to add to what the network knows: make something new with the Library's help, or share something you
-          already use so other teacher leaders can learn from it.
-        </Typography>
-      </Stack>
+    <LibraryPage
+      tab="share"
+      heading="Share your materials"
+      intro={
+        <>
+          Have something that works at your school? Share it so other teacher leaders can learn from it. A Google link is
+          best; uploads work too. To write something new with help, <Link href="/library/materials">get feedback on a draft</Link>.
+        </>
+      }
+      search={false}
+    >
       {thanks ? <Alert severity="success">Thank you. Staff will review it. You can see its status below.</Alert> : null}
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
-        <Card variant="lightened">
-          <Stack spacing={1}>
-            <Typography variant="bodyLarge" bold>
-              Create something custom
-            </Typography>
-            <Typography variant="bodySmall">
-              Pick a kind of document, write or draft it with help, and get feedback against Wildflower's guidance before
-              you use it.
-            </Typography>
-            <Link href="/library/materials">
-              <Typography variant="bodySmall">Get feedback on a draft →</Typography>
-            </Link>
-          </Stack>
-        </Card>
-        <Card variant="lightened">
-          <Stack spacing={1}>
-            <Typography variant="bodyLarge" bold>
-              Share what you have made
-            </Typography>
-            <Typography variant="bodySmall">
-              Below are the kinds of materials the Library keeps for the network. If you have one you are proud of, or one
-              that simply works, would you share it? A Google link is best; uploads work too.
-            </Typography>
-          </Stack>
-        </Card>
-      </Box>
       {ready && data ? <MyMaterials types={data.types} reloadKey={reloadKey} /> : null}
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={200} /> : null}
-      {data
-        ? groupTypes(data).map((g) => (
-            <Stack key={g.job.key} spacing={1.5}>
-              <Typography variant="h4" bold>
-                {g.job.name}
-              </Typography>
-              <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, alignItems: "start" }}>
-                {g.types.map((t) => (
-                  <Card key={t.id} sx={{ gridColumn: open === t.key ? "1 / -1" : undefined }}>
-                    <Stack direction="row" justifyContent="space-between" spacing={2} alignItems="flex-start">
-                      <Stack spacing={0.5}>
-                        <Typography variant="bodyRegular" bold>
-                          {t.name}
-                        </Typography>
-                        {t.shortDescription ? (
-                          <Typography variant="bodySmall" lightened>
-                            {t.shortDescription}
-                          </Typography>
-                        ) : null}
-                      </Stack>
-                      <Button size="small" variant={open === t.key ? "text" : "contained"} onClick={() => toggle(t.key)} sx={{ flexShrink: 0 }}>
-                        {open === t.key ? "Close" : "Share yours"}
-                      </Button>
-                    </Stack>
-                    {open === t.key ? <ShareForm typeKey={t.key} typeName={t.name} onDone={done} /> : null}
-                  </Card>
-                ))}
-              </Box>
-            </Stack>
-          ))
-        : null}
       {data ? (
-        <Card>
-          <Stack direction="row" justifyContent="space-between" spacing={2} alignItems="flex-start">
-            <Stack spacing={0.5}>
-              <Typography variant="bodyRegular" bold>
-                Something else
-              </Typography>
-              <Typography variant="bodySmall" lightened>
-                A resource that does not fit the types above is welcome too.
-              </Typography>
-            </Stack>
-            <Button size="small" variant={open === "__other" ? "text" : "contained"} onClick={() => toggle("__other")} sx={{ flexShrink: 0 }}>
+        <Stack spacing={2}>
+          <Typography variant="bodyLarge" bold>
+            What would you like to share?
+          </Typography>
+          <TypeList
+            data={data}
+            action={(t) => (
+              <Button size="small" variant="text" onClick={() => toggle(t.key)} sx={{ flexShrink: 0 }}>
+                {open === t.key ? "Close" : "Share"}
+              </Button>
+            )}
+            below={(t) => (open === t.key ? <Box sx={{ pb: 2 }}><ShareForm typeKey={t.key} typeName={t.name} onDone={done} /></Box> : null)}
+          />
+          <Stack direction="row" spacing={2} alignItems="center">
+            <Typography variant="bodyRegular" lightened>
+              Something that fits none of these?
+            </Typography>
+            <Button size="small" variant={open === "__other" ? "text" : "outlined"} onClick={() => toggle("__other")}>
               {open === "__other" ? "Close" : "Share a resource"}
             </Button>
           </Stack>
-          {open === "__other" ? <ShareForm typeKey={null} typeName="resource" onDone={done} /> : null}
-        </Card>
+          {open === "__other" ? (
+            <Card size="small">
+              <ShareForm typeKey={null} typeName="resource" onDone={done} />
+            </Card>
+          ) : null}
+        </Stack>
       ) : null}
     </LibraryPage>
   );

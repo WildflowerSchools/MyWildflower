@@ -90,41 +90,35 @@ const Draft = () => {
     <LibraryPage
       tab="materials"
       search={false}
-      crumbs={[{ label: "Get feedback on a draft", href: "/library/materials" }, ...(s ? [{ label: s.title || "Untitled draft" }] : [])]}
+      heading={s ? s.title || "Untitled draft" : null}
+      intro={
+        s
+          ? `${s.typeName} · version ${s.versionNumber} · submitted ${fullDate(s.createdAt)}${s.filename ? ` from ${s.filename}` : ""} · ${(
+              s.charCount || 0
+            ).toLocaleString()} characters${s.parentReview ? ` · revised from a draft reviewed ${fullDate(s.parentReview.createdAt)}` : ""}`
+          : null
+      }
+      actions={
+        s?.status === "done" ? (
+          <>
+            <Button variant="outlined" href={`/library-api/submissions/${s.id}/download`}>
+              Download
+            </Button>
+            <Button
+              variant="contained"
+              href={`/library/materials/${s.typeKey}?resubmit=${s.id}&text=${encodeURIComponent(s.draftText.slice(0, 6000))}`}
+            >
+              Revise and resubmit
+            </Button>
+          </>
+        ) : null
+      }
+      crumbs={[{ label: "Get feedback on a draft", href: "/library/materials" }]}
     >
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!s && !error ? <Skeleton variant="rounded" height={320} /> : null}
       {s ? (
         <>
-          <Stack direction={{ xs: "column", md: "row" }} justifyContent="space-between" spacing={2} alignItems={{ md: "flex-start" }}>
-            <Stack spacing={0.5}>
-              <Typography variant="bodySmall" lightened>
-                {s.typeName} · version {s.versionNumber}
-              </Typography>
-              <Typography variant="h3" bold>
-                {s.title || "Untitled draft"}
-              </Typography>
-              <Typography variant="bodySmall" lightened>
-                Submitted {fullDate(s.createdAt)}
-                {s.filename ? ` from ${s.filename}` : ""} · {(s.charCount || 0).toLocaleString()} characters
-                {s.parentReview ? ` · revised from a draft reviewed ${fullDate(s.parentReview.createdAt)}` : ""}
-              </Typography>
-            </Stack>
-            {s.status === "done" ? (
-              <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                <Button variant="outlined" href={`/library-api/submissions/${s.id}/download`}>
-                  Download
-                </Button>
-                <Button
-                  variant="contained"
-                  href={`/library/materials/${s.typeKey}?resubmit=${s.id}&text=${encodeURIComponent(s.draftText.slice(0, 6000))}`}
-                >
-                  Revise and resubmit
-                </Button>
-              </Stack>
-            ) : null}
-          </Stack>
-
           {s.status === "queued" || s.status === "running" ? (
             <Alert severity="info">
               Reading your draft. The reviewer is working through it against the guide for this type. This usually takes

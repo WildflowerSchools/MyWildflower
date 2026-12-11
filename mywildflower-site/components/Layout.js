@@ -17,6 +17,8 @@ const MainContent = styled(Box, {
   marginLeft: hasNav ? `${theme.util.drawerWidth}px` : 0,
   minHeight: "100vh",
   width: "100%",
+  // Lets wide content (scrollable tab rows) scroll inside the page instead of widening it.
+  minWidth: 0,
 }));
 
 const Layout = ({ children }) => {

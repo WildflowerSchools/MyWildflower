@@ -1,11 +1,12 @@
-// The reader's Library filters (language, regions, document types), shared by every Library page.
+// The reader's Library filters (stage, language, regions, document types), shared by every Library page.
+// Stage starts at the stage of the reader's school (else the one they last chose); a choice is saved.
 // Language and regions are kept on the reader's Library record, so they follow them between devices;
 // document types are kept in this browser, as Wisdom did.
 import { useEffect, useState } from "react";
 import { libraryApi } from "@lib/library";
 
 const TYPES_KEY = "library.docTypes";
-let state = { loaded: false, language: "all", regions: [], types: [], meta: null, user: null };
+let state = { loaded: false, stage: "", schoolStage: null, language: "all", regions: [], types: [], meta: null, user: null };
 const listeners = new Set();
 let loading = null;
 
@@ -31,6 +32,8 @@ function load() {
         loaded: true,
         meta,
         user: me.user,
+        stage: me.schoolStage || me.stage || "",
+        schoolStage: me.schoolStage || null,
         language: me.user?.resourceLanguage || "all",
         regions: me.user?.resourceRegions || [],
         types: types.filter((t) => keys.has(t)),
@@ -43,6 +46,10 @@ function load() {
   return loading;
 }
 
+export const setStage = (stage) => {
+  set({ stage: stage || "" });
+  libraryApi.setStage(stage || null).catch(() => {});
+};
 export const setLanguage = (language) => {
   set({ language });
   libraryApi.setLanguage(language).catch(() => {});
@@ -77,4 +84,4 @@ export function useLibraryFilters(ready = true) {
 }
 
 /** A key that changes whenever a filter does, for useEffect dependencies. */
-export const filterKey = (f) => `${f.language}|${f.regions.join(",")}|${f.types.join(",")}`;
+export const filterKey = (f) => `${f.stage}|${f.language}|${f.regions.join(",")}|${f.types.join(",")}`;

@@ -56,7 +56,8 @@ mapRouter.get("/home", async (req, res) => {
   const s = await getSettings();
   const stage = isStage(req.query.stage) ? req.query.stage : null;
   const [u] = await getDb().select({ stage: users.stage }).from(users).where(eq(users.id, req.wisdomUser!.id));
-  const effective = stage ?? (isStage(u?.stage) ? u!.stage as StageKey : null);
+  // stage=all asks for no stage; with no stage at all, the reader's saved one.
+  const effective = req.query.stage === "all" ? null : stage ?? (isStage(u?.stage) ? u!.stage as StageKey : null);
   const f = await requestFilters(req);
   const [start, used] = await Promise.all([effective ? startHere(effective, staff, s.startHereCap, f) : Promise.resolve([]), mostUsed(staff, 8, f)]);
   res.json({ stage: effective, startHere: start, mostUsed: used, stages: STAGES, language: f.language, regions: f.regions });

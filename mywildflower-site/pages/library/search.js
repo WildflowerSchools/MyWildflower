@@ -36,7 +36,7 @@ const Search = () => {
   const also = data?.rewritten && data.rewritten.toLowerCase() !== q.toLowerCase() ? data.rewritten : null;
 
   return (
-    <LibraryPage title={q ? `Search: ${q}` : "Search"} crumbs={[{ label: "Search" }]} searchInitial={q}>
+    <LibraryPage heading="Search the Library" searchInitial={q}>
       <LibraryFilters ready={ready} />
       {q.trim().length < 2 ? (
         <Typography variant="bodyRegular" lightened>

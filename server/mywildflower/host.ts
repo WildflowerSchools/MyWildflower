@@ -377,13 +377,31 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
   // When the Library is off or could not start, its addresses still answer 404, not the site's page.
   const notFound = () => app.use("/library-api", (_req, res) => { res.status(404).json({ error: "Not found" }); });
   if (process.env.MW_LIBRARY !== "1") { notFound(); return; }
+  // Where the person's current school is in the journey, in the Library's words: "open" for an open
+  // school, else the startup journey's phase (visioning, planning or startup). Null when there is none.
+  const schoolStage = async (personId: number | null): Promise<string | null> => {
+    if (personId == null) return null;
+    const { rows } = await pool.query<{ status: string | null; current_phase: string | null }>(
+      `SELECT s.status, w.current_phase FROM school_relationships sr
+         JOIN schools s ON s.id = sr.school_id AND s.deleted_at IS NULL
+         LEFT JOIN workflow_instance_workflows w ON w.id = s.workflow_id AND w.deleted_at IS NULL
+        WHERE sr.person_id = $1 AND sr.deleted_at IS NULL AND (sr.end_date IS NULL OR sr.end_date >= CURRENT_DATE)
+          AND s.status IN ('Open', 'Emerging')
+        ORDER BY sr.id DESC LIMIT 1`,
+      [personId],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    if (r.status === "Open") return "open";
+    return r.current_phase && ["visioning", "planning", "startup"].includes(r.current_phase) ? r.current_phase : null;
+  };
   const person = async (u: { id: number; email: string; is_admin: boolean | null; person_id: number | null }) => {
     const { rows } = await pool.query<{ first_name: string | null; last_name: string | null }>(
       "SELECT first_name, last_name FROM people WHERE id = $1",
       [u.person_id],
     );
     const name = [rows[0]?.first_name, rows[0]?.last_name].filter(Boolean).join(" ") || u.email;
-    return { mwUserId: u.id, email: u.email, name, isAdmin: u.is_admin === true, features: await featuresFor(pool, u.id) };
+    return { mwUserId: u.id, email: u.email, name, isAdmin: u.is_admin === true, features: await featuresFor(pool, u.id), schoolStage: await schoolStage(u.person_id) };
   };
   let connectorHook: ((m: any) => void) | null = null;
   try {

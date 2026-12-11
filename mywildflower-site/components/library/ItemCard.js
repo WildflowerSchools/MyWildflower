@@ -1,44 +1,58 @@
-// One resource in a list: title (to its page), why it is here, its parts if it is a series, a line of
-// summary, and its type, region, date and attachments.
-import { Stack, Chip } from "@mui/material";
-import { Card, Typography, Link } from "@ui";
+// One resource in a list, as a card like Network's: the title, one lightened line (type, date,
+// attachments), a short summary, then small chips (staff pick, language, region). A series lists its
+// parts. The whole card opens the resource, except a series, whose parts are links of their own.
+import { Stack, Box } from "@mui/material";
+import { Card, Typography, Link, Chip } from "@ui";
 import { shortDate, kindLabel, libraryApi } from "@lib/library";
+
+const clamp = (lines) => ({
+  display: "-webkit-box",
+  WebkitLineClamp: lines,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+});
 
 export default function ItemCard({ item, context, showWhy = true }) {
   const meta = [
     kindLabel(item),
     item.author,
-    item.updatedAt ? `Updated ${shortDate(item.updatedAt)}` : null,
+    item.dated || (item.updatedAt ? `Updated ${shortDate(item.updatedAt)}` : null),
     item.attachmentCount ? `${item.attachmentCount} attachment${item.attachmentCount > 1 ? "s" : ""}` : null,
     item.linkOnly ? "Link out" : null,
   ].filter(Boolean);
   const click = (id, extra) => libraryApi.click(id, { ...(context || {}), ...(extra || {}) });
-  const text = item.summary || (item.description ? item.description.slice(0, 220) + (item.description.length > 220 ? "…" : "") : null);
-  return (
-    <Card variant="lightened" size="small" sx={{ height: "100%" }}>
-      <Stack spacing={1}>
-        <Stack direction="row" spacing={1} alignItems="flex-start" justifyContent="space-between">
-          <Link href={`/library/item/${item.id}`} onClick={() => click(item.id)}>
-            <Typography variant="bodyLarge" bold>
-              {item.title}
+  const text = (showWhy && item.why) || item.summary || item.description || null;
+  const chips = [
+    item.curation === "essential" ? { label: "Essential", variant: "primary" } : null,
+    item.curation === "recommended" ? { label: "Staff pick" } : null,
+    item.language === "es" ? { label: "Español" } : null,
+    ...(item.regions || []).map((r) => ({ label: r.toUpperCase() })),
+  ].filter(Boolean);
+  const series = item.children?.length > 0;
+  const title = (
+    <Typography variant="bodyLarge" bold sx={clamp(2)}>
+      {item.title}
+    </Typography>
+  );
+
+  const card = (
+    <Card size="small" hoverable={!series} sx={{ height: "100%" }}>
+      <Stack spacing={1.25}>
+        <Stack spacing={0.25}>
+          {series ? (
+            <Link href={`/library/item/${item.id}`} onClick={() => click(item.id)}>
+              {title}
+            </Link>
+          ) : (
+            title
+          )}
+          {meta.length ? (
+            <Typography variant="bodySmall" lightened>
+              {meta.join(" · ")}
             </Typography>
-          </Link>
-          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent="flex-end">
-            {item.curation === "essential" ? <Chip size="small" color="primary" label="Essential" /> : null}
-            {item.curation === "recommended" ? <Chip size="small" label="Staff pick" /> : null}
-            {item.dated ? <Chip size="small" variant="outlined" label={item.dated} /> : null}
-            {item.language === "es" ? <Chip size="small" label="Español" /> : null}
-            {(item.regions || []).map((r) => (
-              <Chip key={r} size="small" variant="outlined" label={r.toUpperCase()} />
-            ))}
-          </Stack>
+          ) : null}
         </Stack>
-        {showWhy && item.why ? (
-          <Typography variant="bodySmall" lightened sx={{ fontStyle: "italic" }}>
-            {item.why}
-          </Typography>
-        ) : null}
-        {item.children?.length ? (
+        {series ? (
           <Stack component="ol" sx={{ m: 0, pl: 2.5 }} spacing={0.25}>
             {item.children.map((c) => (
               <li key={c.id}>
@@ -49,19 +63,32 @@ export default function ItemCard({ item, context, showWhy = true }) {
             ))}
           </Stack>
         ) : null}
-        {text ? <Typography variant="bodyRegular">{text}</Typography> : null}
-        {meta.length ? (
-          <Typography variant="bodySmall" lightened>
-            {meta.join(" · ")}
+        {text ? (
+          <Typography variant="bodyRegular" lightened sx={clamp(3)}>
+            {text}
           </Typography>
+        ) : null}
+        {chips.length ? (
+          <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+            {chips.map((c) => (
+              <Chip key={c.label} label={c.label} size="small" variant={c.variant} />
+            ))}
+          </Stack>
         ) : null}
       </Stack>
     </Card>
   );
+
+  if (series) return card;
+  return (
+    <Link href={`/library/item/${item.id}`} onClick={() => click(item.id)} style={{ display: "block", height: "100%", color: "inherit" }}>
+      {card}
+    </Link>
+  );
 }
 
 /** Cards in a responsive grid, or a short note when there are none. */
-export function ItemGrid({ items, context, empty = "Nothing here yet.", columns = 2 }) {
+export function ItemGrid({ items, context, empty = "Nothing here yet.", columns = 3, showWhy = true }) {
   if (!items?.length)
     return (
       <Typography variant="bodyRegular" lightened>
@@ -69,12 +96,16 @@ export function ItemGrid({ items, context, empty = "Nothing here yet.", columns 
       </Typography>
     );
   return (
-    <Stack
-      sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: `repeat(${columns}, minmax(0, 1fr))` } }}
+    <Box
+      sx={{
+        display: "grid",
+        gap: 3,
+        gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: `repeat(${columns}, minmax(0, 1fr))` },
+      }}
     >
       {items.map((it) => (
-        <ItemCard key={it.id} item={it} context={context} />
+        <ItemCard key={it.id} item={it} context={context} showWhy={showWhy} />
       ))}
-    </Stack>
+    </Box>
   );
 }

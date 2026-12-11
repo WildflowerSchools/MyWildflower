@@ -35,7 +35,7 @@ export default function StaffPage({ section, title, blurb, crumbs = [], children
   const router = useRouter();
   const current = section || STAFF_SECTIONS.find((s) => router.pathname.startsWith(s.href))?.key || false;
   return (
-    <LibraryPage tab="staff" search={false} crumbs={[{ label: "Staff", href: "/library/admin" }, ...crumbs]}>
+    <LibraryPage tab="staff" search={false} crumbs={crumbs.length ? [{ label: "Staff", href: "/library/admin" }, ...crumbs] : []}>
       {!loaded ? null : !staff ? (
         <Alert severity="info">These pages are for Wildflower Foundation staff (MyWildflower administrators).</Alert>
       ) : (
@@ -53,7 +53,7 @@ export default function StaffPage({ section, title, blurb, crumbs = [], children
           </Tabs>
           {title ? (
             <Stack spacing={0.5}>
-              <Typography variant="h3" bold>
+              <Typography variant="h4" bold>
                 {title}
               </Typography>
               {blurb ? (

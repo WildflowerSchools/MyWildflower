@@ -184,32 +184,20 @@ export function DraftsSection() {
   const ready = groups.filter((g) => g[g.length - 1].verdict?.startsWith("Ready")).length;
   return (
     <Stack spacing={2} id="drafts">
-      <Stack spacing={0.5}>
-        <Typography variant="h4" bold>
+      <Stack direction="row" spacing={1.5} alignItems="baseline" flexWrap="wrap" useFlexGap>
+        <Typography variant="bodyLarge" bold>
           Your drafts
         </Typography>
         <Typography variant="bodySmall" lightened>
-          Each draft keeps its versions together so you can see what improved. Only you and Wildflower staff can see
-          these.
+          {[
+            `${groups.length - ready} in progress`,
+            `${ready} ready to use`,
+            `${st.reviewsThisMonth} review${st.reviewsThisMonth === 1 ? "" : "s"} this month`,
+            `${st.reviewsLeftToday} left today`,
+          ].join(" · ")}
+          . Only you and Wildflower staff can see these.
         </Typography>
       </Stack>
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, minmax(0, 1fr))" } }}>
-        {[
-          [groups.length - ready, "drafts in progress"],
-          [ready, "ready to use"],
-          [st.reviewsThisMonth, "reviews this month"],
-          [st.reviewsLeftToday, "reviews left today"],
-        ].map(([v, l]) => (
-          <Card key={l} size="small" variant="lightened">
-            <Typography variant="h4" bold>
-              {v}
-            </Typography>
-            <Typography variant="bodySmall" lightened>
-              {l}
-            </Typography>
-          </Card>
-        ))}
-      </Box>
       {groups.map((g) => {
         const last = g[g.length - 1];
         const first = g[0];
@@ -299,6 +287,60 @@ export function TypeTile({ t, href, children }) {
       ) : null}
       {children}
     </ButtonBase>
+  );
+}
+
+/**
+ * The kinds of documents as a tidy directory: one card per job, each kind a row with its name and a
+ * one-line description. href(t): where a row goes (the whole row is a link). action(t): something on
+ * the right of a row instead (Share), with below(t) shown under that row when it is open.
+ */
+export function TypeList({ data, href, action, below }) {
+  return (
+    <Box sx={{ columnCount: { xs: 1, md: 2 }, columnGap: "24px" }}>
+      {groupTypes(data).map((g) => (
+        <Card key={g.job.key} size="small" sx={{ breakInside: "avoid", mb: 3, display: "inline-block", width: "100%" }}>
+          <Typography variant="bodyLarge" bold sx={{ display: "block", mb: 1 }}>
+            {g.job.name}
+          </Typography>
+          <Stack divider={<Box sx={{ borderTop: 1, borderColor: "divider" }} />}>
+            {g.types.map((t) => {
+              const text = (
+                <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
+                  <Typography variant="bodyRegular" sx={{ color: href ? "primary.main" : undefined }}>
+                    {t.name}
+                  </Typography>
+                  {t.shortDescription ? (
+                    <Typography variant="bodySmall" lightened sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {t.shortDescription}
+                    </Typography>
+                  ) : null}
+                </Stack>
+              );
+              return (
+                <Box key={t.id}>
+                  {href ? (
+                    <ButtonBase
+                      component={NextLink}
+                      href={href(t)}
+                      sx={{ display: "flex", width: "100%", textAlign: "left", py: 1.25, px: 1, mx: -1, borderRadius: 1, "&:hover": { bgcolor: "action.hover" } }}
+                    >
+                      {text}
+                    </ButtonBase>
+                  ) : (
+                    <Stack direction="row" spacing={2} alignItems="center" sx={{ py: 1.25 }}>
+                      {text}
+                      {action ? action(t) : null}
+                    </Stack>
+                  )}
+                  {below ? below(t) : null}
+                </Box>
+              );
+            })}
+          </Stack>
+        </Card>
+      ))}
+    </Box>
   );
 }
 
