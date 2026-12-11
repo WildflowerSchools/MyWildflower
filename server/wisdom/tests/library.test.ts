@@ -52,7 +52,10 @@ ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), "s
 ok(s === 200 && JSON.stringify(b).includes("Use this for board minutes."), "resource page");
 [s, b] = await get(`/search?q=${encodeURIComponent("board minutes")}`, "tess");
 ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), `keyword search finds it (${s})`);
-ok((await get("/admin/settings", "ada"))[0] === 404, "admin routes are not mounted");
+[s, b] = await get("/admin/settings", "ada");
+ok(s === 200 && typeof b.settings.killSwitch === "boolean", "staff: settings");
+ok((await get("/admin/settings", "tess"))[0] === 403, "staff routes refuse a teacher leader");
+ok((await get("/admin/native/contributions", "tess"))[0] === 403, "staff resource routes refuse a teacher leader");
 
 // The reader's own corner: resources credited to them, and bookmarks.
 await db.query("update wisdom.items set author_name = 'Tess  Tester' where id = $1", [item]);
@@ -120,6 +123,56 @@ ok(s === 200 && b.submissions.some((x: any) => x.id === subId) && typeof b.stats
 ok(s === 200 && Array.isArray(b.items), "my shared materials");
 [s, b] = await get("/contributions", "tess");
 ok(s === 200 && Array.isArray(b.contributions), "my contributions");
+
+// Staff tools.
+[s, b] = await get("/admin/overview", "ada");
+ok(s === 200 && b.counts.items >= 1 && typeof b.indexing === "boolean", "staff: overview");
+[s, b] = await get(`/admin/items?q=${encodeURIComponent("board minutes")}`, "ada");
+ok(s === 200 && b.items.some((x: any) => x.id === item && Array.isArray(x.placements) && x.sourceKind), "staff: curation list");
+[s] = await sendJson("PATCH", `/admin/items/${item}/meta`, "ada", { curation: "essential", staffNote: "test note" });
+ok(s === 200, "staff: curate an item");
+[s, b] = await get(`/admin/items?filter=curated`, "ada");
+ok(b.items.some((x: any) => x.id === item && x.curation === "essential" && x.staffNote === "test note"), "staff: curation saved");
+[s, b] = await get("/admin/subjob-counts", "ada");
+ok(s === 200 && typeof b.counts === "object", "staff: sub-job counts");
+[s, b] = await sendJson("POST", "/admin/jobs", "ada", { key: "testjob", name: "Test job" });
+ok(s === 200 || s === 201, `staff: add a job (${s})`);
+[s, b] = await get("/admin/types", "ada");
+ok(s === 200 && b.types.length > 0, "staff: material types");
+const firstType = b.types[0];
+[s, b] = await get(`/admin/types/${firstType.id}`, "ada");
+ok(s === 200 && b.type.id === firstType.id && Array.isArray(b.versions), "staff: one material type");
+[s, b] = await get("/admin/base-prompt", "ada");
+ok(s === 200 && typeof b.current.text === "string", "staff: base prompt");
+[s, b] = await get("/admin/submissions", "ada");
+ok(s === 200 && b.submissions.some((x: any) => x.id === subId), "staff: draft log");
+[s, b] = await get("/admin/activity", "ada");
+ok(s === 200 && Array.isArray(b.audits), "staff: activity");
+[s, b] = await get("/admin/retirement-queue?status=pending", "ada");
+ok(s === 200 && Array.isArray(b.items), "staff: dated items");
+[s, b] = await get("/admin/review", "ada");
+ok(s === 200 && Array.isArray(b.items), "staff: review list");
+[s, b] = await get("/admin/questions", "ada");
+ok(s === 200, "staff: questions");
+{
+  const fd = new FormData();
+  fd.set("kind", "text"); fd.set("title", "Staff written guide"); fd.set("bodyMarkdown", "# Hello\n\nSome guidance written here.");
+  fd.set("subjobKeys", JSON.stringify([subKey])); fd.set("stages", JSON.stringify([]));
+  const res = await fetch(base + "/admin/native", { method: "POST", headers: { "x-who": "ada" }, body: fd });
+  const created = await res.json();
+  ok(res.status === 201 && created.id, `staff: add a written resource (${res.status} ${JSON.stringify(created).slice(0, 120)})`);
+  [s, b] = await get(`/admin/native/${created.id}`, "ada");
+  ok(s === 200 && b.item.nativeKind === "text" && b.placements.some((p: any) => p.key === subKey), "staff: resource detail with placement");
+  [s] = await sendJson("PATCH", `/admin/native/${created.id}`, "ada", { title: "Staff written guide, edited", bodyMarkdown: "# Hello\n\nEdited guidance." });
+  ok(s === 200, "staff: edit the resource");
+  [s, b] = await get(`/map/item/${created.id}`, "ada");
+  ok(s === 200 && b.item.native?.kind === "text" && b.item.title.includes("edited"), "staff: edited resource reads back");
+  [s, b] = await send("POST", `/admin/review/${created.id}/reviewed`, "ada");
+  ok(s === 200, "staff: mark reviewed");
+  [s, b] = await get(`/map/item/${created.id}`, "ada");
+  ok(!!b.item.reviewedAt, "staff: reviewed date shows to staff");
+  ok((await send("DELETE", `/admin/native/${created.id}`, "ada"))[0] === 204, "staff: remove the resource");
+}
 
 // The connector tools, as the app's connector would call them for a signed-in person.
 const tools = new Map<string, any>();
