@@ -52,6 +52,17 @@ ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), "s
 ok(s === 200 && JSON.stringify(b).includes("Use this for board minutes."), "resource page");
 [s, b] = await get(`/search?q=${encodeURIComponent("board minutes")}`, "tess");
 ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), `keyword search finds it (${s})`);
+// A series holding that resource: search shows the part (labelled with its series), not the series too.
+const [{ id: seriesId }] = (await db.query(`insert into wisdom.items (source_kind, source_id, native_kind, title, description, url, body_html, body_text, has_text, language, child_item_ids)
+  values ('native', 990002, 'series', 'Board minutes series', 'Everything on board minutes', 'https://example.org/s', '<p>Board minutes, start to finish.</p>', 'Board minutes, start to finish.', true, 'en', $1::jsonb) returning id`, [JSON.stringify([item])])).rows;
+await db.query("insert into wisdom.placements (item_id, subjob_id, is_primary, source) values ($1, $2, true, 'staff')", [seriesId, subjob]);
+[s, b] = await get(`/search?q=${encodeURIComponent("board minutes")}`, "tess");
+{ const part = b.results.find((r: any) => r.id === item);
+  ok(part?.partOf?.id === seriesId && part.partOf.index === 1 && part.partOf.count === 1 && !b.results.some((r: any) => r.id === seriesId), "search: the part says its series, and the series is left out"); }
+[s, b] = await get(`/map/subjob/${subKey}`, "tess");
+ok(b.items.some((r: any) => r.id === seriesId && r.children?.[0]?.id === item) && !b.items.some((r: any) => r.id === item), "map: the part is inside its series card");
+await db.query("delete from wisdom.placements where item_id = $1", [seriesId]);
+await db.query("delete from wisdom.items where id = $1", [seriesId]);
 [s, b] = await get("/admin/settings", "ada");
 ok(s === 200 && typeof b.settings.killSwitch === "boolean", "staff: settings");
 ok((await get("/admin/settings", "tess"))[0] === 403, "staff routes refuse a teacher leader");

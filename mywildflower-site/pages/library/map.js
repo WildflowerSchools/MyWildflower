@@ -132,7 +132,7 @@ const MapPage = () => {
                         </Link>
                       </Stack>
                       {s.items.length ? (
-                        <ItemGrid items={s.items} context={{ from: "map", subjob: s.key }} showWhy={false} />
+                        <ItemGrid items={s.items} context={{ from: "map", subjob: s.key }} showWhy={false} seriesAs="group" />
                       ) : (
                         <Typography variant="bodySmall" lightened>
                           Nothing placed here yet.

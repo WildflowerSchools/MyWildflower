@@ -42,7 +42,7 @@ const Subjob = () => {
       {sj ? (
         <>
           <LibraryFilters ready={ready} />
-          <ItemGrid items={data.items} context={{ from: "map", subjob: sj.key }} empty="No resources placed here yet." />
+          <ItemGrid items={data.items} context={{ from: "map", subjob: sj.key }} empty="No resources placed here yet." seriesAs="group" />
         </>
       ) : null}
     </LibraryPage>

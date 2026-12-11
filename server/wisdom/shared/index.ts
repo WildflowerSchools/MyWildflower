@@ -28,6 +28,8 @@ export interface ItemSummary {
   regions: string[];
   /** For a series card on the map: the items inside it, in order. */
   children?: { id: string; title: string }[];
+  /** The series this resource is part of: its place in it and how many parts it has. */
+  partOf?: { id: string; title: string; index: number; count: number };
   isSeries?: boolean;
 }
 export interface SubjobSummary { id: string; key: string; name: string; description: string | null; stages: StageKey[]; itemCount: number; }
