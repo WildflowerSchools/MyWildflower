@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
-import { closeDb, getDb, type Db } from "./index.js";
+import { getDb, type Db } from "./index.js";
 import { basePromptVersions, jobs, materialTypeVersions, materialTypes, placementSeeds, settings, subjobs, taxonomyRetirements, typeResourceSeeds } from "./schema.js";
 import { SETTING_DEFAULTS } from "../shared/index.js";
 
@@ -102,7 +102,3 @@ export async function seed(db: Db = getDb()): Promise<Record<string, number>> {
   return out;
 }
 
-// Run directly: npx tsx server/wisdom/db/seed.ts
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  try { console.log("Seed result", await seed()); } finally { await closeDb(); }
-}
