@@ -11,3 +11,4 @@ mywildflower-site/.next
 !.env.example
 *.tsbuildinfo
 attached_assets/
+scripts/mw-dev-admin.ts
