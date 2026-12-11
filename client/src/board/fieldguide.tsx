@@ -58,10 +58,10 @@ export function SchoolPreview({ school }: { school: FgSchool }) {
     <div className="rounded-md bg-[#f4f6f2] p-3 text-sm">
       <p className="mb-2">From Field Guide: {p.settings.state ? `${p.settings.state}, ` : ""}{p.settings.stage === "open" ? "open" : "not open yet"}
         {p.settings.firstSchoolYear ? `, first year ${p.settings.firstSchoolYear}-${String((p.settings.firstSchoolYear + 1) % 100).padStart(2, "0")}` : ""}
-        {p.settings.fiscalYearStartMonth ? `, fiscal year starts in month ${p.settings.fiscalYearStartMonth}` : ""}.</p>
+        {p.settings.fiscalYearStartMonth ? `, fiscal year starts in ${new Date(2000, p.settings.fiscalYearStartMonth - 1, 1).toLocaleString("en-US", { month: "long" })}` : ""}.</p>
       {people.length ? (
         <>
-          <p className="mb-1 font-semibold">These people will be added (they get access when they sign in; nobody is emailed):</p>
+          <p className="mb-1 font-semibold">These people will be added to this board. They're already in Field Guide, so nobody new is created there. They get access when they sign in, and nobody is emailed:</p>
           <ul className="list-disc pl-5">{people.map((x) => <li key={x.personId}>{x.name} <span className={muted}>{x.what}{x.email ? "" : ", no email in Field Guide, so not added"}</span></li>)}</ul>
         </>
       ) : <p className={muted}>Field Guide lists no teacher leaders or board members for this school yet.</p>}

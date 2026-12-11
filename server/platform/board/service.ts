@@ -151,6 +151,7 @@ function shapeMeeting(r: any) {
     status: r.status, topic: r.topic, noticeSentOn: day(r.notice_sent_on), packetSentOn: day(r.packet_sent_on),
     booksReconciledThrough: day(r.books_reconciled_through), packetLinks: r.packet_links ?? [], attendance: r.attendance ?? {},
     guests: r.guests, rawNotes: r.raw_notes, minutes: r.minutes, minutesStatus: r.minutes_status, minutesApprovedOn: day(r.minutes_approved_on),
+    archivedAt: (r.archived_at ?? null) as string | null,
   };
 }
 export type Meeting = ReturnType<typeof shapeMeeting>;
@@ -306,7 +307,7 @@ export async function getBoard(userId: string, boardId: string) {
     const board = shapeBoard(row, role);
     const members = (await q("SELECT * FROM board_members WHERE board_id = $1 ORDER BY status = 'former', kind = 'advisor', coalesce(name, email)", [boardId])).map(shapeMember);
     const t = today();
-    const meetings = (await q("SELECT * FROM board_meetings WHERE board_id = $1 ORDER BY meets_on", [boardId])).map(shapeMeeting);
+    const meetings = (await q("SELECT * FROM board_meetings WHERE board_id = $1 AND archived_at IS NULL ORDER BY meets_on", [boardId])).map(shapeMeeting);
     const upcoming = meetings.filter((m) => m.meetsOn >= t && m.status === "planned").slice(0, 3);
     const recent = meetings.filter((m) => m.meetsOn < t).slice(-3).reverse();
     const due = (await q(`SELECT * FROM board_calendar_items WHERE board_id = $1 AND status = 'open' AND due_on <= $2::date + 45 ORDER BY due_on LIMIT 25`, [boardId, t])).map(shapeCalendar);
@@ -758,6 +759,27 @@ export async function updateMeeting(a: Actor, boardId: string, meetingId: string
   return getMeeting(a.userId, boardId, meetingId);
 }
 
+/**
+ * Archive a meeting, or bring it back. Archived meetings leave the lists, checks, attendance and the public page but
+ * stay in the record. Archiving a planned meeting that invitations went out for cancels it first, so calendars update.
+ */
+export async function archiveMeeting(a: Actor, boardId: string, meetingId: string, archived: unknown) {
+  if (!isId(meetingId)) throw new BoardError(404, "No such meeting on this board.");
+  const on = bool(archived, "Archived") ?? true;
+  const r = await run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [m] = await q("SELECT title, status, invites_sent_at, archived_at FROM board_meetings WHERE id = $1 AND board_id = $2", [meetingId, boardId]);
+    if (!m) throw new BoardError(404, "No such meeting on this board.");
+    return m;
+  });
+  if (on && r.status === "planned" && r.invites_sent_at) await updateMeeting(a, boardId, meetingId, { status: "cancelled" });
+  await run(a.userId, async (q) => {
+    await q("UPDATE board_meetings SET archived_at = CASE WHEN $2 THEN coalesce(archived_at, now()) ELSE NULL END WHERE id = $1", [meetingId, on]);
+    await log(q, a, boardId, `${on ? "archived" : "brought back"} the meeting "${r.title}"`);
+  });
+  return { archived: on };
+}
+
 export async function deleteMeeting(a: Actor, boardId: string, meetingId: string) {
   if (!isId(meetingId)) throw new BoardError(404, "No such meeting on this board.");
   return run(a.userId, async (q) => {
@@ -1131,11 +1153,11 @@ export async function publicPage(rawSlug: unknown) {
       .map((m: any) => ({ name: m.name, kind: m.kind, voting: m.voting, officer: m.officer, termStart: day(m.term_start), termEnd: day(m.term_end) }));
     const t = today();
     const meetings = b.public_calendar
-      ? (await q("SELECT title, meets_on, start_time, location, kind FROM board_meetings WHERE board_id = $1 AND status = 'planned' AND meets_on >= $2 ORDER BY meets_on LIMIT 12", [b.id, t]))
+      ? (await q("SELECT title, meets_on, start_time, location, kind FROM board_meetings WHERE board_id = $1 AND status = 'planned' AND archived_at IS NULL AND meets_on >= $2 ORDER BY meets_on LIMIT 12", [b.id, t]))
         .map((m: any) => ({ title: m.title, meetsOn: day(m.meets_on), startTime: m.start_time, location: m.location, kind: m.kind }))
       : null;
     const minutes = b.public_minutes
-      ? (await q("SELECT title, meets_on, minutes, minutes_approved_on FROM board_meetings WHERE board_id = $1 AND minutes_status = 'approved' ORDER BY meets_on DESC LIMIT 24", [b.id]))
+      ? (await q("SELECT title, meets_on, minutes, minutes_approved_on FROM board_meetings WHERE board_id = $1 AND minutes_status = 'approved' AND archived_at IS NULL ORDER BY meets_on DESC LIMIT 24", [b.id]))
         .map((m: any) => ({ title: m.title, meetsOn: day(m.meets_on), approvedOn: day(m.minutes_approved_on), minutes: m.minutes }))
       : null;
     return { name: b.name, schoolName: b.school_name, members, meetings, minutes };
@@ -1206,8 +1228,8 @@ export async function attendance(userId: string, boardId: string, opts: { member
     const members = (await q("SELECT * FROM board_members WHERE board_id = $1 AND status <> 'prospect' ORDER BY status = 'former', coalesce(name, email)", [boardId])).map(shapeMember)
       .filter((m) => !opts.memberId || m.id === opts.memberId);
     // The meetings in the range, and always the next four planned ones, so plans to attend show too.
-    const meetings = (await q(`SELECT * FROM board_meetings WHERE board_id = $1 AND status <> 'cancelled' AND (meets_on BETWEEN $2 AND $3
-        OR id IN (SELECT id FROM board_meetings WHERE board_id = $1 AND status = 'planned' AND meets_on >= $4 ORDER BY meets_on LIMIT 4)) ORDER BY meets_on`,
+    const meetings = (await q(`SELECT * FROM board_meetings WHERE board_id = $1 AND status <> 'cancelled' AND archived_at IS NULL AND (meets_on BETWEEN $2 AND $3
+        OR id IN (SELECT id FROM board_meetings WHERE board_id = $1 AND status = 'planned' AND archived_at IS NULL AND meets_on >= $4 ORDER BY meets_on LIMIT 4)) ORDER BY meets_on`,
       [boardId, opts.from ?? "1900-01-01", opts.to ?? "2999-12-31", today()])).map(shapeMeeting);
     const rows = members.map((m) => {
       const record = meetings.map((x) => ({

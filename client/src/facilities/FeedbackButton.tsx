@@ -1,7 +1,7 @@
 // "App feedback": takes a screenshot of the page, lets the person write a bug, question or suggestion,
 // and sends both to the shared feedback queue (POST /api/feedback). MyWildflower administrators work
 // the queue at /admin/feedback. The screenshot is taken before the dialog opens, so it shows the page.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CAPTURE_EXCLUDE, captureVisiblePage, pageContext } from "./capturePage";
 
 const CATEGORIES = [
@@ -15,6 +15,19 @@ type Category = typeof CATEGORIES[number]["value"];
 
 export function FeedbackButton({ source = "facilities", className }: { source?: "facilities" | "mywildflower" | "board"; className?: string }) {
   const [open, setOpen] = useState(false);
+  // The box can be dragged by its title, to see the page under it.
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const grab = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest("button, input, textarea, select, a, label")) return;
+    drag.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!drag.current) return;
+    setOffset({ x: drag.current.ox + e.clientX - drag.current.x, y: drag.current.oy + e.clientY - drag.current.y });
+  };
+  const drop = () => { drag.current = null; };
   const [capturing, setCapturing] = useState(false);
   const [shot, setShot] = useState<string | null>(null);
   const [include, setInclude] = useState(true);
@@ -28,7 +41,7 @@ export function FeedbackButton({ source = "facilities", className }: { source?: 
     setCapturing(true);
     const picture = await captureVisiblePage("#f4f6f2");
     setCapturing(false);
-    setShot(picture); setInclude(!!picture); setCategory("bug"); setMessage(""); setError(null); setSent(false); setOpen(true);
+    setShot(picture); setInclude(!!picture); setCategory("bug"); setMessage(""); setError(null); setSent(false); setOffset({ x: 0, y: 0 }); setOpen(true);
   }
 
   async function send() {
@@ -58,9 +71,10 @@ export function FeedbackButton({ source = "facilities", className }: { source?: 
         {capturing ? "Taking screenshot…" : "App feedback"}
       </button>
       {open ? (
-        <div className={`${CAPTURE_EXCLUDE} fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4`} role="dialog" aria-modal="true" aria-labelledby="feedback-title"
+        <div className={`${CAPTURE_EXCLUDE} fixed inset-0 z-50 flex items-center justify-center bg-black/20 p-4`} role="dialog" aria-modal="true" aria-labelledby="feedback-title"
           onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white p-5 text-[#294844] shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-lg cursor-move overflow-y-auto rounded-lg bg-white p-5 text-[#294844] shadow-xl" style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
+            title="Drag to move" onPointerDown={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}>
             {sent ? (
               <div className="space-y-4">
                 <h2 id="feedback-title" className="font-serif text-xl text-[#137070]">Thank you</h2>
