@@ -23,7 +23,7 @@ import { useUserContext } from "../lib/useUserContext";
 import { useRoadmapAccess } from "../lib/roadmap";
 import { user } from "../lib/utils/fake-data";
 import { theme } from "../styles/theme";
-import { logout } from "@api/auth";
+import registrationsApi from "@api/registrations";
 import {
   Select,
   Card,
@@ -499,7 +499,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
 
   async function handleLogOut() {
     try {
-      const res = await logout();
+      await registrationsApi.logout();
       // console.log(res);
     } catch (err) {
       if (err?.response?.status !== 401) {
