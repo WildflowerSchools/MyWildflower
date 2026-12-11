@@ -374,7 +374,9 @@ async function registerConnectorTools(opts: MwOptions) {
  * leaves the Library off and the rest of the app running.
  */
 async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecret: string, base: string) {
-  if (process.env.MW_LIBRARY !== "1") return;
+  // When the Library is off or could not start, its addresses still answer 404, not the site's page.
+  const notFound = () => app.use("/library-api", (_req, res) => { res.status(404).json({ error: "Not found" }); });
+  if (process.env.MW_LIBRARY !== "1") { notFound(); return; }
   const person = async (u: { id: number; email: string; is_admin: boolean | null; person_id: number | null }) => {
     const { rows } = await pool.query<{ first_name: string | null; last_name: string | null }>(
       "SELECT first_name, last_name FROM people WHERE id = $1",
@@ -390,7 +392,7 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
   } catch { /* no connector on this host */ }
   try {
     const { mountLibrary } = await import("../wisdom/mount");
-    await mountLibrary(app, {
+    const mounted = await mountLibrary(app, {
       identify: async (req) => {
         const user = await userFromCookie(req, { pool, jwtSecret });
         return user ? person(user) : null;
@@ -408,7 +410,9 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
         },
       } : undefined,
     });
+    if (!mounted) notFound();
   } catch (err) {
     console.error("[wisdom] the Library could not be mounted:", (err as Error).message);
+    notFound();
   }
 }
