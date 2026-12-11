@@ -2,7 +2,7 @@
 // what staff mark essential for that stage, and what the network opens most.
 // Behind the "library" beta switch.
 import { useEffect, useState } from "react";
-import { Stack, Grid, Skeleton, Alert, Button, Box, ButtonBase } from "@mui/material";
+import { Stack, Grid, Skeleton, Alert, Button, Box, ButtonBase, Chip } from "@mui/material";
 import NextLink from "next/link";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link } from "@ui";
@@ -141,6 +141,7 @@ const Library = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [types, setTypes] = useState(null);
   const fk = filterKey(filters);
 
   const load = () =>
@@ -151,6 +152,10 @@ const Library = () => {
         setError(null);
       })
       .catch((e) => setError(e.status === 404 ? NOT_RUNNING : e.message));
+
+  useEffect(() => {
+    if (ready) libraryApi.types().then((d) => setTypes(d.types)).catch(() => {});
+  }, [ready]);
 
   useEffect(() => {
     if (!ready || !filters.loaded) return;
@@ -243,7 +248,29 @@ const Library = () => {
             <ItemGrid items={data.mostUsed} context={{ from: "most_used" }} />
           </Stack>
 
+          <Stack spacing={2}>
+            <SectionHead
+              title="Working on a document?"
+              note="Write or upload a draft and get specific, kind feedback against what Wildflower's guidance expects."
+            >
+              <Button variant="contained" href="/library/materials" component={NextLink}>
+                Get feedback on a draft
+              </Button>
+            </SectionHead>
+            {types?.length ? (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {types.slice(0, 12).map((t) => (
+                  <Chip key={t.key} label={t.name} component={NextLink} href={`/library/materials/${t.key}`} clickable variant="outlined" />
+                ))}
+                <Chip label={`All ${types.length} types →`} component={NextLink} href="/library/materials" clickable />
+              </Stack>
+            ) : null}
+          </Stack>
+
           <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
+            <Button variant="outlined" href="/library/share" component={NextLink}>
+              Share your materials
+            </Button>
             <Button variant="outlined" href="/library/map" component={NextLink}>
               Browse the whole map
             </Button>

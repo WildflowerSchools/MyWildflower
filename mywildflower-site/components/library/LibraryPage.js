@@ -55,6 +55,8 @@ const TABS = [
   { key: "home", label: "Start here", href: "/library" },
   { key: "map", label: "Map", href: "/library/map" },
   { key: "ask", label: "Ask", href: "/library/ask" },
+  { key: "materials", label: "Get feedback on a draft", href: "/library/materials" },
+  { key: "share", label: "Share your materials", href: "/library/share" },
 ];
 
 /** The Library's own sections, under the page title. */

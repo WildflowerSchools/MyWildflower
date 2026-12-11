@@ -18,6 +18,10 @@ import { mapRouter } from "./api/routes/map.js";
 import { meRouter } from "./api/routes/me.js";
 import { mineRouter } from "./api/routes/mine.js";
 import { flagRouter } from "./api/routes/stewardship.js";
+import { materialsRouter } from "./api/routes/materials.js";
+import { myItemsRouter } from "./api/routes/my-items.js";
+import { contributionsRouter } from "./api/routes/native.js";
+import { submissionsRouter } from "./api/routes/submissions.js";
 import { DOC_TYPES, REGION_FILTER_OPTIONS, RESOURCE_LANGUAGES, STAGES, regionLabel } from "./shared/index.js";
 import { searchRouter } from "./api/routes/search.js";
 import { signalsRouter } from "./api/routes/signals.js";
@@ -88,7 +92,12 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
   });
   lib.use("/flags", flagRouter);
   lib.use("/mine", mineRouter);
+  // Before "/me", which would otherwise answer these first.
+  lib.use("/me/materials", materialsRouter);
+  lib.use("/me/items", myItemsRouter);
   lib.use("/me", meRouter);
+  lib.use("/contributions", contributionsRouter);
+  lib.use("/submissions", submissionsRouter);
   lib.use("/search", searchRouter);
   lib.use("/signals", signalsRouter);
   lib.use("/types", typesRouter);

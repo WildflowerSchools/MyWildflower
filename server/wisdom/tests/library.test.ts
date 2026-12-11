@@ -93,6 +93,34 @@ ok((await sendJson("POST", `/flags/${item}`, "tess", { note: "Out of date" }))[0
 ok((await get(`/map/item/${item}`, "tess"))[1].item.flagged === true, "item shows you flagged it");
 ok((await get(`/map/item/${item}`, "ada"))[1].item.flagged === false, "flag is per person");
 
+// Drafts with feedback and sharing: the routes the screens call.
+[s, b] = await get("/types", "tess");
+ok(s === 200 && b.types.length > 0 && Array.isArray(b.jobs), `material types (${b.types?.length})`);
+const typeKey = b.types[0].key;
+[s, b] = await get(`/types/${typeKey}`, "tess");
+ok(s === 200 && b.type.key === typeKey && Array.isArray(b.type.rubric), "one material type with its objectives");
+const form = async (p: string, who: string, fd: FormData) => { const r = await fetch(base + p, { method: "POST", headers: { "x-who": who }, body: fd }); return [r.status, await r.json().catch(() => null)] as const; };
+let fd = new FormData(); fd.set("file", new Blob(["Our school serves forty children in a converted church hall, with a sliding-scale tuition model."], { type: "text/plain" }), "about.txt");
+[s, b] = await form("/me/materials", "tess", fd);
+ok(s === 201 && b.material?.title === "about", `school document upload (${s})`);
+[s, b] = await get("/me/materials", "tess");
+ok(s === 200 && b.materials.length === 1, "school documents list");
+ok((await get("/me/materials", "ada"))[1].materials.length === 0, "school documents are per person");
+ok((await get("/me", "tess"))[0] === 200, "/me still answers beside /me/materials");
+fd = new FormData(); fd.set("typeKey", typeKey); fd.set("text", "This is a draft long enough to be reviewed, with several sentences about our school and its plans.");
+[s, b] = await form("/submissions", "tess", fd);
+ok(s === 202 && b.id, `submit a draft (${s})`);
+const subId = b.id;
+[s, b] = await get(`/submissions/${subId}`, "tess");
+ok(s === 200 && b.typeKey === typeKey && b.versionNumber === 1, "draft detail");
+ok((await get(`/submissions/${subId}`, "nope"))[0] === 404, "draft: switch off is 404");
+[s, b] = await get("/submissions", "tess");
+ok(s === 200 && b.submissions.some((x: any) => x.id === subId) && typeof b.stats.reviewsLeftToday === "number", "drafts list with stats");
+[s, b] = await get("/me/items", "tess");
+ok(s === 200 && Array.isArray(b.items), "my shared materials");
+[s, b] = await get("/contributions", "tess");
+ok(s === 200 && Array.isArray(b.contributions), "my contributions");
+
 // The connector tools, as the app's connector would call them for a signed-in person.
 const tools = new Map<string, any>();
 const asWho = (subject: string | null) => ({ subjectFor: async () => subject });
