@@ -2,7 +2,7 @@
 // and votes, the packet, notes or a transcript, the minutes, and what came out of it.
 import { useEffect, useState } from "react";
 import { Link, useRoute } from "wouter";
-import { Card, Grid, Stat } from "@/facilities/ui";
+import { Card, Grid, Note, Stat } from "@/facilities/ui";
 import { api, type AgendaItem, type MeetingView } from "./api";
 import { ActionList } from "./board";
 import { VoteBox } from "./votes";
@@ -39,6 +39,9 @@ export function MeetingPage() {
             </p>
             {d.videoLink && d.meeting.status === "planned" ? <p className="mt-1 text-sm"><a className={link} href={d.videoLink} target="_blank" rel="noreferrer">Join the video call</a></p> : null}
           </div>
+          {d.meeting.archivedAt ? (
+            <Note tone="warn">This meeting is archived: it isn't in the meeting lists, checks or attendance.{canEdit ? <> <button className={link} onClick={() => void api.archiveMeeting(id, d.meeting.id, false).then(() => v.reload())}>Bring it back</button></> : null}</Note>
+          ) : null}
           <Card title="What needs attention"><Checks checks={d.checks} empty="Nothing for this meeting right now." /></Card>
           <Details d={d} reload={v.reload} canEdit={canEdit} />
           <People d={d} reload={v.reload} canEdit={canEdit} />

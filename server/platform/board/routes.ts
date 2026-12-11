@@ -111,6 +111,7 @@ boardRouter.post("/boards/:id/meetings", handle((req) => svc.createMeeting(actor
 boardRouter.get("/boards/:id/meetings/:mid", handle((req) => svc.getMeeting(uid(req), p(req, "id"), p(req, "mid"))));
 boardRouter.patch("/boards/:id/meetings/:mid", handle((req) => svc.updateMeeting(actor(req), p(req, "id"), p(req, "mid"), req.body ?? {}, { allowApprove: true })));
 boardRouter.delete("/boards/:id/meetings/:mid", handle((req) => svc.deleteMeeting(actor(req), p(req, "id"), p(req, "mid"))));
+boardRouter.put("/boards/:id/meetings/:mid/archive", handle((req) => svc.archiveMeeting(actor(req), p(req, "id"), p(req, "mid"), req.body?.archived)));
 boardRouter.get("/boards/:id/meetings/:mid/minutes-draft", handle((req) => svc.minutesDraft(uid(req), p(req, "id"), p(req, "mid"))));
 boardRouter.put("/boards/:id/meetings/:mid/rsvp", handle((req) => svc.rsvp(actor(req), p(req, "id"), p(req, "mid"), req.body ?? {})));
 boardRouter.post("/boards/:id/meetings/:mid/invites", handle(async (req) => ({ sent: await svc.sendInvites(actor(req), p(req, "id"), p(req, "mid"), "REQUEST") })));

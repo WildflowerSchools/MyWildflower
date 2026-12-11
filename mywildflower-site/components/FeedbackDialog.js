@@ -1,6 +1,6 @@
 // "App feedback": a screenshot of the page (taken before the dialog opens, so it shows the page),
 // a category, and a note, sent to the shared review queue. Admins work the queue at /admin/feedback.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Dialog,
   DialogTitle,
@@ -28,6 +28,18 @@ export function useFeedbackDialog({ source = "mywildflower" } = {}) {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
+  // The dialog can be dragged by its title, to see the page under it.
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const drag = useRef(null);
+  const grab = (e) => {
+    drag.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const move = (e) => {
+    if (!drag.current) return;
+    setOffset({ x: drag.current.ox + e.clientX - drag.current.x, y: drag.current.oy + e.clientY - drag.current.y });
+  };
+  const drop = () => { drag.current = null; };
   const [sent, setSent] = useState(false);
 
   const start = async () => {
@@ -43,7 +55,7 @@ export function useFeedbackDialog({ source = "mywildflower" } = {}) {
     setMessage("");
     setError(null);
     setSent(false);
-    setOpen(true);
+    setOffset({ x: 0, y: 0 }); setOpen(true);
   };
 
   const send = async () => {
@@ -77,8 +89,10 @@ export function useFeedbackDialog({ source = "mywildflower" } = {}) {
       maxWidth="sm"
       fullWidth
       className={CAPTURE_EXCLUDE}
+      PaperProps={{ style: { transform: `translate(${offset.x}px, ${offset.y}px)` } }}
+      slotProps={{ backdrop: { style: { backgroundColor: "rgba(0,0,0,0.2)" } } }}
     >
-      <DialogTitle>{sent ? "Thank you" : "App feedback"}</DialogTitle>
+      <DialogTitle sx={{ cursor: "move", userSelect: "none" }} title="Drag to move" onPointerDown={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}>{sent ? "Thank you" : "App feedback"}</DialogTitle>
       <DialogContent>
         {sent ? (
           <Typography>

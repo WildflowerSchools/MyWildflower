@@ -246,16 +246,26 @@ function Meetings({ h, id, canEdit }: P) {
   const { act, error, clear } = useAct(list.reload);
   const [date, setDate] = useState(""); const [time, setTime] = useState("18:00"); const [title, setTitle] = useState(""); const [kind, setKind] = useState("regular");
   const today = todayIso();
-  const upcoming = (list.data ?? []).filter((m) => m.meetsOn >= today).reverse();
-  const past = (list.data ?? []).filter((m) => m.meetsOn < today);
+  const [showArchived, setShowArchived] = useState(false);
+  const live = (list.data ?? []).filter((m) => !m.archivedAt);
+  const archived = (list.data ?? []).filter((m) => m.archivedAt);
+  const upcoming = live.filter((m) => m.meetsOn >= today).reverse();
+  const past = live.filter((m) => m.meetsOn < today);
+  const archive = (m: any, on: boolean) => {
+    if (on && m.status === "planned" && m.invitesSentAt && !confirm("Archive this meeting? It is cancelled first, and everyone invited gets a cancellation.")) return;
+    void act(() => api.archiveMeeting(id, m.id, on));
+  };
   const row = (m: any) => (
-    <li key={m.id}><Link href={`/board/${id}/meetings/${m.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 hover:bg-[#f4f6f2]">
-      <span><span className="font-semibold text-[#137070]">{m.title}</span><span className="ml-2 text-sm text-[#566c66]">{fmtDate(m.meetsOn, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}{m.startTime ? `, ${fmtTime(m.startTime)}` : ""}</span></span>
-      <span className="flex gap-1.5">
-        {m.status === "cancelled" ? <Badge tone="plain">Cancelled</Badge> : m.status === "held" ? <Badge tone="good">Held</Badge> : m.confirmed ? <Badge tone="good">Confirmed</Badge> : <Badge tone="warn">Not confirmed</Badge>}
-        {m.minutesStatus === "approved" ? <Badge tone="good">Minutes approved</Badge> : m.minutesStatus === "draft" ? <Badge tone="warn">Minutes draft</Badge> : null}
-      </span>
-    </Link></li>
+    <li key={m.id} className="flex items-center gap-2">
+      <Link href={`/board/${id}/meetings/${m.id}`} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 py-2.5 hover:bg-[#f4f6f2]">
+        <span><span className="font-semibold text-[#137070]">{m.title}</span><span className="ml-2 whitespace-nowrap text-sm text-[#566c66]">{fmtDate(m.meetsOn, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}{m.startTime ? `, ${fmtTime(m.startTime)}` : ""}</span></span>
+        <span className="flex gap-1.5 whitespace-nowrap">
+          {m.status === "cancelled" ? <Badge tone="plain">Cancelled</Badge> : m.status === "held" ? <Badge tone="good">Held</Badge> : m.confirmed ? <Badge tone="good">Confirmed</Badge> : <Badge tone="warn">Not confirmed</Badge>}
+          {m.minutesStatus === "approved" ? <Badge tone="good">Minutes approved</Badge> : m.minutesStatus === "draft" ? <Badge tone="warn">Minutes draft</Badge> : null}
+        </span>
+      </Link>
+      {canEdit ? <button className="shrink-0 text-xs text-[#566c66] hover:text-[#137070] hover:underline" title={m.archivedAt ? "Put it back in the meeting lists" : "Take it out of the meeting lists; it stays in the record"} onClick={() => archive(m, !m.archivedAt)}>{m.archivedAt ? "Bring back" : "Archive"}</button> : null}
+    </li>
   );
   return (
     <>
@@ -274,6 +284,12 @@ function Meetings({ h, id, canEdit }: P) {
         ) : null}
       </Card>
       <Card title="Past meetings"><ul className="divide-y divide-[#eef2ee]">{past.map(row)}</ul>{list.data && !past.length ? <p className={muted}>None yet.</p> : null}</Card>
+      {archived.length ? (
+        <Card title="Archived meetings">
+          <button className="text-sm text-[#137070] hover:underline" onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide" : `Show ${archived.length} archived ${archived.length === 1 ? "meeting" : "meetings"}`}</button>
+          {showArchived ? <ul className="mt-2 divide-y divide-[#eef2ee]">{archived.map(row)}</ul> : null}
+        </Card>
+      ) : null}
     </>
   );
 }

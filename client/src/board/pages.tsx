@@ -140,7 +140,8 @@ export function BoardsPage() {
           </Card>
         ) : null}
         <Card title="Use it with Claude">
-          <p className={muted}>Add MyWildflower as a connector in Claude (Settings, then Connectors, then Add custom connector) with this address: <code className="rounded bg-[#f4f6f2] px-1.5 py-0.5">{window.location.origin}/mcp</code>. Claude can then draft agendas, turn notes or a Zoom transcript into minutes, and draft resolutions from the Library's samples. The board still approves and votes here.</p>
+          <p className={muted}>The MyWildflower connector is already in Wildflower's Claude: turn it on in a chat (the + menu, then Connectors) and sign in once. Claude can then draft agendas, turn notes or a Zoom transcript into minutes, and draft resolutions from the Library's samples. The board still approves and votes here.</p>
+          <p className={`mt-2 ${muted}`}>Board members using their own Claude account can add it themselves: Settings, then Connectors, then Add custom connector, with this address: <code className="rounded bg-[#f4f6f2] px-1.5 py-0.5">{window.location.origin}/mcp</code>.</p>
         </Card>
       </main>
     </div>

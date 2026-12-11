@@ -163,6 +163,25 @@ await check("moving a confirmed meeting sends updates; cancelling sends cancella
   assert.equal(sent.length, 2);
   assert.match(Buffer.from(sent[0].attachments![0].content, "base64").toString(), /METHOD:CANCEL/);
 });
+await check("archiving a meeting hides it; bringing it back restores it; a confirmed one is cancelled first", async () => {
+  const m = await b.createMeeting(tlA, boardId, { meetsOn: "2027-02-18", startTime: "18:30", title: "Test archive meeting" });
+  await b.updateMeeting(tlA, boardId, m.meeting.id, { confirmed: true });
+  await rejects(b.archiveMeeting(T(admin, "tl2@other.org"), boardId, m.meeting.id, true), /No such board/, 404);
+  sent.length = 0;
+  await b.archiveMeeting(tlA, boardId, m.meeting.id, true);
+  assert.equal(sent.length, 2);
+  assert.match(Buffer.from(sent[0].attachments![0].content, "base64").toString(), /METHOD:CANCEL/);
+  const archivedAt = async () => (await b.listMeetings(tl, boardId)).find((x) => x.id === m.meeting.id)!.archivedAt;
+  assert.ok(await archivedAt());
+  const got = await b.getMeeting(tl, boardId, m.meeting.id);
+  assert.ok(got.meeting.archivedAt);
+  assert.equal(got.meeting.status, "cancelled");
+  sent.length = 0;
+  await b.archiveMeeting(tlA, boardId, m.meeting.id, false);
+  assert.equal(sent.length, 0);
+  assert.equal(await archivedAt(), null);
+  await b.archiveMeeting(tlA, boardId, m.meeting.id, true);
+});
 await check("a new director: voting, view access, invited, a term", () => {
   assert.equal(member.email, "member@example.org");
   assert.deepEqual([member.voting, member.access, member.status], [true, "view", "invited"]);

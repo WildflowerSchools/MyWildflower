@@ -35,7 +35,7 @@ export interface Meeting {
   rsvp: Record<string, { answer: "yes" | "no" | "maybe"; note: string; at: string }>;
   status: "planned" | "held" | "cancelled"; topic: string; noticeSentOn: string | null; packetSentOn: string | null; booksReconciledThrough: string | null;
   packetLinks: { title: string; url: string }[]; attendance: Record<string, "present" | "remote" | "absent">; guests: string;
-  rawNotes: string; minutes: string; minutesStatus: "none" | "draft" | "approved"; minutesApprovedOn: string | null;
+  rawNotes: string; minutes: string; minutesStatus: "none" | "draft" | "approved"; minutesApprovedOn: string | null; archivedAt: string | null;
 }
 export interface AgendaItem {
   id: string; position: number; section: string; title: string; minutes: number | null; presenter: string; notes: string; motion: string;
@@ -108,6 +108,7 @@ export const api = {
   meeting: (id: string, mid: string) => call<MeetingView>("GET", b(id, `/meetings/${mid}`)),
   updateMeeting: (id: string, mid: string, body: any) => call<MeetingView>("PATCH", b(id, `/meetings/${mid}`), body),
   deleteMeeting: (id: string, mid: string) => call("DELETE", b(id, `/meetings/${mid}`)),
+  archiveMeeting: (id: string, mid: string, archived: boolean) => call<{ archived: boolean }>("PUT", b(id, `/meetings/${mid}/archive`), { archived }),
   minutesDraft: (id: string, mid: string) => call<{ text: string }>("GET", b(id, `/meetings/${mid}/minutes-draft`)),
   rsvp: (id: string, mid: string, answer: string, note = "") => call("PUT", b(id, `/meetings/${mid}/rsvp`), { answer, note }),
   resendInvites: (id: string, mid: string) => call<{ sent: number }>("POST", b(id, `/meetings/${mid}/invites`)),
