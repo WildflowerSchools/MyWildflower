@@ -1,0 +1,361 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Desktop Light Theme - Wildflower Brand Colors */
+  @media (min-width: 1024px) {
+    :root {
+      /* Primary Wildflower Colors */
+      --wf-orange: 20 89% 55%;           /* #f26c23 */
+      --wf-yellow: 47 94% 59%;           /* #f7d538 */
+      --wf-teal: 178 100% 33%;           /* #00a69c */
+      --wf-green: 73 45% 60%;            /* #bbd758 */
+      --wf-blue: 198 80% 68%;            /* #74cfeb */
+      --wf-dark-blue: 201 75% 49%;       /* #1da0d6 */
+      
+      /* Text Colors */
+      --wf-text-dark: 198 28% 44%;       /* #137070 - Primary text */
+      --wf-text-teal: 178 100% 33%;      /* #00a69c - Secondary text */
+      
+      /* Neutrals */
+      --wf-peach: 17 76% 70%;            /* #fbb56b */
+      --wf-gold: 41 59% 42%;             /* #a79231 */
+      --wf-gray: 0 0% 35%;               /* #58585b */
+      --wf-sage-light: 73 21% 66%;       /* #b0b29c */
+      --wf-sage-blue: 174 24% 70%;       /* #b2c9c7 */
+      
+      /* Watercolor Washes */
+      --wf-pink: 4 65% 83%;              /* #f8b6b1 */
+      --wf-purple: 290 25% 49%;          /* #9f579a */
+      
+      /* Theme Variables for Desktop Light Mode */
+      --background: 0 0% 100%;
+      --foreground: var(--wf-text-dark);
+      --card: 0 0% 100%;
+      --card-foreground: var(--wf-text-dark);
+      --popover: 0 0% 100%;
+      --popover-foreground: var(--wf-text-dark);
+      --primary: var(--wf-teal);
+      --primary-foreground: 0 0% 100%;
+      --secondary: var(--wf-sage-blue);
+      --secondary-foreground: var(--wf-text-dark);
+      --muted: var(--wf-sage-light);
+      --muted-foreground: var(--wf-gray);
+      --accent: var(--wf-yellow);
+      --accent-foreground: var(--wf-text-dark);
+      --destructive: 0 84% 60%;
+      --destructive-foreground: 0 0% 100%;
+      --border: var(--wf-sage-light);
+      --input: 0 0% 96%;
+      --ring: var(--wf-teal);
+      --radius: 0.5rem;
+      
+      /* Chart colors using Wildflower palette */
+      --chart-1: var(--wf-orange);
+      --chart-2: var(--wf-teal);
+      --chart-3: var(--wf-green);
+      --chart-4: var(--wf-yellow);
+      --chart-5: var(--wf-blue);
+    }
+  }
+
+  /* Mobile Dark Theme - Wildflower Brand Colors */
+  @media (max-width: 1023px) {
+    :root {
+      /* Primary Wildflower Colors (same values) */
+      --wf-orange: 20 89% 55%;           /* #f26c23 */
+      --wf-yellow: 47 94% 59%;           /* #f7d538 */
+      --wf-teal: 178 100% 33%;           /* #00a69c */
+      --wf-green: 73 45% 60%;            /* #bbd758 */
+      --wf-blue: 198 80% 68%;            /* #74cfeb */
+      --wf-dark-blue: 201 75% 49%;       /* #1da0d6 */
+      
+      /* Dark theme variations */
+      --wf-text-dark: 198 28% 44%;       /* #137070 */
+      --wf-text-light: 0 0% 95%;         /* Light text for dark backgrounds */
+      
+      /* Theme Variables for Mobile Dark Mode */
+      --background: 198 28% 8%;          /* Very dark teal */
+      --foreground: var(--wf-text-light);
+      --card: 198 28% 12%;               /* Slightly lighter dark teal */
+      --card-foreground: var(--wf-text-light);
+      --popover: 198 28% 12%;
+      --popover-foreground: var(--wf-text-light);
+      --primary: var(--wf-teal);
+      --primary-foreground: var(--wf-text-light);
+      --secondary: 198 28% 20%;          /* Medium dark teal */
+      --secondary-foreground: var(--wf-text-light);
+      --muted: 198 28% 18%;              /* Muted dark teal */
+      --muted-foreground: 0 0% 65%;      /* Light gray text */
+      --accent: var(--wf-yellow);
+      --accent-foreground: var(--wf-text-dark);
+      --destructive: 0 84% 60%;
+      --destructive-foreground: var(--wf-text-light);
+      --border: 198 28% 25%;             /* Lighter border for dark theme */
+      --input: 198 28% 15%;              /* Dark input background */
+      --ring: var(--wf-teal);
+      --radius: 0.5rem;
+      
+      /* Chart colors using Wildflower palette */
+      --chart-1: var(--wf-orange);
+      --chart-2: var(--wf-teal);
+      --chart-3: var(--wf-green);
+      --chart-4: var(--wf-yellow);
+      --chart-5: var(--wf-blue);
+    }
+  }
+}
+
+@layer components {
+  /* Wildflower Component Styles */
+  .wf-card {
+    @apply bg-white/90 backdrop-blur-sm text-gray-900 shadow-md hover:shadow-lg border border-gray-200 rounded-lg transition-shadow;
+  }
+  
+  .wf-button-primary {
+    @apply bg-gradient-to-r from-teal-600 to-teal-700 text-white hover:from-teal-700 hover:to-teal-800 focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 px-4 py-2 rounded-md font-medium transition-all duration-200 shadow-sm hover:shadow-md;
+  }
+  
+  .wf-button-secondary {
+    @apply bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:from-orange-600 hover:to-orange-700 focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 px-4 py-2 rounded-md font-medium transition-all duration-200 shadow-sm hover:shadow-md;
+  }
+  
+  .wf-input {
+    @apply bg-input border border-border text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring focus:ring-offset-2 px-3 py-2 rounded-md transition-colors;
+  }
+  
+  .wf-text-primary {
+    @apply text-gray-900 font-semibold;
+  }
+  
+  .wf-text-secondary {
+    @apply text-gray-600;
+  }
+  
+  .wf-accent-header {
+    @apply bg-gradient-to-r from-teal-600 via-orange-500 to-teal-600 bg-clip-text text-transparent font-bold;
+  }
+  
+  .wf-stats-card {
+    @apply bg-gradient-to-br from-white to-gray-50 border-l-4 shadow-md hover:shadow-lg transition-all duration-200;
+  }
+  
+  .wf-stats-card-teal {
+    @apply wf-stats-card border-l-teal-500 hover:from-teal-50 hover:to-white;
+  }
+  
+  .wf-stats-card-orange {
+    @apply wf-stats-card border-l-orange-500 hover:from-orange-50 hover:to-white;
+  }
+  
+  .wf-stats-card-green {
+    @apply wf-stats-card border-l-green-500 hover:from-green-50 hover:to-white;
+  }
+  
+  .wf-stats-card-yellow {
+    @apply wf-stats-card border-l-yellow-500 hover:from-yellow-50 hover:to-white;
+  }
+  
+  .wf-text-muted {
+    @apply text-muted-foreground text-xs;
+  }
+  
+  .wf-badge-orange {
+    @apply bg-gradient-to-r from-orange-100 to-orange-200 text-orange-900 border border-orange-300 shadow-sm;
+  }
+  
+  .wf-badge-teal {
+    @apply bg-gradient-to-r from-teal-100 to-teal-200 text-teal-900 border border-teal-300 shadow-sm;
+  }
+  
+  .wf-badge-green {
+    @apply bg-gradient-to-r from-green-100 to-green-200 text-green-900 border border-green-300 shadow-sm;
+  }
+  
+  .wf-badge-yellow {
+    @apply bg-gradient-to-r from-yellow-100 to-yellow-200 text-yellow-900 border border-yellow-300 shadow-sm;
+  }
+  
+  .wf-badge-blue {
+    @apply bg-gradient-to-r from-blue-100 to-blue-200 text-blue-900 border border-blue-300 shadow-sm;
+  }
+  
+  /* Mobile Dark Theme Badge Overrides */
+  @media (max-width: 1023px) {
+    .wf-badge-orange {
+      @apply bg-orange-900 text-orange-200;
+    }
+    
+    .wf-badge-teal {
+      @apply bg-teal-900 text-teal-200;
+    }
+    
+    .wf-badge-green {
+      @apply bg-green-900 text-green-200;
+    }
+    
+    .wf-badge-yellow {
+      @apply bg-yellow-900 text-yellow-200;
+    }
+    
+    .wf-badge-blue {
+      @apply bg-blue-900 text-blue-200;
+    }
+  }
+  
+  /* Status-specific styles */
+  .wf-status-enrolled {
+    @apply wf-badge-green;
+  }
+  
+  .wf-status-prospective {
+    @apply wf-badge-yellow;
+  }
+  
+  .wf-status-graduated {
+    @apply wf-badge-blue;
+  }
+  
+  .wf-status-withdrawn {
+    @apply bg-gray-100 text-gray-800;
+  }
+  
+  @media (max-width: 1023px) {
+    .wf-status-withdrawn {
+      @apply bg-gray-900 text-gray-200;
+    }
+  }
+  
+  /* Layout components with Wildflower branding */
+  .wf-page-container {
+    @apply min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 text-gray-900;
+  }
+  
+  .wf-content-area {
+    @apply bg-white/80 backdrop-blur-sm text-gray-900 p-4 lg:p-6 rounded-lg shadow-sm;
+  }
+  
+  .wf-sidebar {
+    @apply bg-white/95 backdrop-blur-sm border-r border-gray-200 shadow-sm;
+  }
+  
+  .wf-top-nav {
+    @apply bg-white/95 backdrop-blur-sm border-b border-gray-200 shadow-sm;
+  }
+  
+  /* Navigation styles with Wildflower accent colors */
+  .wf-nav-link {
+    @apply text-gray-700 hover:text-gray-900 hover:bg-gradient-to-r hover:from-teal-50 hover:to-orange-50 transition-all duration-200 block rounded-md mx-2;
+  }
+  
+  .wf-nav-link-active {
+    @apply text-gray-900 bg-gradient-to-r from-teal-100 to-orange-100 font-medium border-l-4 border-teal-500;
+  }
+  
+  /* Mobile dark theme overrides for navigation */
+  @media (max-width: 1023px) {
+    .wf-page-container {
+      @apply min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 text-gray-100;
+    }
+    
+    .wf-content-area {
+      @apply bg-gray-800/80 backdrop-blur-sm text-gray-100 rounded-lg;
+    }
+    
+    .wf-card {
+      @apply bg-gray-800/90 backdrop-blur-sm text-gray-100 border-gray-700;
+    }
+    
+    .wf-sidebar {
+      @apply bg-gray-900/95 backdrop-blur-sm border-r border-gray-700;
+    }
+    
+    .wf-top-nav {
+      @apply bg-gray-900/95 backdrop-blur-sm border-b border-gray-700;
+    }
+    
+    .wf-nav-link {
+      @apply text-gray-300 hover:text-white hover:bg-gradient-to-r hover:from-teal-900/50 hover:to-orange-900/50 mx-2 rounded-md;
+    }
+    
+    .wf-nav-link-active {
+      @apply text-white bg-gradient-to-r from-teal-800/60 to-orange-800/60 border-l-4 border-teal-400;
+    }
+  }
+  
+  /* Form styles */
+  .wf-form-label {
+    @apply text-sm font-medium text-foreground;
+  }
+  
+  .wf-form-error {
+    @apply text-sm text-destructive;
+  }
+  
+  .wf-form-help {
+    @apply text-sm text-muted-foreground;
+  }
+  
+  /* Dialog and modal styles - opaque backgrounds */
+  .wf-dialog-overlay {
+    @apply bg-black/60 backdrop-blur-sm;
+  }
+  
+  .wf-dialog-content {
+    @apply bg-white border border-gray-200 shadow-xl rounded-lg text-gray-900;
+  }
+  
+  .wf-popup-content {
+    @apply bg-white border border-gray-200 shadow-2xl rounded-lg text-gray-900;
+  }
+  
+  /* Mobile dialog overrides */
+  @media (max-width: 1023px) {
+    .wf-dialog-content {
+      @apply bg-gray-900 border-gray-700 text-gray-100;
+    }
+    
+    .wf-popup-content {
+      @apply bg-gray-900 border-gray-700 text-gray-100;
+    }
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply wf-page-container;
+  }
+  
+  /* Typography using Wildflower fonts where available */
+  h1, h2, h3, h4, h5, h6 {
+    @apply text-foreground font-semibold;
+  }
+  
+  h1 {
+    @apply text-3xl lg:text-4xl;
+  }
+  
+  h2 {
+    @apply text-2xl lg:text-3xl;
+  }
+  
+  h3 {
+    @apply text-xl lg:text-2xl;
+  }
+  
+  h4 {
+    @apply text-lg lg:text-xl;
+  }
+  
+  p {
+    @apply text-foreground leading-relaxed;
+  }
+  
+  a {
+    @apply text-primary hover:opacity-80 transition-colors;
+  }
+}

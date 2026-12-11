@@ -1,0 +1,13 @@
+node_modules
+dist
+.DS_Store
+server/public
+vite.config.ts.*
+*.tar.gz
+mywildflower-site/node_modules
+mywildflower-site/.next
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+attached_assets/

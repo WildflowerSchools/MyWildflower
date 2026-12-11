@@ -1,0 +1,69 @@
+modules = ["nodejs-20", "web", "python-3.11", "postgresql-16"]
+run = "npm run dev"
+hidden = [".config", ".git", "generated-icon.png", "node_modules", "dist"]
+
+[nix]
+channel = "stable-24_05"
+
+[deployment]
+deploymentTarget = "gce"
+build = ["npm", "run", "build"]
+run = ["npm", "run", "start"]
+ignorePorts = false
+
+[[ports]]
+localPort = 5000
+externalPort = 80
+
+[[ports]]
+localPort = 5055
+externalPort = 3000
+
+[[ports]]
+localPort = 5099
+externalPort = 3001
+
+[workflows]
+runButton = "Project"
+
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "Start application"
+
+[[workflows.workflow]]
+name = "Start application"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npm run dev"
+waitForPort = 5000
+
+[agent]
+integrations = ["javascript_websocket:1.0.0"]
+
+[userenv]
+
+[userenv.development]
+APP_BASE_URL = "https://8efb642c-ece5-4bf3-b2ef-12404e4141ef-00-8zlt5borab8n.janeway.replit.dev"
+DEV_LOGIN_ENABLED = "1"
+EMAIL_LOGIN_PATH = "/login"
+MW_STORAGE_BUCKET_ID = "replit-objstore-646fa0da-151d-49ac-a7a3-0a6300efcdbd"
+
+[userenv.shared]
+S3_BUCKET = "ssj-production"
+AWS_REGION = "us-east-1"
+MW_MAIL_FROM = "My Wildflower <info@wildflowerschools.org>"
+
+[userenv.production]
+APP_BASE_URL = "https://mywildflower.replit.app"
+EMAIL_LOGIN_PATH = "/login"
+MW_STORAGE_BUCKET_ID = "replit-objstore-646fa0da-151d-49ac-a7a3-0a6300efcdbd"
+
+[objectStorage]
+defaultBucketID = "replit-objstore-646fa0da-151d-49ac-a7a3-0a6300efcdbd"

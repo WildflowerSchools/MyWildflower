@@ -1,0 +1,61 @@
+import type { Express } from "express";
+import { createServer, type Server } from "http";
+import { WebSocketServer, WebSocket } from "ws";
+import { setupAuth, isAuthenticated } from "./platform/auth";
+import { setupPlatform } from "./platform";
+import { registerAuthRoutes } from "./routes/auth";
+import { registerSchoolRoutes } from "./routes/schools";
+import { registerClassroomRoutes } from "./routes/classrooms";
+import { registerBillingRoutes } from "./routes/billing";
+import { registerRoleRoutes } from "./routes/roles";
+import { registerFamilyRoutes } from "./routes/families";
+import { registerMessagingRoutes } from "./routes/messaging";
+import { registerAttendanceRoutes } from "./routes/attendance";
+import { registerContentRoutes } from "./routes/content";
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  await setupAuth(app);
+  await (await import("./mywildflower/host")).mountMyWildflower(app);
+  await setupPlatform(app);
+  const { mountFeedback } = await import("./platform/feedback");
+  mountFeedback(app);
+
+  // Register all domain route handlers
+  registerAuthRoutes(app as any, isAuthenticated);
+  registerSchoolRoutes(app as any, isAuthenticated);
+  registerClassroomRoutes(app as any, isAuthenticated);
+  registerBillingRoutes(app as any, isAuthenticated);
+  registerRoleRoutes(app as any);
+  registerFamilyRoutes(app as any, isAuthenticated);
+  registerMessagingRoutes(app as any, isAuthenticated);
+  registerAttendanceRoutes(app as any, isAuthenticated);
+  registerContentRoutes(app as any, isAuthenticated);
+
+  const httpServer = createServer(app);
+
+  // WebSocket server for real-time messaging
+  const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
+
+  wss.on("connection", (ws: WebSocket) => {
+    console.log("WebSocket client connected");
+
+    ws.on("message", (data: Buffer) => {
+      try {
+        const message = JSON.parse(data.toString());
+        wss.clients.forEach((client) => {
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify(message));
+          }
+        });
+      } catch (error) {
+        console.error("Error processing WebSocket message:", error);
+      }
+    });
+
+    ws.on("close", () => {
+      console.log("WebSocket client disconnected");
+    });
+  });
+
+  return httpServer;
+}
