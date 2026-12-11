@@ -8,6 +8,7 @@ import { PageContainer, Typography, Icon, Link } from "@ui";
 import { useUserContext } from "@lib/useUserContext";
 import useAuth from "@lib/utils/useAuth";
 import { hasFeature } from "@lib/features";
+import { useLibraryFilters } from "@lib/libraryFilters";
 
 export function useLibraryAccess() {
   const { currentUser } = useUserContext();
@@ -59,17 +60,18 @@ const TABS = [
   { key: "share", label: "Share your materials", href: "/library/share" },
 ];
 
-/** The Library's own sections, under the page title. */
-export function LibraryTabs({ tab }) {
+/** The Library's own sections, under the page title. Staff also see their tools. */
+export function LibraryTabs({ tab, staff }) {
+  const tabs = staff ? [...TABS, { key: "staff", label: "Staff", href: "/library/admin" }] : TABS;
   return (
     <Tabs
-      value={TABS.some((t) => t.key === tab) ? tab : false}
+      value={tabs.some((t) => t.key === tab) ? tab : false}
       variant="scrollable"
       scrollButtons="auto"
       aria-label="Library sections"
       sx={{ borderBottom: 1, borderColor: "divider", minHeight: 40, "& .MuiTab-root": { minHeight: 40, textTransform: "none" } }}
     >
-      {TABS.map((t) => (
+      {tabs.map((t) => (
         <Tab key={t.key} value={t.key} label={t.label} component={NextLink} href={t.href} />
       ))}
     </Tabs>
@@ -79,10 +81,11 @@ export function LibraryTabs({ tab }) {
 /** crumbs: [{ label, href }] after "Library". tab: which Library section is highlighted. */
 export default function LibraryPage({ title, crumbs = [], search = true, searchInitial = "", tab, children }) {
   const { ready } = useLibraryAccess();
+  const filters = useLibraryFilters(ready);
   return (
     <PageContainer title="Library" isLoading={!ready}>
       <Stack spacing={3}>
-        <LibraryTabs tab={tab} />
+        <LibraryTabs tab={tab} staff={filters.user?.role === "staff"} />
         {crumbs.length ? (
           <Breadcrumbs aria-label="Where you are">
             <Link href="/library">

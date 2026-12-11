@@ -7,6 +7,8 @@ import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
 import { ItemGrid } from "@components/library/ItemCard";
+import { useIsStaff } from "@components/library/StaffPage";
+import { StaffItemBar } from "@components/library/StaffKit";
 import { libraryApi, fullDate, kindLabel, creditLine } from "@lib/library";
 
 const mb = (b) => (b ? ` · ${(b / 1024 / 1024).toFixed(1)} MB` : "");
@@ -106,6 +108,7 @@ const Side = ({ title, children }) => (
 
 const Item = () => {
   const { ready } = useLibraryAccess();
+  const { staff } = useIsStaff(ready);
   const { id } = useRouter().query;
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -240,6 +243,8 @@ const Item = () => {
           {nativeStatus && nativeStatus !== "published" ? (
             <Alert severity="info">{nativeStatus === "pending" ? "Waiting for staff review" : "Not published"}</Alert>
           ) : null}
+
+          {staff ? <StaffItemBar item={it} /> : null}
 
           <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 320px" }, alignItems: "start" }}>
             <Stack spacing={3}>

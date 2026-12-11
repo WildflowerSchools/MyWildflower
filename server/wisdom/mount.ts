@@ -17,10 +17,12 @@ import type { SessionUser } from "./shared/index.js";
 import { mapRouter } from "./api/routes/map.js";
 import { meRouter } from "./api/routes/me.js";
 import { mineRouter } from "./api/routes/mine.js";
-import { flagRouter } from "./api/routes/stewardship.js";
+import { flagRouter, reviewRouter } from "./api/routes/stewardship.js";
 import { materialsRouter } from "./api/routes/materials.js";
 import { myItemsRouter } from "./api/routes/my-items.js";
-import { contributionsRouter } from "./api/routes/native.js";
+import { contributionsRouter, nativeAdminRouter } from "./api/routes/native.js";
+import { adminRouter } from "./api/routes/admin.js";
+import { adminQuestionsRouter } from "./api/routes/questions.js";
 import { submissionsRouter } from "./api/routes/submissions.js";
 import { DOC_TYPES, REGION_FILTER_OPTIONS, RESOURCE_LANGUAGES, STAGES, regionLabel } from "./shared/index.js";
 import { searchRouter } from "./api/routes/search.js";
@@ -98,6 +100,11 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
   lib.use("/me", meRouter);
   lib.use("/contributions", contributionsRouter);
   lib.use("/submissions", submissionsRouter);
+  // Staff tools (MyWildflower admins are Library staff). The specific paths go before "/admin".
+  lib.use("/admin/native", nativeAdminRouter);
+  lib.use("/admin/review", reviewRouter);
+  lib.use("/admin/questions", adminQuestionsRouter);
+  lib.use("/admin", adminRouter);
   lib.use("/search", searchRouter);
   lib.use("/signals", signalsRouter);
   lib.use("/types", typesRouter);
