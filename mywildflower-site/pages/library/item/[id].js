@@ -1,31 +1,107 @@
-// One Library resource: its text (or the Google file it links to), files, where it sits in the
-// Library, the series it belongs to, and "Was this helpful?".
+// One Library resource: its text, files and linked Google files; the series it belongs to; where it
+// sits on the map; "Was this helpful?" with counts; a flag for staff; bookmarks; and details.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import { Stack, Skeleton, Alert, Chip, Button, Box, Divider } from "@mui/material";
+import { Stack, Skeleton, Alert, Chip, Button, Box, TextField } from "@mui/material";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
-import { libraryApi, shortDate } from "@lib/library";
+import { ItemGrid } from "@components/library/ItemCard";
+import { libraryApi, fullDate, kindLabel, creditLine } from "@lib/library";
 
-const bytes = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : n ? `${n} B` : "");
+const mb = (b) => (b ? ` · ${(b / 1024 / 1024).toFixed(1)} MB` : "");
+const docLabel = (k) => (k === "spreadsheets" ? "Google Sheet" : k === "presentation" ? "Google Slides" : "Google Doc");
+const embedUrl = (d) => {
+  const id = d.url.match(/\/d\/([A-Za-z0-9_-]+)/)?.[1] || "";
+  return d.kind === "presentation"
+    ? `https://docs.google.com/presentation/d/${id}/embed?start=false&loop=false`
+    : `https://docs.google.com/${d.kind}/d/${id}/preview`;
+};
+
+const docSx = {
+  lineHeight: 1.6,
+  overflowWrap: "anywhere",
+  "& img, & video": { maxWidth: "100%", height: "auto", borderRadius: 1 },
+  "& iframe": { width: "100%", minHeight: 480, border: 0, borderRadius: 1 },
+  "& figure": { m: 0, my: 2 },
+  "& figcaption": { fontSize: 13, color: "text.secondary", mt: 0.5 },
+  "& table": { borderCollapse: "collapse", width: "100%", my: 2 },
+  "& td, & th": { border: "1px solid #ddd", p: 1, verticalAlign: "top" },
+  "& a": { color: "primary.main" },
+  "& h1, & h2, & h3": { mt: 3, mb: 1 },
+};
 
 const Body = ({ html }) => (
-  <Box
-    sx={{
-      lineHeight: 1.6,
-      overflowWrap: "anywhere",
-      "& img, & video, & iframe": { maxWidth: "100%", height: "auto", borderRadius: 1 },
-      "& iframe": { width: "100%", minHeight: 480, border: 0 },
-      "& figure": { m: 0, my: 2 },
-      "& table": { borderCollapse: "collapse", width: "100%", my: 2 },
-      "& td, & th": { border: "1px solid #ddd", p: 1, verticalAlign: "top" },
-      "& a": { color: "primary.main" },
-      "& h1, & h2, & h3": { mt: 3, mb: 1 },
-    }}
-    // Sanitized by the Library server when the resource was stored.
-    dangerouslySetInnerHTML={{ __html: html }}
-  />
+  // Sanitized by the Library server when the resource was stored.
+  <Box sx={docSx} dangerouslySetInnerHTML={{ __html: html }} />
+);
+
+/** A file shown in place: picture, video, sound or document, with Open in Google and Download. */
+function Media({ a }) {
+  return (
+    <Box component="figure" sx={{ ...docSx, m: 0 }}>
+      {a.kind === "image" ? (
+        <img src={a.src} alt={a.name} loading="lazy" />
+      ) : a.kind === "video" ? (
+        <video src={a.src} controls preload="metadata" style={{ width: "100%" }} />
+      ) : a.kind === "audio" ? (
+        <audio src={a.src} controls preload="metadata" style={{ width: "100%" }} />
+      ) : a.kind === "document" ? (
+        <iframe src={a.src} title={a.name} loading="lazy" />
+      ) : null}
+      <Stack component="figcaption" direction="row" spacing={1.5} flexWrap="wrap" useFlexGap alignItems="baseline">
+        <Typography variant="bodySmall" bold>
+          {a.name}
+        </Typography>
+        <Typography variant="bodySmall" lightened>
+          {a.kind}
+          {mb(a.bytes)}
+        </Typography>
+        {a.openUrl ? (
+          <a href={a.openUrl} target="_blank" rel="noopener noreferrer">
+            <Typography variant="bodySmall">Open in Google</Typography>
+          </a>
+        ) : null}
+        <a href={`${a.src}?download=1`}>
+          <Typography variant="bodySmall">Download</Typography>
+        </a>
+      </Stack>
+    </Box>
+  );
+}
+
+/** Why a page has nothing on it: empty at the source, an unanswered question, or a failed import. */
+function EmptyBody({ item }) {
+  const external = item.url && !item.url.startsWith("/");
+  const why = item.importError
+    ? `The last attempt to bring this across failed: ${item.importError}`
+    : item.kind === "question"
+    ? "This question was asked in Connected but carries no explanation of its own, and nobody has answered it yet."
+    : "There is nothing stored for this beyond its title: no text, files or links. It is empty at the source rather than having failed to come across.";
+  return (
+    <Alert severity="info">
+      <Typography variant="bodyRegular" bold>
+        Nothing to show here yet
+      </Typography>
+      <Typography variant="bodySmall">
+        {why}{" "}
+        {external ? (
+          <a href={item.url} target="_blank" rel="noopener noreferrer">
+            Open it at the source
+          </a>
+        ) : null}
+      </Typography>
+    </Alert>
+  );
+}
+
+const Side = ({ title, children }) => (
+  <Stack spacing={1}>
+    <Typography variant="bodyRegular" bold>
+      {title}
+    </Typography>
+    {children}
+  </Stack>
 );
 
 const Item = () => {
@@ -33,8 +109,9 @@ const Item = () => {
   const { id } = useRouter().query;
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [vote, setVote] = useState(null);
   const [saved, setSaved] = useState(null);
+  const [flagState, setFlagState] = useState(null);
+  const [flagNote, setFlagNote] = useState("");
 
   useEffect(() => {
     if (!ready || !id) return;
@@ -42,12 +119,11 @@ const Item = () => {
     setError(null);
     libraryApi
       .item(id)
-      .then((d) => {
-        setData(d);
-        setVote(d.votes?.mine ?? null);
-      })
+      .then(setData)
       .catch((e) => setError(e.status === 404 ? "This resource was not found." : e.message));
     setSaved(null);
+    setFlagState(null);
+    window.scrollTo(0, 0);
     libraryApi.isBookmarked(id).then((d) => setSaved(d.bookmarked)).catch(() => setSaved(null));
   }, [ready, id]);
 
@@ -62,141 +138,279 @@ const Item = () => {
   };
 
   const it = data?.item;
-  const primary = data?.placements?.[0];
+  const placements = data?.placements || [];
+  const primary = placements.find((p) => p.isPrimary) || placements[0];
+  const votes = data?.votes || { yes: 0, no: 0, mine: null };
+
   const rate = async (helpful) => {
-    setVote(helpful ? "helpful_yes" : "helpful_no");
+    const kind = helpful ? "helpful_yes" : "helpful_no";
+    if (votes.mine === kind) return;
+    const before = data;
+    setData({
+      ...data,
+      votes: {
+        yes: votes.yes + (helpful ? 1 : 0) - (votes.mine === "helpful_yes" ? 1 : 0),
+        no: votes.no + (helpful ? 0 : 1) - (votes.mine === "helpful_no" ? 1 : 0),
+        mine: kind,
+      },
+    });
     try {
       await libraryApi.rate(it.id, helpful);
     } catch {
-      setVote(null);
+      setData(before);
     }
   };
 
+  const sendFlag = async () => {
+    setFlagState("sending");
+    try {
+      await libraryApi.flag(it.id, flagNote.trim());
+      setData({ ...data, item: { ...it, flagged: true } });
+      setFlagState(null);
+      setFlagNote("");
+    } catch (e) {
+      setFlagState({ error: e.message });
+    }
+  };
+
+  // Files shown inside the text, and the video at the top, are not repeated below it.
+  const rest = it ? it.attachments.filter((a) => !(it.bodyHtml || "").includes(`"${a.src}"`) && a.key !== it.primaryVideo?.key) : [];
+  const images = rest.filter((a) => a.kind === "image");
+  const files = rest.filter((a) => a.kind !== "image");
+  const linkedDocs = it?.linkedDocs || [];
+  const isSeries = it && (it.isSeries || it.kind === "series" || it.native?.kind === "series");
+  const nativeStatus = it?.native?.status;
+
   return (
     <LibraryPage
+      tab="map"
       title={it?.title}
       crumbs={[
-        ...(primary ? [{ label: primary.jobName }, { label: primary.name, href: `/library/subjob/${primary.key}` }] : []),
+        ...(primary
+          ? [
+              { label: primary.jobName, href: `/library/map?job=${primary.jobKey}` },
+              { label: primary.name, href: `/library/subjob/${primary.key}` },
+            ]
+          : [{ label: "Map", href: "/library/map" }]),
         ...(it ? [{ label: it.title }] : []),
       ]}
     >
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={320} /> : null}
       {it ? (
-        <Stack spacing={3}>
+        <>
           <Stack spacing={1}>
-            <Stack direction="row" spacing={2} alignItems="flex-start" justifyContent="space-between">
+            <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+              {it.curation === "essential" ? <Chip size="small" color="primary" label="Essential" /> : null}
+              {it.curation === "recommended" ? <Chip size="small" label="Staff pick" /> : null}
+              {it.language === "es" ? <Chip size="small" label="Español" /> : null}
+              {(it.regions || []).map((r) => (
+                <Chip key={r} size="small" variant="outlined" label={r.toUpperCase()} />
+              ))}
+              <Chip size="small" variant="outlined" label={kindLabel(it)} />
+            </Stack>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "flex-start" }} justifyContent="space-between">
               <Typography variant="h3" bold>
                 {it.title}
               </Typography>
-              {saved === null ? null : (
-                <Button size="small" variant={saved ? "contained" : "outlined"} onClick={toggleSaved} sx={{ flexShrink: 0 }}>
-                  {saved ? "Bookmarked" : "Bookmark"}
-                </Button>
-              )}
+              <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                {it.native && (it.native.kind === "google" || it.native.kind === "file") && it.url ? (
+                  <Button size="small" variant="outlined" href={it.url} target="_blank" rel="noopener noreferrer">
+                    Open in Google
+                  </Button>
+                ) : null}
+                {saved === null ? null : (
+                  <Button size="small" variant={saved ? "contained" : "outlined"} onClick={toggleSaved}>
+                    {saved ? "Bookmarked" : "Bookmark"}
+                  </Button>
+                )}
+              </Stack>
             </Stack>
             <Typography variant="bodySmall" lightened>
-              {[it.isSeries ? "Series" : it.contentType, it.authorName || it.author, it.steward ? `stewarded by ${it.steward}` : null, shortDate(it.dated || it.updatedAt)]
+              {[
+                creditLine(it.native?.author?.name || it.authorName || null, it.steward),
+                it.publishedAt ? `Published ${fullDate(it.publishedAt)}` : null,
+                it.updatedAt && fullDate(it.updatedAt) !== fullDate(it.publishedAt) ? `updated ${fullDate(it.updatedAt)}` : null,
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </Typography>
-            {it.description ? <Typography variant="bodyRegular">{it.description}</Typography> : null}
-            <Stack direction="row" spacing={1} flexWrap="wrap">
-              {it.curation === "essential" ? <Chip size="small" color="primary" label="Essential" /> : null}
-              {it.curation === "recommended" ? <Chip size="small" label="Recommended" /> : null}
-              {it.language === "es" ? <Chip size="small" label="Español" /> : null}
-            </Stack>
           </Stack>
 
-          {it.primaryVideo ? (
-            <video controls style={{ width: "100%", borderRadius: 8 }} src={it.primaryVideo.src} />
+          {nativeStatus && nativeStatus !== "published" ? (
+            <Alert severity="info">{nativeStatus === "pending" ? "Waiting for staff review" : "Not published"}</Alert>
           ) : null}
 
-          {it.linkOnly || !it.bodyHtml ? (
-            <Card variant="lightened">
-              <Stack spacing={1} alignItems="flex-start">
-                <Typography variant="bodyRegular">This resource lives outside the Library.</Typography>
-                <Button variant="contained" href={it.url} target="_blank" rel="noopener noreferrer">
-                  Open it
-                </Button>
+          <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 320px" }, alignItems: "start" }}>
+            <Stack spacing={3}>
+              <Card>
+                <Stack spacing={2}>
+                  {it.primaryVideo ? <Media a={it.primaryVideo} /> : null}
+                  {it.description && it.description !== it.title ? (
+                    <Typography variant="bodyLarge">{it.description}</Typography>
+                  ) : null}
+                  {it.bodyHtml ? <Body html={it.bodyHtml} /> : null}
+                  {images.map((a) => (
+                    <Media key={a.key} a={a} />
+                  ))}
+                  {isSeries && it.contents?.length ? (
+                    <Stack spacing={1.5}>
+                      <Typography variant="h4" bold>
+                        In this series
+                      </Typography>
+                      <ItemGrid items={it.contents} context={{ from: "series" }} />
+                    </Stack>
+                  ) : null}
+                  {!it.bodyHtml && !it.attachments.length && !linkedDocs.length && !it.contents?.length ? (
+                    it.linkOnly && it.url ? (
+                      <Stack spacing={1} alignItems="flex-start">
+                        <Typography variant="bodyRegular">This resource lives outside the Library.</Typography>
+                        <Button variant="contained" href={it.url} target="_blank" rel="noopener noreferrer">
+                          Open it
+                        </Button>
+                      </Stack>
+                    ) : (
+                      <EmptyBody item={it} />
+                    )
+                  ) : null}
+                </Stack>
+              </Card>
+              {files.length ? (
+                <Card>
+                  <Stack spacing={2}>
+                    <Typography variant="h4" bold>
+                      Files
+                    </Typography>
+                    {files.map((a) => (
+                      <Media key={a.key} a={a} />
+                    ))}
+                  </Stack>
+                </Card>
+              ) : null}
+              {linkedDocs.length ? (
+                <Card>
+                  <Stack spacing={2}>
+                    <Typography variant="h4" bold>
+                      Linked Google files
+                    </Typography>
+                    {linkedDocs.map((d, i) => (
+                      <Box component="figure" key={i} sx={{ ...docSx, m: 0 }}>
+                        <iframe src={embedUrl(d)} title={docLabel(d.kind)} loading="lazy" allowFullScreen />
+                        <figcaption>
+                          <a href={d.url} target="_blank" rel="noopener noreferrer">
+                            {docLabel(d.kind)} ↗
+                          </a>
+                          {d.status === "private" ? " · shared privately; you may need to request access" : null}
+                        </figcaption>
+                      </Box>
+                    ))}
+                  </Stack>
+                </Card>
+              ) : null}
+            </Stack>
+
+            <Card sx={{ position: { lg: "sticky" }, top: { lg: 16 } }}>
+              <Stack spacing={3}>
+                {it.summary ? (
+                  <Side title="At a glance">
+                    <Typography variant="bodySmall">{it.summary}</Typography>
+                  </Side>
+                ) : null}
+                <Side title="Was this helpful?">
+                  <Stack direction="row" spacing={1}>
+                    <Button size="small" variant={votes.mine === "helpful_yes" ? "contained" : "outlined"} onClick={() => rate(true)}>
+                      Yes{votes.yes ? ` (${votes.yes})` : ""}
+                    </Button>
+                    <Button size="small" variant={votes.mine === "helpful_no" ? "contained" : "outlined"} onClick={() => rate(false)}>
+                      Not really{votes.no ? ` (${votes.no})` : ""}
+                    </Button>
+                  </Stack>
+                  <Typography variant="bodySmall" lightened>
+                    Votes feed the ranking so the best resources rise.
+                  </Typography>
+                </Side>
+                <Side title="Out of date or unclear?">
+                  {it.flagged ? (
+                    <Typography variant="bodySmall" lightened>
+                      You flagged this. Foundation staff will take a look.
+                    </Typography>
+                  ) : flagState !== null && flagState !== undefined ? (
+                    <Stack spacing={1}>
+                      <TextField
+                        multiline
+                        minRows={3}
+                        size="small"
+                        value={flagNote}
+                        onChange={(e) => setFlagNote(e.target.value)}
+                        placeholder="What looks wrong or out of date? (optional)"
+                        inputProps={{ maxLength: 1000, "aria-label": "What looks wrong" }}
+                      />
+                      {flagState?.error ? <Alert severity="error">{flagState.error}</Alert> : null}
+                      <Stack direction="row" spacing={1}>
+                        <Button size="small" variant="contained" disabled={flagState === "sending"} onClick={sendFlag}>
+                          Send to staff
+                        </Button>
+                        <Button size="small" onClick={() => setFlagState(null)}>
+                          Cancel
+                        </Button>
+                      </Stack>
+                    </Stack>
+                  ) : (
+                    <Button size="small" variant="outlined" sx={{ alignSelf: "flex-start" }} onClick={() => setFlagState("open")}>
+                      Flag for review
+                    </Button>
+                  )}
+                </Side>
+                {(it.seriesNav || []).map((sn) => (
+                  <Side key={sn.seriesId} title="In this series">
+                    <Link href={`/library/item/${sn.seriesId}`}>
+                      <Typography variant="bodySmall" bold>
+                        {sn.seriesTitle}
+                      </Typography>
+                    </Link>
+                    <Stack component="ol" spacing={0.25} sx={{ m: 0, pl: 2.5 }}>
+                      {sn.posts.map((p) => (
+                        <li key={p.id} aria-current={p.current ? "page" : undefined}>
+                          {p.current ? (
+                            <Typography variant="bodySmall" bold>
+                              {p.title}
+                            </Typography>
+                          ) : (
+                            <Link href={`/library/item/${p.id}`}>
+                              <Typography variant="bodySmall">{p.title}</Typography>
+                            </Link>
+                          )}
+                        </li>
+                      ))}
+                    </Stack>
+                  </Side>
+                ))}
+                {placements.length ? (
+                  <Side title="Where it lives on the map">
+                    {placements.map((p) => (
+                      <Typography key={p.key} variant="bodySmall">
+                        <Link href={`/library/subjob/${p.key}`}>
+                          {p.jobName} › {p.name}
+                        </Link>
+                        {p.isPrimary && placements.length > 1 ? " (primary)" : ""}
+                      </Typography>
+                    ))}
+                  </Side>
+                ) : null}
+                <Side title="Details">
+                  <Typography variant="bodySmall">Views: {(it.views || 0).toLocaleString()}</Typography>
+                  {it.categories?.length ? <Typography variant="bodySmall">Categories: {it.categories.join("; ")}</Typography> : null}
+                  {it.audiences?.length ? <Typography variant="bodySmall">Audience tags: {it.audiences.join("; ")}</Typography> : null}
+                  {it.url && !it.url.startsWith("/") && !it.native ? (
+                    <a href={it.url} target="_blank" rel="noopener noreferrer">
+                      <Typography variant="bodySmall">Open the original</Typography>
+                    </a>
+                  ) : null}
+                </Side>
               </Stack>
             </Card>
-          ) : (
-            <Card>
-              <Body html={it.bodyHtml} />
-            </Card>
-          )}
-
-          {it.attachments?.length ? (
-            <Stack spacing={1}>
-              <Typography variant="bodyLarge" bold>
-                Files
-              </Typography>
-              {it.attachments.map((a) => (
-                <Stack key={a.key} direction="row" spacing={2} alignItems="center">
-                  <a href={a.openUrl || a.src} target="_blank" rel="noopener noreferrer">
-                    <Typography variant="bodyRegular">{a.name}</Typography>
-                  </a>
-                  <Typography variant="bodySmall" lightened>
-                    {bytes(a.bytes)}
-                  </Typography>
-                </Stack>
-              ))}
-            </Stack>
-          ) : null}
-
-          {it.contents?.length ? (
-            <Stack spacing={1}>
-              <Typography variant="bodyLarge" bold>
-                In this series
-              </Typography>
-              {it.contents.map((c, i) => (
-                <Link key={c.id} href={`/library/item/${c.id}`}>
-                  <Typography variant="bodyRegular">
-                    {i + 1}. {c.title}
-                  </Typography>
-                </Link>
-              ))}
-            </Stack>
-          ) : null}
-
-          {(it.seriesNav || []).map((s) => (
-            <Stack key={s.seriesId} spacing={1}>
-              <Typography variant="bodySmall" lightened>
-                Part of{" "}
-                <Link href={`/library/item/${s.seriesId}`}>{s.seriesTitle}</Link>
-              </Typography>
-            </Stack>
-          ))}
-
-          {data.placements?.length > 1 ? (
-            <Typography variant="bodySmall" lightened>
-              Also under:{" "}
-              {data.placements.slice(1).map((p, i) => (
-                <span key={p.key}>
-                  {i ? ", " : ""}
-                  <Link href={`/library/subjob/${p.key}`}>{p.name}</Link>
-                </span>
-              ))}
-            </Typography>
-          ) : null}
-
-          <Divider />
-          <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
-            <Typography variant="bodyRegular">Was this helpful?</Typography>
-            <Button size="small" variant={vote === "helpful_yes" ? "contained" : "outlined"} onClick={() => rate(true)}>
-              Yes
-            </Button>
-            <Button size="small" variant={vote === "helpful_no" ? "contained" : "outlined"} onClick={() => rate(false)}>
-              No
-            </Button>
-            {it.url && !it.linkOnly ? (
-              <Button size="small" href={it.url} target="_blank" rel="noopener noreferrer">
-                Open the original
-              </Button>
-            ) : null}
-          </Stack>
-        </Stack>
+          </Box>
+        </>
       ) : null}
     </LibraryPage>
   );
