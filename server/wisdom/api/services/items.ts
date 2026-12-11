@@ -212,16 +212,55 @@ export async function startHere(stage: StageKey, staff: boolean, cap: number, f:
       .where(and(sql`${itemMeta.curation} in ('essential','recommended')`, sql`${stage} = any(${subjobs.stages})`, eq(jobs.hidden, false), eq(jobs.staffOnly, false), visibleWhere(staff), filterWhere(f)));
     for (const e of ess.sort(rank)) if (!ids.has(e.id)) { out.push(e); ids.add(e.id); }
   }
-  return out.slice(0, cap).map((r) => toSummary(r));
+  return labelParts(await nestSeries(out.slice(0, cap), staff), staff);
 }
 export async function mostUsed(staff: boolean, limit = 8, f: ReaderFilters = {}): Promise<ItemSummary[]> {
   const db = getDb();
   const rows = await db.select({ ...itemSelect, clicks: itemMeta.wfClicks30d }).from(items).innerJoin(itemMeta, eq(itemMeta.itemId, items.id)).innerJoin(placements, and(eq(placements.itemId, items.id), eq(placements.isPrimary, true))).innerJoin(subjobs, eq(subjobs.id, placements.subjobId)).innerJoin(jobs, eq(jobs.id, subjobs.jobId))
     .where(and(visibleWhere(staff), eq(jobs.staffOnly, false), sql`${itemMeta.datedLabel} is null`, filterWhere(f))).orderBy(desc(sql`coalesce(${itemMeta.wfClicks30d},0) * 10 + ${items.views} / greatest(1, extract(epoch from (now() - coalesce(${items.publishedAt}, now()))) / 2592000)`)).limit(limit);
-  return rows.map((r) => toSummary(r as ItemRow));
+  return labelParts(await nestSeries(rows as ItemRow[], staff), staff);
 }
 export async function itemsByIds(ids: string[], staff: boolean, f: ReaderFilters = {}): Promise<Map<string, ItemRow>> {
   if (!ids.length) return new Map();
   const rows = await getDb().select(itemSelect).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id)).where(and(inArray(items.id, ids), visibleWhere(staff), filterWhere(f)));
   return new Map(rows.map((r) => [r.id, r as ItemRow]));
+}
+
+/**
+ * Says which series each listed resource belongs to (partOf: the series, its place in it and how many
+ * parts it has), so a part shown on its own reads as part of something bigger.
+ *
+ * dropSeriesWithParts (search): a series is left out when one of its own parts is in the same list,
+ * since the part is the closer match and listing both shows the same material twice.
+ */
+export async function labelParts(list: ItemSummary[], staff: boolean, opts: { dropSeriesWithParts?: boolean } = {}): Promise<ItemSummary[]> {
+  const ids = list.map((x) => x.id);
+  if (!ids.length) return list;
+  const db = getDb();
+  const idList = sql.join(ids.map((x) => sql`${x}`), sql`, `);
+  const src = await db.execute(sql`select id::text as id, case when imported_from->>'sourceId' is not null then imported_from->>'sourceId' when source_kind <> 'native' then source_id::text end as sid from items where id::text in (${idList})`);
+  const sidOf = new Map((src.rows as { id: string; sid: string | null }[]).map((r) => [r.id, r.sid]));
+  const sids = [...new Set([...sidOf.values()].filter((x): x is string => !!x))];
+  const sidList = sids.length ? sql.join(sids.map((x) => sql`${x}`), sql`, `) : sql`null`;
+  const series = await db.select({ id: items.id, title: titleExpr, childPostIds: items.childPostIds, childItemIds: items.childItemIds }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id))
+    .where(and(sql`(${items.sourceKind} = 'series' or ${items.nativeKind} = 'series')`, visibleWhere(staff),
+      sql`(exists (select 1 from jsonb_array_elements_text(${items.childItemIds}) e(v) where e.v in (${idList})) or exists (select 1 from jsonb_array_elements_text(${items.childPostIds}) p(v) where p.v in (${sidList})))`));
+  const partOf = new Map<string, { id: string; title: string; index: number; count: number }>();
+  for (const se of series) {
+    const keys = [...(se.childPostIds ?? []).map((x) => `p:${x}`), ...(se.childItemIds ?? []).map((x) => `i:${x}`)];
+    for (const it of list) {
+      if (it.id === se.id || partOf.has(it.id)) continue;
+      const sid = sidOf.get(it.id);
+      const at = keys.findIndex((k) => k === `i:${it.id}` || (sid != null && k === `p:${sid}`));
+      if (at >= 0) partOf.set(it.id, { id: se.id, title: se.title, index: at + 1, count: keys.length });
+    }
+  }
+  const parentsShown = new Set([...partOf.values()].map((p) => p.id));
+  return list
+    .filter((it) => !(opts.dropSeriesWithParts && it.isSeries && parentsShown.has(it.id)))
+    .map((it) => {
+      const p = partOf.get(it.id);
+      // A part nested inside its own series card on this list needs no label.
+      return p && !list.some((x) => x.id === p.id && x.children?.some((c) => c.id === it.id)) ? { ...it, partOf: p } : it;
+    });
 }
