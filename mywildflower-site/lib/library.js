@@ -30,6 +30,16 @@ export async function libraryRequest(path, options = {}) {
   return body;
 }
 
+/** A multipart request (file uploads): the browser sets the content type with its boundary. */
+export async function libraryForm(path, formData, method = "POST") {
+  const res = await fetch(`/library-api${path}`, { method, credentials: "same-origin", body: formData, headers: { Accept: "application/json" } });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new LibraryError(res.status, body?.error || "Something went wrong. Please try again.");
+  return body;
+}
+
+const json = (method, body) => ({ method, body: JSON.stringify(body ?? {}) });
+
 const qs = (params) => {
   const q = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
@@ -66,6 +76,27 @@ export const libraryApi = {
       method: "POST",
       body: JSON.stringify({ itemId, kind: helpful ? "helpful_yes" : "helpful_no" }),
     }),
+  // Drafts with feedback ("Get feedback on a draft") and the reader's school documents.
+  types: () => libraryRequest("/types"),
+  type: (key, f) => libraryRequest(`/types/${encodeURIComponent(key)}${filterQs(f)}`),
+  typeSuggested: (key, f) => libraryRequest(`/types/${encodeURIComponent(key)}/suggested${filterQs(f)}`),
+  schoolMaterials: () => libraryRequest("/me/materials"),
+  addSchoolFile: (file) => {
+    const fd = new FormData();
+    fd.set("file", file);
+    return libraryForm("/me/materials", fd);
+  },
+  addSchoolLink: (url) => libraryRequest("/me/materials", json("POST", { url })),
+  removeSchoolMaterial: (id) => libraryRequest(`/me/materials/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  drafts: () => libraryRequest("/submissions"),
+  draft: (id) => libraryRequest(`/submissions/${encodeURIComponent(id)}`),
+  draftForMe: (typeKey, notes) => libraryRequest("/submissions/draft", json("POST", { typeKey, notes })),
+  submitDraft: (fd) => libraryForm("/submissions", fd),
+  // Sharing: the reader's own shared materials, and new contributions.
+  myItems: () => libraryRequest("/me/items"),
+  myItemAction: (id, action) => libraryRequest(`/me/items/${encodeURIComponent(id)}/${action}`, json("POST")),
+  updateMyItem: (id, body) => libraryRequest(`/me/items/${encodeURIComponent(id)}`, json("PATCH", body)),
+  contribute: (fd) => libraryForm("/contributions", fd),
   click: (itemId, context) =>
     libraryRequest("/signals", { method: "POST", body: JSON.stringify({ itemId, kind: "click", context: context || {} }) }).catch(
       () => {}
@@ -116,4 +147,12 @@ export function creditLine(author, steward) {
   if (author && steward) return `Originally created by ${author}; stewarded by ${steward}`;
   if (steward) return `Stewarded by ${steward}`;
   return author || null;
+}
+
+/** A Library link from the server (/item/…, /c/…, a full Library address) as a site path. */
+export function libraryHref(url) {
+  if (!url) return "/library";
+  const m = url.match(/\/(item|c)\/(.+)$/);
+  if (m && !/^https?:/.test(url.replace(/^https?:\/\/[^/]+/, ""))) return `/library/${m[1]}/${m[2]}`;
+  return url;
 }
