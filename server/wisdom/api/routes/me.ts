@@ -1,0 +1,23 @@
+import { Router } from "express5";
+import { z } from "zod";
+import { requireUser } from "../auth.js";
+import { isRegionFilterKey } from "../../shared/index.js";
+import { setReaderLanguage, setReaderRegions } from "../services/language-pref.js";
+
+export const languageSchema = z.object({ language: z.enum(["all", "en", "es"]) });
+export const regionSchema = z.object({ regions: z.array(z.string().refine(isRegionFilterKey, "Unknown region")).max(20) });
+
+/** Preferences that follow the reader across devices. */
+export const meRouter = Router();
+meRouter.use(requireUser);
+meRouter.put("/language", async (req, res) => {
+  const { language } = languageSchema.parse(req.body);
+  await setReaderLanguage(req.wisdomUser!.id, language);
+  res.json({ language });
+});
+meRouter.put("/regions", async (req, res) => {
+  const { regions } = regionSchema.parse(req.body);
+  const unique = [...new Set(regions)];
+  await setReaderRegions(req.wisdomUser!.id, unique);
+  res.json({ regions: unique });
+});

@@ -16,11 +16,11 @@ import { MailService } from "@sendgrid/mail";
 import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
 import { z } from "zod";
-import { connector, createMyWildflowerRouter, createPool, userFromCookie, type Mail, type MwOptions } from "./api";
+import { connector, createMyWildflowerRouter, createPool, featuresFor, userFromCookie, type Mail, type MwOptions } from "./api";
 
 /** Paths that belong to the rest of the app (and to Vite while developing); everything else is MyWildflower's. */
 const HOST_PREFIXES = [
-  "/facilities", "/fullapp", "/api", "/mcp", "/oauth", "/.well-known", "/mw",
+  "/facilities", "/fullapp", "/api", "/mcp", "/oauth", "/.well-known", "/mw", "/library-api",
   "/assets", "/src", "/node_modules", "/@vite", "/@react-refresh", "/@fs", "/@id", "/@replit",
 ];
 const isHostPath = (path: string) => HOST_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
@@ -255,6 +255,7 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     onUserRemoved: async (email) => void (await signOutEverywhere(email)),
   });
   app.use("/mw", api);
+  await mountLibraryModule(app, pool, jwtSecret, base);
   await registerConnectorTools({ pool, frontendUrl: base } as MwOptions);
   // The host's own sign-out (/api/logout) also ends the MyWildflower sign-in.
   (platformAuth as any).onSignOut?.(signOutMyWildflower);
@@ -365,4 +366,49 @@ async function registerConnectorTools(opts: MwOptions) {
     },
   });
   console.log("[mw] connector tools registered");
+}
+
+/**
+ * The Library (Wildflower Wisdom), at /library-api, behind the "library" beta switch. It is off unless
+ * MW_LIBRARY is "1", so the code can be released before the data has been copied in. A failure here
+ * leaves the Library off and the rest of the app running.
+ */
+async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecret: string, base: string) {
+  if (process.env.MW_LIBRARY !== "1") return;
+  const person = async (u: { id: number; email: string; is_admin: boolean | null; person_id: number | null }) => {
+    const { rows } = await pool.query<{ first_name: string | null; last_name: string | null }>(
+      "SELECT first_name, last_name FROM people WHERE id = $1",
+      [u.person_id],
+    );
+    const name = [rows[0]?.first_name, rows[0]?.last_name].filter(Boolean).join(" ") || u.email;
+    return { mwUserId: u.id, email: u.email, name, isAdmin: u.is_admin === true, features: await featuresFor(pool, u.id) };
+  };
+  let connectorHook: ((m: any) => void) | null = null;
+  try {
+    const platform: any = await import("../platform");
+    if (typeof platform.registerConnectorModule === "function") connectorHook = platform.registerConnectorModule;
+  } catch { /* no connector on this host */ }
+  try {
+    const { mountLibrary } = await import("../wisdom/mount");
+    await mountLibrary(app, {
+      identify: async (req) => {
+        const user = await userFromCookie(req, { pool, jwtSecret });
+        return user ? person(user) : null;
+      },
+      connector: connectorHook ? {
+        register: connectorHook,
+        base,
+        identifyById: async (id) => {
+          if (!Number.isInteger(id)) return null;
+          const { rows } = await pool.query(
+            "SELECT id, email, is_admin, person_id FROM users WHERE id = $1 AND deleted_at IS NULL",
+            [id],
+          );
+          return rows[0] ? person(rows[0]) : null;
+        },
+      } : undefined,
+    });
+  } catch (err) {
+    console.error("[wisdom] the Library could not be mounted:", (err as Error).message);
+  }
 }

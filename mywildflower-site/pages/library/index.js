@@ -1,47 +1,80 @@
-// The Library (Wildflower Wisdom inside MyWildflower). Behind the "library" beta switch: people without
-// it are sent back to the Network page. The browse, resource and search screens replace this placeholder.
-import { useEffect } from "react";
-import { useRouter } from "next/router";
-import { Stack } from "@mui/material";
+// Library home: every job and its sub-jobs (with how many resources each holds), and search.
+// Behind the "library" beta switch.
+import { useEffect, useState } from "react";
+import { Stack, Grid, Skeleton, Alert } from "@mui/material";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
-import { PageContainer, Typography, Card } from "@ui";
-import { useUserContext } from "@lib/useUserContext";
-import useAuth from "@lib/utils/useAuth";
-import { hasFeature } from "@lib/features";
+import { Card, Typography, Link } from "@ui";
+import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
+import { libraryApi } from "@lib/library";
 
 const Library = () => {
-  const { currentUser } = useUserContext();
-  const router = useRouter();
-  useAuth("/login");
-  const allowed = hasFeature(currentUser, "library");
+  const { ready } = useLibraryAccess();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (currentUser && !allowed) router.replace("/network");
-  }, [currentUser, allowed]);
+    if (!ready) return;
+    libraryApi.map().then(setData).catch((e) => setError(e.message));
+  }, [ready]);
 
   return (
-    <PageContainer title="Library" isLoading={!currentUser || !allowed}>
-      <Stack spacing={3}>
+    <LibraryPage title="Library">
+      <Stack spacing={1}>
         <Typography variant="h3" bold>
           Library
         </Typography>
-        <Card>
-          <Typography variant="bodyRegular">
-            The Wildflower Wisdom library is coming to MyWildflower. You can see this page because you are
-            testing it. Use App feedback (in the menu) to tell us what you think.
-          </Typography>
-        </Card>
+        <Typography variant="bodyRegular" lightened>
+          Wildflower Wisdom: guides, templates and examples from across the network, organized by the jobs of
+          starting and running a school. You are seeing this because you are testing it. Tell us what you think
+          with App feedback in the menu.
+        </Typography>
       </Stack>
-    </PageContainer>
+      {error ? <Alert severity="error">{error}</Alert> : null}
+      {!data && !error ? <Skeleton variant="rounded" height={240} /> : null}
+      <Grid container spacing={3}>
+        {(data?.jobs || []).map((job) => {
+          const total = job.subjobs.reduce((n, s) => n + s.itemCount, 0);
+          return (
+            <Grid item xs={12} md={6} key={job.id}>
+              <Card sx={{ height: "100%" }}>
+                <Stack spacing={2}>
+                  <Stack spacing={0.5}>
+                    <Typography variant="bodyLarge" bold>
+                      {job.name}
+                    </Typography>
+                    {job.description ? (
+                      <Typography variant="bodySmall" lightened>
+                        {job.description}
+                      </Typography>
+                    ) : null}
+                  </Stack>
+                  <Stack spacing={1}>
+                    {job.subjobs.map((s) => (
+                      <Stack key={s.id} direction="row" justifyContent="space-between" spacing={2}>
+                        <Link href={`/library/subjob/${s.key}`}>
+                          <Typography variant="bodyRegular">{s.name}</Typography>
+                        </Link>
+                        <Typography variant="bodySmall" lightened>
+                          {s.itemCount}
+                        </Typography>
+                      </Stack>
+                    ))}
+                  </Stack>
+                  <Typography variant="bodySmall" lightened>
+                    {total} {total === 1 ? "resource" : "resources"}
+                  </Typography>
+                </Stack>
+              </Card>
+            </Grid>
+          );
+        })}
+      </Grid>
+    </LibraryPage>
   );
 };
 
 export async function getServerSideProps({ locale }) {
-  return {
-    props: {
-      ...(await serverSideTranslations(locale, ["common"])),
-    },
-  };
+  return { props: { ...(await serverSideTranslations(locale, ["common"])) } };
 }
 
 export default Library;
