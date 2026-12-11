@@ -34,6 +34,7 @@ const Item = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [vote, setVote] = useState(null);
+  const [saved, setSaved] = useState(null);
 
   useEffect(() => {
     if (!ready || !id) return;
@@ -46,7 +47,19 @@ const Item = () => {
         setVote(d.votes?.mine ?? null);
       })
       .catch((e) => setError(e.status === 404 ? "This resource was not found." : e.message));
+    setSaved(null);
+    libraryApi.isBookmarked(id).then((d) => setSaved(d.bookmarked)).catch(() => setSaved(null));
   }, [ready, id]);
+
+  const toggleSaved = async () => {
+    const next = !saved;
+    setSaved(next);
+    try {
+      await libraryApi.setBookmark(id, next);
+    } catch {
+      setSaved(!next);
+    }
+  };
 
   const it = data?.item;
   const primary = data?.placements?.[0];
@@ -72,9 +85,16 @@ const Item = () => {
       {it ? (
         <Stack spacing={3}>
           <Stack spacing={1}>
-            <Typography variant="h3" bold>
-              {it.title}
-            </Typography>
+            <Stack direction="row" spacing={2} alignItems="flex-start" justifyContent="space-between">
+              <Typography variant="h3" bold>
+                {it.title}
+              </Typography>
+              {saved === null ? null : (
+                <Button size="small" variant={saved ? "contained" : "outlined"} onClick={toggleSaved} sx={{ flexShrink: 0 }}>
+                  {saved ? "Bookmarked" : "Bookmark"}
+                </Button>
+              )}
+            </Stack>
             <Typography variant="bodySmall" lightened>
               {[it.isSeries ? "Series" : it.contentType, it.authorName || it.author, it.steward ? `stewarded by ${it.steward}` : null, shortDate(it.dated || it.updatedAt)]
                 .filter(Boolean)

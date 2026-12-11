@@ -54,6 +54,22 @@ ok(s === 200 && JSON.stringify(b).includes("Use this for board minutes."), "reso
 ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), `keyword search finds it (${s})`);
 ok((await get("/admin/settings", "ada"))[0] === 404, "admin routes are not mounted");
 
+// The reader's own corner: resources credited to them, and bookmarks.
+await db.query("update wisdom.items set author_name = 'Tess  Tester' where id = $1", [item]);
+[s, b] = await get("/mine/resources", "tess");
+ok(s === 200 && b.resources.length === 1 && b.resources[0].roles.includes("wrote"), "my resources: credited by name");
+[s, b] = await get("/mine/resources", "ada");
+ok(s === 200 && b.resources.length === 0, "my resources: not someone else's");
+const send = async (method: string, p: string, who: string) => { const r = await fetch(base + p, { method, headers: { "x-who": who } }); return [r.status, await r.json().catch(() => null)] as const; };
+ok((await get(`/mine/bookmarks/${item}`, "tess"))[1].bookmarked === false, "not bookmarked yet");
+ok((await send("PUT", `/mine/bookmarks/${item}`, "tess"))[1].bookmarked === true, "bookmark");
+ok((await send("PUT", `/mine/bookmarks/${item}`, "tess"))[0] === 200, "bookmark again is fine");
+[s, b] = await get("/mine/bookmarks", "tess");
+ok(s === 200 && b.bookmarks.length === 1 && b.bookmarks[0].id === item, "bookmarks list");
+ok((await get("/mine/bookmarks", "ada"))[1].bookmarks.length === 0, "bookmarks are per person");
+ok((await send("PUT", "/mine/bookmarks/00000000-0000-0000-0000-000000000000", "tess"))[0] === 404, "bookmark of a missing resource: 404");
+ok((await send("DELETE", `/mine/bookmarks/${item}`, "tess"))[1].bookmarked === false && (await get("/mine/bookmarks", "tess"))[1].bookmarks.length === 0, "remove bookmark");
+
 // The connector tools, as the app's connector would call them for a signed-in person.
 const tools = new Map<string, any>();
 const asWho = (subject: string | null) => ({ subjectFor: async () => subject });

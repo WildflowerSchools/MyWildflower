@@ -510,3 +510,10 @@ export const itemFlags = pgTable("item_flags", {
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   resolvedBy: text("resolved_by"),
 }, (t) => [index("item_flags_item_idx").on(t.itemId)]);
+
+/** A resource a reader saved to come back to (the Library's own; not in the old Wisdom). */
+export const bookmarks = pgTable("bookmarks", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  itemId: uuid("item_id").notNull().references(() => items.id, { onDelete: "cascade" }),
+  createdAt: now(),
+}, (t) => [primaryKey({ columns: [t.userId, t.itemId] }), index("bookmarks_user_idx").on(t.userId, t.createdAt)]);

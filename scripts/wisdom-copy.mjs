@@ -64,7 +64,8 @@ await new Promise((done, failed) => {
 const dst = new pg.Client({ connectionString: direct(target), ssl: /localhost|127\.0\.0\.1|host=\//.test(target) ? undefined : { rejectUnauthorized: false } });
 await dst.connect();
 const dstLevel = await dst.query("SELECT count(*)::int AS n FROM wisdom.__drizzle_migrations").then((r) => r.rows[0].n);
-if (srcLevel !== null && srcLevel !== dstLevel) fail(`the Wisdom database has ${srcLevel} migrations applied and the target has ${dstLevel}. They must match before copying.`);
+// The Library has migrations of its own after Wisdom's last one (bookmarks onward), so the target may be ahead.
+if (srcLevel !== null && srcLevel > dstLevel) fail(`the Wisdom database has ${srcLevel} migrations applied and the target only ${dstLevel}. Update this app first.`);
 const dstCount = await dst.query("SELECT count(*)::int AS n FROM wisdom.items").then((r) => r.rows[0].n);
 if (dstCount > 0 && !args.has("--replace")) fail(`the target already holds ${dstCount} library resources. Run again with --replace to copy over them.`);
 
