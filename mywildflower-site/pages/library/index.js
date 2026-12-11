@@ -5,7 +5,7 @@ import { Stack, Grid, Skeleton, Alert } from "@mui/material";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
-import { libraryApi } from "@lib/library";
+import { libraryApi, NOT_RUNNING } from "@lib/library";
 
 const Library = () => {
   const { ready } = useLibraryAccess();
@@ -14,7 +14,7 @@ const Library = () => {
 
   useEffect(() => {
     if (!ready) return;
-    libraryApi.map().then(setData).catch((e) => setError(e.message));
+    libraryApi.map().then(setData).catch((e) => setError(e.status === 404 ? NOT_RUNNING : e.message));
   }, [ready]);
 
   return (
