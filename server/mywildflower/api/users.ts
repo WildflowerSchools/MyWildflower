@@ -12,7 +12,7 @@ export function userRoutes(opts: MwOptions): Router {
         [req.params.id],
       );
       if (!rows[0]) return res.status(404).json({ message: "Record not found" });
-      res.json((await serializeUser(rows[0], opts)).body);
+      res.json((await serializeUser(rows[0], opts, { self: rows[0].id === req.mwUser?.id })).body);
     } catch (err) {
       next(err);
     }
