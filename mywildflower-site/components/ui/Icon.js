@@ -39,6 +39,7 @@ import {
   LogOut,
   User,
   Data,
+  ToggleRight,
 } from "@styled-icons/boxicons-regular";
 import {
   Inbox,
@@ -66,6 +67,7 @@ import {
   CalendarAlt,
   Group,
   UserCircle,
+  BookOpen,
 } from "@styled-icons/boxicons-solid";
 import { styled, css } from "@mui/material/styles";
 
@@ -252,6 +254,8 @@ export default function Icon({ ...props }) {
     logOut: <LogOut />,
     user: <User />,
     data: <Data />,
+    bookOpen: <BookOpen />,
+    toggle: <ToggleRight />,
   };
 
   return <StyledIcon {...props}>{icons[props.type]}</StyledIcon>;

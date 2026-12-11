@@ -77,7 +77,7 @@ export function authRoutes(opts: MwOptions): Router {
       }
       if (!user) return res.status(401).json(INVALID);
 
-      const { body, person } = await serializeUser(user, opts);
+      const { body, person } = await serializeUser(user, opts, { self: true });
       if (opts.onSignIn) {
         try {
           await opts.onSignIn(req, user, person);
@@ -168,7 +168,7 @@ export function authRoutes(opts: MwOptions): Router {
       "UPDATE users SET encrypted_password = $2, updated_at = $3 WHERE id = $1 RETURNING *",
       [user.id, await hashPassword(password as string), ts(now())],
     );
-    const { body } = await serializeUser(rows[0], opts, { hasPassword: true });
+    const { body } = await serializeUser(rows[0], opts, { hasPassword: true, self: true });
     res.status(200).json(body);
   });
   router.put("/signup", requireUser(opts), setPassword);

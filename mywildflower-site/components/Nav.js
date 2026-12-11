@@ -43,6 +43,7 @@ import useAssignedSteps from "@hooks/useAssignedSteps";
 import TranslationToggle from "./TranslationToggle";
 import useWorkflow from "@hooks/useWorkflow";
 import { useFeedbackDialog } from "./FeedbackDialog";
+import { hasFeature } from "../lib/features";
 
 // import AdviceProcessNavigation from "./page-content/advice/AdviceProcessNavigation";
 
@@ -603,6 +604,17 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                     </NavListItemIcon>
                     <NavListItemText primary="Network" bold />
                   </NavListItemButton>
+                  {hasFeature(currentUser, "library") ? (
+                    <NavListItemButton
+                      onClick={() => router.push("/library")}
+                      selected={router.pathname.startsWith("/library")}
+                    >
+                      <NavListItemIcon>
+                        <Icon type="bookOpen" />
+                      </NavListItemIcon>
+                      <NavListItemText primary="Library" bold />
+                    </NavListItemButton>
+                  ) : null}
                   {currentUser?.personRoleList?.includes("Ops Guide") ? (
                     <NavListItemButton
                       onClick={() => router.push("/your-schools")}
@@ -696,6 +708,15 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                       <Icon type="inbox" />
                     </NavListItemIcon>
                     <NavListItemText primary="Feedback" bold />
+                  </NavListItemButton>
+                  <NavListItemButton
+                    onClick={() => router.push("/admin/beta")}
+                    selected={router.pathname === "/admin/beta"}
+                  >
+                    <NavListItemIcon>
+                      <Icon type="toggle" />
+                    </NavListItemIcon>
+                    <NavListItemText primary="Beta access" bold />
                   </NavListItemButton>
                 </>
               )}
