@@ -384,7 +384,10 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
     const { rows } = await pool.query<{ status: string | null; current_phase: string | null }>(
       `SELECT s.status, w.current_phase FROM school_relationships sr
          JOIN schools s ON s.id = sr.school_id AND s.deleted_at IS NULL
-         LEFT JOIN workflow_instance_workflows w ON w.id = s.workflow_id AND w.deleted_at IS NULL
+         LEFT JOIN LATERAL (
+           SELECT current_phase FROM workflow_instance_workflows
+            WHERE school_id = s.id AND deleted_at IS NULL ORDER BY id LIMIT 1
+         ) w ON true
         WHERE sr.person_id = $1 AND sr.deleted_at IS NULL AND (sr.end_date IS NULL OR sr.end_date >= CURRENT_DATE)
           AND s.status IN ('Open', 'Emerging')
         ORDER BY sr.id DESC LIMIT 1`,
