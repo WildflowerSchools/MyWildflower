@@ -3,16 +3,21 @@
 // user with no person record, so they are not in the network directory). People who already have a
 // MyWildflower account are signed in to that account. A member can also ask for a fresh link at
 // /board/sign-in. Links are single use; only a hash of each is stored.
+//
+// Adding someone to a board also emails them a link to confirm the address works (Matt, Dec 11 2026). Following that
+// link, or an invitation or sign-in link, confirms it, and the confirmation goes on to Field Guide.
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Request } from "express";
 import { signIn } from "../auth";
 import { asSystem, type Q } from "../db";
 import { escapeHtml, sendMail } from "../mail";
+import { enqueue, sendSoon, servesOnBoard } from "./fieldguide";
 import { BoardError, cleanEmail, memberForInvite, type Actor } from "./service";
 
 const hash = (t: string) => createHash("sha256").update(t).digest("hex");
 const INVITE_DAYS = 7;
+const CONFIRM_DAYS = 14;
 const SIGN_IN_MINUTES = 60;
 const MAX_LINKS_PER_HOUR = 5;
 
@@ -22,9 +27,9 @@ export function siteBase(req: Request): string {
   return set || `https://${req.hostname}`;
 }
 
-async function newToken(q: Q, email: string, boardId: string | null, purpose: "invite" | "sign_in"): Promise<string> {
+async function newToken(q: Q, email: string, boardId: string | null, purpose: "invite" | "sign_in" | "confirm"): Promise<string> {
   const token = randomBytes(24).toString("base64url");
-  const ttl = purpose === "invite" ? `${INVITE_DAYS} days` : `${SIGN_IN_MINUTES} minutes`;
+  const ttl = purpose === "invite" ? `${INVITE_DAYS} days` : purpose === "confirm" ? `${CONFIRM_DAYS} days` : `${SIGN_IN_MINUTES} minutes`;
   await q(`INSERT INTO board_sign_in_tokens (hash, email, board_id, purpose, expires_at) VALUES ($1, $2, $3, $4, now() + $5::interval)`, [hash(token), email, boardId, purpose, ttl]);
   return token;
 }
@@ -101,17 +106,77 @@ export async function useLink(req: Request, rawToken: unknown, startSession: typ
   if (typeof rawToken !== "string" || rawToken.length < 20 || rawToken.length > 100) throw new BoardError(400, "That link isn't complete. Copy the whole link from the email, or ask for a new one.");
   const found = await asSystem(async (q) => {
     const [t] = await q<{ email: string; board_id: string | null }>(`UPDATE board_sign_in_tokens SET used_at = now()
-      WHERE hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING email, board_id`, [hash(rawToken)]);
+      WHERE hash = $1 AND purpose IN ('invite', 'sign_in') AND used_at IS NULL AND expires_at > now() RETURNING email, board_id`, [hash(rawToken)]);
     if (!t) return null;
     const boards = await q<{ board_id: string }>(`SELECT m.board_id FROM board_members m JOIN board_boards b ON b.id = m.board_id
       WHERE m.email = $1 AND m.status IN ('invited', 'active') AND b.archived_at IS NULL ORDER BY (m.board_id = $2) DESC, m.created_at`, [t.email, t.board_id]);
     if (!boards.length) return { email: t.email, boardId: null, userId: null as number | null, none: true };
     const userId = await myWildflowerUser(q, t.email);
     await q(`UPDATE board_members SET status = 'active', joined_at = coalesce(joined_at, now()) WHERE email = $1 AND status = 'invited'`, [t.email]);
+    await markConfirmed(q, t.email);
     return { email: t.email, boardId: boards[0].board_id, userId, none: false };
   });
   if (!found) throw new BoardError(410, "That link has been used or has expired. Ask for a new one below.");
   if (found.none || found.userId == null) throw new BoardError(403, "This address isn't on a board any more.");
+  sendSoon();
   await startSession(req, { provider: "email", subject: String(found.userId), email: found.email, emailVerified: true });
   return { boardId: found.boardId };
+}
+
+/**
+ * The address works: mark it confirmed on every board it is on, and tell Field Guide for the people it keeps (board
+ * members who serve, or anyone already linked to a Field Guide person).
+ */
+export async function markConfirmed(q: Q, email: string): Promise<number> {
+  const rows = await q(`UPDATE board_members SET email_confirmed_at = now() WHERE email = $1 AND email_confirmed_at IS NULL
+    RETURNING id, board_id, name, email, kind, voting, status, fg_person_id, email_confirmed_at`, [email]);
+  for (const r of rows) {
+    if (!servesOnBoard(r) && !r.fg_person_id) continue;
+    await enqueue(q, { email } as Actor, r.board_id, "email", r.id, `${r.name || r.email} confirmed their email address`,
+      { confirmedAt: new Date(r.email_confirmed_at).toISOString() });
+  }
+  return rows.length;
+}
+
+/**
+ * Email a newly added person a link to confirm their address. Not for prospects, nor for an address already confirmed
+ * (on this board or another one), nor for the person adding themselves.
+ */
+export async function sendConfirmation(a: Actor, memberId: string, base: string): Promise<boolean> {
+  const m = await asSystem(async (q) => {
+    const [r] = await q(`SELECT m.id, m.email, m.name, m.status, m.board_id, m.email_confirmed_at, b.name AS board_name FROM board_members m
+      JOIN board_boards b ON b.id = m.board_id WHERE m.id = $1`, [memberId]);
+    if (!r || r.email_confirmed_at || !(r.status === "invited" || r.status === "active")) return null;
+    const [done] = await q("SELECT 1 FROM board_members WHERE email = $1 AND email_confirmed_at IS NOT NULL LIMIT 1", [r.email]);
+    if (done || r.email === a.email.toLowerCase()) { await markConfirmed(q, r.email); return null; }
+    const token = await newToken(q, r.email, r.board_id, "confirm");
+    await q("UPDATE board_members SET confirm_sent_at = now() WHERE id = $1", [memberId]);
+    return { ...r, token };
+  });
+  sendSoon();
+  if (!m) return false;
+  const link = `${base}/board/confirm-email?token=${encodeURIComponent(m.token)}`;
+  const adder = a.name || a.email;
+  const body = letter([
+    { text: `Hello${m.name ? ` ${m.name}` : ""},`, html: `Hello${m.name ? ` ${escapeHtml(m.name)}` : ""},` },
+    { text: `${adder} has added you to the board of ${m.board_name} in MyWildflower, with this email address.`, html: `${escapeHtml(adder)} has added you to the board of <strong>${escapeHtml(m.board_name)}</strong> in MyWildflower, with this email address.` },
+    { text: `Please confirm it's yours, so board notices and Wildflower reach you here. The link lasts ${CONFIRM_DAYS} days.`, html: `Please confirm it's yours, so board notices and Wildflower reach you here. The link lasts ${CONFIRM_DAYS} days.` },
+  ], link, "Confirm my email address");
+  await sendMail({ to: m.email, subject: `Please confirm your email for the ${m.board_name} board`, ...body });
+  return true;
+}
+
+/** Use a confirmation link. It confirms the address; it does not sign anyone in. */
+export async function confirmLink(rawToken: unknown): Promise<{ confirmed: true }> {
+  if (typeof rawToken !== "string" || rawToken.length < 20 || rawToken.length > 100) throw new BoardError(400, "That link isn't complete. Copy the whole link from the email.");
+  const ok = await asSystem(async (q) => {
+    const [t] = await q<{ email: string }>(`UPDATE board_sign_in_tokens SET used_at = now()
+      WHERE hash = $1 AND purpose = 'confirm' AND used_at IS NULL AND expires_at > now() RETURNING email`, [hash(rawToken)]);
+    if (!t) return false;
+    await markConfirmed(q, t.email);
+    return true;
+  });
+  if (!ok) throw new BoardError(410, "That link has been used or has expired. If your address is already confirmed, there is nothing more to do.");
+  sendSoon();
+  return { confirmed: true };
 }

@@ -144,7 +144,7 @@ export async function importFromFieldGuide(a: Actor, boardId: string) {
 }
 
 // ---------- sending changes ----------
-type OutboxKind = "member" | "person" | "document";
+type OutboxKind = "member" | "person" | "document" | "email";
 /**
  * Note a change for Field Guide, inside the transaction that makes it. Does nothing when the board isn't linked to a
  * Field Guide school.
@@ -247,6 +247,23 @@ async function sendOne(row: any): Promise<void> {
     const name = String(row.payload?.name ?? m.name ?? "").trim();
     if (!name) return;
     await fieldGuide("PATCH", `/people/${m.fg_person_id}`, { body: splitName(name), actingFor, idempotencyKey: key });
+    return;
+  }
+  if (row.kind === "email") {
+    // The person confirmed their address by following a link the board tool emailed them.
+    const m = await memberRow(row.ref_id);
+    if (!m) return;
+    if (!m.fg_person_id) {
+      if (servesOnBoard(m) && !m.fg_board_service_id) throw new FieldGuideError(0, "wait", "Waiting for this person to be added in Field Guide.");
+      return;
+    }
+    try {
+      await fieldGuide("POST", `/people/${m.fg_person_id}/email-confirmed`, { body: { email: m.email, confirmedAt: row.payload?.confirmedAt }, actingFor, idempotencyKey: key });
+    } catch (e) {
+      // Field Guide keeps a different address for them, or they are no longer on a board there: nothing to record.
+      if (e instanceof FieldGuideError && (e.code === "email_not_on_record" || e.code === "not_a_board_person")) return;
+      throw e;
+    }
     return;
   }
   if (row.kind === "document") {

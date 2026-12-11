@@ -2,6 +2,7 @@
 //
 //   POST   /api/board/sign-in/request          { email }  email a board member a sign-in link (signed out)
 //   POST   /api/board/sign-in/use              { token }  use a link: signs in, returns { boardId }
+//   POST   /api/board/confirm-email            { token }  confirm an email address (signed out; doesn't sign in)
 //   GET    /api/board/public/:slug             a board's public page (signed out; only what the board turned on)
 //   GET    /api/board/me                       who is signed in
 //   GET    /api/board/guidance                 Wildflower's guidance this tool uses (templates, skills, Library links)
@@ -44,7 +45,7 @@ import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
 import * as fg from "./fieldguide";
-import { requestLink, sendInvite, siteBase, useLink } from "./signin";
+import { confirmLink, requestLink, sendInvite, siteBase, useLink } from "./signin";
 
 export const boardRouter = Router();
 
@@ -59,6 +60,7 @@ const handle = (fn: (req: Request) => Promise<unknown>, status = 200) => async (
 // Signed out: ask for a link, or use one. A small per-address limit lives in requestLink.
 boardRouter.post("/sign-in/request", handle((req) => requestLink(req.body?.email, siteBase(req))));
 boardRouter.post("/sign-in/use", handle((req) => useLink(req, req.body?.token)));
+boardRouter.post("/confirm-email", handle((req) => confirmLink(req.body?.token)));
 boardRouter.get("/public/:slug", handle((req) => svc.publicPage(req.params.slug)));
 
 boardRouter.use((req, res, next) => {

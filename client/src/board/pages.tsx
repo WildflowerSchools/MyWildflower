@@ -7,6 +7,28 @@ import { api, type FgSchool } from "./api";
 import { SchoolPicker, SchoolPreview } from "./fieldguide";
 import { Badge, btn, btn2, Err, fmtDate, fmtTime, input, link, muted, Note, OFFICER_LABEL, shell, TopBar, useLoad } from "./shared";
 
+// ---------- confirm an email address ----------
+export function BoardConfirmEmailPage() {
+  const token = new URLSearchParams(window.location.search).get("token");
+  const [state, setState] = useState<"working" | "done" | "error">(token ? "working" : "error");
+  const [error, setError] = useState<string | null>(token ? null : "That link isn't complete. Copy the whole link from the email.");
+  useEffect(() => {
+    if (!token) return;
+    api.confirmEmail(token).then(() => setState("done")).catch((e) => { setError(e.message); setState("error"); })
+      .finally(() => window.history.replaceState(null, "", "/board/confirm-email"));
+  }, [token]);
+  return (
+    <div className={`${shell} flex items-center justify-center px-4`}>
+      <main className="w-full max-w-md rounded-2xl border border-[#cbdad4] bg-white p-8 shadow-sm">
+        <h1 className="font-serif text-3xl text-[#137070]">Wildflower Board</h1>
+        {state === "working" ? <p className="mt-6 text-sm">Confirming your email address…</p> : null}
+        {state === "done" ? <div className="mt-6"><Note tone="good">Thank you. Your email address is confirmed.</Note><p className={`mt-4 text-sm ${muted}`}>When your board invites you, you'll get a separate email with a link to sign in. You can also <Link className={link} href="/board/sign-in">ask for a sign-in link</Link>.</p></div> : null}
+        <div className="mt-4"><Err msg={error} /></div>
+      </main>
+    </div>
+  );
+}
+
 // ---------- sign-in ----------
 export function BoardSignInPage() {
   const [cfg, setCfg] = useState<{ emailLogin: string | null; google: boolean } | null>(null);

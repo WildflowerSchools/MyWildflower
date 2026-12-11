@@ -23,7 +23,7 @@ import MessagesPage from "@/pages/messages";
 import TasksPage from "@/pages/tasks";
 import AcceptInvitationPage from "@/pages/accept-invitation";
 import { SignInPage, ProjectsPage, ProjectPage } from "@/facilities/pages";
-import { BoardSignInPage, BoardsPage, PublicBoardPage } from "@/board/pages";
+import { BoardConfirmEmailPage, BoardSignInPage, BoardsPage, PublicBoardPage } from "@/board/pages";
 import { BoardPage, MemberPage } from "@/board/board";
 import { MeetingPage } from "@/board/meeting";
 
@@ -77,6 +77,7 @@ function Router() {
 
       {/* Board tool routes */}
       <Route path="/board/sign-in" component={BoardSignInPage} />
+      <Route path="/board/confirm-email" component={BoardConfirmEmailPage} />
       <Route path="/board/public/:slug" component={PublicBoardPage} />
       <Route path="/board">
         {() => (isLoading ? null : isAuthenticated ? <BoardsPage /> : <BoardSignInPage />)}

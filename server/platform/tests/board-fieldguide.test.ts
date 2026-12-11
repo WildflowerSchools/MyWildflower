@@ -8,6 +8,7 @@ import { setMailer, type Mail } from "../mail";
 import { setFieldGuideFetch } from "../fieldguide";
 import * as b from "../board/service";
 import { boardFromSchool, sendPending, splitName, retryFailed } from "../board/fieldguide";
+import { confirmLink, sendInvite, useLink } from "../board/signin";
 
 let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
 
@@ -45,6 +46,7 @@ setFieldGuideFetch((async (url: string, init: any) => {
   if (init.method === "GET" && path === `/schools/${S}`) return json(200, detail);
   if (init.method === "POST" && path === `/schools/${S}/board-service`) return json(200, { id: `44444444-4444-4444-8444-0000000000${nextService++}`, personId: body.personId ?? P(6), current: true });
   if (init.method === "PATCH" && path.startsWith("/board-service/")) return json(200, { id: path.split("/")[2] });
+  if (init.method === "POST" && /^\/people\/[^/]+\/email-confirmed$/.test(path)) return json(200, { confirmed: true, action: "reactivated" });
   if (init.method === "PATCH" && path.startsWith("/people/")) return json(200, { id: path.split("/")[2], nameCorrection: { status: "sent_for_review" } });
   if (init.method === "POST" && path === `/schools/${S}/governance-docs`) {
     if (failDocs > 0) { failDocs--; return json(503, { error: "Field Guide is restarting", code: "unavailable" }); }
@@ -107,6 +109,29 @@ await check("a new director goes to Field Guide as board service, with who added
   assert.ok(post.body.termEnd, "a term");
   assert.equal(post.actingFor, "tl1@school.org");
   assert.ok(byEmail(await b.getBoard(tl, boardId), "dee@example.org")!.inFieldGuide);
+});
+await check("a new director is asked to confirm their email; confirming tells Field Guide", async () => {
+  const letter = mail.find((m) => m.to === "dee@example.org" && /confirm your email/i.test(m.subject))!;
+  assert.ok(letter, "a confirmation email");
+  const token = decodeURIComponent(letter.text.match(/confirm-email\?token=([^\s]+)/)![1]);
+  await assert.rejects(useLink({} as any, token, async () => {}), /used or has expired/, "a confirmation link doesn't sign anyone in");
+  assert.deepEqual(await confirmLink(token), { confirmed: true });
+  await assert.rejects(confirmLink(token), /used or has expired/);
+  await sendPending();
+  const post = sentFor("POST", `/people/${P(6)}/email-confirmed`).at(-1)!;
+  assert.equal(post.body.email, "dee@example.org");
+  assert.ok(post.body.confirmedAt);
+  assert.equal(post.actingFor, "dee@example.org");
+  assert.ok(byEmail(await b.getBoard(tl, boardId), "dee@example.org")!.emailConfirmed);
+});
+await check("following an invitation confirms the address too", async () => {
+  const carla = byEmail(created, "carla@example.org")!;
+  const before = mail.length;
+  await sendInvite(tlA, boardId, carla.id, "https://mw.test");
+  const token = decodeURIComponent(mail.slice(before).find((m) => m.to === "carla@example.org")!.text.match(/sign-in\?token=([^\s]+)/)![1]);
+  await useLink({} as any, token, async () => {});
+  await sendPending();
+  assert.equal(sentFor("POST", `/people/${P(3)}/email-confirmed`).at(-1)!.body.email, "carla@example.org");
 });
 await check("an officer change updates the existing board service", async () => {
   const carla = byEmail(created, "carla@example.org")!;

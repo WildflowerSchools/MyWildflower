@@ -12,6 +12,7 @@ import { asSystem, asUser, type Q } from "../db";
 import { fieldGuideConfigured } from "../fieldguide";
 import { mailInvites, type InviteMeeting, type Invitee } from "./invites";
 import { APP_BASE, documentType, enqueue, importFromFieldGuide, sendSoon, servesOnBoard, syncStatus } from "./fieldguide";
+import { sendConfirmation } from "./signin";
 
 export class BoardError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -137,7 +138,7 @@ function shapeMember(r: any) {
     termStart: day(r.term_start), termEnd: day(r.term_end), skills: r.skills ?? [], paidStaff: r.paid_staff, relativeOfTl: r.relative_of_tl,
     coiDisclosedOn: day(r.coi_disclosed_on), commitmentsSignedOn: day(r.commitments_signed_on), onboarding: r.onboarding ?? [],
     notes: r.notes, roleNote: r.role_note, invitedAt: r.invited_at, joinedAt: r.joined_at,
-    inFieldGuide: !!r.fg_person_id,
+    inFieldGuide: !!r.fg_person_id, emailConfirmed: !!r.email_confirmed_at, confirmSentAt: r.confirm_sent_at ?? null,
   };
 }
 export type Member = ReturnType<typeof shapeMember>;
@@ -386,7 +387,8 @@ function memberColumns(i: MemberInput) {
 
 /**
  * Add a person: a director, a teacher leader, an advisor (not voting) or a prospect. Adding gives them
- * access once they sign in with that address; nothing is emailed until someone presses Invite.
+ * access once they sign in with that address. They get a short email asking them to confirm the address; the
+ * invitation to sign in waits until someone presses Invite.
  */
 export async function addMember(a: Actor, boardId: string, input: MemberInput) {
   const email = cleanEmail(input.email);
@@ -410,7 +412,11 @@ export async function addMember(a: Actor, boardId: string, input: MemberInput) {
     return shapeMember(r);
   }).then(async (m) => {
     sendSoon();
-    if (m.status === "invited" || m.status === "active") await inviteNewMember(a, boardId, m.id);
+    if (m.status === "invited" || m.status === "active") {
+      await inviteNewMember(a, boardId, m.id);
+      // Ask them to confirm the address works (it goes on to Field Guide). A failed email doesn't undo adding them.
+      await sendConfirmation(a, m.id, APP_BASE()).catch((e) => console.error("board confirmation email failed:", e?.message ?? e));
+    }
     return m;
   });
 }

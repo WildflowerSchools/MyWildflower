@@ -294,7 +294,7 @@ function People({ h, id, reload, canManage }: P) {
         <tbody className="divide-y divide-[#eef2ee]">
           {list.map((m) => (
             <tr key={m.id}>
-              <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}{h.fieldGuide.schoolId && m.inFieldGuide ? <span className="ml-2" title="Linked to this person in Field Guide"><Badge tone="plain">Field Guide</Badge></span> : null}</td>
+              <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}{!m.emailConfirmed && m.confirmSentAt ? <span className="ml-2" title="We emailed them a link to confirm this address"><Badge tone="plain">Email not confirmed</Badge></span> : null}{h.fieldGuide.schoolId && m.inFieldGuide ? <span className="ml-2" title="Linked to this person in Field Guide"><Badge tone="plain">Field Guide</Badge></span> : null}</td>
               <td>{m.officer ? `${OFFICER_LABEL[m.officer]}, ` : ""}{KIND_LABEL[m.kind]}{!m.voting && m.kind !== "advisor" ? " (not voting)" : ""}{h.board.actingTreasurerId === m.id ? ", acting treasurer" : ""}</td>
               <td>{fmtDate(m.termEnd)}</td>
               <td>{m.access === "manage" ? "Manages" : m.access === "edit" ? "Edits" : "Reads"}</td>

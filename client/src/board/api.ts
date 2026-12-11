@@ -27,7 +27,7 @@ export interface Member {
   id: string; email: string; name: string | null; kind: "director" | "teacher_leader" | "advisor"; voting: boolean; officer: string | null;
   access: "manage" | "edit" | "view"; status: "prospect" | "invited" | "active" | "former"; termStart: string | null; termEnd: string | null;
   skills: string[]; paidStaff: boolean; relativeOfTl: boolean; coiDisclosedOn: string | null; commitmentsSignedOn: string | null;
-  onboarding: string[]; notes: string; roleNote: string; invitedAt: string | null; joinedAt: string | null; inFieldGuide: boolean;
+  onboarding: string[]; notes: string; roleNote: string; invitedAt: string | null; joinedAt: string | null; inFieldGuide: boolean; emailConfirmed: boolean; confirmSentAt: string | null;
 }
 export interface Meeting {
   id: string; title: string; planKey: string | null; meetsOn: string; startTime: string | null; location: string; kind: string;
@@ -85,6 +85,7 @@ export const api = {
   guidance: () => call<Guidance>("GET", "/guidance"),
   requestLink: (email: string) => call("POST", "/sign-in/request", { email }),
   useLink: (token: string) => call<{ boardId: string | null }>("POST", "/sign-in/use", { token }),
+  confirmEmail: (token: string) => call<{ confirmed: true }>("POST", "/confirm-email", { token }),
   publicPage: (slug: string) => call("GET", `/public/${encodeURIComponent(slug)}`),
   list: () => call<{ boards: Board[]; canCreate: boolean }>("GET", "/boards"),
   create: (body: any) => call<BoardHome>("POST", "/boards", body),

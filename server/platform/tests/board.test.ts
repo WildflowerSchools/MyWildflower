@@ -74,7 +74,7 @@ await asSystem(async (q) => {
              ON CONFLICT (provider, subject) DO UPDATE SET user_id = EXCLUDED.user_id, email = EXCLUDED.email, email_verified = true, hosted_domain = EXCLUDED.hosted_domain`, [sub, uid, email, hd]);
   }
   // Start clean: earlier runs' boards and the members' test accounts.
-  await q("DELETE FROM board_boards WHERE name LIKE 'Test board%'");
+  await q("DELETE FROM board_boards WHERE name LIKE 'Test board%' OR name LIKE 'Test FG board%'");
   await q("DELETE FROM board_sign_in_tokens");
   await q("DELETE FROM feature_flag_members WHERE flag_key = 'board'");
   await q("DELETE FROM platform_identities WHERE email IN ('member@example.org', 'treasurer@example.org')");
@@ -145,9 +145,10 @@ await check("confirming emails calendar invitations with the standing link", asy
 });
 sent.length = 0;
 const member = await b.addMember(tlA, boardId, { email: "Member@Example.org", name: "Mo Member", skills: ["Finance", "Nope"] });
-await check("a person added later gets the confirmed meetings' invitations", () => {
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].to, "member@example.org");
+await check("a person added later gets the confirmed meetings' invitations, and a note to confirm their email", () => {
+  assert.deepEqual(sent.map((m) => m.to), ["member@example.org", "member@example.org"]);
+  assert.match(sent[1].subject, /confirm your email/i);
+  assert.match(sent[1].text, /\/board\/confirm-email\?token=/);
 });
 await check("moving a confirmed meeting sends updates; cancelling sends cancellations", async () => {
   sent.length = 0;
