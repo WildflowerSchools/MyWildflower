@@ -407,56 +407,30 @@ const Share = () => {
   };
   const toggle = (k) => setOpen(open === k ? null : k);
   return (
-    <LibraryPage tab="share" crumbs={[{ label: "Share your materials" }]} search={false}>
-      <Stack spacing={1}>
-        <Typography variant="h3" bold>
-          Share your materials
-        </Typography>
-        <Typography variant="bodyRegular" lightened>
-          Two ways to add to what the network knows: make something new with the Library's help, or share something you
-          already use so other teacher leaders can learn from it.
-        </Typography>
-      </Stack>
+    <LibraryPage
+      tab="share"
+      heading="Share your materials"
+      intro={
+        <>
+          Have something that works at your school? Share it so other teacher leaders can learn from it. A Google link is
+          best; uploads work too. To write something new with help, <Link href="/library/materials">get feedback on a draft</Link>.
+        </>
+      }
+      search={false}
+    >
       {thanks ? <Alert severity="success">Thank you. Staff will review it. You can see its status below.</Alert> : null}
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
-        <Card variant="lightened">
-          <Stack spacing={1}>
-            <Typography variant="bodyLarge" bold>
-              Create something custom
-            </Typography>
-            <Typography variant="bodySmall">
-              Pick a kind of document, write or draft it with help, and get feedback against Wildflower's guidance before
-              you use it.
-            </Typography>
-            <Link href="/library/materials">
-              <Typography variant="bodySmall">Get feedback on a draft →</Typography>
-            </Link>
-          </Stack>
-        </Card>
-        <Card variant="lightened">
-          <Stack spacing={1}>
-            <Typography variant="bodyLarge" bold>
-              Share what you have made
-            </Typography>
-            <Typography variant="bodySmall">
-              Below are the kinds of materials the Library keeps for the network. If you have one you are proud of, or one
-              that simply works, would you share it? A Google link is best; uploads work too.
-            </Typography>
-          </Stack>
-        </Card>
-      </Box>
       {ready && data ? <MyMaterials types={data.types} reloadKey={reloadKey} /> : null}
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={200} /> : null}
       {data
         ? groupTypes(data).map((g) => (
             <Stack key={g.job.key} spacing={1.5}>
-              <Typography variant="h4" bold>
+              <Typography variant="bodyLarge" bold>
                 {g.job.name}
               </Typography>
-              <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, alignItems: "start" }}>
+              <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" } }}>
                 {g.types.map((t) => (
-                  <Card key={t.id} sx={{ gridColumn: open === t.key ? "1 / -1" : undefined }}>
+                  <Card key={t.id} size="small" sx={{ gridColumn: open === t.key ? "1 / -1" : undefined }}>
                     <Stack direction="row" justifyContent="space-between" spacing={2} alignItems="flex-start">
                       <Stack spacing={0.5}>
                         <Typography variant="bodyRegular" bold>
@@ -468,8 +442,8 @@ const Share = () => {
                           </Typography>
                         ) : null}
                       </Stack>
-                      <Button size="small" variant={open === t.key ? "text" : "contained"} onClick={() => toggle(t.key)} sx={{ flexShrink: 0 }}>
-                        {open === t.key ? "Close" : "Share yours"}
+                      <Button size="small" variant={open === t.key ? "text" : "outlined"} onClick={() => toggle(t.key)} sx={{ flexShrink: 0 }}>
+                        {open === t.key ? "Close" : "Share"}
                       </Button>
                     </Stack>
                     {open === t.key ? <ShareForm typeKey={t.key} typeName={t.name} onDone={done} /> : null}
@@ -480,7 +454,7 @@ const Share = () => {
           ))
         : null}
       {data ? (
-        <Card>
+        <Card size="small">
           <Stack direction="row" justifyContent="space-between" spacing={2} alignItems="flex-start">
             <Stack spacing={0.5}>
               <Typography variant="bodyRegular" bold>
@@ -490,7 +464,7 @@ const Share = () => {
                 A resource that does not fit the types above is welcome too.
               </Typography>
             </Stack>
-            <Button size="small" variant={open === "__other" ? "text" : "contained"} onClick={() => toggle("__other")} sx={{ flexShrink: 0 }}>
+            <Button size="small" variant={open === "__other" ? "text" : "outlined"} onClick={() => toggle("__other")} sx={{ flexShrink: 0 }}>
               {open === "__other" ? "Close" : "Share a resource"}
             </Button>
           </Stack>

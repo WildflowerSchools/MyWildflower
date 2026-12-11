@@ -1,45 +1,17 @@
-// The Library map: a stage rail on top, the jobs on the left, and the chosen job's sub-jobs with their
-// best resources on the right. Stage and job are kept in the address, so a view can be shared.
+// The Library map: the filter row (Stage starts at the reader's school's stage), the jobs on the left,
+// and the chosen job's sub-jobs with their best resources on the right. The job is kept in the address.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { Stack, Skeleton, Alert, Box, ButtonBase, Chip } from "@mui/material";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
-import { Card, Typography, Link } from "@ui";
+import { Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
 import LibraryFilters from "@components/library/LibraryFilters";
-import ItemCard from "@components/library/ItemCard";
+import { ItemGrid } from "@components/library/ItemCard";
 import { useLibraryFilters, filterKey } from "@lib/libraryFilters";
 import { libraryApi, NOT_RUNNING } from "@lib/library";
 
 const q1 = (v) => (typeof v === "string" ? v : "");
-
-function RailButton({ on, title, note, onClick }) {
-  return (
-    <ButtonBase
-      onClick={onClick}
-      aria-pressed={on}
-      sx={{
-        display: "block",
-        textAlign: "left",
-        px: 2,
-        py: 1.25,
-        borderRadius: 2,
-        border: 1,
-        borderColor: on ? "primary.main" : "divider",
-        bgcolor: on ? "primary.main" : "background.paper",
-        color: on ? "primary.contrastText" : "text.primary",
-        "&:hover": { borderColor: "primary.main" },
-      }}
-    >
-      <Typography variant="bodyRegular" bold sx={{ color: "inherit", display: "block" }}>
-        {title}
-      </Typography>
-      <Typography variant="bodySmall" sx={{ color: "inherit", opacity: 0.8 }}>
-        {note}
-      </Typography>
-    </ButtonBase>
-  );
-}
 
 const MapPage = () => {
   const { ready } = useLibraryAccess();
@@ -50,8 +22,7 @@ const MapPage = () => {
   const [job, setJob] = useState(null);
   const [error, setError] = useState(null);
 
-  const stages = map?.stages || [];
-  const stage = stages.some((s) => s.key === q1(router.query.stage)) ? q1(router.query.stage) : "";
+  const stage = filters.stage || "";
   const jobs = (map?.jobs || []).filter((j) => !stage || j.subjobs.some((s) => (s.stages || []).includes(stage)));
   const jobKey = jobs.some((j) => j.key === q1(router.query.job)) ? q1(router.query.job) : jobs[0]?.key || "";
 
@@ -81,45 +52,18 @@ const MapPage = () => {
     router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
   };
 
-  const counts = map?.stageCounts || {};
-  const stageName = (k) => stages.find((s) => s.key === k)?.name || k;
   const visibleSubs = (job?.job?.key === jobKey ? job.subjobs : []).filter((s) => !stage || (s.stages || []).includes(stage));
 
   return (
-    <LibraryPage tab="map" crumbs={[{ label: "Map" }]}>
-      <Stack spacing={1}>
-        <Typography variant="h3" bold>
-          {stage ? `What is in front of you in ${stageName(stage)}` : "Everything, organized by the job in front of you"}
-        </Typography>
-        <Typography variant="bodyRegular" lightened>
-          Pick a stage to narrow the map to what applies now. Pick a job to see its sub-jobs with the best resources in
-          each.
-        </Typography>
-      </Stack>
+    <LibraryPage tab="map" heading="Everything, organized by the job in front of you">
+      <LibraryFilters ready={ready} stage />
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!map && !error ? <Skeleton variant="rounded" height={320} /> : null}
       {map ? (
         <>
-          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr 1fr", md: `repeat(${stages.length + 1}, minmax(0, 1fr))` } }}>
-            <RailButton on={!stage} title="All stages" note="every resource" onClick={() => set({ stage: "" })} />
-            {stages.map((s) => (
-              <RailButton
-                key={s.key}
-                on={stage === s.key}
-                title={s.name}
-                note={`${counts[s.key] || 0} resources`}
-                onClick={() => set({ stage: s.key })}
-              />
-            ))}
-          </Box>
-          <LibraryFilters ready={ready} />
-          <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", md: "260px minmax(0, 1fr)" }, alignItems: "start" }}>
+          <Box sx={{ display: "grid", gap: 4, gridTemplateColumns: { xs: "1fr", md: "240px minmax(0, 1fr)" }, alignItems: "start" }}>
             <Box component="nav" aria-label="Jobs" sx={{ position: { md: "sticky" }, top: { md: 16 } }}>
-            <Card size="small">
-              <Stack spacing={0.5}>
-                <Typography variant="bodySmall" lightened bold sx={{ px: 1, pb: 0.5 }}>
-                  Jobs
-                </Typography>
+              <Stack spacing={0.25}>
                 {jobs.map((j) => {
                   const n = j.subjobs.filter((s) => !stage || (s.stages || []).includes(stage)).reduce((a, s) => a + s.itemCount, 0);
                   const on = j.key === jobKey;
@@ -132,14 +76,14 @@ const MapPage = () => {
                         justifyContent: "space-between",
                         textAlign: "left",
                         gap: 1,
-                        px: 1,
-                        py: 0.75,
-                        borderRadius: 1,
+                        px: 1.5,
+                        py: 1,
+                        borderRadius: 2,
                         bgcolor: on ? "action.selected" : "transparent",
                         "&:hover": { bgcolor: "action.hover" },
                       }}
                     >
-                      <Typography variant="bodySmall" bold={on}>
+                      <Typography variant="bodyRegular" bold={on}>
                         {j.name}
                       </Typography>
                       <Typography variant="bodySmall" lightened>
@@ -148,10 +92,14 @@ const MapPage = () => {
                     </ButtonBase>
                   );
                 })}
+                {!jobs.length ? (
+                  <Typography variant="bodySmall" lightened>
+                    No jobs apply in this stage.
+                  </Typography>
+                ) : null}
               </Stack>
-            </Card>
             </Box>
-            <Stack spacing={3}>
+            <Stack spacing={4}>
               {!job || job.job.key !== jobKey ? (
                 <Skeleton variant="rounded" height={320} />
               ) : (
@@ -172,18 +120,11 @@ const MapPage = () => {
                   {visibleSubs.map((s) => (
                     <Stack key={s.key} spacing={1.5}>
                       <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={2}>
-                        <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap">
-                          <Link href={`/library/subjob/${s.key}`}>
-                            <Typography variant="bodyLarge" bold>
-                              {s.name}
-                            </Typography>
-                          </Link>
-                          {s.stages?.length ? (
-                            <Typography variant="bodySmall" lightened>
-                              {s.stages.map(stageName).join(" · ")}
-                            </Typography>
-                          ) : null}
-                        </Stack>
+                        <Link href={`/library/subjob/${s.key}`}>
+                          <Typography variant="bodyLarge" bold>
+                            {s.name}
+                          </Typography>
+                        </Link>
                         <Link href={`/library/subjob/${s.key}`}>
                           <Typography variant="bodySmall" sx={{ whiteSpace: "nowrap" }}>
                             All {s.itemCount} →
@@ -191,11 +132,7 @@ const MapPage = () => {
                         </Link>
                       </Stack>
                       {s.items.length ? (
-                        <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "repeat(3, minmax(0, 1fr))" } }}>
-                          {s.items.map((it) => (
-                            <ItemCard key={it.id} item={it} context={{ from: "map", subjob: s.key }} showWhy={false} />
-                          ))}
-                        </Box>
+                        <ItemGrid items={s.items} context={{ from: "map", subjob: s.key }} showWhy={false} />
                       ) : (
                         <Typography variant="bodySmall" lightened>
                           Nothing placed here yet.

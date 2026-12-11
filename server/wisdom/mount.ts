@@ -31,7 +31,7 @@ import { filesRouter } from "./api/routes/files.js";
 import { nativeFilesRouter } from "./api/routes/native.js";
 import { typesRouter } from "./api/routes/types.js";
 import { OpenAIError } from "./api/lib/openai.js";
-import { getPool } from "./db/index.js";
+import { eq, getDb, getPool, users } from "./db/index.js";
 import { migrateWisdom } from "./db/migrate.js";
 import { seed } from "./db/seed.js";
 import { loadVectors } from "./api/services/vectors.js";
@@ -86,7 +86,17 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
   lib.use((_req, res, next) => { res.setHeader("cache-control", "private, no-store"); next(); });
   lib.use(express.json({ limit: "2mb" }));
   lib.use(resolveUser);
-  lib.get("/me", (req, res) => { res.json({ user: req.wisdomUser ?? null }); });
+  // schoolStage: the stage of the reader's school, the Library's default; stage: the one they last chose.
+  lib.get("/me", async (req, res) => {
+    const who = (req as unknown as { [WHO]?: MwIdentity })[WHO];
+    const schoolStage = who?.schoolStage && STAGES.some((s) => s.key === who.schoolStage) ? who.schoolStage : null;
+    let stage: string | null = null;
+    if (req.wisdomUser) {
+      const [u] = await getDb().select({ stage: users.stage }).from(users).where(eq(users.id, req.wisdomUser.id));
+      stage = u?.stage && STAGES.some((s) => s.key === u.stage) ? u.stage : null;
+    }
+    res.json({ user: req.wisdomUser ?? null, schoolStage, stage });
+  });
   lib.use("/map", mapRouter);
   // The fixed lists the screens need (stages, document types, languages, regions), so the site does not keep its own copies.
   lib.get("/meta", (_req, res) => {

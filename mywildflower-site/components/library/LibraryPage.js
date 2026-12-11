@@ -1,10 +1,10 @@
 // Frame for every Library page: MyWildflower's page layout, sign-in, and the "library" beta switch
-// (anyone it is off for is sent to Network). Includes the Library search box.
+// (anyone it is off for is sent to Network). Laid out like Network: one heading with the search box beside it.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import { Stack, TextField, InputAdornment, Breadcrumbs, Tabs, Tab } from "@mui/material";
+import { Stack, Box, Breadcrumbs, Tabs, Tab } from "@mui/material";
 import NextLink from "next/link";
-import { PageContainer, Typography, Icon, Link } from "@ui";
+import { PageContainer, Typography, Icon, IconButton, Link, TextField } from "@ui";
 import { useUserContext } from "@lib/useUserContext";
 import useAuth from "@lib/utils/useAuth";
 import { hasFeature } from "@lib/features";
@@ -21,31 +21,33 @@ export function useLibraryAccess() {
   return { ready: Boolean(currentUser && allowed) };
 }
 
+/** The Library search box, as on Network: a plain outlined box with the search icon at its end. */
 export function LibrarySearchBox({ initial = "", autoFocus = false }) {
   const router = useRouter();
   const [q, setQ] = useState(initial);
   useEffect(() => setQ(initial), [initial]);
+  const go = () => {
+    if (q.trim().length >= 2) router.push({ pathname: "/library/search", query: { q: q.trim() } });
+  };
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (q.trim().length >= 2) router.push({ pathname: "/library/search", query: { q: q.trim() } });
+        go();
       }}
     >
       <TextField
+        name="search"
         fullWidth
-        size="small"
         autoFocus={autoFocus}
-        placeholder="Search the Library"
+        placeholder="Search the Library..."
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <Icon type="search" size="small" />
-            </InputAdornment>
-          ),
-        }}
+        endAdornment={
+          <IconButton aria-label="Search" onClick={go} size="small" sx={{ p: 0.5 }}>
+            <Icon type="search" variant="lightened" />
+          </IconButton>
+        }
         inputProps={{ "aria-label": "Search the Library" }}
       />
     </form>
@@ -78,13 +80,17 @@ export function LibraryTabs({ tab, staff }) {
   );
 }
 
-/** crumbs: [{ label, href }] after "Library". tab: which Library section is highlighted. */
-export default function LibraryPage({ title, crumbs = [], search = true, searchInitial = "", tab, children }) {
+/**
+ * heading: the page's one title, beside the search box as on Network. intro: an optional short line
+ * under it. actions: buttons on the right when there is no search box. crumbs: [{ label, href }] after
+ * "Library", only for pages below a section (a resource, a sub-job, a type). tab: the section shown.
+ */
+export default function LibraryPage({ heading, intro, actions, crumbs = [], search = true, searchInitial = "", tab, children }) {
   const { ready } = useLibraryAccess();
   const filters = useLibraryFilters(ready);
   return (
     <PageContainer title="Library" isLoading={!ready}>
-      <Stack spacing={3}>
+      <Stack spacing={3} sx={{ "& .MuiButton-root": { textTransform: "none" } }}>
         <LibraryTabs tab={tab} staff={filters.user?.role === "staff"} />
         {crumbs.length ? (
           <Breadcrumbs aria-label="Where you are">
@@ -108,7 +114,31 @@ export default function LibraryPage({ title, crumbs = [], search = true, searchI
             )}
           </Breadcrumbs>
         ) : null}
-        {search ? <LibrarySearchBox initial={searchInitial} /> : null}
+        {heading || search ? (
+          <Stack direction={{ xs: "column", md: "row" }} spacing={2} justifyContent="space-between" alignItems={{ md: "center" }}>
+            <Stack spacing={0.5} sx={{ minWidth: 0, flex: 1 }}>
+              {heading ? (
+                <Typography variant="h4" bold>
+                  {heading}
+                </Typography>
+              ) : null}
+              {intro ? (
+                <Typography variant="bodyRegular" lightened>
+                  {intro}
+                </Typography>
+              ) : null}
+            </Stack>
+            {search ? (
+              <Box sx={{ width: { xs: "100%", md: 360 }, flexShrink: 0 }}>
+                <LibrarySearchBox initial={searchInitial} />
+              </Box>
+            ) : actions ? (
+              <Stack direction="row" spacing={1} flexShrink={0}>
+                {actions}
+              </Stack>
+            ) : null}
+          </Stack>
+        ) : null}
         {ready ? children : null}
       </Stack>
     </PageContainer>

@@ -2,9 +2,9 @@
 // sits on the map; "Was this helpful?" with counts; a flag for staff; bookmarks; and details.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import { Stack, Skeleton, Alert, Chip, Button, Box, TextField } from "@mui/material";
+import { Stack, Skeleton, Alert, Button, Box, TextField } from "@mui/material";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
-import { Card, Typography, Link } from "@ui";
+import { Card, Typography, Link, Chip as UiChip } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
 import { ItemGrid } from "@components/library/ItemCard";
 import { useIsStaff } from "@components/library/StaffPage";
@@ -97,6 +97,13 @@ function EmptyBody({ item }) {
   );
 }
 
+/** True when the body already says the description (most imported posts open with it). */
+const bodyRepeats = (it) => {
+  if (!it.bodyHtml || !it.description) return false;
+  const norm = (t) => t.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  return norm(it.bodyHtml).includes(norm(it.description).slice(0, 80));
+};
+
 const Side = ({ title, children }) => (
   <Stack spacing={1}>
     <Typography variant="bodyRegular" bold>
@@ -187,50 +194,41 @@ const Item = () => {
   return (
     <LibraryPage
       tab="map"
-      title={it?.title}
-      crumbs={[
-        ...(primary
+      heading={it?.title}
+      search={false}
+      actions={
+        it ? (
+          <>
+            {it.native && (it.native.kind === "google" || it.native.kind === "file") && it.url ? (
+              <Button size="small" variant="outlined" href={it.url} target="_blank" rel="noopener noreferrer">
+                Open in Google
+              </Button>
+            ) : null}
+            {saved === null ? null : (
+              <Button size="small" variant={saved ? "contained" : "outlined"} onClick={toggleSaved}>
+                {saved ? "Bookmarked" : "Bookmark"}
+              </Button>
+            )}
+          </>
+        ) : null
+      }
+      crumbs={
+        primary
           ? [
               { label: primary.jobName, href: `/library/map?job=${primary.jobKey}` },
               { label: primary.name, href: `/library/subjob/${primary.key}` },
             ]
-          : [{ label: "Map", href: "/library/map" }]),
-        ...(it ? [{ label: it.title }] : []),
-      ]}
+          : [{ label: "Map", href: "/library/map" }]
+      }
     >
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={320} /> : null}
       {it ? (
         <>
-          <Stack spacing={1}>
-            <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-              {it.curation === "essential" ? <Chip size="small" color="primary" label="Essential" /> : null}
-              {it.curation === "recommended" ? <Chip size="small" label="Staff pick" /> : null}
-              {it.language === "es" ? <Chip size="small" label="Español" /> : null}
-              {(it.regions || []).map((r) => (
-                <Chip key={r} size="small" variant="outlined" label={r.toUpperCase()} />
-              ))}
-              <Chip size="small" variant="outlined" label={kindLabel(it)} />
-            </Stack>
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "flex-start" }} justifyContent="space-between">
-              <Typography variant="h3" bold>
-                {it.title}
-              </Typography>
-              <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                {it.native && (it.native.kind === "google" || it.native.kind === "file") && it.url ? (
-                  <Button size="small" variant="outlined" href={it.url} target="_blank" rel="noopener noreferrer">
-                    Open in Google
-                  </Button>
-                ) : null}
-                {saved === null ? null : (
-                  <Button size="small" variant={saved ? "contained" : "outlined"} onClick={toggleSaved}>
-                    {saved ? "Bookmarked" : "Bookmark"}
-                  </Button>
-                )}
-              </Stack>
-            </Stack>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: -1.5 }}>
             <Typography variant="bodySmall" lightened>
               {[
+                kindLabel(it),
                 creditLine(it.native?.author?.name || it.authorName || null, it.steward),
                 it.publishedAt ? `Published ${fullDate(it.publishedAt)}` : null,
                 it.updatedAt && fullDate(it.updatedAt) !== fullDate(it.publishedAt) ? `updated ${fullDate(it.updatedAt)}` : null,
@@ -238,6 +236,12 @@ const Item = () => {
                 .filter(Boolean)
                 .join(" · ")}
             </Typography>
+            {it.curation === "essential" ? <UiChip size="small" variant="primary" label="Essential" /> : null}
+            {it.curation === "recommended" ? <UiChip size="small" label="Staff pick" /> : null}
+            {it.language === "es" ? <UiChip size="small" label="Español" /> : null}
+            {(it.regions || []).map((r) => (
+              <UiChip key={r} size="small" label={r.toUpperCase()} />
+            ))}
           </Stack>
 
           {nativeStatus && nativeStatus !== "published" ? (
@@ -251,7 +255,7 @@ const Item = () => {
               <Card>
                 <Stack spacing={2}>
                   {it.primaryVideo ? <Media a={it.primaryVideo} /> : null}
-                  {it.description && it.description !== it.title ? (
+                  {it.description && it.description !== it.title && !bodyRepeats(it) ? (
                     <Typography variant="bodyLarge">{it.description}</Typography>
                   ) : null}
                   {it.bodyHtml ? <Body html={it.bodyHtml} /> : null}
@@ -260,7 +264,7 @@ const Item = () => {
                   ))}
                   {isSeries && it.contents?.length ? (
                     <Stack spacing={1.5}>
-                      <Typography variant="h4" bold>
+                      <Typography variant="bodyLarge" bold>
                         In this series
                       </Typography>
                       <ItemGrid items={it.contents} context={{ from: "series" }} />
@@ -283,7 +287,7 @@ const Item = () => {
               {files.length ? (
                 <Card>
                   <Stack spacing={2}>
-                    <Typography variant="h4" bold>
+                    <Typography variant="bodyLarge" bold>
                       Files
                     </Typography>
                     {files.map((a) => (
@@ -295,7 +299,7 @@ const Item = () => {
               {linkedDocs.length ? (
                 <Card>
                   <Stack spacing={2}>
-                    <Typography variant="h4" bold>
+                    <Typography variant="bodyLarge" bold>
                       Linked Google files
                     </Typography>
                     {linkedDocs.map((d, i) => (
@@ -390,25 +394,30 @@ const Item = () => {
                     </Stack>
                   </Side>
                 ))}
-                {placements.length ? (
-                  <Side title="Where it lives on the map">
-                    {placements.map((p) => (
+                {placements.length > 1 ? (
+                  <Side title="Also on the map">
+                    {placements.filter((p) => p !== primary).map((p) => (
                       <Typography key={p.key} variant="bodySmall">
                         <Link href={`/library/subjob/${p.key}`}>
                           {p.jobName} › {p.name}
                         </Link>
-                        {p.isPrimary && placements.length > 1 ? " (primary)" : ""}
                       </Typography>
                     ))}
                   </Side>
                 ) : null}
                 <Side title="Details">
-                  <Typography variant="bodySmall">Views: {(it.views || 0).toLocaleString()}</Typography>
-                  {it.categories?.length ? <Typography variant="bodySmall">Categories: {it.categories.join("; ")}</Typography> : null}
-                  {it.audiences?.length ? <Typography variant="bodySmall">Audience tags: {it.audiences.join("; ")}</Typography> : null}
+                  <Typography variant="bodySmall" lightened>
+                    {[
+                      `${(it.views || 0).toLocaleString()} view${it.views === 1 ? "" : "s"}`,
+                      it.categories?.length ? it.categories.join("; ") : null,
+                      it.audiences?.length ? `For ${it.audiences.join("; ")}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Typography>
                   {it.url && !it.url.startsWith("/") && !it.native ? (
                     <a href={it.url} target="_blank" rel="noopener noreferrer">
-                      <Typography variant="bodySmall">Open the original</Typography>
+                      <Typography variant="bodySmall">Open the original ↗</Typography>
                     </a>
                   ) : null}
                 </Side>

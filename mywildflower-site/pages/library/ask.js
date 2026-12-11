@@ -140,17 +140,12 @@ const Ask = () => {
   };
 
   return (
-    <LibraryPage tab="ask" crumbs={[{ label: "Ask" }]} search={false}>
-      <Stack spacing={1}>
-        <Typography variant="h3" bold>
-          Ask the Library
-        </Typography>
-        <Typography variant="bodyRegular" lightened>
-          Answers come only from what is in the Library and always cite the resources they drew on. When the Library
-          does not cover something, it says so.
-        </Typography>
-      </Stack>
-
+    <LibraryPage
+      tab="ask"
+      heading="Ask the Library"
+      intro="Answers come only from what is in the Library and cite the resources they drew on. When it does not cover something, it says so."
+      search={false}
+    >
       <Card>
         <Stack spacing={2}>
           {!msgs.length ? (
@@ -253,7 +248,7 @@ const Ask = () => {
       {examples?.length ? (
         <Stack spacing={1.5}>
           <Stack spacing={0.5}>
-            <Typography variant="h4" bold>
+            <Typography variant="bodyLarge" bold>
               What others are asking
             </Typography>
             <Typography variant="bodySmall" lightened>
@@ -276,7 +271,7 @@ const Ask = () => {
 
       <Stack spacing={1.5}>
         <Stack spacing={0.5}>
-          <Typography variant="h4" bold>
+          <Typography variant="bodyLarge" bold>
             Your questions
           </Typography>
           <Typography variant="bodySmall" lightened>

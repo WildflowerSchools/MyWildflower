@@ -17,16 +17,12 @@ const Materials = () => {
     libraryApi.types().then(setData).catch((e) => setError(e.status === 404 ? NOT_RUNNING : e.message));
   }, [ready]);
   return (
-    <LibraryPage tab="materials" crumbs={[{ label: "Get feedback on a draft" }]} search={false}>
-      <Stack spacing={1}>
-        <Typography variant="h3" bold>
-          Get feedback on a draft
-        </Typography>
-        <Typography variant="bodyRegular" lightened>
-          Pick the kind of document you are working on. You will see what good looks like, the resources that help, a
-          place to write or upload, and a reviewer that reads your draft against Wildflower's guidance.
-        </Typography>
-      </Stack>
+    <LibraryPage
+      tab="materials"
+      heading="Get feedback on a draft"
+      intro="Pick the kind of document you are working on to see what good looks like, write or upload a draft, and get a review against Wildflower's guidance."
+      search={false}
+    >
       {ready ? <SchoolMaterials compact /> : null}
       {ready ? <DraftsSection /> : null}
       {error ? <Alert severity="error">{error}</Alert> : null}
@@ -34,7 +30,7 @@ const Materials = () => {
       {data
         ? groupTypes(data).map((g) => (
             <Stack key={g.job.key} spacing={1.5}>
-              <Typography variant="h4" bold>
+              <Typography variant="bodyLarge" bold>
                 {g.job.name}
               </Typography>
               <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" } }}>

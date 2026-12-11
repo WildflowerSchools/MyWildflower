@@ -184,32 +184,20 @@ export function DraftsSection() {
   const ready = groups.filter((g) => g[g.length - 1].verdict?.startsWith("Ready")).length;
   return (
     <Stack spacing={2} id="drafts">
-      <Stack spacing={0.5}>
-        <Typography variant="h4" bold>
+      <Stack direction="row" spacing={1.5} alignItems="baseline" flexWrap="wrap" useFlexGap>
+        <Typography variant="bodyLarge" bold>
           Your drafts
         </Typography>
         <Typography variant="bodySmall" lightened>
-          Each draft keeps its versions together so you can see what improved. Only you and Wildflower staff can see
-          these.
+          {[
+            `${groups.length - ready} in progress`,
+            `${ready} ready to use`,
+            `${st.reviewsThisMonth} review${st.reviewsThisMonth === 1 ? "" : "s"} this month`,
+            `${st.reviewsLeftToday} left today`,
+          ].join(" · ")}
+          . Only you and Wildflower staff can see these.
         </Typography>
       </Stack>
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, minmax(0, 1fr))" } }}>
-        {[
-          [groups.length - ready, "drafts in progress"],
-          [ready, "ready to use"],
-          [st.reviewsThisMonth, "reviews this month"],
-          [st.reviewsLeftToday, "reviews left today"],
-        ].map(([v, l]) => (
-          <Card key={l} size="small" variant="lightened">
-            <Typography variant="h4" bold>
-              {v}
-            </Typography>
-            <Typography variant="bodySmall" lightened>
-              {l}
-            </Typography>
-          </Card>
-        ))}
-      </Box>
       {groups.map((g) => {
         const last = g[g.length - 1];
         const first = g[0];

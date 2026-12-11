@@ -6,7 +6,6 @@ import { Stack, Alert, Skeleton, Box, Button, TextField, Tabs, Tab } from "@mui/
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
-import LibraryFilters from "@components/library/LibraryFilters";
 import ItemCard from "@components/library/ItemCard";
 import Markdown from "@components/library/Markdown";
 import { useLibraryFilters, filterKey } from "@lib/libraryFilters";
@@ -98,30 +97,21 @@ const MaterialType = () => {
     <LibraryPage
       tab="materials"
       search={false}
-      crumbs={[{ label: "Get feedback on a draft", href: "/library/materials" }, ...(t ? [{ label: t.name }] : [])]}
+      heading={t?.name}
+      intro={t?.shortDescription || null}
+      actions={
+        t ? (
+          <Button variant="outlined" onClick={() => setGuideOpen(!guideOpen)} aria-expanded={guideOpen}>
+            {guideOpen ? "Hide the guide" : "What good looks like"}
+          </Button>
+        ) : null
+      }
+      crumbs={[{ label: "Get feedback on a draft", href: "/library/materials" }]}
     >
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={320} /> : null}
       {t ? (
         <>
-          <Stack direction={{ xs: "column", md: "row" }} justifyContent="space-between" spacing={2} alignItems={{ md: "flex-start" }}>
-            <Stack spacing={0.5}>
-              <Typography variant="h3" bold>
-                {t.name}
-              </Typography>
-              {t.shortDescription ? (
-                <Typography variant="bodyRegular" lightened>
-                  {t.shortDescription}
-                </Typography>
-              ) : null}
-            </Stack>
-            <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-              <Button variant="outlined" onClick={() => setGuideOpen(!guideOpen)} aria-expanded={guideOpen}>
-                {guideOpen ? "Hide the guide" : "What good looks like"}
-              </Button>
-              {submitButton}
-            </Stack>
-          </Stack>
           {guideOpen ? (
             <Card>
               <Markdown text={t.guideMd} />
@@ -155,7 +145,7 @@ const MaterialType = () => {
                       inputProps={{ "aria-label": "Your draft", spellCheck: true }}
                     />
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
-                      <Button variant="outlined" onClick={draftForMe} disabled={!!busy}>
+                      <Button variant="outlined" onClick={draftForMe} disabled={!!busy} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>
                         {busy === "draft" ? "Drafting…" : text.trim() ? "Draft it for me from these notes" : "Draft it for me"}
                       </Button>
                       <Typography variant="bodySmall" lightened>
@@ -264,12 +254,11 @@ const MaterialType = () => {
                 <Typography variant="bodyLarge" bold>
                   Use these as you write
                 </Typography>
-                <LibraryFilters ready={ready} />
                 {data.resources.length ? (
                   data.resources.map((r) => <ItemCard key={r.id} item={r} context={{ from: "type", type: key }} showWhy={false} />)
                 ) : (
                   <Typography variant="bodySmall" lightened>
-                    No linked resources with these filters.
+                    No linked resources yet.
                   </Typography>
                 )}
               </Stack>

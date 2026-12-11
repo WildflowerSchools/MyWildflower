@@ -8,8 +8,8 @@ import { mountLibrary } from "../mount";
 import { getPool } from "../db/index";
 
 const ok = (c: unknown, m: string) => { console.log(c ? "PASS" : "FAIL", m); if (!c) process.exitCode = 1; };
-const people: Record<string, { mwUserId: number; email: string; name: string; isAdmin: boolean; features: string[] }> = {
-  tess: { mwUserId: 2, email: "Tess@x.org", name: "Tess Tester", isAdmin: false, features: ["library"] },
+const people: Record<string, { mwUserId: number; email: string; name: string; isAdmin: boolean; features: string[]; schoolStage?: string | null }> = {
+  tess: { mwUserId: 2, email: "Tess@x.org", name: "Tess Tester", isAdmin: false, features: ["library"], schoolStage: "startup" },
   ada: { mwUserId: 1, email: "ada@x.org", name: "Ada Admin", isAdmin: true, features: ["library"] },
   nope: { mwUserId: 3, email: "nope@x.org", name: "No Switch", isAdmin: false, features: [] },
 };
@@ -82,6 +82,11 @@ ok(s === 200 && b.stage === null && Array.isArray(b.mostUsed) && b.stages.length
 ok((await sendJson("POST", "/map/stage", "tess", { stage: "planning" }))[0] === 200, "set stage");
 [s, b] = await get("/map/home", "tess");
 ok(b.stage === "planning" && Array.isArray(b.startHere), "home remembers the stage");
+[s, b] = await get("/me", "tess");
+ok(b.schoolStage === "startup" && b.stage === "planning", "/me gives the school's stage and the saved one");
+ok((await get("/me", "ada"))[1].schoolStage === null, "no school, no school stage");
+[s, b] = await get("/map/home?stage=all", "tess");
+ok(s === 200 && b.stage === null && b.startHere.length === 0, "stage=all asks for no stage");
 await sendJson("POST", "/map/stage", "tess", { stage: null });
 ok((await sendJson("PUT", "/me/language", "tess", { language: "es" }))[0] === 200, "set language");
 [s, b] = await get(`/map/subjob/${subKey}`, "tess");
