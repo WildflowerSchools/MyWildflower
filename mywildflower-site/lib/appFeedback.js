@@ -14,9 +14,10 @@ async function openSharedSession() {
   return res.ok;
 }
 
-export async function feedbackRequest(path, options = {}) {
+// A request to one of the host app's shared modules (feedback, roadmap), as the signed-in person.
+export async function hostRequest(url, options = {}) {
   const go = () =>
-    fetch(`/api/feedback${path}`, {
+    fetch(url, {
       credentials: "same-origin",
       ...options,
       headers: { Accept: "application/json", ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) },
@@ -24,9 +25,15 @@ export async function feedbackRequest(path, options = {}) {
   let res = await go();
   if (res.status === 401 && (await openSharedSession())) res = await go();
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.message || "Something went wrong. Please try again.");
+  if (!res.ok) {
+    const err = new Error(body?.message || "Something went wrong. Please try again.");
+    err.status = res.status;
+    throw err;
+  }
   return body;
 }
+
+export const feedbackRequest = (path, options) => hostRequest(`/api/feedback${path}`, options);
 
 export const feedbackApi = {
   send: (note) => feedbackRequest("", { method: "POST", body: JSON.stringify(note) }),

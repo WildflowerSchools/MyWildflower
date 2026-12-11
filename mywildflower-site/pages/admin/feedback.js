@@ -1,6 +1,7 @@
 // The App feedback review queue: notes people send with the "App feedback" button in MyWildflower
-// and in facilities. Administrators read them (with the page and screenshot), set a status and keep
-// admin notes. The same queue is on the Claude connector (feedback_list / feedback_get / feedback_update).
+// and in facilities. Administrators read them (with the page and screenshot), set a status, keep
+// admin notes and link a note to the roadmap item it belongs to. Program staff can read the queue.
+// The same queue is on the Claude connector (feedback_list / feedback_get / feedback_update).
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/router";
 import {
@@ -31,6 +32,7 @@ import {
   FEEDBACK_STATUSES,
   FEEDBACK_SOURCES,
 } from "@lib/appFeedback";
+import { roadmapApi, useRoadmapAccess } from "@lib/roadmap";
 
 const label = (list, value) => list.find((x) => x.value === value)?.label ?? value;
 const when = (d) =>
@@ -49,7 +51,10 @@ const PER_PAGE = 25;
 const AdminFeedback = () => {
   const { currentUser } = useUserContext();
   const router = useRouter();
-  useAuth(!currentUser?.attributes?.isAdmin && "/network");
+  useAuth("/login?next=/admin/feedback");
+  const { access, loading: accessLoading } = useRoadmapAccess();
+  const canView = !!access?.canView;
+  const isAdmin = !!access?.isAdmin;
 
   const [status, setStatus] = useState("open,in_progress");
   const [source, setSource] = useState("");
@@ -77,8 +82,8 @@ const AdminFeedback = () => {
   }, [status, source, category, query, page]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (canView) load();
+  }, [load, canView]);
 
   // search after a pause in typing
   useEffect(() => {
@@ -92,8 +97,23 @@ const AdminFeedback = () => {
   const select = (id) =>
     router.push({ pathname: "/admin/feedback", query: id ? { id } : {} }, undefined, { shallow: true });
 
+  if (!currentUser || accessLoading) {
+    return (
+      <PageContainer title="App feedback">
+        <Skeleton height={200} />
+      </PageContainer>
+    );
+  }
+  if (!canView) {
+    return (
+      <PageContainer title="App feedback">
+        <Alert severity="info">The feedback queue is for Wildflower program staff and administrators.</Alert>
+      </PageContainer>
+    );
+  }
+
   return (
-    <PageContainer isAdmin title="App feedback">
+    <PageContainer isAdmin={isAdmin} title="App feedback">
       <Stack spacing={4}>
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Typography variant="h3" bold>
@@ -193,6 +213,9 @@ const AdminFeedback = () => {
                           <Chip size="small" variant="outlined" label={label(FEEDBACK_CATEGORIES, f.category)} />
                           <Chip size="small" variant="outlined" label={label(FEEDBACK_SOURCES, f.source)} />
                           {f.hasScreenshot ? <Chip size="small" variant="outlined" label="Screenshot" /> : null}
+                          {f.roadmapItem ? (
+                            <Chip size="small" variant="outlined" color="primary" label={`Roadmap: ${f.roadmapItem.code || f.roadmapItem.title}`} />
+                          ) : null}
                           <span style={{ fontWeight: 600 }}>
                             {f.message.length > 140 ? `${f.message.slice(0, 140)}…` : f.message}
                           </span>
@@ -220,16 +243,18 @@ const AdminFeedback = () => {
           />
         ) : null}
       </Stack>
-      <FeedbackDetail id={selectedId} onClose={() => select(null)} onSaved={load} />
+      <FeedbackDetail id={selectedId} canManage={isAdmin} onClose={() => select(null)} onSaved={load} />
     </PageContainer>
   );
 };
 
-const FeedbackDetail = ({ id, onClose, onSaved }) => {
+const FeedbackDetail = ({ id, canManage, onClose, onSaved }) => {
   const [item, setItem] = useState(null);
   const [error, setError] = useState(null);
   const [status, setStatus] = useState("open");
   const [notes, setNotes] = useState("");
+  const [roadmapItemId, setRoadmapItemId] = useState("");
+  const [roadmapItems, setRoadmapItems] = useState([]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [bigShot, setBigShot] = useState(false);
@@ -248,6 +273,7 @@ const FeedbackDetail = ({ id, onClose, onSaved }) => {
         setItem(f);
         setStatus(f.status);
         setNotes(f.adminNotes || "");
+        setRoadmapItemId(f.roadmapItem?.id || "");
       })
       .catch((e) => live && setError(e.message));
     return () => {
@@ -255,11 +281,20 @@ const FeedbackDetail = ({ id, onClose, onSaved }) => {
     };
   }, [id]);
 
+  // The roadmap items a note can be linked to (administrators only), loaded once.
+  useEffect(() => {
+    if (!canManage || !id || roadmapItems.length) return;
+    roadmapApi
+      .list()
+      .then((r) => setRoadmapItems(r.items))
+      .catch(() => {});
+  }, [canManage, id, roadmapItems.length]);
+
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
-      const f = await feedbackApi.update(id, { status, adminNotes: notes });
+      const f = await feedbackApi.update(id, { status, adminNotes: notes, roadmapItemId: roadmapItemId || null });
       setItem((prev) => ({ ...prev, ...f }));
       setSaved(true);
       onSaved();
@@ -270,7 +305,11 @@ const FeedbackDetail = ({ id, onClose, onSaved }) => {
     }
   };
 
-  const changed = item && (status !== item.status || (notes || "") !== (item.adminNotes || ""));
+  const changed =
+    item &&
+    (status !== item.status ||
+      (notes || "") !== (item.adminNotes || "") ||
+      (roadmapItemId || "") !== (item.roadmapItem?.id || ""));
 
   return (
     <Drawer anchor="right" open={!!id} onClose={onClose} PaperProps={{ sx: { width: { xs: "100%", md: 640 } } }}>
@@ -339,6 +378,23 @@ const FeedbackDetail = ({ id, onClose, onSaved }) => {
                 </Typography>
               )}
               <Divider />
+              {!canManage ? (
+                <>
+                  {item.roadmapItem ? (
+                    <Typography variant="bodySmall">
+                      Roadmap: <a href={`/roadmap?id=${item.roadmapItem.id}`}>{item.roadmapItem.code ? `${item.roadmapItem.code}. ` : ""}{item.roadmapItem.title}</a>
+                    </Typography>
+                  ) : null}
+                  {item.adminNotes ? (
+                    <Box>
+                      <Typography variant="bodySmall" bold>Admin notes</Typography>
+                      <Typography variant="bodySmall" style={{ whiteSpace: "pre-wrap" }}>{item.adminNotes}</Typography>
+                    </Box>
+                  ) : null}
+                  <Typography variant="bodySmall" lightened>Administrators set the status and notes.</Typography>
+                </>
+              ) : (
+              <>
               <TextField select size="small" label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setSaved(false); }}>
                 {FEEDBACK_STATUSES.map((s) => (
                   <MenuItem key={s.value} value={s.value}>
@@ -353,14 +409,34 @@ const FeedbackDetail = ({ id, onClose, onSaved }) => {
                 value={notes}
                 onChange={(e) => { setNotes(e.target.value); setSaved(false); }}
                 inputProps={{ maxLength: 10000 }}
-                helperText="Only administrators see these."
+                helperText="Program staff and administrators can read these."
               />
+              <TextField
+                select
+                size="small"
+                label="Roadmap item"
+                value={roadmapItemId}
+                onChange={(e) => { setRoadmapItemId(e.target.value); setSaved(false); }}
+                helperText="Link this note to the part of the roadmap it is about."
+              >
+                <MenuItem value="">None</MenuItem>
+                {item.roadmapItem && !roadmapItems.some((r) => r.id === item.roadmapItem.id) ? (
+                  <MenuItem value={item.roadmapItem.id}>{item.roadmapItem.code ? `${item.roadmapItem.code}. ` : ""}{item.roadmapItem.title}</MenuItem>
+                ) : null}
+                {roadmapItems.map((r) => (
+                  <MenuItem key={r.id} value={r.id}>
+                    {r.code ? `${r.code}. ` : ""}{r.title}
+                  </MenuItem>
+                ))}
+              </TextField>
               <Stack direction="row" spacing={2} alignItems="center">
                 <Button variant="contained" disabled={!changed || saving} onClick={save}>
                   {saving ? "Saving…" : "Save"}
                 </Button>
                 {saved ? <Typography variant="bodySmall" lightened>Saved.</Typography> : null}
               </Stack>
+              </>
+              )}
             </>
           ) : null}
         </Stack>

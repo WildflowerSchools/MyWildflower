@@ -8,5 +8,9 @@ wildflowerschools.org), then: `DATABASE_URL=... npx tsx server/platform/tests/se
 test sign-in (off whenever real sign-in is configured), the startup retry when the database is not
 reachable yet, and connector tools added by other modules.
 
+`roadmap.test.ts` runs the same way. It covers the roadmap and program staff rules: who can see, vote, comment and change
+items, the Field Guide program staff sync (an empty list is refused), and program staff reading the feedback queue.
+It adds a stub `mywildflower.users` table if the test database has none.
+
 `features.test.ts` covers the beta switches (Admin > Beta access): adding and removing testers, on for
 everyone, and the 404 a switched-off route gives. It seeds its own throwaway schema.

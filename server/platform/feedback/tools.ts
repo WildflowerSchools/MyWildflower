@@ -20,7 +20,7 @@ const oneOrMany = <T extends readonly [string, ...string[]]>(values: T) => z.uni
 
 export const feedbackConnectorModule: ConnectorModule = {
   name: "feedback",
-  instructions: `App feedback (MyWildflower administrators only): feedback_list, feedback_get and feedback_update work the queue of notes people send with the "App feedback" button in MyWildflower and in facilities. A note's page and screenshot show what the person was looking at. Change only status and admin notes, and only when the person you are working for asks.`,
+  instructions: `App feedback (MyWildflower administrators; program staff can read the queue): feedback_list, feedback_get and feedback_update work the queue of notes people send with the "App feedback" button in MyWildflower and in facilities. A note's page and screenshot show what the person was looking at. Change only status and admin notes, and only when the person you are working for asks.`,
   register(server, ctx) {
     const link = (id: string) => `${ctx.base}/admin/feedback?id=${id}`;
     server.registerTool("feedback_list", {
@@ -55,9 +55,9 @@ export const feedbackConnectorModule: ConnectorModule = {
     }));
     server.registerTool("feedback_update", {
       title: "Update app feedback",
-      description: "Set a feedback note's status and/or admin notes (administrators only). Admin notes replace what is there; pass null to clear them. The note itself cannot be changed.",
-      inputSchema: { id: z.string().uuid(), status: z.enum(svc.STATUSES).optional(), adminNotes: z.string().max(10_000).nullable().optional() },
+      description: "Set a feedback note's status, admin notes and/or the roadmap item it belongs to (administrators only). Admin notes replace what is there; pass null to clear them or to unlink the roadmap item. The note itself cannot be changed.",
+      inputSchema: { id: z.string().uuid(), status: z.enum(svc.STATUSES).optional(), adminNotes: z.string().max(10_000).nullable().optional(), roadmapItemId: z.string().uuid().nullable().optional().describe("A roadmap item id from roadmap_list") },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-    }, (a) => run(async () => ok({ ...(await svc.updateFeedback(ctx.user.id, a.id, { status: a.status, adminNotes: a.adminNotes })), link: link(a.id) })));
+    }, (a) => run(async () => ok({ ...(await svc.updateFeedback(ctx.user.id, a.id, { status: a.status, adminNotes: a.adminNotes, roadmapItemId: a.roadmapItemId })), link: link(a.id) })));
   },
 };
