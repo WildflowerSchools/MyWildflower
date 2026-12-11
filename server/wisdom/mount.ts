@@ -16,6 +16,7 @@ import { registerWisdomTools, setToolSite } from "./api/mcp/tools.js";
 import type { SessionUser } from "./shared/index.js";
 import { mapRouter } from "./api/routes/map.js";
 import { meRouter } from "./api/routes/me.js";
+import { mineRouter } from "./api/routes/mine.js";
 import { searchRouter } from "./api/routes/search.js";
 import { signalsRouter } from "./api/routes/signals.js";
 import { filesRouter } from "./api/routes/files.js";
@@ -79,6 +80,7 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
   lib.use(resolveUser);
   lib.get("/me", (req, res) => { res.json({ user: req.wisdomUser ?? null }); });
   lib.use("/map", mapRouter);
+  lib.use("/mine", mineRouter);
   lib.use("/me", meRouter);
   lib.use("/search", searchRouter);
   lib.use("/signals", signalsRouter);

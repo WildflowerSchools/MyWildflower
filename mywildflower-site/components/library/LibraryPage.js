@@ -54,7 +54,7 @@ export function LibrarySearchBox({ initial = "", autoFocus = false }) {
 export default function LibraryPage({ title, crumbs = [], search = true, searchInitial = "", children }) {
   const { ready } = useLibraryAccess();
   return (
-    <PageContainer title={title ? `${title} · Library` : "Library"} isLoading={!ready}>
+    <PageContainer title="Library" isLoading={!ready}>
       <Stack spacing={4}>
         {crumbs.length ? (
           <Breadcrumbs aria-label="Where you are">

@@ -45,6 +45,11 @@ export const libraryApi = {
   bySource: (kind, sourceId) =>
     libraryRequest(`/map/by-source/${encodeURIComponent(kind)}/${encodeURIComponent(sourceId)}`),
   search: (q) => libraryRequest(`/search${qs({ q })}`),
+  myResources: () => libraryRequest("/mine/resources"),
+  bookmarks: () => libraryRequest("/mine/bookmarks"),
+  isBookmarked: (itemId) => libraryRequest(`/mine/bookmarks/${encodeURIComponent(itemId)}`),
+  setBookmark: (itemId, on) =>
+    libraryRequest(`/mine/bookmarks/${encodeURIComponent(itemId)}`, { method: on ? "PUT" : "DELETE" }),
   rate: (itemId, helpful) =>
     libraryRequest("/signals", {
       method: "POST",
