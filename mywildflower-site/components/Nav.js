@@ -20,6 +20,7 @@ import { useTranslation } from "next-i18next";
 import { clearLoggedInState } from "../lib/handleLogout";
 import { getScreenSize } from "../hooks/react-responsive";
 import { useUserContext } from "../lib/useUserContext";
+import { useRoadmapAccess } from "../lib/roadmap";
 import { user } from "../lib/utils/fake-data";
 import { theme } from "../styles/theme";
 import { logout } from "@api/auth";
@@ -422,6 +423,8 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
     isAdmin,
     isOperationsGuide,
   } = useUserContext();
+  // Program staff and administrators see the roadmap and the feedback queue.
+  const { access: roadmapAccess } = useRoadmapAccess();
 
   // Set initial open school based on route
   useEffect(() => {
@@ -609,6 +612,32 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                         <Icon type="buildingHouse" />
                       </NavListItemIcon>
                       <NavListItemText primary="Your Schools" bold />
+                    </NavListItemButton>
+                  ) : null}
+                </>
+              )}
+
+              {/* Roadmap and feedback queue: program staff and administrators (outside admin mode) */}
+              {roadmapAccess?.canView && (!isAdmin || !router.asPath.includes("/admin")) && (
+                <>
+                  <NavListItemButton
+                    onClick={() => router.push("/roadmap")}
+                    selected={router.pathname === "/roadmap"}
+                  >
+                    <NavListItemIcon>
+                      <Icon type="flag" />
+                    </NavListItemIcon>
+                    <NavListItemText primary="Roadmap" bold />
+                  </NavListItemButton>
+                  {!isAdmin ? (
+                    <NavListItemButton
+                      onClick={() => router.push("/admin/feedback")}
+                      selected={router.pathname === "/admin/feedback"}
+                    >
+                      <NavListItemIcon>
+                        <Icon type="inbox" />
+                      </NavListItemIcon>
+                      <NavListItemText primary="Feedback" bold />
                     </NavListItemButton>
                   ) : null}
                 </>

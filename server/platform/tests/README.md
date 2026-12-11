@@ -7,3 +7,7 @@ wildflowerschools.org), then: `DATABASE_URL=... npx tsx server/platform/tests/se
 `testlogin.test.ts`, `retry.test.ts` and `modules.test.ts` run the same way. They cover the temporary
 test sign-in (off whenever real sign-in is configured), the startup retry when the database is not
 reachable yet, and connector tools added by other modules.
+
+`roadmap.test.ts` runs the same way. It covers the roadmap and program staff rules: who can see, vote, comment and change
+items, the Field Guide program staff sync (an empty list is refused), and program staff reading the feedback queue.
+It adds a stub `mywildflower.users` table if the test database has none.

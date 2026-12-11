@@ -1,10 +1,10 @@
 // REST routes for app feedback, under /api/feedback. Thin: each calls ./service.ts as the signed-in person.
 //
 //   POST  /api/feedback        send a note (anyone signed in)
-//   GET   /api/feedback        the queue: administrators see every note, others their own
+//   GET   /api/feedback        the queue: administrators and program staff see every note, others their own
 //                              (?status=open,in_progress|all &category= &source= &search= &page= &limit=)
 //   GET   /api/feedback/:id    one note in full, with its screenshot
-//   PATCH /api/feedback/:id    { status?, adminNotes? } (administrators only)
+//   PATCH /api/feedback/:id    { status?, adminNotes?, roadmapItemId? } (administrators only)
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
@@ -44,4 +44,4 @@ feedbackRouter.get("/", handle((req) => svc.listFeedback(uid(req), {
 })));
 
 feedbackRouter.get("/:id", handle((req) => svc.getFeedback(uid(req), req.params.id, req.query.screenshot !== "omit")));
-feedbackRouter.patch("/:id", handle((req) => svc.updateFeedback(uid(req), req.params.id, { status: req.body?.status, adminNotes: req.body?.adminNotes })));
+feedbackRouter.patch("/:id", handle((req) => svc.updateFeedback(uid(req), req.params.id, { status: req.body?.status, adminNotes: req.body?.adminNotes, roadmapItemId: req.body?.roadmapItemId })));

@@ -79,9 +79,11 @@ const listOf = (v: string | string[] | undefined, allowed: readonly string[]) =>
 
 const COLUMNS = `f.id, f.source, f.category, f.status, f.message, f.page_url, f.page_path, f.page_title,
   f.reporter_email, f.reporter_name, f.created_by, f.admin_notes, f.resolved_at, f.created_at, f.updated_at,
-  (f.screenshot_data_url IS NOT NULL) AS has_screenshot`;
+  (f.screenshot_data_url IS NOT NULL) AS has_screenshot, f.roadmap_item_id,
+  (SELECT r.title FROM roadmap_items r WHERE r.id = f.roadmap_item_id) AS roadmap_title,
+  (SELECT r.code FROM roadmap_items r WHERE r.id = f.roadmap_item_id) AS roadmap_code`;
 
-/** The queue (administrators see every note; anyone else sees their own), newest first. */
+/** The queue (administrators and program staff see every note; anyone else sees their own), newest first. */
 export async function listFeedback(userId: string, o: ListOptions = {}) {
   const status = o.status === "all" ? null : listOf(o.status ?? ["open", "in_progress"], STATUSES);
   const category = listOf(o.category, CATEGORIES);
@@ -103,8 +105,8 @@ export async function listFeedback(userId: string, o: ListOptions = {}) {
   return asUser(userId, async (q) => {
     const [{ total }] = await q<{ total: number }>(`SELECT count(*)::int AS total FROM app_feedback f ${w}`, params);
     const items = await q(`SELECT ${COLUMNS} FROM app_feedback f ${w} ORDER BY f.created_at DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`, params);
-    const [{ ok }] = await q<{ ok: boolean }>("SELECT wf_is_feedback_admin() AS ok");
-    return { items: items.map(shape), total, page, limit, isAdmin: ok };
+    const [{ ok, staff }] = await q<{ ok: boolean; staff: boolean }>("SELECT wf_is_feedback_admin() AS ok, wf_is_program_staff() AS staff");
+    return { items: items.map(shape), total, page, limit, isAdmin: ok, canSeeAll: ok || staff };
   });
 }
 
@@ -117,7 +119,7 @@ export async function getFeedback(userId: string, id: string, withScreenshot = t
   });
 }
 
-export async function updateFeedback(userId: string, id: string, changes: { status?: unknown; adminNotes?: unknown }) {
+export async function updateFeedback(userId: string, id: string, changes: { status?: unknown; adminNotes?: unknown; roadmapItemId?: unknown }) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new FeedbackError(404, "No such feedback.");
   const sets: string[] = [];
   const params: unknown[] = [id];
@@ -129,6 +131,11 @@ export async function updateFeedback(userId: string, id: string, changes: { stat
     const notes = changes.adminNotes === null ? null : String(changes.adminNotes);
     if (notes && notes.length > 10_000) throw new FeedbackError(400, "Admin notes are too long (10,000 characters at most).");
     params.push(notes && notes.trim() ? notes : null); sets.push(`admin_notes = $${params.length}`);
+  }
+  if (changes.roadmapItemId !== undefined) {
+    const rid = changes.roadmapItemId === null || changes.roadmapItemId === "" ? null : String(changes.roadmapItemId);
+    if (rid !== null && !/^[0-9a-f-]{36}$/i.test(rid)) throw new FeedbackError(400, "No such roadmap item.");
+    params.push(rid); sets.push(`roadmap_item_id = $${params.length}`);
   }
   if (!sets.length) throw new FeedbackError(400, "Nothing to change.");
   return asUser(userId, async (q) => {
@@ -146,6 +153,7 @@ function shape(r: any) {
     pageUrl: r.page_url, pagePath: r.page_path, pageTitle: r.page_title,
     reporter: { userId: r.created_by, email: r.reporter_email, name: r.reporter_name },
     adminNotes: r.admin_notes, hasScreenshot: r.has_screenshot,
+    roadmapItem: r.roadmap_item_id ? { id: r.roadmap_item_id, code: r.roadmap_code, title: r.roadmap_title } : null,
     resolvedAt: r.resolved_at, createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }
