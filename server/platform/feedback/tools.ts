@@ -20,7 +20,7 @@ const oneOrMany = <T extends readonly [string, ...string[]]>(values: T) => z.uni
 
 export const feedbackConnectorModule: ConnectorModule = {
   name: "feedback",
-  instructions: `App feedback (MyWildflower administrators; program staff can read the queue): feedback_list, feedback_get and feedback_update work the queue of notes people send with the "App feedback" button in MyWildflower and in facilities. A note's page and screenshot show what the person was looking at. Change only status and admin notes, and only when the person you are working for asks.`,
+  instructions: `App feedback (MyWildflower administrators; program staff can read the queue): feedback_list, feedback_get and feedback_update work the queue of notes people send with the "App feedback" button in MyWildflower, facilities and the board tool. A note's page and screenshot show what the person was looking at. Change only status and admin notes, and only when the person you are working for asks.`,
   register(server, ctx) {
     const link = (id: string) => `${ctx.base}/admin/feedback?id=${id}`;
     server.registerTool("feedback_list", {
@@ -29,7 +29,7 @@ export const feedbackConnectorModule: ConnectorModule = {
       inputSchema: {
         status: z.union([z.literal("all"), oneOrMany(svc.STATUSES)]).optional().describe('"all", or one or more of open, in_progress, resolved, dismissed'),
         category: oneOrMany(svc.CATEGORIES).optional(),
-        source: oneOrMany(svc.SOURCES).optional().describe("mywildflower or facilities"),
+        source: oneOrMany(svc.SOURCES).optional().describe("mywildflower, facilities or board"),
         search: z.string().max(200).optional().describe("Words in the note, page title, admin notes, or the sender's name or email"),
         page: z.number().int().min(1).optional(),
         limit: z.number().int().min(1).max(100).optional(),

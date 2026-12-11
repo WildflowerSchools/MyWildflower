@@ -23,6 +23,9 @@ import MessagesPage from "@/pages/messages";
 import TasksPage from "@/pages/tasks";
 import AcceptInvitationPage from "@/pages/accept-invitation";
 import { SignInPage, ProjectsPage, ProjectPage } from "@/facilities/pages";
+import { BoardSignInPage, BoardsPage, PublicBoardPage } from "@/board/pages";
+import { BoardPage, MemberPage } from "@/board/board";
+import { MeetingPage } from "@/board/meeting";
 
 function RedirectTo({ to }: { to: string }) {
   const [, setLocation] = useLocation();
@@ -43,6 +46,17 @@ function RequireFacilitiesAuth({ component: Component }: { component: () => JSX.
   return <Component />;
 }
 
+function RequireBoardAuth({ component: Component }: { component: () => JSX.Element }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  const [location] = useLocation();
+  if (isLoading) return null;
+  if (!isAuthenticated) {
+    const nextPath = `${location}${window.location.search}`;
+    return <RedirectTo to={`/board/sign-in?next=${encodeURIComponent(nextPath)}`} />;
+  }
+  return <Component />;
+}
+
 function Router() {
   const { isAuthenticated, isLoading } = useAuth();
 
@@ -59,6 +73,22 @@ function Router() {
       </Route>
       <Route path="/facilities/:id">
         {() => <RequireFacilitiesAuth component={ProjectPage} />}
+      </Route>
+
+      {/* Board tool routes */}
+      <Route path="/board/sign-in" component={BoardSignInPage} />
+      <Route path="/board/public/:slug" component={PublicBoardPage} />
+      <Route path="/board">
+        {() => (isLoading ? null : isAuthenticated ? <BoardsPage /> : <BoardSignInPage />)}
+      </Route>
+      <Route path="/board/:id/meetings/:mid">
+        {() => <RequireBoardAuth component={MeetingPage} />}
+      </Route>
+      <Route path="/board/:id/people/:mid">
+        {() => <RequireBoardAuth component={MemberPage} />}
+      </Route>
+      <Route path="/board/:id">
+        {() => <RequireBoardAuth component={BoardPage} />}
       </Route>
 
       {isLoading || !isAuthenticated ? null : (
@@ -87,6 +117,7 @@ function App() {
   const [location] = useLocation();
   const isLightOnlyRoute =
     location.startsWith("/facilities") ||
+    location.startsWith("/board") ||
     location.startsWith("/oauth");
 
   useEffect(() => {

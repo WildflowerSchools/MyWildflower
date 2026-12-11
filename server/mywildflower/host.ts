@@ -20,7 +20,7 @@ import { connector, createMyWildflowerRouter, createPool, featuresFor, userFromC
 
 /** Paths that belong to the rest of the app (and to Vite while developing); everything else is MyWildflower's. */
 const HOST_PREFIXES = [
-  "/facilities", "/fullapp", "/api", "/mcp", "/oauth", "/.well-known", "/mw", "/library-api",
+  "/facilities", "/board", "/fullapp", "/api", "/mcp", "/oauth", "/.well-known", "/mw", "/library-api",
   "/assets", "/src", "/node_modules", "/@vite", "/@react-refresh", "/@fs", "/@id", "/@replit",
 ];
 const isHostPath = (path: string) => HOST_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));

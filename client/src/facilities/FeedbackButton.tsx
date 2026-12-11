@@ -13,7 +13,7 @@ const CATEGORIES = [
 
 type Category = typeof CATEGORIES[number]["value"];
 
-export function FeedbackButton({ source = "facilities", className }: { source?: "facilities" | "mywildflower"; className?: string }) {
+export function FeedbackButton({ source = "facilities", className }: { source?: "facilities" | "mywildflower" | "board"; className?: string }) {
   const [open, setOpen] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [shot, setShot] = useState<string | null>(null);
