@@ -2,6 +2,7 @@
 //
 //   POST   /api/board/sign-in/request          { email }  email a board member a sign-in link (signed out)
 //   POST   /api/board/sign-in/use              { token }  use a link: signs in, returns { boardId }
+//   POST   /api/board/confirm-email            { token }  confirm an email address (signed out; doesn't sign in)
 //   GET    /api/board/public/:slug             a board's public page (signed out; only what the board turned on)
 //   GET    /api/board/me                       who is signed in
 //   GET    /api/board/guidance                 Wildflower's guidance this tool uses (templates, skills, Library links)
@@ -21,6 +22,9 @@
 //   GET    /api/board/boards/:id/attendance    plans to attend and attendance (?memberId=&from=&to=)
 //   GET    /api/board/boards/:id/meetings      POST to add one
 //   GET    /api/board/boards/:id/meetings/:mid PATCH to change, DELETE to remove
+//   POST   /api/board/boards/:id/plan-ahead       lay out meetings through the board's planning horizon (on request only)
+//   PUT    /api/board/boards/:id/meetings/:mid/agenda-order   { ids } the agenda's new order
+//   PUT    /api/board/boards/:id/votes/:kind/:itemId   { vote: yes | no | abstain | null } my vote on a decision (agenda) or draft resolution
 //   GET    /api/board/boards/:id/meetings/:mid/minutes-draft
 //   PUT    /api/board/boards/:id/meetings/:mid/rsvp         { answer: yes | no | maybe, note }
 //   POST   /api/board/boards/:id/meetings/:mid/invites      send the calendar invitation again
@@ -32,11 +36,16 @@
 //   DELETE /api/board/boards/:id/resolutions/:rid          a draft only
 //   GET    /api/board/boards/:id/actions       POST to add, PATCH .../actions/:aid to change
 //   GET    /api/board/boards/:id/documents     POST to add, PATCH/DELETE .../documents/:did
+//   GET    /api/board/field-guide/schools?q=   find a school in Field Guide, to start or link a board
+//   GET    /api/board/field-guide/schools/:fgid   what Field Guide holds for it (settings, teacher leaders, board)
+//   POST   /api/board/boards/:id/field-guide/update   add and link people from Field Guide (managers)
+//   POST   /api/board/boards/:id/field-guide/retry    send failed changes to Field Guide again
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
-import { requestLink, sendInvite, siteBase, useLink } from "./signin";
+import * as fg from "./fieldguide";
+import { confirmLink, requestLink, sendInvite, siteBase, useLink } from "./signin";
 
 export const boardRouter = Router();
 
@@ -51,6 +60,7 @@ const handle = (fn: (req: Request) => Promise<unknown>, status = 200) => async (
 // Signed out: ask for a link, or use one. A small per-address limit lives in requestLink.
 boardRouter.post("/sign-in/request", handle((req) => requestLink(req.body?.email, siteBase(req))));
 boardRouter.post("/sign-in/use", handle((req) => useLink(req, req.body?.token)));
+boardRouter.post("/confirm-email", handle((req) => confirmLink(req.body?.token)));
 boardRouter.get("/public/:slug", handle((req) => svc.publicPage(req.params.slug)));
 
 boardRouter.use((req, res, next) => {
@@ -69,11 +79,13 @@ boardRouter.get("/me", handle(async (req) => { const u = currentUser(req)!; retu
 boardRouter.get("/guidance", handle(async () => svc.guidance()));
 boardRouter.get("/boards", handle((req) => svc.listBoards(uid(req), { archived: req.query.archived === "1" })));
 boardRouter.post("/boards", handle((req) => svc.createBoard(actor(req), req.body ?? {}), 201));
-boardRouter.get("/boards/:id", handle(async (req) => {
-  // Keep meetings laid out 18 months ahead (or the board's own horizon) whenever an editor opens the board.
-  try { await svc.planAhead(actor(req), p(req, "id")); } catch (e: any) { if (!(e instanceof svc.BoardError)) console.error("board plan ahead failed:", e?.message ?? e); }
-  return svc.getBoard(uid(req), p(req, "id"));
-}));
+boardRouter.get("/field-guide/schools", handle((req) => fg.searchSchools(uid(req), req.query.q)));
+boardRouter.get("/field-guide/schools/:fgid", handle((req) => fg.schoolPreview(uid(req), p(req, "fgid"))));
+boardRouter.post("/boards/:id/field-guide/update", handle(async (req) => { const r = await fg.importFromFieldGuide(actor(req), p(req, "id")); return { ...r, home: await svc.getBoard(uid(req), p(req, "id")) }; }));
+boardRouter.post("/boards/:id/field-guide/retry", handle((req) => fg.retryFailed(actor(req), p(req, "id"))));
+boardRouter.get("/boards/:id", handle((req) => svc.getBoard(uid(req), p(req, "id"))));
+// Meetings are only proposed when the board asks (Matt, Dec 11 2026: the tool shouldn't make up dates on its own).
+boardRouter.post("/boards/:id/plan-ahead", handle(async (req) => ({ added: await svc.planAhead(actor(req), p(req, "id")), home: await svc.getBoard(uid(req), p(req, "id")) })));
 boardRouter.patch("/boards/:id", handle((req) => svc.updateBoard(actor(req), p(req, "id"), req.body ?? {})));
 boardRouter.get("/boards/:id/history", handle((req) => svc.history(uid(req), p(req, "id"))));
 
@@ -103,6 +115,8 @@ boardRouter.get("/boards/:id/meetings/:mid/minutes-draft", handle((req) => svc.m
 boardRouter.put("/boards/:id/meetings/:mid/rsvp", handle((req) => svc.rsvp(actor(req), p(req, "id"), p(req, "mid"), req.body ?? {})));
 boardRouter.post("/boards/:id/meetings/:mid/invites", handle(async (req) => ({ sent: await svc.sendInvites(actor(req), p(req, "id"), p(req, "mid"), "REQUEST") })));
 boardRouter.post("/boards/:id/meetings/:mid/agenda", handle((req) => svc.saveAgendaItem(actor(req), p(req, "id"), p(req, "mid"), req.body ?? {})));
+boardRouter.put("/boards/:id/meetings/:mid/agenda-order", handle((req) => svc.reorderAgenda(actor(req), p(req, "id"), p(req, "mid"), req.body?.ids)));
+boardRouter.put("/boards/:id/votes/:kind/:itemId", handle((req) => svc.castVote(actor(req), p(req, "id"), p(req, "kind"), p(req, "itemId"), req.body?.vote ?? null)));
 boardRouter.delete("/boards/:id/meetings/:mid/agenda/:itemId", handle((req) => svc.deleteAgendaItem(actor(req), p(req, "id"), p(req, "mid"), p(req, "itemId"))));
 
 boardRouter.get("/boards/:id/resolutions", handle((req) => svc.listResolutions(uid(req), p(req, "id"))));

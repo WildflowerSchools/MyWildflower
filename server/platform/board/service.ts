@@ -9,7 +9,10 @@ import {
   AGENDA_SECTIONS, DEFAULT_AGENDA, DOCUMENT_KINDS, OFFICERS, ONBOARDING, POLICIES, RESOLUTION_TEMPLATES, ROLE_DESCRIPTIONS, SKILLS, SOURCES,
 } from "@shared/board/content";
 import { asSystem, asUser, type Q } from "../db";
+import { fieldGuideConfigured } from "../fieldguide";
 import { mailInvites, type InviteMeeting, type Invitee } from "./invites";
+import { APP_BASE, documentType, enqueue, importFromFieldGuide, sendSoon, servesOnBoard, syncStatus } from "./fieldguide";
+import { sendConfirmation } from "./signin";
 
 export class BoardError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -124,6 +127,7 @@ function shapeBoard(r: any, role: string | null) {
     agendaTemplate: (r.agenda_template ?? null) as AgendaTemplateItem[] | null,
     timeZone: r.time_zone as string, videoLink: r.video_link as string | null, autoInvites: r.auto_invites as boolean,
     publicSlug: r.public_slug as string | null, publicPage: r.public_page, publicCalendar: r.public_calendar, publicMinutes: r.public_minutes,
+    fgSchoolId: (r.fg_school_id ?? null) as string | null,
     archived: !!r.archived_at, createdAt: r.created_at, updatedAt: r.updated_at, role,
   };
 }
@@ -134,6 +138,7 @@ function shapeMember(r: any) {
     termStart: day(r.term_start), termEnd: day(r.term_end), skills: r.skills ?? [], paidStaff: r.paid_staff, relativeOfTl: r.relative_of_tl,
     coiDisclosedOn: day(r.coi_disclosed_on), commitmentsSignedOn: day(r.commitments_signed_on), onboarding: r.onboarding ?? [],
     notes: r.notes, roleNote: r.role_note, invitedAt: r.invited_at, joinedAt: r.joined_at,
+    inFieldGuide: !!r.fg_person_id, emailConfirmed: !!r.email_confirmed_at, confirmSentAt: r.confirm_sent_at ?? null,
   };
 }
 export type Member = ReturnType<typeof shapeMember>;
@@ -208,7 +213,7 @@ export interface BoardInput {
   hasLoans?: unknown; insuranceRenewalMonth?: unknown; shareWithWildflower?: unknown; archived?: unknown;
   roleText?: unknown; actingTreasurerId?: unknown; agendaTemplate?: unknown; planMonths?: unknown;
   publicSlug?: unknown; publicPage?: unknown; publicCalendar?: unknown; publicMinutes?: unknown;
-  timeZone?: unknown; videoLink?: unknown; autoInvites?: unknown;
+  timeZone?: unknown; videoLink?: unknown; autoInvites?: unknown; fgSchoolId?: unknown;
 }
 function timeZone(v: unknown): string | undefined {
   if (v === undefined) return undefined;
@@ -263,6 +268,7 @@ function boardColumns(i: BoardInput) {
     has_audit: bool(i.hasAudit, "Has an audit"), has_loans: bool(i.hasLoans, "Has loans"),
     insurance_renewal_month: int(i.insuranceRenewalMonth, "Insurance renewal month", 1, 12),
     share_with_wildflower: bool(i.shareWithWildflower, "Share with Wildflower"),
+    fg_school_id: i.fgSchoolId === undefined ? undefined : i.fgSchoolId === null || i.fgSchoolId === "" ? null : isId(i.fgSchoolId) ? i.fgSchoolId : (() => { throw new BoardError(400, "Choose the school from Field Guide."); })(),
   };
 }
 
@@ -270,6 +276,8 @@ function boardColumns(i: BoardInput) {
 export async function createBoard(a: Actor, input: BoardInput) {
   const cols = boardColumns(input);
   if (!cols.name) throw new BoardError(400, "Give the board a name, such as your school's name.");
+  // With Field Guide connected, a board is for a school on record there (Matt, Dec 11 2026: a lookup, not a typed name).
+  if (fieldGuideConfigured() && !cols.fg_school_id) throw new BoardError(400, "Choose your school from Field Guide. If it isn't there, ask Wildflower to add it.");
   const id = randomUUID();
   await run(a.userId, async (q) => {
     const [f] = await q<{ ok: boolean }>("SELECT wf_has_feature('board') AS ok");
@@ -280,8 +288,14 @@ export async function createBoard(a: Actor, input: BoardInput) {
     await q(`INSERT INTO board_boards (${names.join(", ")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")})`, values);
   });
   await run(a.userId, async (q) => { await log(q, a, id, "started the board"); });
-  await planAhead(a, id);
+  if (cols.fg_school_id) await fromFieldGuide(a, id);
+  // No meetings are made up: the board adds its own, or asks the tool to propose a schedule (Matt, Dec 11 2026).
   return getBoard(a.userId, id);
+}
+
+/** Add the people Field Guide lists for the board's school. A Field Guide outage doesn't stop the board being set up. */
+async function fromFieldGuide(a: Actor, boardId: string) {
+  try { await importFromFieldGuide(a, boardId); } catch (e: any) { console.error("board field guide import failed:", e?.message ?? e); }
 }
 
 /** A board's home: settings, people, checks, the next meetings, open follow-ups and what is due soon. */
@@ -304,8 +318,14 @@ export async function getBoard(userId: string, boardId: string) {
       const items = (await q("SELECT * FROM board_agenda_items WHERE meeting_id = $1 AND section = 'decision'", [m.id])).map(shapeAgenda);
       for (const c of meetingChecks(meetingFactsOf(m, items), rules(board), v, t)) checks.push({ ...c, key: `${m.id}:${c.key}`, text: `${m.title} (${m.meetsOn}): ${c.text}` });
     }
+    // Meetings are the board's to set; say when none are scheduled, or not far enough ahead.
+    const lastPlanned = meetings.filter((m) => m.status === "planned" && m.meetsOn >= t).at(-1)?.meetsOn ?? null;
+    const horizon = addDays(t, Math.round(board.planMonths * 30.4));
+    if (!lastPlanned) checks.unshift({ key: "no_meetings", tone: "bad", text: `No board meetings are scheduled. Add them, or have the tool propose a schedule for the next ${board.planMonths} months.` });
+    else if (lastPlanned < addDays(horizon, -45)) checks.unshift({ key: "meetings_horizon", tone: "warn", text: `Meetings are scheduled only through ${lastPlanned}. Wildflower boards keep them scheduled ${board.planMonths} months ahead.` });
+    const fieldGuide = await syncStatus(q, boardId);
     return {
-      board, members, myMemberId: me?.id ?? null, checks, upcoming, recent, due, actions,
+      board, members, myMemberId: me?.id ?? null, checks, upcoming, recent, due, actions, fieldGuide,
       quorum: quorumOf(rules(board), v.length), votingCount: v.length,
       schoolYear: schoolYearOf(t, board.fiscalYearStartMonth),
     };
@@ -328,7 +348,7 @@ export async function updateBoard(a: Actor, boardId: string, input: BoardInput) 
     if (pub.public_page && !pub.public_slug) throw new BoardError(400, "Choose an address for the public page first.");
     await log(q, a, boardId, "changed the board's settings", Object.keys(cols).filter((k) => cols[k] !== undefined));
   });
-  if (cols.plan_months !== undefined || cols.fiscal_year_start_month !== undefined || cols.stage !== undefined) await planAhead(a, boardId);
+  if (cols.fg_school_id) await fromFieldGuide(a, boardId);
   if (cols.video_link !== undefined || cols.time_zone !== undefined) {
     // Meetings that use the board's standing link get an updated invitation.
     const ids = await run(a.userId, (q) => q<{ id: string }>(`SELECT id FROM board_meetings WHERE board_id = $1 AND confirmed AND status = 'planned'
@@ -367,7 +387,8 @@ function memberColumns(i: MemberInput) {
 
 /**
  * Add a person: a director, a teacher leader, an advisor (not voting) or a prospect. Adding gives them
- * access once they sign in with that address; nothing is emailed until someone presses Invite.
+ * access once they sign in with that address. They get a short email asking them to confirm the address; the
+ * invitation to sign in waits until someone presses Invite.
  */
 export async function addMember(a: Actor, boardId: string, input: MemberInput) {
   const email = cleanEmail(input.email);
@@ -387,9 +408,15 @@ export async function addMember(a: Actor, boardId: string, input: MemberInput) {
     const set = Object.entries(row).filter(([, v]) => v !== undefined);
     const [r] = await q(`INSERT INTO board_members (board_id, ${set.map(([c]) => c).join(", ")}) VALUES ($1, ${set.map((_, i) => `$${i + 2}`).join(", ")}) RETURNING *`, [boardId, ...set.map(([, v]) => v)]);
     await log(q, a, boardId, `added ${row.name || email}`, { kind, status: row.status });
+    if (servesOnBoard(r)) await enqueue(q, a, boardId, "member", r.id, `${row.name || email} joined the board`);
     return shapeMember(r);
   }).then(async (m) => {
-    if (m.status === "invited" || m.status === "active") await inviteNewMember(a, boardId, m.id);
+    sendSoon();
+    if (m.status === "invited" || m.status === "active") {
+      await inviteNewMember(a, boardId, m.id);
+      // Ask them to confirm the address works (it goes on to Field Guide). A failed email doesn't undo adding them.
+      await sendConfirmation(a, m.id, APP_BASE()).catch((e) => console.error("board confirmation email failed:", e?.message ?? e));
+    }
     return m;
   });
 }
@@ -400,11 +427,16 @@ export async function updateMember(a: Actor, boardId: string, memberId: string, 
   const cols = memberColumns(input);
   return run(a.userId, async (q) => {
     await need(q, boardId, "manage");
+    const [before] = await q("SELECT * FROM board_members WHERE id = $1 AND board_id = $2", [memberId, boardId]);
     await patch(q, "board_members", memberId, boardId, cols);
     const [r] = await q("SELECT * FROM board_members WHERE id = $1", [memberId]);
     await log(q, a, boardId, `updated ${r.name || r.email}`, Object.keys(cols).filter((k) => (cols as any)[k] !== undefined));
+    // Field Guide keeps board service (officer, term, joining and leaving) and the person's name.
+    const serviceChanged = ["officer", "term_start", "term_end", "status", "kind", "voting"].some((k) => String(before?.[k] ?? "") !== String(r[k] ?? ""));
+    if (serviceChanged && (servesOnBoard(r) || r.fg_board_service_id || (before && servesOnBoard(before)))) await enqueue(q, a, boardId, "member", r.id, `${r.name || r.email}: board service changed`);
+    if (cols.name && cols.name !== (before?.name ?? "")) await enqueue(q, a, boardId, "person", r.id, `${before?.name || r.email} renamed ${cols.name}`, { name: cols.name });
     return shapeMember(r);
-  });
+  }).then((m) => { sendSoon(); return m; });
 }
 
 /** Take a person off the board. People who served stay in the record as former; prospects are deleted. */
@@ -417,8 +449,9 @@ export async function removeMember(a: Actor, boardId: string, memberId: string) 
     if (r.status === "prospect") await q("DELETE FROM board_members WHERE id = $1", [memberId]);
     else await q("UPDATE board_members SET status = 'former', officer = NULL, term_end = LEAST(coalesce(term_end, current_date), current_date) WHERE id = $1", [memberId]);
     await log(q, a, boardId, `removed ${r.name || r.email}`);
+    if (r.status !== "prospect" && (servesOnBoard(r) || r.fg_board_service_id)) await enqueue(q, a, boardId, "member", r.id, `${r.name || r.email} left the board`);
     return { removed: true, kept: r.status !== "prospect" };
-  });
+  }).then((x) => { sendSoon(); return x; });
 }
 
 /** A board member's own onboarding checklist, conflict of interest disclosure and signed commitments. */
@@ -675,9 +708,11 @@ export async function getMeeting(userId: string, boardId: string, meetingId: str
     const v = votingIds(members);
     const [me] = await q<{ id: string }>("SELECT id FROM board_members WHERE board_id = $1 AND status IN ('invited', 'active') AND email IN (SELECT wf_my_emails()) ORDER BY voting DESC LIMIT 1", [boardId]);
     const coming = members.filter((x) => x.voting && meeting.rsvp[x.id]?.answer === "yes").length;
+    const votes = await votesFor(q, [...agenda.map((x) => x.id), ...resolutions.map((x) => x.id)]);
     return {
       board: { id: board.id, name: board.name, role, quorumNumber: board.quorumNumber, noticeDays: board.noticeDays, openMeetings: board.openMeetings, videoLink: board.videoLink, timeZone: board.timeZone, autoInvites: board.autoInvites },
-      videoLink: meeting.videoLink ?? board.videoLink, myMemberId: me?.id ?? null,
+      videoLink: meeting.videoLink ?? board.videoLink, myMemberId: me?.id ?? null, votes,
+      myVotingMemberId: members.find((x) => x.id === me?.id && x.voting)?.id ?? null,
       expected: { votingYes: coming, quorumExpected: coming >= quorumOf(rules(board), v.length) },
       meeting, agenda, calendar, resolutions, actions,
       members: members.map((m) => ({ id: m.id, name: m.name, email: m.email, kind: m.kind, voting: m.voting, officer: m.officer })),
@@ -706,6 +741,13 @@ export async function updateMeeting(a: Actor, boardId: string, meetingId: string
     if (r.confirmed && r.status === "planned" && !r.start_time) throw new BoardError(400, "Set a start time before confirming the meeting.");
     const changed = Object.keys(cols).filter((k) => (cols as any)[k] !== undefined);
     await log(q, a, boardId, cols.minutes_status === "approved" ? `approved the minutes of "${r.title}"` : `updated the meeting "${r.title}"`, changed);
+    if (cols.minutes_status === "approved" && before.minutes_status !== "approved") {
+      await enqueue(q, a, boardId, "document", meetingId, `Minutes of ${r.title} (${day(r.meets_on)})`, {
+        type: "Board minutes", date: day(r.meets_on), link: `${APP_BASE()}/board/${boardId}/meetings/${meetingId}`,
+        notes: `${r.title}. Approved ${day(r.minutes_approved_on) ?? today()} in MyWildflower.`,
+      });
+      sendSoon();
+    }
     // Calendar invitations: on confirming, when the time or place changes, and when it is cancelled.
     if (before.invites_sent_at && before.status === "planned" && (r.status === "cancelled" || (before.confirmed && !r.confirmed))) return "CANCEL" as const;
     const moved = ["meets_on", "start_time", "location", "video_link", "duration_minutes", "title"].some((k) => String(before[k] ?? "") !== String(r[k] ?? ""));
@@ -837,7 +879,53 @@ export async function minutesDraft(userId: string, boardId: string, meetingId: s
 export async function listResolutions(userId: string, boardId: string) {
   return run(userId, async (q) => {
     await need(q, boardId, "view");
-    return (await q("SELECT * FROM board_resolutions WHERE board_id = $1 ORDER BY coalesce(adopted_on, created_at::date) DESC, created_at DESC", [boardId])).map(shapeResolution);
+    const rows = (await q("SELECT * FROM board_resolutions WHERE board_id = $1 ORDER BY coalesce(adopted_on, created_at::date) DESC, created_at DESC", [boardId])).map(shapeResolution);
+    const votes = await votesFor(q, rows.map((r) => r.id));
+    return rows.map((r) => ({ ...r, votes: votes[r.id] ?? [] }));
+  });
+}
+
+/** The votes members cast in the app, by item: who voted how. */
+async function votesFor(q: Q, itemIds: string[]): Promise<Record<string, { memberId: string; vote: "yes" | "no" | "abstain" }[]>> {
+  if (!itemIds.length) return {};
+  const rows = await q<{ item_id: string; member_id: string; vote: "yes" | "no" | "abstain" }>("SELECT item_id, member_id, vote FROM board_votes WHERE item_id = ANY($1::uuid[]) ORDER BY at", [itemIds]);
+  const out: Record<string, { memberId: string; vote: "yes" | "no" | "abstain" }[]> = {};
+  for (const r of rows) (out[r.item_id] ??= []).push({ memberId: r.member_id, vote: r.vote });
+  return out;
+}
+
+/**
+ * A voting member's own vote on a decision or consent item, or on a draft resolution (written consent). null takes
+ * the vote back. The item's yes, no and abstain counts follow the votes cast. Web app only: a member votes, not Claude.
+ */
+export async function castVote(a: Actor, boardId: string, kind: string, itemId: string, vote: unknown) {
+  if (kind !== "agenda" && kind !== "resolution") throw new BoardError(404, "Votes are on agenda items and resolutions.");
+  if (!isId(itemId)) throw new BoardError(404, "No such item on this board.");
+  const v = vote === null || vote === "" ? null : oneOf(vote, "Vote", ["yes", "no", "abstain"] as const);
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "view");
+    const table = kind === "agenda" ? "board_agenda_items" : "board_resolutions";
+    const [item] = await q(`SELECT title FROM ${table} WHERE id = $1 AND board_id = $2`, [itemId, boardId]);
+    if (!item) throw new BoardError(404, "No such item on this board.");
+    const [r] = await q<{ id: string | null }>("SELECT wf_board_vote($1, $2, $3) AS id", [kind, itemId, v ?? null]);
+    if (!r?.id) throw new BoardError(400, kind === "agenda" ? "Only voting members vote, on a decision or consent item whose minutes aren't approved yet." : "Only voting members vote, on a resolution that is still a draft.");
+    await log(q, a, boardId, v ? `voted ${v} on "${item.title}"` : `took back their vote on "${item.title}"`);
+    return { memberId: r.id, vote: v, votes: (await votesFor(q, [itemId]))[itemId] ?? [] };
+  });
+}
+
+/** Put a meeting's agenda in this order (every item's id, first to last). */
+export async function reorderAgenda(a: Actor, boardId: string, meetingId: string, ids: unknown) {
+  if (!isId(meetingId)) throw new BoardError(404, "No such meeting on this board.");
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId)) throw new BoardError(400, "Give the agenda items' ids in their new order.");
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const have = (await q<{ id: string }>("SELECT id FROM board_agenda_items WHERE meeting_id = $1 AND board_id = $2", [meetingId, boardId])).map((r) => r.id);
+    if (have.length !== ids.length || !have.every((x) => ids.includes(x))) throw new BoardError(409, "The agenda changed; reload and try again.");
+    const order = ids as string[];
+    for (let i = 0; i < order.length; i++) await q("UPDATE board_agenda_items SET position = $2 WHERE id = $1 AND position IS DISTINCT FROM $2", [order[i], (i + 1) * 10]);
+    await log(q, a, boardId, "reordered the agenda", { meetingId });
+    return { ok: true };
   });
 }
 
@@ -896,6 +984,13 @@ export async function decideResolution(a: Actor, boardId: string, id: string, in
     });
     const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [id]);
     await log(q, a, boardId, `recorded the resolution "${r.title}" as ${status}`);
+    if (status === "adopted" && r0.status !== "adopted") {
+      await enqueue(q, a, boardId, "document", id, `Resolution ${r.number} ${r.title}`, {
+        type: "Board resolution", date: day(r.adopted_on), link: `${APP_BASE()}/board/${boardId}?tab=resolutions&resolution=${id}`,
+        notes: `Resolution ${r.number}: ${r.title}. Adopted in MyWildflower.`,
+      });
+      sendSoon();
+    }
     return shapeResolution(r);
   });
 }
@@ -969,16 +1064,26 @@ export async function saveDocument(a: Actor, boardId: string, input: { id?: unkn
     await need(q, boardId, "edit");
     if (input.id !== undefined) {
       if (!isId(input.id)) throw new BoardError(404, "No such document.");
+      const [before] = await q("SELECT url, kind, policy_key, adopted_on FROM board_documents WHERE id = $1 AND board_id = $2", [input.id, boardId]);
       await patch(q, "board_documents", input.id, boardId, cols);
       const [r] = await q("SELECT * FROM board_documents WHERE id = $1", [input.id]);
+      if (before && ["url", "kind", "policy_key", "adopted_on"].some((k) => String(before[k] ?? "") !== String(r[k] ?? ""))) await documentToFieldGuide(q, a, boardId, r);
       return shapeDocument(r);
     }
     if (!cols.title || !cols.url) throw new BoardError(400, "A document needs a title and a link.");
     const [r] = await q("INSERT INTO board_documents (board_id, kind, title, url, policy_key, adopted_on, review_on) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
       [boardId, cols.kind ?? (policyKey ? "policy" : "other"), cols.title, cols.url, policyKey ?? null, cols.adopted_on ?? null, cols.review_on ?? null]);
     await log(q, a, boardId, `added the document "${cols.title}"`);
+    await documentToFieldGuide(q, a, boardId, r);
     return shapeDocument(r);
-  });
+  }).then((d) => { sendSoon(); return d; });
+}
+
+/** Bylaws, policies and minutes the board keeps here are recorded in Field Guide as governance documents, by link. */
+async function documentToFieldGuide(q: Q, a: Actor, boardId: string, r: any) {
+  const type = documentType(r.kind, r.policy_key);
+  if (!type) return;
+  await enqueue(q, a, boardId, "document", r.id, r.title, { type, date: day(r.adopted_on), link: r.url, notes: `${r.title} (from MyWildflower)` });
 }
 
 export async function deleteDocument(a: Actor, boardId: string, id: string) {

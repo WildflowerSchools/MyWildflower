@@ -42,7 +42,7 @@ export const boardConnectorModule: ConnectorModule = {
       title: "Read a board",
       description: "A board's home: settings, people (officers, terms, skills, onboarding), checks (officers, terms, independence, conflict of interest disclosures, skills gaps, meeting notice and packet, quorum, minutes), the next meetings, items due in the next 45 days, and open follow-ups.",
       inputSchema: { boardId: id }, annotations: { readOnlyHint: true },
-    }, (a) => run(async () => { await svc.planAhead(actor(), a.boardId); return ok({ ...(await svc.getBoard(ctx.user.id, a.boardId)), link: link(a.boardId) }); }));
+    }, (a) => run(async () => ok({ ...(await svc.getBoard(ctx.user.id, a.boardId)), link: link(a.boardId) })));
 
     server.registerTool("board_guidance", {
       title: "Wildflower's board guidance",

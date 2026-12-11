@@ -3,8 +3,31 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import { Card } from "@/facilities/ui";
-import { api } from "./api";
+import { api, type FgSchool } from "./api";
+import { SchoolPicker, SchoolPreview } from "./fieldguide";
 import { Badge, btn, btn2, Err, fmtDate, fmtTime, input, link, muted, Note, OFFICER_LABEL, shell, TopBar, useLoad } from "./shared";
+
+// ---------- confirm an email address ----------
+export function BoardConfirmEmailPage() {
+  const token = new URLSearchParams(window.location.search).get("token");
+  const [state, setState] = useState<"working" | "done" | "error">(token ? "working" : "error");
+  const [error, setError] = useState<string | null>(token ? null : "That link isn't complete. Copy the whole link from the email.");
+  useEffect(() => {
+    if (!token) return;
+    api.confirmEmail(token).then(() => setState("done")).catch((e) => { setError(e.message); setState("error"); })
+      .finally(() => window.history.replaceState(null, "", "/board/confirm-email"));
+  }, [token]);
+  return (
+    <div className={`${shell} flex items-center justify-center px-4`}>
+      <main className="w-full max-w-md rounded-2xl border border-[#cbdad4] bg-white p-8 shadow-sm">
+        <h1 className="font-serif text-3xl text-[#137070]">Wildflower Board</h1>
+        {state === "working" ? <p className="mt-6 text-sm">Confirming your email address…</p> : null}
+        {state === "done" ? <div className="mt-6"><Note tone="good">Thank you. Your email address is confirmed.</Note><p className={`mt-4 text-sm ${muted}`}>When your board invites you, you'll get a separate email with a link to sign in. You can also <Link className={link} href="/board/sign-in">ask for a sign-in link</Link>.</p></div> : null}
+        <div className="mt-4"><Err msg={error} /></div>
+      </main>
+    </div>
+  );
+}
 
 // ---------- sign-in ----------
 export function BoardSignInPage() {
@@ -65,12 +88,20 @@ export function BoardsPage() {
   const [, go] = useLocation();
   const { data, error } = useLoad(() => api.list(), []);
   const [name, setName] = useState("");
-  const [stage, setStage] = useState("open");
+  const [school, setSchool] = useState<FgSchool | null>(null);
+  // With Field Guide connected, a board is always for a school picked from it (Matt, Dec 11 2026).
+  const fg = useLoad(() => api.fgSchools(""), []);
+  const fgOn = fg.data?.configured ?? null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const create = async () => {
     setBusy(true); setErr(null);
-    try { const r = await api.create({ name, schoolName: name, stage }); go(`/board/${r.board.id}`); } catch (e: any) { setErr(e.message); setBusy(false); }
+    try {
+      // From a Field Guide school, the server fills in the details and people Field Guide holds.
+      const body = school ? { ...(await api.fgSchool(school.id)).settings, fgSchoolId: school.id } : { name, schoolName: name };
+      const r = await api.create(Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null)));
+      go(`/board/${r.board.id}`);
+    } catch (e: any) { setErr(e.message); setBusy(false); }
   };
   const mine = data?.boards.filter((b) => b.role !== "staff") ?? [];
   const shared = data?.boards.filter((b) => b.role === "staff") ?? [];
@@ -90,10 +121,16 @@ export function BoardsPage() {
             ))}
           </ul>
           {data?.canCreate ? (
-            <div className="mt-5 flex flex-col gap-3 border-t border-[#eef2ee] pt-5 sm:flex-row">
-              <input className={`${input} flex-1`} placeholder="Your school's name" value={name} onChange={(e) => setName(e.target.value)} />
-              <select className={`${input} sm:w-56`} value={stage} onChange={(e) => setStage(e.target.value)}><option value="open">Our school is open</option><option value="new">We're starting a new school</option></select>
-              <button className={btn} disabled={busy || !name.trim()} onClick={create}>Set up the board</button>
+            <div className="mt-5 space-y-3 border-t border-[#eef2ee] pt-5">
+              {fgOn ? (
+                <>
+                  <SchoolPicker value={school} onPick={setSchool} />
+                  {school ? <SchoolPreview school={school} /> : <p className={muted}>Find your school by name. If it isn't in Field Guide, ask Wildflower to add it first.</p>}
+                </>
+              ) : fgOn === false ? (
+                <input className={input} placeholder="Your school's name" value={name} onChange={(e) => setName(e.target.value)} />
+              ) : null}
+              <button className={btn} disabled={busy || (fgOn ? !school : !name.trim())} onClick={create}>Set up the board</button>
             </div>
           ) : null}
         </Card>

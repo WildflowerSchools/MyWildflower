@@ -1,10 +1,11 @@
 // One meeting: when and where, invitations, who plans to come and who came, the agenda with motions
 // and votes, the packet, notes or a transcript, the minutes, and what came out of it.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useRoute } from "wouter";
 import { Card, Grid, Stat } from "@/facilities/ui";
 import { api, type AgendaItem, type MeetingView } from "./api";
 import { ActionList } from "./board";
+import { VoteBox } from "./votes";
 import {
   ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, link, muted, Num, OFFICER_LABEL, RSVP_LABEL,
   SECTION_LABEL, Select, shell, Source, Text, TopBar, useAct, useLoad,
@@ -170,20 +171,34 @@ function Agenda({ d, reload, canEdit }: P) {
   const [title, setTitle] = useState("");
   const [section, setSection] = useState("discussion");
   const [open, setOpen] = useState<string | null>(null);
-  const items = d.agenda;
-  const move = (i: number, dir: -1 | 1) => {
-    const a = items[i]; const b = items[i + dir];
-    if (!a || !b) return;
-    void act(async () => { await api.saveAgenda(id, m.id, { id: a.id, position: b.position }); await api.saveAgenda(id, m.id, { id: b.id, position: a.position === b.position ? a.position + dir * -1 : a.position }); });
+  // Drag an item by its handle to reorder; the new order shows at once and is then saved.
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const byId = new Map(d.agenda.map((x) => [x.id, x]));
+  const items = order ? order.map((k) => byId.get(k)).filter((x): x is AgendaItem => !!x) : d.agenda;
+  useEffect(() => { setOrder(null); }, [d.agenda]);
+  const dragOver = (overId: string) => {
+    if (!dragging || dragging === overId) return;
+    const ids = items.map((x) => x.id).filter((k) => k !== dragging);
+    ids.splice(ids.indexOf(overId) + (items.findIndex((x) => x.id === dragging) < items.findIndex((x) => x.id === overId) ? 1 : 0), 0, dragging);
+    setOrder(ids);
   };
+  const drop = () => {
+    const ids = items.map((x) => x.id);
+    setDragging(null);
+    if (ids.join() !== d.agenda.map((x) => x.id).join()) void act(() => api.reorderAgenda(id, m.id, ids));
+  };
+  const names = Object.fromEntries(d.members.map((x) => [x.id, x.name || x.email]));
+  const votingOpen = m.minutesStatus !== "approved" && m.status !== "cancelled";
   return (
     <Card title="Agenda" intro={`${d.totalMinutes} minutes planned${m.durationMinutes ? ` of ${m.durationMinutes}` : ""}. Decisions say who is closest to the work, the motion, and afterwards what happened and the vote.`}>
       <Err msg={error} onClose={clear} />
       <ol className="divide-y divide-[#eef2ee]">
-        {items.map((x, i) => (
-          <li key={x.id} className="py-2">
+        {items.map((x) => (
+          <li key={x.id} className={`py-2 ${dragging === x.id ? "opacity-50" : ""}`} onDragOver={(e) => { if (dragging) { e.preventDefault(); dragOver(x.id); } }} onDrop={(e) => { e.preventDefault(); drop(); }}>
             <div className="flex items-center gap-2">
-              {canEdit ? <span className="flex flex-col text-xs leading-none text-[#566c66]"><button disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">▲</button><button disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label="Move down">▼</button></span> : null}
+              {canEdit ? <span draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", x.id); setDragging(x.id); }} onDragEnd={() => { if (dragging) drop(); }}
+                className="cursor-grab select-none px-1 text-lg leading-none text-[#8aa39c] active:cursor-grabbing" title="Drag to reorder" aria-label="Drag to reorder">⠿</span> : null}
               <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === x.id ? null : x.id)}>
                 <span className="text-xs uppercase tracking-wide text-[#566c66]">{SECTION_LABEL[x.section]}</span>{" "}
                 <strong>{x.title}</strong>
@@ -193,6 +208,9 @@ function Agenda({ d, reload, canEdit }: P) {
               </button>
               <Source k={x.source} />
             </div>
+            {(x.section === "decision" || x.section === "consent") && (votingOpen || d.votes[x.id]?.length) ? (
+              <div className="mt-2 pl-7"><VoteBox votes={d.votes[x.id] ?? []} names={names} myId={d.myVotingMemberId} open={votingOpen} onVote={(v) => act(() => api.vote(id, "agenda", x.id, v))} /></div>
+            ) : null}
             {open === x.id ? <AgendaEditor item={x} d={d} canEdit={canEdit} act={act} onDelete={() => setOpen(null)} /> : null}
           </li>
         ))}

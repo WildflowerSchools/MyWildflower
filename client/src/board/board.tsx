@@ -8,6 +8,8 @@ import {
   ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pct,
   RSVP_LABEL, SECTION_LABEL, Select, shell, Source, Text, todayIso, TopBar, useAct, useGuidance, useLoad,
 } from "./shared";
+import { FieldGuideCard } from "./fieldguide";
+import { VoteBox } from "./votes";
 
 const TABS = [
   ["overview", "Overview"], ["year", "Year"], ["meetings", "Meetings"], ["people", "People"], ["attendance", "Attendance"],
@@ -75,7 +77,7 @@ function Overview({ h, id, reload, canEdit }: P) {
       </Grid>
       <Card title="What needs attention"><Checks checks={h.checks} /></Card>
       <Card title="Coming up">
-        {!h.upcoming.length ? <p className={muted}>No meetings planned.</p> : (
+        {!h.upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} act={act} /> : (
           <ul className="divide-y divide-[#eef2ee]">
             {h.upcoming.map((m) => {
               const mine = h.myMemberId ? m.rsvp[h.myMemberId]?.answer : null;
@@ -238,7 +240,7 @@ function Year({ h, id, canEdit }: P) {
 }
 
 // ---------- meetings ----------
-function Meetings({ id, canEdit }: P) {
+function Meetings({ h, id, canEdit }: P) {
   const [, go] = useLocation();
   const list = useLoad(() => api.meetings(id), [id]);
   const { act, error, clear } = useAct(list.reload);
@@ -259,7 +261,7 @@ function Meetings({ id, canEdit }: P) {
     <>
       <Err msg={error || list.error} onClose={clear} />
       <Card title="Upcoming meetings" intro="Planned dates are placeholders until you confirm them. Confirming sends every member a calendar invitation with the board's video link.">
-        {list.data && !upcoming.length ? <p className={muted}>None planned.</p> : null}
+        {list.data && !upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} act={act} /> : null}
         <ul className="divide-y divide-[#eef2ee]">{upcoming.map(row)}</ul>
         {canEdit ? (
           <form className="mt-4 flex flex-col gap-2 border-t border-[#eef2ee] pt-4 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void act(async () => { const m = await api.addMeeting(id, { meetsOn: date, startTime: time || null, title: title || undefined, kind }); go(`/board/${id}/meetings/${m.meeting.id}`); }); }}>
@@ -292,7 +294,7 @@ function People({ h, id, reload, canManage }: P) {
         <tbody className="divide-y divide-[#eef2ee]">
           {list.map((m) => (
             <tr key={m.id}>
-              <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}</td>
+              <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}{!m.emailConfirmed && m.confirmSentAt ? <span className="ml-2" title="We emailed them a link to confirm this address"><Badge tone="plain">Email not confirmed</Badge></span> : null}{h.fieldGuide.schoolId && m.inFieldGuide ? <span className="ml-2" title="Linked to this person in Field Guide"><Badge tone="plain">Field Guide</Badge></span> : null}</td>
               <td>{m.officer ? `${OFFICER_LABEL[m.officer]}, ` : ""}{KIND_LABEL[m.kind]}{!m.voting && m.kind !== "advisor" ? " (not voting)" : ""}{h.board.actingTreasurerId === m.id ? ", acting treasurer" : ""}</td>
               <td>{fmtDate(m.termEnd)}</td>
               <td>{m.access === "manage" ? "Manages" : m.access === "edit" ? "Edits" : "Reads"}</td>
@@ -422,6 +424,16 @@ function AttendanceTable({ cells, boardId }: { cells: { meetingId: string; title
   );
 }
 
+/** No meetings yet: the board sets them, or asks the tool to propose Wildflower's rhythm (nothing is made up unasked). */
+function ProposeSchedule({ h, id, canEdit, act }: { h: BoardHome; id: string; canEdit: boolean; act: (fn: () => Promise<unknown>) => Promise<void> | void }) {
+  return (
+    <div className="space-y-2">
+      <p className={muted}>No meetings are scheduled yet. Add your board's meetings, or have the tool propose a schedule following Wildflower's calendar for the next {h.board.planMonths} months. Proposed dates stay unconfirmed until you confirm each one.</p>
+      {canEdit ? <button className={btn2} onClick={() => act(() => api.planAhead(id))}>Propose a meeting schedule</button> : null}
+    </div>
+  );
+}
+
 // ---------- attendance (the board evaluation view) ----------
 function Attendance({ h, id }: P) {
   const sy = h.schoolYear;
@@ -464,7 +476,7 @@ function Attendance({ h, id }: P) {
 }
 
 // ---------- resolutions ----------
-function Resolutions({ id, canEdit }: P) {
+function Resolutions({ h, id, canEdit }: P) {
   const g = useGuidance();
   const list = useLoad(() => api.resolutions(id), [id]);
   const meetings = useLoad(() => api.meetings(id), [id]);
@@ -490,16 +502,19 @@ function Resolutions({ id, canEdit }: P) {
       <Card title="Resolutions log" right={<input className={`${input} w-56`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />}>
         {list.data && !shown.length ? <p className={muted}>None yet.</p> : null}
         <ul className="divide-y divide-[#eef2ee]">
-          {shown.map((r) => <ResolutionRow key={r.id} r={r} boardId={id} canEdit={canEdit} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} act={act} />)}
+          {shown.map((r) => <ResolutionRow key={r.id} r={r} h={h} boardId={id} canEdit={canEdit} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} act={act} />)}
         </ul>
       </Card>
     </>
   );
 }
 
-function ResolutionRow({ r, boardId, canEdit, open, onToggle, act }: { r: Resolution; boardId: string; canEdit: boolean; open: boolean; onToggle: () => void; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act }: { r: Resolution; h: BoardHome; boardId: string; canEdit: boolean; open: boolean; onToggle: () => void; act: (fn: () => Promise<unknown>) => Promise<void> }) {
   const [adopted, setAdopted] = useState(todayIso());
-  const [yes, setYes] = useState<number | null>(null); const [no, setNo] = useState<number | null>(0); const [ab, setAb] = useState<number | null>(0);
+  const [yes, setYes] = useState<number | null>(r.votesYes); const [no, setNo] = useState<number | null>(r.votesNo ?? 0); const [ab, setAb] = useState<number | null>(r.votesAbstain ?? 0);
+  useEffect(() => { setYes(r.votesYes); setNo(r.votesNo ?? 0); setAb(r.votesAbstain ?? 0); }, [r.votesYes, r.votesNo, r.votesAbstain]);
+  const names = Object.fromEntries(h.members.map((m) => [m.id, m.name || m.email]));
+  const myVoting = h.members.find((m) => m.id === h.myMemberId && m.voting)?.id ?? null;
   const draft = r.status === "draft";
   return (
     <li className="py-3">
@@ -509,6 +524,7 @@ function ResolutionRow({ r, boardId, canEdit, open, onToggle, act }: { r: Resolu
       </button>
       {open ? (
         <div className="mt-3 space-y-3">
+          {draft || r.votes?.length ? <VoteBox votes={r.votes ?? []} names={names} myId={myVoting} open={draft} onVote={(v) => act(() => api.vote(boardId, "resolution", r.id, v))} /> : null}
           {draft && canEdit ? (
             <>
               <Field label="Title"><Text value={r.title} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { title: v }))} /></Field>
@@ -594,6 +610,7 @@ function Settings({ h, id, reload }: P) {
   return (
     <>
       <Err msg={error} onClose={clear} />
+      <FieldGuideCard h={h} id={id} reload={reload} canManage />
       <Card title="The school">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Board name"><Text value={b.name} onSave={(v) => save({ name: v })} /></Field>
