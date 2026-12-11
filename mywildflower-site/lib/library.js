@@ -9,6 +9,10 @@ export class LibraryError extends Error {
   }
 }
 
+/** What to show when the Library answers 404 from its home or search: it is not running on this site yet. */
+export const NOT_RUNNING =
+  "The Library is not running on this site yet. An administrator needs to finish setting it up (the MW_LIBRARY setting, a republish, then copying in the Wisdom data). Please check back soon.";
+
 export async function libraryRequest(path, options = {}) {
   const res = await fetch(`/library-api${path}`, {
     credentials: "same-origin",

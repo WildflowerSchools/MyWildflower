@@ -7,7 +7,7 @@ import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Typography } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
 import ItemCard from "@components/library/ItemCard";
-import { libraryApi } from "@lib/library";
+import { libraryApi, NOT_RUNNING } from "@lib/library";
 
 const Search = () => {
   const { ready } = useLibraryAccess();
@@ -24,7 +24,7 @@ const Search = () => {
     libraryApi
       .search(q)
       .then(setData)
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(e.status === 404 ? NOT_RUNNING : e.message))
       .finally(() => setLoading(false));
   }, [ready, q]);
 
