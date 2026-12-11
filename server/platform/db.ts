@@ -56,8 +56,9 @@ export function asUser<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> 
 }
 
 /**
- * Run fn as the server itself. Only for sign-in and the Claude connector's token tables, which no
- * person reads directly. Never use it to read or write school data.
+ * Run fn as the server itself. Only for sign-in, the Claude connector's token tables, and sending the
+ * board's queued changes to Field Guide (board/fieldguide.ts), none of which a person reads directly.
+ * Never use it to read or write school data for a person.
  */
 export function asSystem<T>(fn: (q: Q) => Promise<T>): Promise<T> {
   return inTransaction(async () => {}, fn);

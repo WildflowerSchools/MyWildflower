@@ -8,6 +8,7 @@ import {
   ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pct,
   RSVP_LABEL, SECTION_LABEL, Select, shell, Source, Text, todayIso, TopBar, useAct, useGuidance, useLoad,
 } from "./shared";
+import { FieldGuideCard } from "./fieldguide";
 
 const TABS = [
   ["overview", "Overview"], ["year", "Year"], ["meetings", "Meetings"], ["people", "People"], ["attendance", "Attendance"],
@@ -292,7 +293,7 @@ function People({ h, id, reload, canManage }: P) {
         <tbody className="divide-y divide-[#eef2ee]">
           {list.map((m) => (
             <tr key={m.id}>
-              <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}</td>
+              <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}{h.fieldGuide.schoolId && m.inFieldGuide ? <span className="ml-2" title="Linked to this person in Field Guide"><Badge tone="plain">Field Guide</Badge></span> : null}</td>
               <td>{m.officer ? `${OFFICER_LABEL[m.officer]}, ` : ""}{KIND_LABEL[m.kind]}{!m.voting && m.kind !== "advisor" ? " (not voting)" : ""}{h.board.actingTreasurerId === m.id ? ", acting treasurer" : ""}</td>
               <td>{fmtDate(m.termEnd)}</td>
               <td>{m.access === "manage" ? "Manages" : m.access === "edit" ? "Edits" : "Reads"}</td>
@@ -594,6 +595,7 @@ function Settings({ h, id, reload }: P) {
   return (
     <>
       <Err msg={error} onClose={clear} />
+      <FieldGuideCard h={h} id={id} reload={reload} canManage />
       <Card title="The school">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Board name"><Text value={b.name} onSave={(v) => save({ name: v })} /></Field>

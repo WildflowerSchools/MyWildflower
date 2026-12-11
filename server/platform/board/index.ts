@@ -3,6 +3,7 @@
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { platformReady, registerConnectorModule } from "../index";
+import { startFieldGuideSync } from "./fieldguide";
 import { boardRouter } from "./routes";
 import { boardConnectorModule } from "./tools";
 
@@ -14,4 +15,6 @@ export function mountBoard(app: Express): void {
   };
   app.use("/api/board", gate, express.json({ limit: "500kb" }), boardRouter);
   registerConnectorModule(boardConnectorModule);
+  // Changes waiting for Field Guide are sent every few minutes (and at once, after each change).
+  startFieldGuideSync();
 }

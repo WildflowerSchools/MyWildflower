@@ -20,13 +20,14 @@ export interface Board {
   roleText: string; hasAudit: boolean; hasLoans: boolean; insuranceRenewalMonth: number | null; shareWithWildflower: boolean; archived: boolean;
   actingTreasurerId: string | null; planMonths: number; agendaTemplate: TemplateItem[] | null; timeZone: string; videoLink: string | null; autoInvites: boolean;
   publicSlug: string | null; publicPage: boolean; publicCalendar: boolean; publicMinutes: boolean; role: Role | null;
+  fgSchoolId: string | null;
 }
 export interface TemplateItem { section: string; title: string; minutes: number | null }
 export interface Member {
   id: string; email: string; name: string | null; kind: "director" | "teacher_leader" | "advisor"; voting: boolean; officer: string | null;
   access: "manage" | "edit" | "view"; status: "prospect" | "invited" | "active" | "former"; termStart: string | null; termEnd: string | null;
   skills: string[]; paidStaff: boolean; relativeOfTl: boolean; coiDisclosedOn: string | null; commitmentsSignedOn: string | null;
-  onboarding: string[]; notes: string; roleNote: string; invitedAt: string | null; joinedAt: string | null;
+  onboarding: string[]; notes: string; roleNote: string; invitedAt: string | null; joinedAt: string | null; inFieldGuide: boolean;
 }
 export interface Meeting {
   id: string; title: string; planKey: string | null; meetsOn: string; startTime: string | null; location: string; kind: string;
@@ -46,7 +47,14 @@ export interface Resolution { id: string; number: string; title: string; body: s
 export interface Action { id: string; meetingId: string | null; title: string; owner: string; dueOn: string | null; doneOn: string | null }
 export interface BoardHome {
   board: Board; members: Member[]; myMemberId: string | null; checks: Check[]; upcoming: Meeting[]; recent: Meeting[]; due: CalendarItem[];
-  actions: Action[]; quorum: number; votingCount: number; schoolYear: number;
+  actions: Action[]; quorum: number; votingCount: number; schoolYear: number; fieldGuide: FieldGuideStatus;
+}
+export interface FieldGuideStatus { configured: boolean; schoolId: string | null; waiting: number; failed: { id: number; label: string; error: string | null }[]; lastSentAt: string | null }
+export interface FgSchool { id: string; name: string; status: string | null; state: string | null; openedOn: string | null }
+export interface FgPerson { personId: string; name: string; email: string | null; role?: string | null; termEnd?: string | null }
+export interface FgPreview {
+  settings: { name: string; schoolName: string; state: string | null; stage: "new" | "open"; firstSchoolYear: number | null; fiscalYearStartMonth: number | null };
+  teacherLeaders: FgPerson[]; board: FgPerson[];
 }
 export interface MeetingView {
   board: { id: string; name: string; role: Role; quorumNumber: number | null; noticeDays: number; openMeetings: boolean; videoLink: string | null; timeZone: string; autoInvites: boolean };
@@ -113,4 +121,8 @@ export const api = {
   documents: (id: string) => call<{ documents: any[]; policies: any[]; missing: string[] }>("GET", b(id, "/documents")),
   addDocument: (id: string, body: any) => call("POST", b(id, "/documents"), body),
   removeDocument: (id: string, did: string) => call("DELETE", b(id, `/documents/${did}`)),
+  fgSchools: (q: string) => call<{ configured: boolean; schools: FgSchool[] }>("GET", `/field-guide/schools?q=${encodeURIComponent(q)}`),
+  fgSchool: (fgid: string) => call<FgPreview>("GET", `/field-guide/schools/${fgid}`),
+  fgUpdate: (id: string) => call<{ added: string[]; linked: string[]; noEmail: string[]; home: BoardHome }>("POST", b(id, "/field-guide/update")),
+  fgRetry: (id: string) => call<{ retrying: number }>("POST", b(id, "/field-guide/retry")),
 };

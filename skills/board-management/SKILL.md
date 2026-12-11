@@ -24,6 +24,9 @@ board guidance from the Library is built into its defaults.
 - **Defer to those closest to the work.** Wildflower boards support teacher leaders' self-management. When
   an agenda item is the teacher leaders' decision, say so, and note who is closest in the item.
 - **Read back before saving.** Gather what the person tells you, read it back, then save.
+- **Field Guide stays the record.** A board linked to its school in Field Guide sends changes to members,
+  officers, terms and names, and adopted resolutions and approved minutes, back to Field Guide by itself. Don't
+  ask the person to update Field Guide separately. A name correction waits for Wildflower staff to accept it there.
 
 ## Turning notes or a transcript into minutes
 

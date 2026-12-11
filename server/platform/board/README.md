@@ -20,6 +20,14 @@ starting a board. Members someone invites can use their board without the switch
 - `invites.ts` — calendar invitations (.ics, REQUEST and CANCEL) sent through SendGrid.
 - `signin.ts` — the emailed sign-in link for board members, who get a board-only MyWildflower account
   (no person record, so they are not in the network directory).
+- `fieldguide.ts` and `server/platform/sql/006_board_field_guide.sql` — the link to Field Guide, Wildflower's
+  record of schools and people (Matt, Dec 11 2026: the board uses Field Guide's data, and board changes go back to
+  update it). Starting a board from a Field Guide school fills in its details, teacher leaders and current board
+  members (nobody is emailed). Then who joins or leaves the board, officers and terms, name corrections, approved
+  minutes, adopted resolutions, and bylaws and policies are sent back through Field Guide's API for MyWildflower
+  (Field Guide repo, `docs/mywildflower-board-api.md`). Each change waits in `board_fg_outbox`, written with the
+  change itself, and is sent at once and again every few minutes until Field Guide takes it; the Settings tab
+  shows what is waiting or failed. Name corrections land on Field Guide's Review queue for staff to accept.
 - `routes.ts` — `/api/board`. `tools.ts` — the MyWildflower connector's `board_*` tools.
 - `client/src/board/` — the pages.
 
@@ -27,7 +35,9 @@ starting a board. Members someone invites can use their board without the switch
 
 - `SENDGRID_API_KEY` and `MW_MAIL_FROM` for invitations and sign-in links. Without a key, mail is only
   logged (subject line) and not sent.
-- `APP_BASE_URL` so links in emails point at the right site.
+- `APP_BASE_URL` so links in emails, and the links Field Guide keeps to minutes and resolutions, point at the right site.
+- `FIELD_GUIDE_API_URL` (Field Guide's address) and `WFTLS_MYWILDFLOWER_API_TOKEN` (the same secret Field Guide
+  has) for the Field Guide link. Without them the board works on its own and the Field Guide parts are hidden.
 - The "board" beta switch turned on for the teacher leaders trying it.
 
 ## Rules Claude follows

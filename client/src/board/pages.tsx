@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import { Card } from "@/facilities/ui";
-import { api } from "./api";
+import { api, type FgSchool } from "./api";
+import { SchoolPicker, SchoolPreview } from "./fieldguide";
 import { Badge, btn, btn2, Err, fmtDate, fmtTime, input, link, muted, Note, OFFICER_LABEL, shell, TopBar, useLoad } from "./shared";
 
 // ---------- sign-in ----------
@@ -66,11 +67,17 @@ export function BoardsPage() {
   const { data, error } = useLoad(() => api.list(), []);
   const [name, setName] = useState("");
   const [stage, setStage] = useState("open");
+  const [school, setSchool] = useState<FgSchool | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const create = async () => {
     setBusy(true); setErr(null);
-    try { const r = await api.create({ name, schoolName: name, stage }); go(`/board/${r.board.id}`); } catch (e: any) { setErr(e.message); setBusy(false); }
+    try {
+      // From a Field Guide school, the server fills in the details and people Field Guide holds.
+      const body = school ? { ...(await api.fgSchool(school.id)).settings, fgSchoolId: school.id } : { name, schoolName: name, stage };
+      const r = await api.create(Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null)));
+      go(`/board/${r.board.id}`);
+    } catch (e: any) { setErr(e.message); setBusy(false); }
   };
   const mine = data?.boards.filter((b) => b.role !== "staff") ?? [];
   const shared = data?.boards.filter((b) => b.role === "staff") ?? [];
@@ -90,10 +97,15 @@ export function BoardsPage() {
             ))}
           </ul>
           {data?.canCreate ? (
-            <div className="mt-5 flex flex-col gap-3 border-t border-[#eef2ee] pt-5 sm:flex-row">
-              <input className={`${input} flex-1`} placeholder="Your school's name" value={name} onChange={(e) => setName(e.target.value)} />
-              <select className={`${input} sm:w-56`} value={stage} onChange={(e) => setStage(e.target.value)}><option value="open">Our school is open</option><option value="new">We're starting a new school</option></select>
-              <button className={btn} disabled={busy || !name.trim()} onClick={create}>Set up the board</button>
+            <div className="mt-5 space-y-3 border-t border-[#eef2ee] pt-5">
+              <SchoolPicker value={school} onPick={setSchool} />
+              {school ? <SchoolPreview school={school} /> : (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <input className={`${input} flex-1`} placeholder="Or type your school's name" value={name} onChange={(e) => setName(e.target.value)} />
+                  <select className={`${input} sm:w-56`} value={stage} onChange={(e) => setStage(e.target.value)}><option value="open">Our school is open</option><option value="new">We're starting a new school</option></select>
+                </div>
+              )}
+              <button className={btn} disabled={busy || (!school && !name.trim())} onClick={create}>Set up the board</button>
             </div>
           ) : null}
         </Card>

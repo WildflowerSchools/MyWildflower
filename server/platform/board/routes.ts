@@ -32,10 +32,15 @@
 //   DELETE /api/board/boards/:id/resolutions/:rid          a draft only
 //   GET    /api/board/boards/:id/actions       POST to add, PATCH .../actions/:aid to change
 //   GET    /api/board/boards/:id/documents     POST to add, PATCH/DELETE .../documents/:did
+//   GET    /api/board/field-guide/schools?q=   find a school in Field Guide, to start or link a board
+//   GET    /api/board/field-guide/schools/:fgid   what Field Guide holds for it (settings, teacher leaders, board)
+//   POST   /api/board/boards/:id/field-guide/update   add and link people from Field Guide (managers)
+//   POST   /api/board/boards/:id/field-guide/retry    send failed changes to Field Guide again
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
+import * as fg from "./fieldguide";
 import { requestLink, sendInvite, siteBase, useLink } from "./signin";
 
 export const boardRouter = Router();
@@ -69,6 +74,10 @@ boardRouter.get("/me", handle(async (req) => { const u = currentUser(req)!; retu
 boardRouter.get("/guidance", handle(async () => svc.guidance()));
 boardRouter.get("/boards", handle((req) => svc.listBoards(uid(req), { archived: req.query.archived === "1" })));
 boardRouter.post("/boards", handle((req) => svc.createBoard(actor(req), req.body ?? {}), 201));
+boardRouter.get("/field-guide/schools", handle((req) => fg.searchSchools(uid(req), req.query.q)));
+boardRouter.get("/field-guide/schools/:fgid", handle((req) => fg.schoolPreview(uid(req), p(req, "fgid"))));
+boardRouter.post("/boards/:id/field-guide/update", handle(async (req) => { const r = await fg.importFromFieldGuide(actor(req), p(req, "id")); return { ...r, home: await svc.getBoard(uid(req), p(req, "id")) }; }));
+boardRouter.post("/boards/:id/field-guide/retry", handle((req) => fg.retryFailed(actor(req), p(req, "id"))));
 boardRouter.get("/boards/:id", handle(async (req) => {
   // Keep meetings laid out 18 months ahead (or the board's own horizon) whenever an editor opens the board.
   try { await svc.planAhead(actor(req), p(req, "id")); } catch (e: any) { if (!(e instanceof svc.BoardError)) console.error("board plan ahead failed:", e?.message ?? e); }

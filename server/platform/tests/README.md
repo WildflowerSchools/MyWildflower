@@ -21,3 +21,8 @@ calendar invitations (sent, updated and cancelled, with the .ics checked), the t
 sign-in link for board members, RSVPs and attendance, the custom agenda template, locked approved minutes,
 resolutions, cross-board protection, documents and policies, the public page and the history. Mail is
 captured, never sent. It adds a stub `mywildflower.users` table if the test database has none.
+
+`board-fieldguide.test.ts` runs after `board.test.ts`, the same way. It covers the Field Guide link with a stand-in
+Field Guide (no network): starting a board from a Field Guide school, updating from it again, and sending back a new
+director, an officer change, a name correction, someone leaving, bylaws (with a retry when Field Guide can't be
+reached), an adopted resolution, and a failure that is fixed and tried again.
