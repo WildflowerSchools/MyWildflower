@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import { isoDate, isoTime } from "../db";
 import { sign } from "../signed";
 import type { MwOptions, PersonRow, UserRow } from "../types";
+import { featuresFor } from "../features";
 
 const OPS_GUIDE = "Ops Guide";
 const RGL = "Regional Entrepreneur";
@@ -148,8 +149,12 @@ async function personBasic(db: Q, person: PersonRow, opts: MwOptions) {
   return { resource, included };
 }
 
-/** The response of V1::UserSerializer with include person, person.address. */
-export async function serializeUser(user: UserRow, opts: MwOptions, extra: { hasPassword?: boolean } = {}) {
+/**
+ * The response of V1::UserSerializer with include person, person.address.
+ * Not in Rails: "features" lists the beta switches that are on for this user. It is filled only when
+ * extra.self says the person asking is this user (others get an empty list).
+ */
+export async function serializeUser(user: UserRow, opts: MwOptions, extra: { hasPassword?: boolean; self?: boolean } = {}) {
   const db = opts.pool;
   const person = await loadPerson(db, user.person_id);
   const basic = person ? await personBasic(db, person, opts) : null;
@@ -167,6 +172,7 @@ export async function serializeUser(user: UserRow, opts: MwOptions, extra: { has
         imageUrl: person ? await personImageUrl(db, person, opts) : null,
         ssj: person ? await ssjSummary(db, person) : null,
         schools: person ? await schoolsSummary(db, person) : null,
+        features: extra.self ? await featuresFor(db, user.id) : [],
       },
       relationships: {
         person: { data: person ? { id: person.external_identifier, type: "personBasic" } : null },

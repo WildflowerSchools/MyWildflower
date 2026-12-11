@@ -11,6 +11,8 @@ import { workflowRoutes } from "./routes/workflow";
 import { fileRoutes } from "./routes/files";
 import { definitionRoutes } from "./routes/definition";
 import { requireAdmin } from "./auth/middleware";
+import { featureAdminRoutes } from "./features";
+export { featuresFor, requireFeature } from "./features";
 
 export { createPool } from "./db";
 import { authCookie, userFromRequest } from "./auth/middleware";
@@ -47,6 +49,7 @@ export function createMyWildflowerRouter(opts: MwOptions): Router {
   const editor = definitionRoutes(opts);
   router.use("/v1/workflow/definition", requireUser(opts), requireAdmin, editor.definition);
   router.use("/v1/tags", requireUser(opts), requireAdmin, editor.tags);
+  router.use("/v1/features", requireUser(opts), requireAdmin, featureAdminRoutes(opts));
   // V1::DocumentsController#destroy (hard delete by numeric id, admins only). Its create served the unused advice process.
   router.delete("/v1/documents/:id", requireUser(opts), requireAdmin, async (req, res, next) => {
     try {
