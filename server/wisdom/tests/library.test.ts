@@ -61,6 +61,7 @@ ok(s === 200 && b.resources.length === 1 && b.resources[0].roles.includes("wrote
 [s, b] = await get("/mine/resources", "ada");
 ok(s === 200 && b.resources.length === 0, "my resources: not someone else's");
 const send = async (method: string, p: string, who: string) => { const r = await fetch(base + p, { method, headers: { "x-who": who } }); return [r.status, await r.json().catch(() => null)] as const; };
+const sendJson = async (method: string, p: string, who: string, body: unknown) => { const r = await fetch(base + p, { method, headers: { "x-who": who, "content-type": "application/json" }, body: JSON.stringify(body) }); return [r.status, await r.json().catch(() => null)] as const; };
 ok((await get(`/mine/bookmarks/${item}`, "tess"))[1].bookmarked === false, "not bookmarked yet");
 ok((await send("PUT", `/mine/bookmarks/${item}`, "tess"))[1].bookmarked === true, "bookmark");
 ok((await send("PUT", `/mine/bookmarks/${item}`, "tess"))[0] === 200, "bookmark again is fine");
@@ -69,6 +70,28 @@ ok(s === 200 && b.bookmarks.length === 1 && b.bookmarks[0].id === item, "bookmar
 ok((await get("/mine/bookmarks", "ada"))[1].bookmarks.length === 0, "bookmarks are per person");
 ok((await send("PUT", "/mine/bookmarks/00000000-0000-0000-0000-000000000000", "tess"))[0] === 404, "bookmark of a missing resource: 404");
 ok((await send("DELETE", `/mine/bookmarks/${item}`, "tess"))[1].bookmarked === false && (await get("/mine/bookmarks", "tess"))[1].bookmarks.length === 0, "remove bookmark");
+
+// What the reader screens need: fixed lists, Start here, stage, filters, and flags.
+[s, b] = await get("/meta", "tess");
+ok(s === 200 && b.stages.length === 5 && b.docTypes.length > 0 && b.languages.length > 0 && b.regions.every((x: any) => x.key && x.label), "meta: stages, types, languages, regions");
+[s, b] = await get("/map/home", "tess");
+ok(s === 200 && b.stage === null && Array.isArray(b.mostUsed) && b.stages.length === 5, "home without a stage");
+ok((await sendJson("POST", "/map/stage", "tess", { stage: "planning" }))[0] === 200, "set stage");
+[s, b] = await get("/map/home", "tess");
+ok(b.stage === "planning" && Array.isArray(b.startHere), "home remembers the stage");
+await sendJson("POST", "/map/stage", "tess", { stage: null });
+ok((await sendJson("PUT", "/me/language", "tess", { language: "es" }))[0] === 200, "set language");
+[s, b] = await get(`/map/subjob/${subKey}`, "tess");
+ok(s === 200 && !JSON.stringify(b).includes("Board meeting minutes template"), "stored language filters the list");
+[s, b] = await get(`/map/subjob/${subKey}?lang=all`, "tess");
+ok(JSON.stringify(b).includes("Board meeting minutes template"), "lang=all overrides it");
+await sendJson("PUT", "/me/language", "tess", { language: "all" });
+[s, b] = await get(`/map/job/${(await db.query("select j.key from wisdom.jobs j join wisdom.subjobs s on s.job_id = j.id where s.id = $1", [subjob])).rows[0].key}`, "tess");
+ok(s === 200 && b.subjobs.some((x: any) => x.key === subKey && x.itemCount === 1), "job page counts the resource");
+ok((await get(`/map/item/${item}`, "tess"))[1].item.flagged === false, "not flagged yet");
+ok((await sendJson("POST", `/flags/${item}`, "tess", { note: "Out of date" }))[0] === 200, "flag with a note");
+ok((await get(`/map/item/${item}`, "tess"))[1].item.flagged === true, "item shows you flagged it");
+ok((await get(`/map/item/${item}`, "ada"))[1].item.flagged === false, "flag is per person");
 
 // The connector tools, as the app's connector would call them for a signed-in person.
 const tools = new Map<string, any>();

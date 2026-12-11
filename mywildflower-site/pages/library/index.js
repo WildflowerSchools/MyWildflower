@@ -1,11 +1,16 @@
-// Library home: every job and its sub-jobs (with how many resources each holds), and search.
+// Library home ("Start here"): the reader's own resources and bookmarks, their stage of the journey,
+// what staff mark essential for that stage, and what the network opens most.
 // Behind the "library" beta switch.
 import { useEffect, useState } from "react";
-import { Stack, Grid, Skeleton, Alert, Button } from "@mui/material";
+import { Stack, Grid, Skeleton, Alert, Button, Box, ButtonBase } from "@mui/material";
+import NextLink from "next/link";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
-import { libraryApi, NOT_RUNNING, shortDate } from "@lib/library";
+import { libraryApi, NOT_RUNNING, shortDate, kindLabel } from "@lib/library";
+import { useLibraryFilters, filterKey } from "@lib/libraryFilters";
+import LibraryFilters from "@components/library/LibraryFilters";
+import { ItemGrid } from "@components/library/ItemCard";
 
 const statusText = { pending: "waiting for review", declined: "declined" };
 const roleWords = { wrote: "you wrote it", added: "you added it", submitted: "you submitted it", steward: "you are its steward" };
@@ -69,28 +74,116 @@ function MyList({ title, empty, load, ready, note, linked }) {
   );
 }
 
+/** The stages of the journey as buttons; pressing the chosen one again clears it. */
+function StagePicker({ stages, value, onChange, busy }) {
+  return (
+    <Box
+      role="radiogroup"
+      aria-label="Your stage"
+      sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: `repeat(${stages.length}, minmax(0, 1fr))` } }}
+    >
+      {stages.map((s) => {
+        const on = value === s.key;
+        return (
+          <ButtonBase
+            key={s.key}
+            role="radio"
+            aria-checked={on}
+            disabled={busy}
+            onClick={() => onChange(on ? null : s.key)}
+            sx={{
+              display: "block",
+              textAlign: "left",
+              p: 2,
+              borderRadius: 2,
+              border: 1,
+              borderColor: on ? "primary.main" : "divider",
+              bgcolor: on ? "primary.main" : "background.paper",
+              color: on ? "primary.contrastText" : "text.primary",
+              transition: "background-color .15s",
+              "&:hover": { borderColor: "primary.main" },
+            }}
+          >
+            <Typography variant="bodyRegular" bold sx={{ color: "inherit" }}>
+              {s.name}
+            </Typography>
+            <Typography variant="bodySmall" sx={{ color: "inherit", opacity: 0.8, display: "block", mt: 0.5 }}>
+              {s.description}
+            </Typography>
+          </ButtonBase>
+        );
+      })}
+    </Box>
+  );
+}
+
+function SectionHead({ title, note, children }) {
+  return (
+    <Stack direction={{ xs: "column", md: "row" }} spacing={2} justifyContent="space-between" alignItems={{ md: "flex-end" }}>
+      <Stack spacing={0.5}>
+        <Typography variant="h4" bold>
+          {title}
+        </Typography>
+        {note ? (
+          <Typography variant="bodySmall" lightened>
+            {note}
+          </Typography>
+        ) : null}
+      </Stack>
+      {children}
+    </Stack>
+  );
+}
+
 const Library = () => {
   const { ready } = useLibraryAccess();
+  const filters = useLibraryFilters(ready);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const fk = filterKey(filters);
+
+  const load = () =>
+    libraryApi
+      .home(filters)
+      .then((d) => {
+        setData(d);
+        setError(null);
+      })
+      .catch((e) => setError(e.status === 404 ? NOT_RUNNING : e.message));
 
   useEffect(() => {
-    if (!ready) return;
-    libraryApi.map().then(setData).catch((e) => setError(e.status === 404 ? NOT_RUNNING : e.message));
-  }, [ready]);
+    if (!ready || !filters.loaded) return;
+    load();
+  }, [ready, filters.loaded, fk]);
+
+  const chooseStage = async (stage) => {
+    setBusy(true);
+    try {
+      await libraryApi.setStage(stage);
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stageName = data?.stages?.find((s) => s.key === data.stage)?.name;
 
   return (
-    <LibraryPage>
+    <LibraryPage tab="home">
       <Stack spacing={1}>
         <Typography variant="h3" bold>
           Explore Wildflower's Knowledge Library
         </Typography>
         <Typography variant="bodyRegular" lightened>
-          Wildflower Wisdom: guides, templates and examples from across the network, organized by the jobs of
-          starting and running a school. You are seeing this because you are testing it. Tell us what you think
-          with App feedback in the menu.
+          Guides, templates and examples from across the network, organized by the jobs of starting and running a
+          school. Search above, browse the <Link href="/library/map">map</Link>, or{" "}
+          <Link href="/library/ask">ask a question</Link> and get an answer with sources.
         </Typography>
       </Stack>
+
       <Grid container spacing={3}>
         <Grid item xs={12} md={6}>
           <MyList
@@ -108,51 +201,58 @@ const Library = () => {
             empty="Bookmark a resource from its page and it will show here."
             load={() => libraryApi.bookmarks().then((d) => d.bookmarks)}
             ready={ready}
-            note={(r) => [r.isSeries ? "Series" : r.contentType, shortDate(r.dated || r.updatedAt)].filter(Boolean).join(" · ")}
+            note={(r) => [kindLabel(r), shortDate(r.dated || r.updatedAt)].filter(Boolean).join(" · ")}
             linked={() => true}
           />
         </Grid>
       </Grid>
+
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={240} /> : null}
-      <Grid container spacing={3}>
-        {(data?.jobs || []).map((job) => {
-          const total = job.subjobs.reduce((n, s) => n + s.itemCount, 0);
-          return (
-            <Grid item xs={12} md={6} key={job.id}>
-              <Card sx={{ height: "100%" }}>
-                <Stack spacing={2}>
-                  <Stack spacing={0.5}>
-                    <Typography variant="bodyLarge" bold>
-                      {job.name}
-                    </Typography>
-                    {job.description ? (
-                      <Typography variant="bodySmall" lightened>
-                        {job.description}
-                      </Typography>
-                    ) : null}
-                  </Stack>
-                  <Stack spacing={1}>
-                    {job.subjobs.map((s) => (
-                      <Stack key={s.id} direction="row" justifyContent="space-between" spacing={2}>
-                        <Link href={`/library/subjob/${s.key}`}>
-                          <Typography variant="bodyRegular">{s.name}</Typography>
-                        </Link>
-                        <Typography variant="bodySmall" lightened>
-                          {s.itemCount}
-                        </Typography>
-                      </Stack>
-                    ))}
-                  </Stack>
-                  <Typography variant="bodySmall" lightened>
-                    {total} {total === 1 ? "resource" : "resources"}
-                  </Typography>
-                </Stack>
-              </Card>
-            </Grid>
-          );
-        })}
-      </Grid>
+      {data ? (
+        <>
+          <Stack spacing={2}>
+            <SectionHead
+              title={data.stage ? `You are in ${stageName}. Start with these.` : "Where are you in the journey?"}
+              note={
+                data.stage
+                  ? "Staff mark these essential for your stage. The map has everything else. Change your stage any time."
+                  : "Pick your stage and the Library will show you where to start. You can change it any time."
+              }
+            />
+            <StagePicker stages={data.stages} value={data.stage} onChange={chooseStage} busy={busy} />
+          </Stack>
+
+          {data.stage ? (
+            <Stack spacing={2}>
+              <SectionHead title="Start here" note={`Staff-curated for ${stageName}.`}>
+                <LibraryFilters ready={ready} />
+              </SectionHead>
+              <ItemGrid
+                items={data.startHere}
+                context={{ from: "start_here", stage: data.stage }}
+                empty="Nothing is curated for this stage yet. The map and search cover everything."
+              />
+            </Stack>
+          ) : null}
+
+          <Stack spacing={2}>
+            <SectionHead title="Most used" note="What the network is opening this month.">
+              {!data.stage ? <LibraryFilters ready={ready} /> : null}
+            </SectionHead>
+            <ItemGrid items={data.mostUsed} context={{ from: "most_used" }} />
+          </Stack>
+
+          <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
+            <Button variant="outlined" href="/library/map" component={NextLink}>
+              Browse the whole map
+            </Button>
+            <Button variant="outlined" href="/library/ask" component={NextLink}>
+              Ask a question
+            </Button>
+          </Stack>
+        </>
+      ) : null}
     </LibraryPage>
   );
 };
