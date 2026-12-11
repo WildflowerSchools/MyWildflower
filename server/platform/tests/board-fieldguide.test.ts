@@ -173,8 +173,14 @@ await check("what Field Guide can't take is shown, and can be tried again once f
   assert.equal(home.fieldGuide.waiting, 0);
   assert.deepEqual(sentFor("POST", `/schools/${S}/board-service`).at(-1)!.body.person, { firstName: "Nell", lastName: "Named", email: "noname@example.org" });
 });
+await check("with Field Guide connected, a board needs a school from Field Guide", async () => {
+  await assert.rejects(b.createBoard(tlA, { name: "Test FG board Typed" }), /Choose your school from Field Guide/);
+});
 await check("a board not linked to Field Guide sends nothing", async () => {
+  // A board started before Field Guide was connected.
+  const url = process.env.FIELD_GUIDE_API_URL; delete process.env.FIELD_GUIDE_API_URL;
   const plain = await b.createBoard(tlA, { name: "Test FG board Unlinked" });
+  process.env.FIELD_GUIDE_API_URL = url;
   const before = calls.length;
   await b.addMember(tlA, plain.board.id, { email: "x@example.org", name: "X Person" });
   await sendPending();

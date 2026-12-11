@@ -9,6 +9,7 @@ import {
   AGENDA_SECTIONS, DEFAULT_AGENDA, DOCUMENT_KINDS, OFFICERS, ONBOARDING, POLICIES, RESOLUTION_TEMPLATES, ROLE_DESCRIPTIONS, SKILLS, SOURCES,
 } from "@shared/board/content";
 import { asSystem, asUser, type Q } from "../db";
+import { fieldGuideConfigured } from "../fieldguide";
 import { mailInvites, type InviteMeeting, type Invitee } from "./invites";
 import { APP_BASE, documentType, enqueue, importFromFieldGuide, sendSoon, servesOnBoard, syncStatus } from "./fieldguide";
 
@@ -274,6 +275,8 @@ function boardColumns(i: BoardInput) {
 export async function createBoard(a: Actor, input: BoardInput) {
   const cols = boardColumns(input);
   if (!cols.name) throw new BoardError(400, "Give the board a name, such as your school's name.");
+  // With Field Guide connected, a board is for a school on record there (Matt, Dec 11 2026: a lookup, not a typed name).
+  if (fieldGuideConfigured() && !cols.fg_school_id) throw new BoardError(400, "Choose your school from Field Guide. If it isn't there, ask Wildflower to add it.");
   const id = randomUUID();
   await run(a.userId, async (q) => {
     const [f] = await q<{ ok: boolean }>("SELECT wf_has_feature('board') AS ok");
@@ -285,7 +288,7 @@ export async function createBoard(a: Actor, input: BoardInput) {
   });
   await run(a.userId, async (q) => { await log(q, a, id, "started the board"); });
   if (cols.fg_school_id) await fromFieldGuide(a, id);
-  await planAhead(a, id);
+  // No meetings are made up: the board adds its own, or asks the tool to propose a schedule (Matt, Dec 11 2026).
   return getBoard(a.userId, id);
 }
 
@@ -314,6 +317,11 @@ export async function getBoard(userId: string, boardId: string) {
       const items = (await q("SELECT * FROM board_agenda_items WHERE meeting_id = $1 AND section = 'decision'", [m.id])).map(shapeAgenda);
       for (const c of meetingChecks(meetingFactsOf(m, items), rules(board), v, t)) checks.push({ ...c, key: `${m.id}:${c.key}`, text: `${m.title} (${m.meetsOn}): ${c.text}` });
     }
+    // Meetings are the board's to set; say when none are scheduled, or not far enough ahead.
+    const lastPlanned = meetings.filter((m) => m.status === "planned" && m.meetsOn >= t).at(-1)?.meetsOn ?? null;
+    const horizon = addDays(t, Math.round(board.planMonths * 30.4));
+    if (!lastPlanned) checks.unshift({ key: "no_meetings", tone: "bad", text: `No board meetings are scheduled. Add them, or have the tool propose a schedule for the next ${board.planMonths} months.` });
+    else if (lastPlanned < addDays(horizon, -45)) checks.unshift({ key: "meetings_horizon", tone: "warn", text: `Meetings are scheduled only through ${lastPlanned}. Wildflower boards keep them scheduled ${board.planMonths} months ahead.` });
     const fieldGuide = await syncStatus(q, boardId);
     return {
       board, members, myMemberId: me?.id ?? null, checks, upcoming, recent, due, actions, fieldGuide,
@@ -340,7 +348,6 @@ export async function updateBoard(a: Actor, boardId: string, input: BoardInput) 
     await log(q, a, boardId, "changed the board's settings", Object.keys(cols).filter((k) => cols[k] !== undefined));
   });
   if (cols.fg_school_id) await fromFieldGuide(a, boardId);
-  if (cols.plan_months !== undefined || cols.fiscal_year_start_month !== undefined || cols.stage !== undefined) await planAhead(a, boardId);
   if (cols.video_link !== undefined || cols.time_zone !== undefined) {
     // Meetings that use the board's standing link get an updated invitation.
     const ids = await run(a.userId, (q) => q<{ id: string }>(`SELECT id FROM board_meetings WHERE board_id = $1 AND confirmed AND status = 'planned'
@@ -695,9 +702,11 @@ export async function getMeeting(userId: string, boardId: string, meetingId: str
     const v = votingIds(members);
     const [me] = await q<{ id: string }>("SELECT id FROM board_members WHERE board_id = $1 AND status IN ('invited', 'active') AND email IN (SELECT wf_my_emails()) ORDER BY voting DESC LIMIT 1", [boardId]);
     const coming = members.filter((x) => x.voting && meeting.rsvp[x.id]?.answer === "yes").length;
+    const votes = await votesFor(q, [...agenda.map((x) => x.id), ...resolutions.map((x) => x.id)]);
     return {
       board: { id: board.id, name: board.name, role, quorumNumber: board.quorumNumber, noticeDays: board.noticeDays, openMeetings: board.openMeetings, videoLink: board.videoLink, timeZone: board.timeZone, autoInvites: board.autoInvites },
-      videoLink: meeting.videoLink ?? board.videoLink, myMemberId: me?.id ?? null,
+      videoLink: meeting.videoLink ?? board.videoLink, myMemberId: me?.id ?? null, votes,
+      myVotingMemberId: members.find((x) => x.id === me?.id && x.voting)?.id ?? null,
       expected: { votingYes: coming, quorumExpected: coming >= quorumOf(rules(board), v.length) },
       meeting, agenda, calendar, resolutions, actions,
       members: members.map((m) => ({ id: m.id, name: m.name, email: m.email, kind: m.kind, voting: m.voting, officer: m.officer })),
@@ -864,7 +873,53 @@ export async function minutesDraft(userId: string, boardId: string, meetingId: s
 export async function listResolutions(userId: string, boardId: string) {
   return run(userId, async (q) => {
     await need(q, boardId, "view");
-    return (await q("SELECT * FROM board_resolutions WHERE board_id = $1 ORDER BY coalesce(adopted_on, created_at::date) DESC, created_at DESC", [boardId])).map(shapeResolution);
+    const rows = (await q("SELECT * FROM board_resolutions WHERE board_id = $1 ORDER BY coalesce(adopted_on, created_at::date) DESC, created_at DESC", [boardId])).map(shapeResolution);
+    const votes = await votesFor(q, rows.map((r) => r.id));
+    return rows.map((r) => ({ ...r, votes: votes[r.id] ?? [] }));
+  });
+}
+
+/** The votes members cast in the app, by item: who voted how. */
+async function votesFor(q: Q, itemIds: string[]): Promise<Record<string, { memberId: string; vote: "yes" | "no" | "abstain" }[]>> {
+  if (!itemIds.length) return {};
+  const rows = await q<{ item_id: string; member_id: string; vote: "yes" | "no" | "abstain" }>("SELECT item_id, member_id, vote FROM board_votes WHERE item_id = ANY($1::uuid[]) ORDER BY at", [itemIds]);
+  const out: Record<string, { memberId: string; vote: "yes" | "no" | "abstain" }[]> = {};
+  for (const r of rows) (out[r.item_id] ??= []).push({ memberId: r.member_id, vote: r.vote });
+  return out;
+}
+
+/**
+ * A voting member's own vote on a decision or consent item, or on a draft resolution (written consent). null takes
+ * the vote back. The item's yes, no and abstain counts follow the votes cast. Web app only: a member votes, not Claude.
+ */
+export async function castVote(a: Actor, boardId: string, kind: string, itemId: string, vote: unknown) {
+  if (kind !== "agenda" && kind !== "resolution") throw new BoardError(404, "Votes are on agenda items and resolutions.");
+  if (!isId(itemId)) throw new BoardError(404, "No such item on this board.");
+  const v = vote === null || vote === "" ? null : oneOf(vote, "Vote", ["yes", "no", "abstain"] as const);
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "view");
+    const table = kind === "agenda" ? "board_agenda_items" : "board_resolutions";
+    const [item] = await q(`SELECT title FROM ${table} WHERE id = $1 AND board_id = $2`, [itemId, boardId]);
+    if (!item) throw new BoardError(404, "No such item on this board.");
+    const [r] = await q<{ id: string | null }>("SELECT wf_board_vote($1, $2, $3) AS id", [kind, itemId, v ?? null]);
+    if (!r?.id) throw new BoardError(400, kind === "agenda" ? "Only voting members vote, on a decision or consent item whose minutes aren't approved yet." : "Only voting members vote, on a resolution that is still a draft.");
+    await log(q, a, boardId, v ? `voted ${v} on "${item.title}"` : `took back their vote on "${item.title}"`);
+    return { memberId: r.id, vote: v, votes: (await votesFor(q, [itemId]))[itemId] ?? [] };
+  });
+}
+
+/** Put a meeting's agenda in this order (every item's id, first to last). */
+export async function reorderAgenda(a: Actor, boardId: string, meetingId: string, ids: unknown) {
+  if (!isId(meetingId)) throw new BoardError(404, "No such meeting on this board.");
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId)) throw new BoardError(400, "Give the agenda items' ids in their new order.");
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const have = (await q<{ id: string }>("SELECT id FROM board_agenda_items WHERE meeting_id = $1 AND board_id = $2", [meetingId, boardId])).map((r) => r.id);
+    if (have.length !== ids.length || !have.every((x) => ids.includes(x))) throw new BoardError(409, "The agenda changed; reload and try again.");
+    const order = ids as string[];
+    for (let i = 0; i < order.length; i++) await q("UPDATE board_agenda_items SET position = $2 WHERE id = $1 AND position IS DISTINCT FROM $2", [order[i], (i + 1) * 10]);
+    await log(q, a, boardId, "reordered the agenda", { meetingId });
+    return { ok: true };
   });
 }
 

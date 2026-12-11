@@ -66,15 +66,17 @@ export function BoardsPage() {
   const [, go] = useLocation();
   const { data, error } = useLoad(() => api.list(), []);
   const [name, setName] = useState("");
-  const [stage, setStage] = useState("open");
   const [school, setSchool] = useState<FgSchool | null>(null);
+  // With Field Guide connected, a board is always for a school picked from it (Matt, Dec 11 2026).
+  const fg = useLoad(() => api.fgSchools(""), []);
+  const fgOn = fg.data?.configured ?? null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const create = async () => {
     setBusy(true); setErr(null);
     try {
       // From a Field Guide school, the server fills in the details and people Field Guide holds.
-      const body = school ? { ...(await api.fgSchool(school.id)).settings, fgSchoolId: school.id } : { name, schoolName: name, stage };
+      const body = school ? { ...(await api.fgSchool(school.id)).settings, fgSchoolId: school.id } : { name, schoolName: name };
       const r = await api.create(Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null)));
       go(`/board/${r.board.id}`);
     } catch (e: any) { setErr(e.message); setBusy(false); }
@@ -98,14 +100,15 @@ export function BoardsPage() {
           </ul>
           {data?.canCreate ? (
             <div className="mt-5 space-y-3 border-t border-[#eef2ee] pt-5">
-              <SchoolPicker value={school} onPick={setSchool} />
-              {school ? <SchoolPreview school={school} /> : (
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <input className={`${input} flex-1`} placeholder="Or type your school's name" value={name} onChange={(e) => setName(e.target.value)} />
-                  <select className={`${input} sm:w-56`} value={stage} onChange={(e) => setStage(e.target.value)}><option value="open">Our school is open</option><option value="new">We're starting a new school</option></select>
-                </div>
-              )}
-              <button className={btn} disabled={busy || (!school && !name.trim())} onClick={create}>Set up the board</button>
+              {fgOn ? (
+                <>
+                  <SchoolPicker value={school} onPick={setSchool} />
+                  {school ? <SchoolPreview school={school} /> : <p className={muted}>Find your school by name. If it isn't in Field Guide, ask Wildflower to add it first.</p>}
+                </>
+              ) : fgOn === false ? (
+                <input className={input} placeholder="Your school's name" value={name} onChange={(e) => setName(e.target.value)} />
+              ) : null}
+              <button className={btn} disabled={busy || (fgOn ? !school : !name.trim())} onClick={create}>Set up the board</button>
             </div>
           ) : null}
         </Card>

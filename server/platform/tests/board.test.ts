@@ -87,11 +87,18 @@ await asSystem((q) => q("INSERT INTO feature_flag_members (flag_key, mw_user_id)
 
 const created = await b.createBoard(tlA, { name: "Test board Acorn", state: "ma", stage: "open", firstSchoolYear: 2020 });
 const boardId = created.board.id;
-await check("the starter manages it, and meetings are laid out 18 months ahead", async () => {
+await check("the starter manages it; no meetings are made up, and the board is told so", async () => {
   assert.equal(created.board.role, "manage");
   assert.equal(created.board.state, "MA");
+  assert.equal(created.board.shareWithWildflower, true, "shares with Wildflower by default");
   assert.equal(created.members.length, 1);
   assert.equal(created.members[0].kind, "teacher_leader");
+  assert.equal((await b.listMeetings(tl, boardId)).length, 0);
+  assert.ok(created.checks.some((c) => c.key === "no_meetings"));
+});
+await b.updateBoard(tlA, boardId, { shareWithWildflower: false });
+await check("asked to, the tool proposes meetings 18 months ahead", async () => {
+  assert.ok((await b.planAhead(tlA, boardId)) > 0);
   const t = b.today();
   const all = await b.listMeetings(tl, boardId);
   assert.ok(all.every((m) => m.meetsOn >= t), "nothing planned in the past");
@@ -250,6 +257,33 @@ await check("new items go before the closing items", async () => {
   assert.ok(order.indexOf(decision.id) < closing);
   assert.ok(m.checks.some((c) => c.key === "notice"));
 });
+await check("drag to reorder: the agenda takes the new order", async () => {
+  const m = await b.getMeeting(tl, boardId, mt.meeting.id);
+  const ids = m.agenda.map((a) => a.id).reverse();
+  await b.reorderAgenda(tlA, boardId, mt.meeting.id, ids);
+  assert.deepEqual((await b.getMeeting(tl, boardId, mt.meeting.id)).agenda.map((a) => a.id), ids);
+  await rejects(b.reorderAgenda(tlA, boardId, mt.meeting.id, ids.slice(1)), /agenda changed/, 409);
+  await rejects(b.reorderAgenda(memberA(), boardId, mt.meeting.id, ids), /read this board/, 403);
+  await b.reorderAgenda(tlA, boardId, mt.meeting.id, ids.reverse());
+});
+await check("voting members vote on decisions in the app; the counts follow", async () => {
+  const r = await b.castVote(memberA(), boardId, "agenda", decision.id, "yes");
+  assert.equal(r.vote, "yes");
+  let m = await b.getMeeting(memberUser, boardId, mt.meeting.id);
+  assert.equal(m.myVotingMemberId, member.id);
+  assert.deepEqual(m.votes[decision.id], [{ memberId: member.id, vote: "yes" }]);
+  assert.equal(m.agenda.find((a) => a.id === decision.id)!.votesYes, 1);
+  await b.castVote(memberA(), boardId, "agenda", decision.id, "no");
+  m = await b.getMeeting(memberUser, boardId, mt.meeting.id);
+  assert.deepEqual([m.agenda.find((a) => a.id === decision.id)!.votesYes, m.agenda.find((a) => a.id === decision.id)!.votesNo], [0, 1]);
+  await b.castVote(memberA(), boardId, "agenda", decision.id, null);
+  assert.equal((await b.getMeeting(memberUser, boardId, mt.meeting.id)).votes[decision.id], undefined);
+  // The teacher leader isn't a voting member here; a report item takes no vote.
+  await rejects(b.castVote(tlA, boardId, "agenda", decision.id, "yes"), /Only voting members/, 400);
+  const report = mt.agenda.find((a) => a.section === "report")!;
+  await rejects(b.castVote(memberA(), boardId, "agenda", report.id, "yes"), /Only voting members/, 400);
+  await rejects(b.castVote(memberA(), boardId, "agenda", decision.id, "maybe"), /Vote must be/, 400);
+});
 const tlMember = created.members[0].id;
 await check("record attendance, the vote, and a draft of the minutes", async () => {
   await b.updateMeeting(tlA, boardId, mt.meeting.id, { status: "held", attendance: { [member.id]: "present", [tlMember]: "present" } });
@@ -282,7 +316,11 @@ await check("resolutions: draft from a template, adopt, numbered and locked", as
   await rejects(b.saveResolution(tlA, boardId, { id: r.id, body: "RESOLVED, something else" }), /adopted and is locked/, 400);
   await rejects(b.deleteResolution(tlA, boardId, r.id), /Only a draft/, 400);
   const second = await b.saveResolution(tlA, boardId, { title: "Second", body: "RESOLVED, that two." });
+  // Written consent: a voting member votes on the draft from their own page; adopted, it is locked to votes too.
+  await b.castVote(memberA(), boardId, "resolution", second.id, "yes");
+  assert.deepEqual((await b.listResolutions(tl, boardId)).find((x) => x.id === second.id)!.votes, [{ memberId: member.id, vote: "yes" }]);
   assert.equal((await b.decideResolution(tlA, boardId, second.id, { status: "adopted", adoptedOn: "2026-12-10" })).number, "2026-02");
+  await rejects(b.castVote(memberA(), boardId, "resolution", second.id, "no"), /still a draft/, 400);
 });
 
 // Cross-board safety: an item can't be attached to another board's meeting.

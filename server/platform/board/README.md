@@ -45,3 +45,14 @@ starting a board. Members someone invites can use their board without the switch
 Claude can plan the year, draft agendas, minutes and resolutions, record RSVPs for the signed-in person, and
 update the calendar. It never approves minutes, adopts resolutions or invites people: those are the board's
 own acts, done in the web app.
+
+## Changes from Matt's first feedback (Dec 11 2026)
+
+- A board is started by picking the school from Field Guide (when Field Guide is connected); a typed name isn't accepted.
+- No meetings are made up. A new board is told no meetings are scheduled; managers add their own, or press
+  "Propose a meeting schedule" to lay out Wildflower's rhythm for the planning horizon (unconfirmed until confirmed).
+  A board whose meetings stop short of the horizon gets a reminder.
+- Agenda items are reordered by dragging their handle.
+- Voting members vote yes, no or abstain in the app on decision and consent items and on draft resolutions
+  (`sql/007_board_votes.sql`); the item's counts follow the votes. Claude never votes.
+- New boards share with Wildflower unless they turn it off.
