@@ -1,0 +1,673 @@
+// One board: overview, the year, meetings, people, attendance, resolutions, documents and settings;
+// and one member's page.
+import { useEffect, useState } from "react";
+import { Link, useLocation, useRoute } from "wouter";
+import { Card, Grid, Stat } from "@/facilities/ui";
+import { api, type BoardHome, type CalendarItem, type Member, type Resolution, type TemplateItem } from "./api";
+import {
+  ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pct,
+  RSVP_LABEL, SECTION_LABEL, Select, shell, Source, Text, todayIso, TopBar, useAct, useGuidance, useLoad,
+} from "./shared";
+
+const TABS = [
+  ["overview", "Overview"], ["year", "Year"], ["meetings", "Meetings"], ["people", "People"], ["attendance", "Attendance"],
+  ["resolutions", "Resolutions"], ["documents", "Documents"], ["settings", "Settings"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+export function BoardPage() {
+  const [, params] = useRoute("/board/:id");
+  const id = params?.id ?? "";
+  const { data: g } = useLoad(() => api.guidance(), []);
+  const home = useLoad(() => api.get(id), [id]);
+  const initial = new URLSearchParams(window.location.search).get("tab") as Tab | null;
+  const [tab, setTab] = useState<Tab>(initial && TABS.some(([k]) => k === initial) ? initial : "overview");
+  useEffect(() => { const u = new URL(window.location.href); u.searchParams.set("tab", tab); window.history.replaceState(null, "", u); }, [tab]);
+  const h = home.data;
+  if (home.error && !h) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Err msg={home.error} /><p className="mt-4"><Link href="/board" className={link}>Back to your boards</Link></p></main></div>;
+  if (!h) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Loading…</main></div>;
+  const canEdit = h.board.role === "manage" || h.board.role === "edit";
+  const canManage = h.board.role === "manage";
+  const props = { h, id, reload: home.reload, canEdit, canManage };
+  return (
+    <GuidanceCtx.Provider value={g}>
+      <div className={shell}>
+        <TopBar>{h.board.role === "staff" ? <span className="text-xs text-[#566c66]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-xs text-[#566c66]">View only</span> : null}</TopBar>
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[13rem_1fr]">
+          <nav className="lg:sticky lg:top-4 lg:self-start">
+            <div className="mb-3"><Link href="/board" className="text-xs text-[#566c66] hover:underline">← All boards</Link><h2 className="mt-1 font-serif text-xl text-[#137070]">{h.board.name}</h2></div>
+            <ol className="flex gap-1 overflow-x-auto lg:flex-col">
+              {TABS.filter(([k]) => k !== "settings" || canManage).map(([k, l]) => (
+                <li key={k}><button onClick={() => setTab(k)} className={`w-full whitespace-nowrap rounded-md px-3 py-2 text-left text-sm ${k === tab ? "bg-[#137070] font-semibold text-white" : "text-[#294844] hover:bg-white"}`}>{l}</button></li>
+              ))}
+            </ol>
+          </nav>
+          <main className="min-w-0 space-y-5">
+            {tab === "overview" ? <Overview {...props} /> : null}
+            {tab === "year" ? <Year {...props} /> : null}
+            {tab === "meetings" ? <Meetings {...props} /> : null}
+            {tab === "people" ? <People {...props} /> : null}
+            {tab === "attendance" ? <Attendance {...props} /> : null}
+            {tab === "resolutions" ? <Resolutions {...props} /> : null}
+            {tab === "documents" ? <Documents {...props} /> : null}
+            {tab === "settings" && canManage ? <Settings {...props} /> : null}
+          </main>
+        </div>
+      </div>
+    </GuidanceCtx.Provider>
+  );
+}
+
+interface P { h: BoardHome; id: string; reload: () => void; canEdit: boolean; canManage: boolean }
+
+// ---------- overview ----------
+function Overview({ h, id, reload, canEdit }: P) {
+  const { act, error, clear } = useAct(reload);
+  const me = h.members.find((m) => m.id === h.myMemberId) ?? null;
+  return (
+    <>
+      <Err msg={error} onClose={clear} />
+      <Grid cols={4}>
+        <Stat label="Voting members" value={h.votingCount} help={`Quorum is ${h.quorum}`} />
+        <Stat label="Next meeting" value={h.upcoming[0] ? fmtDate(h.upcoming[0].meetsOn, { month: "short", day: "numeric" }) : "–"} help={h.upcoming[0] ? (h.upcoming[0].confirmed ? "Confirmed" : "Not confirmed yet") : undefined} />
+        <Stat label="Due in 45 days" value={h.due.length} />
+        <Stat label="Open follow-ups" value={h.actions.length} />
+      </Grid>
+      <Card title="What needs attention"><Checks checks={h.checks} /></Card>
+      <Card title="Coming up">
+        {!h.upcoming.length ? <p className={muted}>No meetings planned.</p> : (
+          <ul className="divide-y divide-[#eef2ee]">
+            {h.upcoming.map((m) => {
+              const mine = h.myMemberId ? m.rsvp[h.myMemberId]?.answer : null;
+              return (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <Link href={`/board/${id}/meetings/${m.id}`} className="min-w-0"><span className="font-semibold text-[#137070]">{m.title}</span><span className="ml-2 text-sm text-[#566c66]">{fmtDate(m.meetsOn, { weekday: "short", month: "short", day: "numeric" })}{m.startTime ? `, ${fmtTime(m.startTime)}` : ""}</span>{!m.confirmed ? <Badge tone="warn">Not confirmed</Badge> : null}</Link>
+                  {h.myMemberId ? (
+                    <span className="flex gap-1">{(["yes", "maybe", "no"] as const).map((a) => <button key={a} className={`rounded-md border px-2 py-1 text-xs ${mine === a ? "border-[#137070] bg-[#137070] text-white" : "border-[#cbdad4] bg-white text-[#294844]"}`} onClick={() => act(() => api.rsvp(id, m.id, a))}>{RSVP_LABEL[a]}</button>)}</span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+      <Card title="Due soon" intro="From the board's year. Each item says where Wildflower's guidance comes from.">
+        <DueList items={h.due} boardId={id} canEdit={canEdit} onChange={reload} />
+      </Card>
+      <Card title="Follow-ups">
+        <ActionList boardId={id} actions={h.actions} canEdit={canEdit} onChange={reload} />
+      </Card>
+      {me ? <MyOnboarding boardId={id} me={me} onChange={reload} /> : null}
+    </>
+  );
+}
+
+function DueList({ items, boardId, canEdit, onChange }: { items: CalendarItem[]; boardId: string; canEdit: boolean; onChange: () => void }) {
+  const { act, error } = useAct(onChange);
+  if (!items.length) return <p className={muted}>Nothing due.</p>;
+  const today = todayIso();
+  return (
+    <>
+      <Err msg={error} />
+      <ul className="divide-y divide-[#eef2ee]">
+        {items.map((c) => (
+          <li key={c.id} className="flex items-start justify-between gap-3 py-2">
+            <div className="min-w-0">
+              <div className={`text-sm ${c.status !== "open" ? "text-[#566c66] line-through" : ""}`}><span className={c.dueOn < today && c.status === "open" ? "font-semibold text-[#8a2a1f]" : "text-[#566c66]"}>{fmtDate(c.dueOn, { month: "short", day: "numeric" })}</span> · <strong>{c.title}</strong> <Badge tone="plain">{c.kind}</Badge></div>
+              {c.detail ? <div className="text-xs text-[#566c66]">{c.detail}</div> : null}
+              <Source k={c.source} />
+            </div>
+            {canEdit ? (
+              <select className="rounded-md border border-[#cbdad4] bg-white px-2 py-1 text-xs" value={c.status} onChange={(e) => act(() => api.updateCalendar(boardId, c.id, { status: e.target.value }))}>
+                <option value="open">Open</option><option value="done">Done</option><option value="skipped">Skipped</option>
+              </select>
+            ) : <Badge tone={c.status === "done" ? "good" : "plain"}>{c.status}</Badge>}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export function ActionList({ boardId, actions, canEdit, onChange, meetingId }: { boardId: string; actions: { id: string; title: string; owner: string; dueOn: string | null; doneOn: string | null }[]; canEdit: boolean; onChange: () => void; meetingId?: string }) {
+  const { act, error } = useAct(onChange);
+  const [title, setTitle] = useState(""); const [owner, setOwner] = useState(""); const [due, setDue] = useState("");
+  return (
+    <>
+      <Err msg={error} />
+      {!actions.length ? <p className={muted}>None.</p> : (
+        <ul className="divide-y divide-[#eef2ee]">
+          {actions.map((x) => (
+            <li key={x.id} className="flex items-center gap-3 py-2 text-sm">
+              <input type="checkbox" disabled={!canEdit} checked={!!x.doneOn} onChange={(e) => act(() => api.updateAction(boardId, x.id, { done: e.target.checked }))} />
+              <span className={x.doneOn ? "text-[#566c66] line-through" : ""}>{x.title}</span>
+              <span className="ml-auto text-xs text-[#566c66]">{x.owner}{x.dueOn ? ` · by ${fmtDate(x.dueOn, { month: "short", day: "numeric" })}` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {canEdit ? (
+        <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void act(() => api.addAction(boardId, { title, owner, dueOn: due || null, meetingId: meetingId ?? null }), () => { setTitle(""); setOwner(""); setDue(""); }); }}>
+          <input className={`${input} flex-1`} placeholder="Who does what" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input className={`${input} sm:w-40`} placeholder="Owner" value={owner} onChange={(e) => setOwner(e.target.value)} />
+          <input type="date" className={`${input} sm:w-40`} value={due} onChange={(e) => setDue(e.target.value)} />
+          <button className={btn2} disabled={!title.trim()}>Add</button>
+        </form>
+      ) : null}
+    </>
+  );
+}
+
+function MyOnboarding({ boardId, me, onChange }: { boardId: string; me: Member; onChange: () => void }) {
+  const g = useGuidance();
+  const { act, error } = useAct(onChange);
+  if (!g) return null;
+  const done = new Set(me.onboarding);
+  const toggle = (k: string) => { const next = new Set(done); next.has(k) ? next.delete(k) : next.add(k); void act(() => api.updateMe(boardId, { onboarding: Array.from(next) })); };
+  return (
+    <Card title="Your onboarding" intro="Wildflower's checklist for a new board member. Tick what you've done.">
+      <Err msg={error} />
+      <ul className="space-y-1.5">
+        {g.onboarding.map((o) => (
+          <li key={o.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={done.has(o.key)} onChange={() => toggle(o.key)} /><span>{o.title}</span><Source k={o.source} /></li>
+        ))}
+      </ul>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <Field label="Conflict of interest disclosure signed on" help={<Source k="coiDisclosure" />}><Text type="date" value={me.coiDisclosedOn} onSave={(v) => act(() => api.updateMe(boardId, { coiDisclosedOn: v || null }))} /></Field>
+        <Field label="Board commitments signed on"><Text type="date" value={me.commitmentsSignedOn} onSave={(v) => act(() => api.updateMe(boardId, { commitmentsSignedOn: v || null }))} /></Field>
+      </div>
+    </Card>
+  );
+}
+
+// ---------- the year ----------
+function Year({ h, id, canEdit }: P) {
+  const [y, setY] = useState(h.schoolYear);
+  const year = useLoad(() => api.year(id, y), [id, y]);
+  const { act, error, clear } = useAct(year.reload);
+  const [title, setTitle] = useState(""); const [due, setDue] = useState(""); const [kind, setKind] = useState("task");
+  const d = year.data;
+  const byMonth = new Map<string, CalendarItem[]>();
+  for (const c of d?.items ?? []) { const k = c.dueOn.slice(0, 7); byMonth.set(k, [...(byMonth.get(k) ?? []), c]); }
+  return (
+    <>
+      <Err msg={error || year.error} onClose={clear} />
+      <Card title={`The board's year: ${d?.label ?? ""}`} intro="Built from Wildflower's calendar (Board Handbook quarters, the first four meetings for a new school, Year 1 check-ins, Sensible Default Finance Roles). Change it to fit your school: move dates, skip items, add your own."
+        right={<span className="flex gap-1">{[h.schoolYear - 1, h.schoolYear, h.schoolYear + 1].map((x) => <button key={x} className={`rounded-md px-2 py-1 text-xs ${x === y ? "bg-[#137070] text-white" : "border border-[#cbdad4] bg-white"}`} onClick={() => setY(x)}>{x}-{String((x + 1) % 100).padStart(2, "0")}</button>)}</span>}>
+        {d && !d.planned ? (
+          <Note tone="warn">This year isn't laid out yet. {canEdit ? <button className={`${btn2} ml-2`} onClick={() => act(() => api.planYear(id, y))}>Lay it out from Wildflower's calendar</button> : null}</Note>
+        ) : null}
+        {d?.notes.map((n) => <p key={n} className="mb-2 text-xs text-[#566c66]">{n}</p>)}
+        {Array.from(byMonth.entries()).map(([month, items]) => (
+          <section key={month} className="mt-4">
+            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#566c66]">{fmtDate(`${month}-15`, { month: "long", year: "numeric" })}</h4>
+            <ul className="divide-y divide-[#eef2ee] rounded-lg border border-[#eef2ee]">
+              {items.map((c) => {
+                const m = d!.meetings.find((x) => x.id === c.meetingId);
+                return (
+                  <li key={c.id} className="flex flex-wrap items-start gap-3 px-3 py-2">
+                    <div className="w-28 shrink-0">{canEdit ? <Text type="date" value={c.dueOn} onSave={(v) => act(() => api.updateCalendar(id, c.id, { dueOn: v }))} /> : <span className="text-sm">{fmtDate(c.dueOn)}</span>}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className={`text-sm ${c.status !== "open" ? "text-[#566c66] line-through" : ""}`}><strong>{c.title}</strong> <Badge tone="plain">{c.kind}</Badge>{m ? <Link className={`${link} ml-2 text-xs`} href={`/board/${id}/meetings/${m.id}`}>{m.title}</Link> : null}</div>
+                      {c.detail ? <div className="text-xs text-[#566c66]">{c.detail}</div> : null}
+                      <Source k={c.source} />
+                    </div>
+                    {canEdit ? (
+                      <span className="flex items-center gap-2">
+                        <select className="rounded-md border border-[#cbdad4] bg-white px-2 py-1 text-xs" value={c.status} onChange={(e) => act(() => api.updateCalendar(id, c.id, { status: e.target.value }))}><option value="open">Open</option><option value="done">Done</option><option value="skipped">Skipped</option></select>
+                        <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm(`Take "${c.title}" off the year?`)) void act(() => api.removeCalendar(id, c.id)); }}>Remove</button>
+                      </span>
+                    ) : <Badge tone={c.status === "done" ? "good" : "plain"}>{c.status}</Badge>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+        {canEdit ? (
+          <form className="mt-5 flex flex-col gap-2 border-t border-[#eef2ee] pt-4 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void act(() => api.addCalendar(id, { title, dueOn: due, kind }), () => { setTitle(""); setDue(""); }); }}>
+            <input className={`${input} flex-1`} placeholder="Add your own item, e.g. annual retreat" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <select className={`${input} sm:w-36`} value={kind} onChange={(e) => setKind(e.target.value)}>{["decision", "approval", "review", "report", "task"].map((k) => <option key={k}>{k}</option>)}</select>
+            <input type="date" className={`${input} sm:w-40`} value={due} onChange={(e) => setDue(e.target.value)} />
+            <button className={btn2} disabled={!title.trim() || !due}>Add</button>
+          </form>
+        ) : null}
+      </Card>
+    </>
+  );
+}
+
+// ---------- meetings ----------
+function Meetings({ id, canEdit }: P) {
+  const [, go] = useLocation();
+  const list = useLoad(() => api.meetings(id), [id]);
+  const { act, error, clear } = useAct(list.reload);
+  const [date, setDate] = useState(""); const [time, setTime] = useState("18:00"); const [title, setTitle] = useState(""); const [kind, setKind] = useState("regular");
+  const today = todayIso();
+  const upcoming = (list.data ?? []).filter((m) => m.meetsOn >= today).reverse();
+  const past = (list.data ?? []).filter((m) => m.meetsOn < today);
+  const row = (m: any) => (
+    <li key={m.id}><Link href={`/board/${id}/meetings/${m.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 hover:bg-[#f4f6f2]">
+      <span><span className="font-semibold text-[#137070]">{m.title}</span><span className="ml-2 text-sm text-[#566c66]">{fmtDate(m.meetsOn, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}{m.startTime ? `, ${fmtTime(m.startTime)}` : ""}</span></span>
+      <span className="flex gap-1.5">
+        {m.status === "cancelled" ? <Badge tone="plain">Cancelled</Badge> : m.status === "held" ? <Badge tone="good">Held</Badge> : m.confirmed ? <Badge tone="good">Confirmed</Badge> : <Badge tone="warn">Not confirmed</Badge>}
+        {m.minutesStatus === "approved" ? <Badge tone="good">Minutes approved</Badge> : m.minutesStatus === "draft" ? <Badge tone="warn">Minutes draft</Badge> : null}
+      </span>
+    </Link></li>
+  );
+  return (
+    <>
+      <Err msg={error || list.error} onClose={clear} />
+      <Card title="Upcoming meetings" intro="Planned dates are placeholders until you confirm them. Confirming sends every member a calendar invitation with the board's video link.">
+        {list.data && !upcoming.length ? <p className={muted}>None planned.</p> : null}
+        <ul className="divide-y divide-[#eef2ee]">{upcoming.map(row)}</ul>
+        {canEdit ? (
+          <form className="mt-4 flex flex-col gap-2 border-t border-[#eef2ee] pt-4 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void act(async () => { const m = await api.addMeeting(id, { meetsOn: date, startTime: time || null, title: title || undefined, kind }); go(`/board/${id}/meetings/${m.meeting.id}`); }); }}>
+            <input type="date" className={`${input} sm:w-40`} value={date} onChange={(e) => setDate(e.target.value)} />
+            <input type="time" className={`${input} sm:w-32`} value={time} onChange={(e) => setTime(e.target.value)} />
+            <input className={`${input} flex-1`} placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <select className={`${input} sm:w-36`} value={kind} onChange={(e) => setKind(e.target.value)}><option value="regular">Regular</option><option value="special">Special</option><option value="annual">Annual</option></select>
+            <button className={btn2} disabled={!date}>Add a meeting</button>
+          </form>
+        ) : null}
+      </Card>
+      <Card title="Past meetings"><ul className="divide-y divide-[#eef2ee]">{past.map(row)}</ul>{list.data && !past.length ? <p className={muted}>None yet.</p> : null}</Card>
+    </>
+  );
+}
+
+// ---------- people ----------
+function People({ h, id, reload, canManage }: P) {
+  const g = useGuidance();
+  const { act, error, clear, busy } = useAct(reload);
+  const [email, setEmail] = useState(""); const [name, setName] = useState(""); const [kind, setKind] = useState("director");
+  const [notice, setNotice] = useState<string | null>(null);
+  const current = h.members.filter((m) => m.status === "active" || m.status === "invited");
+  const prospects = h.members.filter((m) => m.status === "prospect");
+  const former = h.members.filter((m) => m.status === "former");
+  const roster = (list: Member[]) => (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-xs uppercase tracking-wide text-[#566c66]"><th className="py-2">Name</th><th>Role</th><th>Term ends</th><th>Access</th><th></th></tr></thead>
+        <tbody className="divide-y divide-[#eef2ee]">
+          {list.map((m) => (
+            <tr key={m.id}>
+              <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}</td>
+              <td>{m.officer ? `${OFFICER_LABEL[m.officer]}, ` : ""}{KIND_LABEL[m.kind]}{!m.voting && m.kind !== "advisor" ? " (not voting)" : ""}{h.board.actingTreasurerId === m.id ? ", acting treasurer" : ""}</td>
+              <td>{fmtDate(m.termEnd)}</td>
+              <td>{m.access === "manage" ? "Manages" : m.access === "edit" ? "Edits" : "Reads"}</td>
+              <td className="text-right">{canManage && m.status !== "former" ? <button className="text-xs text-[#137070] hover:underline" disabled={busy} onClick={() => act(async () => { const r = await api.invite(id, m.id); setNotice(`Invitation emailed to ${r.email}.`); })}>{m.invitedAt ? "Invite again" : "Invite"}</button> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+  return (
+    <>
+      <Err msg={error} onClose={clear} />
+      {notice ? <Note tone="good">{notice}</Note> : null}
+      <Card title="The board" intro="Adding someone gives them access once they sign in with that address. Invite emails them a sign-in link; board members who aren't in MyWildflower get a board-only account, not listed in the network directory.">
+        {roster(current)}
+        {canManage ? (
+          <form className="mt-4 flex flex-col gap-2 border-t border-[#eef2ee] pt-4 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void act(() => api.addMember(id, { email, name: name || null, kind }), () => { setEmail(""); setName(""); }); }}>
+            <input className={`${input} flex-1`} placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+            <input type="email" className={`${input} flex-1`} placeholder="name@example.org" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <select className={`${input} sm:w-48`} value={kind} onChange={(e) => setKind(e.target.value)}><option value="director">Director</option><option value="teacher_leader">Teacher leader</option><option value="advisor">Advisor (not voting)</option></select>
+            <button className={btn2} disabled={!email}>Add</button>
+          </form>
+        ) : null}
+      </Card>
+      {g ? (
+        <Card title="Skills matrix" intro={<>Who brings what. The board should have finance, legal, equity, fundraising and community relations covered. <Source k="skillsMatrix" /></>}>
+          <div className="overflow-x-auto">
+            <table className="text-xs">
+              <thead><tr><th></th>{g.skills.map((s) => <th key={s} className="px-1.5 py-1 text-left font-semibold text-[#566c66]">{s}</th>)}</tr></thead>
+              <tbody>{current.map((m) => <tr key={m.id}><td className="py-1 pr-3 text-sm">{m.name || m.email}</td>{g.skills.map((s) => <td key={s} className="px-1.5 text-center">{m.skills.includes(s) ? "●" : ""}</td>)}</tr>)}
+                <tr className="border-t border-[#eef2ee]"><td className="py-1 pr-3 font-semibold">Covered</td>{g.skills.map((s) => { const n = current.filter((m) => m.skills.includes(s)).length; return <td key={s} className={`px-1.5 text-center font-semibold ${n ? "text-[#0f5b5b]" : "text-[#8a2a1f]"}`}>{n}</td>; })}</tr>
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : null}
+      {prospects.length ? <Card title="Prospects">{roster(prospects)}</Card> : null}
+      {former.length ? <Card title="Former members">{roster(former)}</Card> : null}
+    </>
+  );
+}
+
+// ---------- one member ----------
+export function MemberPage() {
+  const [, params] = useRoute("/board/:id/people/:mid");
+  const id = params?.id ?? "", mid = params?.mid ?? "";
+  const { data: g } = useLoad(() => api.guidance(), []);
+  const home = useLoad(() => api.get(id), [id]);
+  const att = useLoad(() => api.attendance(id, { memberId: mid }), [id, mid]);
+  const { act, error, clear } = useAct(() => { home.reload(); att.reload(); });
+  const h = home.data;
+  const m = h?.members.find((x) => x.id === mid);
+  if (home.error) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Err msg={home.error} /></main></div>;
+  if (!h || !m) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Loading…</main></div>;
+  const manage = h.board.role === "manage";
+  const save = (body: any) => act(() => api.updateMember(id, mid, body));
+  const role = h.board.roleDescription === "custom" ? null : g?.roleDescriptions[h.board.roleDescription];
+  const row = att.data?.members[0];
+  return (
+    <GuidanceCtx.Provider value={g}>
+      <div className={shell}>
+        <TopBar />
+        <main className="mx-auto max-w-4xl space-y-5 px-4 py-6">
+          <Link href={`/board/${id}?tab=people`} className="text-xs text-[#566c66] hover:underline">← {h.board.name}</Link>
+          <h1 className="font-serif text-2xl text-[#137070]">{m.name || m.email}</h1>
+          <Err msg={error} onClose={clear} />
+          <Card title="On the board">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Name"><Text disabled={!manage} value={m.name} onSave={(v) => save({ name: v || null })} /></Field>
+              <Field label="Email"><input className={input} disabled value={m.email} /></Field>
+              <Field label="Status"><Select disabled={!manage} value={m.status} options={[["prospect", "Prospect"], ["invited", "Invited"], ["active", "Active"], ["former", "Former"]] as const} onChange={(v) => v && save({ status: v })} /></Field>
+              <Field label="Kind"><Select disabled={!manage} value={m.kind} options={Object.entries(KIND_LABEL) as [string, string][]} onChange={(v) => v && save({ kind: v })} /></Field>
+              <Field label="Officer"><Select disabled={!manage} value={m.officer} blank="None" options={Object.entries(OFFICER_LABEL) as [string, string][]} onChange={(v) => save({ officer: v })} /></Field>
+              <Field label="Access"><Select disabled={!manage} value={m.access} options={[["manage", "Manages the board"], ["edit", "Edits meetings and records"], ["view", "Reads"]] as const} onChange={(v) => v && save({ access: v })} /></Field>
+              <Field label="Term starts"><Text type="date" disabled={!manage} value={m.termStart} onSave={(v) => save({ termStart: v || null })} /></Field>
+              <Field label="Term ends"><Text type="date" disabled={!manage} value={m.termEnd} onSave={(v) => save({ termEnd: v || null })} /></Field>
+              <Field label="Votes"><Select disabled={!manage} value={m.voting ? "yes" : "no"} options={[["yes", "Voting"], ["no", "Not voting"]] as const} onChange={(v) => save({ voting: v === "yes" })} /></Field>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-4 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" disabled={!manage} checked={m.paidStaff} onChange={(e) => save({ paidStaff: e.target.checked })} /> Paid staff of the school</label>
+              <label className="flex items-center gap-2"><input type="checkbox" disabled={!manage} checked={m.relativeOfTl} onChange={(e) => save({ relativeOfTl: e.target.checked })} /> Relative of a teacher leader</label>
+            </div>
+            {manage && m.status !== "former" ? <button className="mt-4 text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm(`Take ${m.name || m.email} off the board?`)) void act(() => api.removeMember(id, mid)); }}>Take off the board</button> : null}
+          </Card>
+          <Card title="Role" intro={role ? role.name : "This board's own role description"}>
+            {role ? <ul className="list-disc space-y-1 pl-5 text-sm">{role.points.map((p) => <li key={p}>{p}</li>)}</ul> : <p className="whitespace-pre-wrap text-sm">{h.board.roleText || "Not written yet (Settings)."}</p>}
+            <div className="mt-3"><Field label="Notes for this member's role" help="What this person in particular takes on, such as a committee or a project."><Text multiline disabled={!manage} value={m.roleNote} onSave={(v) => save({ roleNote: v })} /></Field></div>
+            <div className="mt-2"><Source k="roleDescription" /></div>
+          </Card>
+          {g ? (
+            <Card title="Skills">
+              <div className="flex flex-wrap gap-3 text-sm">{g.skills.map((s) => <label key={s} className="flex items-center gap-1.5"><input type="checkbox" disabled={!manage} checked={m.skills.includes(s)} onChange={(e) => save({ skills: e.target.checked ? [...m.skills, s] : m.skills.filter((x) => x !== s) })} />{s}</label>)}</div>
+            </Card>
+          ) : null}
+          <Card title="Onboarding and disclosures">
+            <p className="text-sm">{m.onboarding.length} of {g?.onboarding.length ?? 10} onboarding steps done. Conflict of interest disclosure: {m.coiDisclosedOn ? fmtDate(m.coiDisclosedOn) : "not yet"}. Commitments: {m.commitmentsSignedOn ? fmtDate(m.commitmentsSignedOn) : "not yet"}.</p>
+            {g ? <ul className="mt-2 space-y-1 text-sm">{g.onboarding.map((o) => <li key={o.key}>{m.onboarding.includes(o.key) ? "✓" : "○"} {o.title}</li>)}</ul> : null}
+          </Card>
+          <Card title="Attendance" intro="Plans to attend, and who was recorded at each meeting.">
+            {row ? (
+              <>
+                <p className="mb-3 text-sm">{row.attended} of {row.held} meetings held while on the board ({pct(row.rate)}).{row.saidYesThenAbsent ? ` Said they'd come and didn't: ${row.saidYesThenAbsent}.` : ""}</p>
+                <AttendanceTable cells={[...row.upcoming, ...row.record.filter((r) => r.status === "held").reverse()]} boardId={id} />
+              </>
+            ) : <p className={muted}>Loading…</p>}
+          </Card>
+          {manage ? <Card title="Private notes"><Text multiline rows={4} value={m.notes} onSave={(v) => save({ notes: v })} /></Card> : null}
+        </main>
+      </div>
+    </GuidanceCtx.Provider>
+  );
+}
+
+function AttendanceTable({ cells, boardId }: { cells: { meetingId: string; title: string; meetsOn: string; status: string; plan: string | null; planNote: string; attended: string | null }[]; boardId: string }) {
+  return (
+    <table className="w-full text-sm">
+      <thead><tr className="text-left text-xs uppercase tracking-wide text-[#566c66]"><th className="py-1">Meeting</th><th>Plan</th><th>Attended</th></tr></thead>
+      <tbody className="divide-y divide-[#eef2ee]">
+        {cells.map((c) => (
+          <tr key={c.meetingId}><td className="py-1.5"><Link className={link} href={`/board/${boardId}/meetings/${c.meetingId}`}>{fmtDate(c.meetsOn)}</Link> {c.title}</td>
+            <td>{c.plan ? RSVP_LABEL[c.plan] : "–"}{c.planNote ? <span className="text-xs text-[#566c66]"> ({c.planNote})</span> : null}</td>
+            <td>{c.status === "held" ? (c.attended ? ATTEND_LABEL[c.attended] : "Not recorded") : ""}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+// ---------- attendance (the board evaluation view) ----------
+function Attendance({ h, id }: P) {
+  const sy = h.schoolYear;
+  const start = String(h.board.fiscalYearStartMonth).padStart(2, "0");
+  const [range, setRange] = useState({ from: `${sy}-${start}-01`, to: todayIso() });
+  const att = useLoad(() => api.attendance(id, range), [id, range.from, range.to]);
+  const d = att.data;
+  const held = d?.meetings.filter((m) => m.status === "held") ?? [];
+  const upcoming = d?.meetings.filter((m) => m.status === "planned").slice(0, 4) ?? [];
+  const mark = (v: string | null | undefined) => (v === "present" ? "●" : v === "remote" ? "◐" : v === "absent" ? "○" : "·");
+  const plan = (v: string | null | undefined) => (v === "yes" ? "✓" : v === "no" ? "✗" : v === "maybe" ? "?" : "·");
+  return (
+    <>
+      <Err msg={att.error} />
+      <Card title="Attendance" intro="For the board's yearly evaluation: who came to each meeting held, and who plans to come to the next ones. ● present ◐ remote ○ absent; plans ✓ coming ✗ can't ? maybe."
+        right={<span className="flex items-center gap-2 text-xs"><input type="date" className="rounded border border-[#cbdad4] px-1.5 py-1" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />to<input type="date" className="rounded border border-[#cbdad4] px-1.5 py-1" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></span>}>
+        {!d ? <p className={muted}>Loading…</p> : (
+          <div className="overflow-x-auto">
+            <table className="text-sm">
+              <thead><tr className="text-xs text-[#566c66]"><th className="py-1 pr-3 text-left">Member</th><th className="px-2">Rate</th>
+                {held.map((m) => <th key={m.id} className="px-1.5 font-normal"><Link className={link} href={`/board/${id}/meetings/${m.id}`}>{fmtDate(m.meetsOn, { month: "numeric", day: "numeric" })}</Link></th>)}
+                {upcoming.map((m) => <th key={m.id} className="px-1.5 font-normal italic"><Link className={link} href={`/board/${id}/meetings/${m.id}`}>{fmtDate(m.meetsOn, { month: "numeric", day: "numeric" })}</Link></th>)}
+              </tr></thead>
+              <tbody className="divide-y divide-[#eef2ee]">
+                {d.members.filter((r) => r.member.status !== "former" || r.held).map((r) => (
+                  <tr key={r.member.id}>
+                    <td className="py-1.5 pr-3"><Link className={link} href={`/board/${id}/people/${r.member.id}`}>{r.member.name || r.member.email}</Link>{!r.member.voting ? <span className="text-xs text-[#566c66]"> (not voting)</span> : null}</td>
+                    <td className={`px-2 text-center font-semibold ${r.rate !== null && r.rate < 0.75 ? "text-[#8a2a1f]" : ""}`}>{pct(r.rate)}</td>
+                    {held.map((m) => <td key={m.id} className="px-1.5 text-center">{mark(r.record.find((c) => c.meetingId === m.id)?.attended)}</td>)}
+                    {upcoming.map((m) => <td key={m.id} className="px-1.5 text-center text-[#566c66]">{plan(r.upcoming.find((c) => c.meetingId === m.id)?.plan)}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
+  );
+}
+
+// ---------- resolutions ----------
+function Resolutions({ id, canEdit }: P) {
+  const g = useGuidance();
+  const list = useLoad(() => api.resolutions(id), [id]);
+  const meetings = useLoad(() => api.meetings(id), [id]);
+  const { act, error, clear } = useAct(list.reload);
+  const [tpl, setTpl] = useState(""); const [meetingId, setMeetingId] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const shown = (list.data ?? []).filter((r) => !q || `${r.number} ${r.title} ${r.body}`.toLowerCase().includes(q.toLowerCase()));
+  const template = g?.resolutionTemplates.find((t) => t.key === tpl);
+  return (
+    <>
+      <Err msg={error || list.error} onClose={clear} />
+      {canEdit && g ? (
+        <Card title="Draft a resolution" intro="Start from one of the Library's samples, then fill in every [bracket]. Check it against your bylaws. Adding it to a meeting puts it on that agenda as a decision.">
+          <div className="grid gap-2 sm:grid-cols-[1fr_14rem_auto]">
+            <select className={input} value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Your own words</option>{g.resolutionTemplates.map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</select>
+            <select className={input} value={meetingId} onChange={(e) => setMeetingId(e.target.value)}><option value="">Not on a meeting yet</option>{(meetings.data ?? []).filter((m) => m.status === "planned").reverse().map((m) => <option key={m.id} value={m.id}>{fmtDate(m.meetsOn)} {m.title}</option>)}</select>
+            <button className={btn} onClick={() => act(async () => { const r = await api.draftResolution(id, tpl ? { templateKey: tpl, meetingId: meetingId || null } : { title: "New resolution", body: "RESOLVED, that ", meetingId: meetingId || null }); setOpen(r.id); })}>Draft</button>
+          </div>
+          {template ? <p className="mt-2 text-xs text-[#566c66]">When: {template.when} {template.libraryPath ? <a className="underline" href={template.libraryPath} target="_blank" rel="noreferrer">Library sample</a> : null}</p> : null}
+        </Card>
+      ) : null}
+      <Card title="Resolutions log" right={<input className={`${input} w-56`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />}>
+        {list.data && !shown.length ? <p className={muted}>None yet.</p> : null}
+        <ul className="divide-y divide-[#eef2ee]">
+          {shown.map((r) => <ResolutionRow key={r.id} r={r} boardId={id} canEdit={canEdit} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} act={act} />)}
+        </ul>
+      </Card>
+    </>
+  );
+}
+
+function ResolutionRow({ r, boardId, canEdit, open, onToggle, act }: { r: Resolution; boardId: string; canEdit: boolean; open: boolean; onToggle: () => void; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const [adopted, setAdopted] = useState(todayIso());
+  const [yes, setYes] = useState<number | null>(null); const [no, setNo] = useState<number | null>(0); const [ab, setAb] = useState<number | null>(0);
+  const draft = r.status === "draft";
+  return (
+    <li className="py-3">
+      <button className="flex w-full items-center justify-between gap-3 text-left" onClick={onToggle}>
+        <span><span className="text-xs text-[#566c66]">{r.number || "Draft"}</span> <strong className="text-[#137070]">{r.title}</strong></span>
+        <span className="flex items-center gap-2 text-xs text-[#566c66]">{r.adoptedOn ? fmtDate(r.adoptedOn) : null}<Badge tone={r.status === "adopted" ? "good" : r.status === "draft" ? "warn" : "plain"}>{r.status}</Badge></span>
+      </button>
+      {open ? (
+        <div className="mt-3 space-y-3">
+          {draft && canEdit ? (
+            <>
+              <Field label="Title"><Text value={r.title} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { title: v }))} /></Field>
+              <Field label="Text"><Text multiline rows={6} value={r.body} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { body: v }))} /></Field>
+              <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[#eef2ee] bg-[#f9fbf8] p-3">
+                <Field label="Adopted on"><input type="date" className={input} value={adopted} onChange={(e) => setAdopted(e.target.value)} /></Field>
+                <Field label="Yes"><Num value={yes} onSave={setYes} max={50} /></Field>
+                <Field label="No"><Num value={no} onSave={setNo} max={50} /></Field>
+                <Field label="Abstain"><Num value={ab} onSave={setAb} max={50} /></Field>
+                <button className={btn} onClick={() => { if (confirm("Record this resolution as adopted by the board? It is then locked.")) void act(() => api.decideResolution(boardId, r.id, { status: "adopted", adoptedOn: adopted, votesYes: yes, votesNo: no, votesAbstain: ab })); }}>Record as adopted</button>
+                <button className={btn2} onClick={() => act(() => api.decideResolution(boardId, r.id, { status: "failed", votesYes: yes, votesNo: no, votesAbstain: ab }))}>Failed</button>
+                <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Delete this draft?")) void act(() => api.deleteResolution(boardId, r.id)); }}>Delete draft</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <pre className="whitespace-pre-wrap font-sans text-sm">{r.body}</pre>
+              {r.votesYes !== null ? <p className="text-xs text-[#566c66]">Vote: {r.votesYes} in favor, {r.votesNo ?? 0} against, {r.votesAbstain ?? 0} abstaining.</p> : null}
+              {r.status === "adopted" && canEdit ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Record that the board rescinded this resolution?")) void act(() => api.decideResolution(boardId, r.id, { status: "rescinded" })); }}>Record as rescinded</button> : null}
+            </>
+          )}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+// ---------- documents ----------
+function Documents({ id, canEdit }: P) {
+  const g = useGuidance();
+  const d = useLoad(() => api.documents(id), [id]);
+  const { act, error, clear } = useAct(d.reload);
+  const [title, setTitle] = useState(""); const [url, setUrl] = useState(""); const [kind, setKind] = useState("bylaws"); const [policy, setPolicy] = useState(""); const [adopted, setAdopted] = useState("");
+  return (
+    <>
+      <Err msg={error || d.error} onClose={clear} />
+      {d.data?.missing.length ? <Note tone="warn">Missing: {d.data.missing.join(", ")}.</Note> : null}
+      <Card title="Key documents" intro="Links to where each document lives (Google Drive and the like).">
+        <ul className="divide-y divide-[#eef2ee]">
+          {(d.data?.documents ?? []).map((x) => (
+            <li key={x.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <span><Badge tone="plain">{g?.documentKinds[x.kind] ?? x.kind}</Badge> <a className={link} href={x.url} target="_blank" rel="noreferrer">{x.title}</a>{x.adoptedOn ? <span className="text-xs text-[#566c66]"> · adopted {fmtDate(x.adoptedOn)}</span> : null}</span>
+              {canEdit ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => act(() => api.removeDocument(id, x.id))}>Remove</button> : null}
+            </li>
+          ))}
+        </ul>
+        {canEdit && g ? (
+          <form className="mt-4 grid gap-2 border-t border-[#eef2ee] pt-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.addDocument(id, { title, url, kind: policy ? "policy" : kind, policyKey: policy || null, adoptedOn: adopted || null }), () => { setTitle(""); setUrl(""); setPolicy(""); setAdopted(""); }); }}>
+            <input className={input} placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <input className={input} placeholder="https://drive.google.com/…" value={url} onChange={(e) => setUrl(e.target.value)} />
+            <select className={input} value={policy ? "policy" : kind} onChange={(e) => { setKind(e.target.value); if (e.target.value !== "policy") setPolicy(""); }}>{Object.entries(g.documentKinds).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            {(policy || kind === "policy") ? <select className={input} value={policy} onChange={(e) => setPolicy(e.target.value)}><option value="">Which policy?</option>{g.policies.map((p) => <option key={p.key} value={p.key}>{p.title}</option>)}</select> : <span />}
+            <Field label="Adopted on"><input type="date" className={input} value={adopted} onChange={(e) => setAdopted(e.target.value)} /></Field>
+            <div className="flex items-end"><button className={btn2} disabled={!title || !url}>Add the document</button></div>
+          </form>
+        ) : null}
+      </Card>
+      <Card title="Policies" intro="The board policies the Library has templates for, with when each is due for review.">
+        <ul className="divide-y divide-[#eef2ee]">
+          {(d.data?.policies ?? []).map((p) => (
+            <li key={p.key} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <span><strong>{p.title}</strong> <a className="text-xs text-[#137070] underline" href={p.library.path} target="_blank" rel="noreferrer">Template</a></span>
+              <span className="text-xs">{p.document ? <a className={link} href={p.document.url} target="_blank" rel="noreferrer">Adopted {fmtDate(p.document.adoptedOn)}</a> : <Badge tone="warn">Not adopted</Badge>}{p.reviewOn ? <span className={`ml-2 ${p.overdue ? "font-semibold text-[#8a2a1f]" : "text-[#566c66]"}`}>Review by {fmtDate(p.reviewOn)}</span> : null}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </>
+  );
+}
+
+// ---------- settings ----------
+function Settings({ h, id, reload }: P) {
+  const g = useGuidance();
+  const { act, error, clear } = useAct(reload);
+  const b = h.board;
+  const save = (body: any) => act(() => api.update(id, body));
+  const hist = useLoad(() => api.history(id), [id]);
+  const template: TemplateItem[] = b.agendaTemplate ?? g?.defaultAgenda.map(({ section, title, minutes }) => ({ section, title, minutes })) ?? [];
+  const setTemplate = (t: TemplateItem[] | null) => save({ agendaTemplate: t });
+  const current = h.members.filter((m) => m.status === "active" || m.status === "invited");
+  const publicUrl = b.publicSlug ? `${window.location.origin}/board/public/${b.publicSlug}` : null;
+  return (
+    <>
+      <Err msg={error} onClose={clear} />
+      <Card title="The school">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Board name"><Text value={b.name} onSave={(v) => save({ name: v })} /></Field>
+          <Field label="School name"><Text value={b.schoolName} onSave={(v) => save({ schoolName: v })} /></Field>
+          <Field label="State"><Text value={b.state} onSave={(v) => save({ state: v || null })} placeholder="MN" /></Field>
+          <Field label="Stage"><Select value={b.stage} options={[["new", "Starting a new school"], ["open", "Open"]] as const} onChange={(v) => v && save({ stage: v })} /></Field>
+          <Field label="Kind"><Select value={b.kind} options={[["independent", "Independent"], ["charter", "Charter"]] as const} onChange={(v) => v && save({ kind: v })} /></Field>
+          <Field label="First school year open" help="The year it started, e.g. 2026 for 2026-27"><Num value={b.firstSchoolYear} min={2000} max={2100} onSave={(v) => save({ firstSchoolYear: v })} /></Field>
+          <Field label="Fiscal year starts in month"><Num value={b.fiscalYearStartMonth} min={1} max={12} onSave={(v) => v && save({ fiscalYearStartMonth: v })} /></Field>
+          <Field label="Insurance renews in month"><Num value={b.insuranceRenewalMonth} min={1} max={12} onSave={(v) => save({ insuranceRenewalMonth: v })} /></Field>
+          <div className="flex flex-col gap-2 pt-5 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.hasAudit} onChange={(e) => save({ hasAudit: e.target.checked })} /> Has an audit</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.hasLoans} onChange={(e) => save({ hasLoans: e.target.checked })} /> Has loans</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.openMeetings} onChange={(e) => save({ openMeetings: e.target.checked })} /> Open meeting rules apply</label>
+          </div>
+        </div>
+      </Card>
+      <Card title="From your bylaws" intro="The tool checks quorum, notice and terms against these.">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Quorum" help="Leave empty for a majority of voting members"><Num value={b.quorumNumber} min={1} max={50} onSave={(v) => save({ quorumNumber: v })} /></Field>
+          <Field label="Days of notice"><Num value={b.noticeDays} max={60} onSave={(v) => v !== null && save({ noticeDays: v })} /></Field>
+          <Field label="Term length (years)"><Num value={b.termYears} min={1} max={6} onSave={(v) => v && save({ termYears: v })} /></Field>
+          <Field label="Fewest directors"><Num value={b.minDirectors} min={1} max={50} onSave={(v) => v && save({ minDirectors: v })} /></Field>
+          <Field label="Most directors"><Num value={b.maxDirectors} min={1} max={50} onSave={(v) => save({ maxDirectors: v })} /></Field>
+          <Field label="Written consent"><Select value={b.writtenConsent} options={[["unanimous", "Allowed, unanimous"], ["majority", "Allowed, majority"], ["not_allowed", "Not allowed"]] as const} onChange={(v) => v && save({ writtenConsent: v })} /></Field>
+          <Field label="Acting treasurer" help="Only when no treasurer is named. Without one, the chair acts."><Select value={b.actingTreasurerId} blank="The chair" options={current.map((m) => [m.id, m.name || m.email] as [string, string])} onChange={(v) => save({ actingTreasurerId: v })} /></Field>
+        </div>
+      </Card>
+      <Card title="Board member role" intro={<>Wildflower's two sensible defaults, or your own. <Source k="roleDescription" /></>}>
+        <Select value={b.roleDescription} options={[["traditional", g?.roleDescriptions.traditional.name ?? "Traditional"], ["teal", g?.roleDescriptions.teal.name ?? "Teal"], ["custom", "Our own description"]] as const} onChange={(v) => v && save({ roleDescription: v })} />
+        {b.roleDescription === "custom" ? (
+          <div className="mt-3"><Text multiline rows={8} value={b.roleText || (g ? [...g.roleDescriptions.traditional.purpose, "", ...g.roleDescriptions.traditional.points].join("\n") : "")} onSave={(v) => save({ roleText: v })} /></div>
+        ) : null}
+      </Card>
+      <Card title="Meetings" intro="Every new meeting starts from this agenda; change it to fit your board. Meetings are kept planned this many months ahead.">
+        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <Field label="Plan meetings ahead (months)"><Num value={b.planMonths} min={6} max={36} onSave={(v) => v && save({ planMonths: v })} /></Field>
+          <Field label="Time zone"><Text value={b.timeZone} onSave={(v) => save({ timeZone: v })} placeholder="America/Chicago" /></Field>
+          <Field label="Standing video link" help="Goes in every invitation, unless a meeting has its own."><Text value={b.videoLink} onSave={(v) => save({ videoLink: v || null })} placeholder="https://zoom.us/j/…" /></Field>
+        </div>
+        <label className="mb-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={b.autoInvites} onChange={(e) => save({ autoInvites: e.target.checked })} /> Email calendar invitations to every member when a meeting is confirmed, changed or cancelled</label>
+        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#566c66]">Agenda template {b.agendaTemplate ? "" : "(Wildflower's default)"}</h4>
+        <ul className="space-y-1.5">
+          {template.map((t, i) => (
+            <li key={i} className="flex items-center gap-2">
+              <select className="rounded-md border border-[#cbdad4] bg-white px-2 py-1 text-xs" value={t.section} onChange={(e) => setTemplate(template.map((x, j) => (j === i ? { ...x, section: e.target.value } : x)))}>{Object.entries(SECTION_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <span className="min-w-0 flex-1"><Text value={t.title} onSave={(v) => v && setTemplate(template.map((x, j) => (j === i ? { ...x, title: v } : x)))} /></span>
+              <Num value={t.minutes} onSave={(v) => setTemplate(template.map((x, j) => (j === i ? { ...x, minutes: v } : x)))} />
+              <button className="text-xs text-[#566c66]" disabled={i === 0} onClick={() => { const c = [...template]; [c[i - 1], c[i]] = [c[i], c[i - 1]]; setTemplate(c); }}>↑</button>
+              <button className="text-xs text-[#8a2a1f]" onClick={() => setTemplate(template.filter((_, j) => j !== i))}>✕</button>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-2 flex gap-3"><button className={btn2} onClick={() => setTemplate([...template.filter((t) => t.section !== "closing"), { section: "discussion", title: "New item", minutes: 10 }, ...template.filter((t) => t.section === "closing")])}>Add an item</button>{b.agendaTemplate ? <button className="text-xs text-[#137070] hover:underline" onClick={() => setTemplate(null)}>Go back to Wildflower's default</button> : null}</div>
+      </Card>
+      <Card title="Public board page" intro="A page for your school's website with board members' names, roles and terms. Emails are never shown. You choose whether to add meeting dates and approved minutes.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Address" help={publicUrl ? <a className="underline" href={publicUrl} target="_blank" rel="noreferrer">{publicUrl}</a> : "Letters, numbers and dashes, e.g. acorn-montessori"}><Text value={b.publicSlug} onSave={(v) => save({ publicSlug: v || null })} /></Field>
+          <div className="flex flex-col gap-2 pt-5 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.publicPage} onChange={(e) => save({ publicPage: e.target.checked })} /> Publish the page</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.publicCalendar} onChange={(e) => save({ publicCalendar: e.target.checked })} /> Show upcoming meeting dates</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.publicMinutes} onChange={(e) => save({ publicMinutes: e.target.checked })} /> Show approved minutes</label>
+          </div>
+        </div>
+      </Card>
+      <Card title="Sharing and archive">
+        <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={b.shareWithWildflower} onChange={(e) => save({ shareWithWildflower: e.target.checked })} /><span><strong>Share with Wildflower.</strong> <span className="text-[#566c66]">Foundation staff can read this board to help you. They can't change it. Turn it off any time.</span></span></label>
+        <button className="mt-4 text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm(b.archived ? "Bring this board back?" : "Archive this board? It stays readable but drops off the list.")) save({ archived: !b.archived }); }}>{b.archived ? "Bring back" : "Archive the board"}</button>
+      </Card>
+      <Card title="History">
+        <ul className="max-h-80 space-y-1.5 overflow-y-auto text-sm">
+          {(hist.data ?? []).map((e, i) => <li key={i} className="border-b border-[#eef2ee] pb-1.5"><span className="text-[#566c66]">{new Date(e.at).toLocaleString()}</span> · <strong>{e.who}</strong> {e.source === "claude" ? <Badge tone="plain">via Claude</Badge> : null} {e.action}</li>)}
+        </ul>
+      </Card>
+    </>
+  );
+}

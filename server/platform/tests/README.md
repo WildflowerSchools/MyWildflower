@@ -14,3 +14,10 @@ It adds a stub `mywildflower.users` table if the test database has none.
 
 `features.test.ts` covers the beta switches (Admin > Beta access): adding and removing testers, on for
 everyone, and the 404 a switched-off route gives. It seeds its own throwaway schema.
+
+`board.test.ts` runs the same way. It covers the board tool (/board): the school-year plan and checks, the
+"board" beta switch, planning meetings 18 months ahead, editing the calendar, Wildflower staff read access,
+calendar invitations (sent, updated and cancelled, with the .ics checked), the treasurer rule, the emailed
+sign-in link for board members, RSVPs and attendance, the custom agenda template, locked approved minutes,
+resolutions, cross-board protection, documents and policies, the public page and the history. Mail is
+captured, never sent. It adds a stub `mywildflower.users` table if the test database has none.

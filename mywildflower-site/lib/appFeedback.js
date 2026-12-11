@@ -60,4 +60,5 @@ export const FEEDBACK_STATUSES = [
 export const FEEDBACK_SOURCES = [
   { value: "mywildflower", label: "MyWildflower" },
   { value: "facilities", label: "Facilities" },
+  { value: "board", label: "Board" },
 ];

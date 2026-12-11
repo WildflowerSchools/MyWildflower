@@ -5,7 +5,7 @@
 
 import { asUser } from "../db";
 
-export const SOURCES = ["mywildflower", "facilities"] as const;
+export const SOURCES = ["mywildflower", "facilities", "board"] as const;
 export const CATEGORIES = ["bug", "question", "suggestion", "other"] as const;
 export const STATUSES = ["open", "in_progress", "resolved", "dismissed"] as const;
 export type Source = typeof SOURCES[number];
