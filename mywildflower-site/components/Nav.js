@@ -171,6 +171,8 @@ const WorkflowNavItems = ({
     const isResourcesSelected =
       router.asPath ===
       `/school/${school.id}/open-school/${workflowId}/resources`;
+    const isSchoolHomeSelected =
+      router.asPath === `/school/${school.id}/open-school/${workflowId}`;
     const isVisioningSelected =
       router.asPath === `/school/${school.id}/ssj/${workflowId}/visioning`;
     const isPlanningSelected =
@@ -185,6 +187,7 @@ const WorkflowNavItems = ({
     // Set expanded if any child route is selected
     setExpanded(
       isChecklistSelected ||
+        isSchoolHomeSelected ||
         isResourcesSelected ||
         isVisioningSelected ||
         isPlanningSelected ||
@@ -224,6 +227,18 @@ const WorkflowNavItems = ({
         </NavListItemButton>
         <Collapse in={expanded} timeout="auto" unmountOnExit>
           <NavList sx={{ padding: 0 }}>
+            <NavListItemButton
+              onClick={() =>
+                router.push(`/school/${school.id}/open-school/${workflowId}`)
+              }
+              selected={
+                router.asPath === `/school/${school.id}/open-school/${workflowId}`
+              }
+              sx={{ pl: 8 }}
+            >
+              <NavListItemIcon></NavListItemIcon>
+              <NavListItemText secondary="School home" />
+            </NavListItemButton>
             <NavListItemButton
               onClick={() =>
                 router.push(
