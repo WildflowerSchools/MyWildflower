@@ -2,9 +2,11 @@ import { desc, eq, getDb, indexRuns } from "../db/index.js";
 import { logger } from "./logger.js";
 import { isIndexing, runReindex } from "./services/indexer.js";
 import { recomputeScores } from "./services/score.js";
+import { backgroundJobsAllowed } from "../../staging.js";
 
 /** Nightly re-index at 03:10 UTC; monthly score recompute on the 1st at 04:10 UTC (also recomputed at the end of every re-index). */
 export function startScheduler(): void {
+  if (!backgroundJobsAllowed()) return;
   let lastReindexDay = ""; let lastScoreMonth = "";
   setInterval(async () => {
     const now = new Date(); const day = now.toISOString().slice(0, 10); const month = day.slice(0, 7);
@@ -24,6 +26,7 @@ export function startScheduler(): void {
  * successful index is older than a day (or there has never been one), start one after a short delay.
  */
 export function catchUpIndexOnBoot(delayMs = 45_000, maxAgeHours = 22, attempts = 4): void {
+  if (!backgroundJobsAllowed()) return;
   const cause = (e: unknown) => { const err = e as { message?: string; cause?: { message?: string } }; return `${err.message ?? String(e)}${err.cause?.message ? ` (${err.cause.message})` : ""}`; };
   const attempt = async (n: number) => {
     try {

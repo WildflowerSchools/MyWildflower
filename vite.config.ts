@@ -4,6 +4,8 @@ import path from "path";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 
 export default defineConfig({
+  // "1" on the staging copy (MW_STAGING): the client shows the staging banner.
+  define: { "import.meta.env.VITE_MW_STAGING": JSON.stringify(process.env.MW_STAGING ?? "") },
   plugins: [
     react(),
     runtimeErrorOverlay(),

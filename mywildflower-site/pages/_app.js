@@ -11,6 +11,7 @@ import "nprogress/nprogress.css";
 import { appWithTranslation } from "next-i18next";
 import Layout from "../components/Layout";
 import { SWRConfig } from "swr";
+import StagingBanner from "../components/StagingBanner";
 
 // React Error Boundary
 class ErrorBoundary extends Component {
@@ -100,6 +101,7 @@ function MyApp({ Component, pageProps }) {
       <LocalizationProvider dateAdapter={AdapterDateFns}>
         <ThemeProvider theme={theme}>
           <CssBaseline />
+          <StagingBanner />
           <SWRConfig
             value={{
               onError: (err, key) => {
