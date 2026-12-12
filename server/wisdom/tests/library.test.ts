@@ -248,4 +248,16 @@ r = await call("2", "rate_resource", { id: item, helpful: true });
 const [{ n: sig }] = (await db.query("select count(*)::int n from wisdom.signals s join wisdom.users u on u.id = s.user_id where u.email = 'tess@x.org'")).rows;
 ok(!r.isError && sig > 0, "connector: rating recorded for the right person");
 
+// Checklist steps ask which of their links the Library has.
+await db.query("insert into wisdom.items (source_kind, source_id, title, url, google_file_id, language) values ('post', 4401234, 'Hiring guide', 'https://connected.wildflowerschools.org/posts/4401234', null, 'en'), ('native', 990077, 'Budget template', 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit', '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', 'en')");
+{
+  const urls = ["https://connected.wildflowerschools.org/posts/4401234-hiring-guide", "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit#gid=0", "https://connected.wildflowerschools.org/posts/999", "https://www.irs.gov/forms-pubs/about-form-1023"];
+  const [st, lb] = await sendJson("POST", "/map/links", "tess", { urls });
+  ok(st === 200 && lb.links[urls[0]]?.title === "Hiring guide", "links: a Connected post the Library has");
+  ok(lb.links[urls[1]]?.title === "Budget template", "links: a Google file the Library has");
+  ok(!lb.links[urls[2]] && !lb.links[urls[3]], "links: others are left out");
+  ok((await sendJson("POST", "/map/links", "nope", { urls }))[0] === 404, "links: switch off: 404");
+  ok((await sendJson("POST", "/map/links", "tess", { urls: "x" }))[0] === 400, "links: a bad request is refused");
+}
+
 srv.close(); await db.end();
