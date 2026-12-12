@@ -84,6 +84,15 @@ export function BoardSignInPage() {
 }
 
 // ---------- my boards ----------
+/** The board of the person's own school: the one board where they are a teacher leader, or their only board. */
+export function ownBoard<T extends { id: string; role: string | null; myKind?: string | null }>(boards: T[]): T | null {
+  const tl = boards.filter((b) => b.myKind === "teacher_leader");
+  if (tl.length === 1) return tl[0];
+  if (tl.length > 1) return null;
+  const mine = boards.filter((b) => b.role !== "staff");
+  return mine.length === 1 ? mine[0] : null;
+}
+
 export function BoardsPage() {
   const [, go] = useLocation();
   const { data, error } = useLoad(() => api.list(), []);
@@ -105,6 +114,11 @@ export function BoardsPage() {
   };
   const mine = data?.boards.filter((b) => b.role !== "staff") ?? [];
   const shared = data?.boards.filter((b) => b.role === "staff") ?? [];
+  // Board opens your own school's board; ?all=1 (the switcher's "All boards") shows this list.
+  const showAll = new URLSearchParams(window.location.search).get("all") === "1";
+  const own = ownBoard(data?.boards ?? []);
+  useEffect(() => { if (!showAll && own) go(`/board/${own.id}`, { replace: true }); }, [showAll, own?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!showAll && own) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Opening your board…</main></div>;
   return (
     <div className={shell}>
       <TopBar />
