@@ -33,6 +33,81 @@ const docSx = {
   "& h1, & h2, & h3": { mt: 3, mb: 1 },
 };
 
+/** Where this part sits in its series: "Part 3 of 6 in <series>", with the previous part (or the series) and the next. */
+function SeriesTop({ nav, idx }) {
+  const prev = idx > 0 ? nav.posts[idx - 1] : null;
+  const next = nav.posts[idx + 1] || null;
+  return (
+    <Stack spacing={0.75}>
+      <Typography variant="bodyRegular">
+        <Box component="span" sx={{ color: "primary.main", fontWeight: 700 }}>
+          Part {idx + 1} of {nav.posts.length}
+        </Box>{" "}
+        in the series <Link href={`/library/item/${nav.seriesId}`}>{nav.seriesTitle}</Link>
+      </Typography>
+      <Stack direction="row" spacing={2} justifyContent="space-between" flexWrap="wrap" useFlexGap>
+        {prev ? (
+          <Link href={`/library/item/${prev.id}`}>
+            <Typography variant="bodySmall">
+              ← Part {idx}: {prev.title}
+            </Typography>
+          </Link>
+        ) : (
+          <Link href={`/library/item/${nav.seriesId}`}>
+            <Typography variant="bodySmall">← Series overview</Typography>
+          </Link>
+        )}
+        {next ? (
+          <Link href={`/library/item/${next.id}`}>
+            <Typography variant="bodySmall">
+              Part {idx + 2}: {next.title} →
+            </Typography>
+          </Link>
+        ) : null}
+      </Stack>
+    </Stack>
+  );
+}
+
+/** A numbered link for every part of the series; the part on screen is highlighted and not a link. */
+function SeriesPager({ nav, idx }) {
+  const box = { minWidth: 36, height: 36, px: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 1, border: 1, fontSize: 14 };
+  return (
+    <Card>
+      <Stack spacing={1.5}>
+        <Typography variant="bodyRegular">
+          <b>Parts in this series</b> ·{" "}
+          <Link href={`/library/item/${nav.seriesId}`}>{nav.seriesTitle}</Link>
+        </Typography>
+        <Stack component="nav" aria-label="Parts in this series" direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {nav.posts.map((p, i) =>
+            i === idx ? (
+              <Box key={p.id} aria-current="page" title={p.title} sx={{ ...box, borderColor: "primary.main", bgcolor: "primary.main", color: "#fff", fontWeight: 700 }}>
+                {i + 1}
+              </Box>
+            ) : (
+              <Link key={p.id} href={`/library/item/${p.id}`} title={`Part ${i + 1}: ${p.title}`} style={{ textDecoration: "none" }}>
+                <Box sx={{ ...box, borderColor: "grey.300", color: "text.primary", "&:hover": { borderColor: "primary.main", color: "primary.main" } }}>{i + 1}</Box>
+              </Link>
+            )
+          )}
+        </Stack>
+        {nav.posts[idx + 1] ? (
+          <Link href={`/library/item/${nav.posts[idx + 1].id}`}>
+            <Typography variant="bodySmall">
+              Next: Part {idx + 2}, {nav.posts[idx + 1].title} →
+            </Typography>
+          </Link>
+        ) : (
+          <Typography variant="bodySmall" lightened>
+            This is the last part.
+          </Typography>
+        )}
+      </Stack>
+    </Card>
+  );
+}
+
 const Body = ({ html }) => (
   // Sanitized by the Library server when the resource was stored.
   <Box sx={docSx} dangerouslySetInnerHTML={{ __html: html }} />
@@ -189,6 +264,10 @@ const Item = () => {
   const files = rest.filter((a) => a.kind !== "image");
   const linkedDocs = it?.linkedDocs || [];
   const isSeries = it && (it.isSeries || it.kind === "series" || it.native?.kind === "series");
+  // The first series this resource is a part of (a resource is rarely in more than one).
+  const nav = (it?.seriesNav || []).find((sn) => sn.posts.some((p) => p.current)) || null;
+  const navIdx = nav ? nav.posts.findIndex((p) => p.current) : -1;
+  const contents = (it?.contents || []).map((c, i, all) => ({ ...c, partOf: { id: it.id, title: null, index: i + 1, count: all.length } }));
   const nativeStatus = it?.native?.status;
 
   return (
@@ -250,6 +329,8 @@ const Item = () => {
 
           {staff ? <StaffItemBar item={it} /> : null}
 
+          {nav ? <SeriesTop nav={nav} idx={navIdx} /> : null}
+
           <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 320px" }, alignItems: "start" }}>
             <Stack spacing={3}>
               <Card>
@@ -262,12 +343,12 @@ const Item = () => {
                   {images.map((a) => (
                     <Media key={a.key} a={a} />
                   ))}
-                  {isSeries && it.contents?.length ? (
+                  {isSeries && contents.length ? (
                     <Stack spacing={1.5}>
                       <Typography variant="bodyLarge" bold>
-                        In this series
+                        The {contents.length} parts of this series, in order
                       </Typography>
-                      <ItemGrid items={it.contents} context={{ from: "series" }} />
+                      <ItemGrid items={contents} context={{ from: "series" }} />
                     </Stack>
                   ) : null}
                   {!it.bodyHtml && !it.attachments.length && !linkedDocs.length && !it.contents?.length ? (
@@ -316,6 +397,7 @@ const Item = () => {
                   </Stack>
                 </Card>
               ) : null}
+              {nav ? <SeriesPager nav={nav} idx={navIdx} /> : null}
             </Stack>
 
             <Card sx={{ position: { lg: "sticky" }, top: { lg: 16 } }}>
@@ -370,7 +452,7 @@ const Item = () => {
                     </Button>
                   )}
                 </Side>
-                {(it.seriesNav || []).map((sn) => (
+                {(it.seriesNav || []).filter((sn) => sn !== nav).map((sn) => (
                   <Side key={sn.seriesId} title="In this series">
                     <Link href={`/library/item/${sn.seriesId}`}>
                       <Typography variant="bodySmall" bold>

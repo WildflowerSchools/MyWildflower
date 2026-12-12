@@ -31,6 +31,8 @@ export interface ItemSummary {
   /** The series this resource is part of: its place in it and how many parts it has. */
   partOf?: { id: string; title: string; index: number; count: number };
   isSeries?: boolean;
+  /** For a series in a flat list (search): how many parts the reader can see. */
+  seriesParts?: number;
 }
 export interface SubjobSummary { id: string; key: string; name: string; description: string | null; stages: StageKey[]; itemCount: number; }
 export interface JobSummary { id: string; key: string; name: string; description: string | null; staffOnly: boolean; hidden: boolean; subjobs: SubjobSummary[]; }

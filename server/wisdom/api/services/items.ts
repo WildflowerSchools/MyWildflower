@@ -239,28 +239,43 @@ export async function labelParts(list: ItemSummary[], staff: boolean, opts: { dr
   const db = getDb();
   const idList = sql.join(ids.map((x) => sql`${x}`), sql`, `);
   const src = await db.execute(sql`select id::text as id, case when imported_from->>'sourceId' is not null then imported_from->>'sourceId' when source_kind <> 'native' then source_id::text end as sid from items where id::text in (${idList})`);
-  const sidOf = new Map((src.rows as { id: string; sid: string | null }[]).map((r) => [r.id, r.sid]));
-  const sids = [...new Set([...sidOf.values()].filter((x): x is string => !!x))];
+  const sids = [...new Set((src.rows as { sid: string | null }[]).map((r) => r.sid).filter((x): x is string => !!x))];
   const sidList = sids.length ? sql.join(sids.map((x) => sql`${x}`), sql`, `) : sql`null`;
+  // Series that hold a listed item, and listed series themselves (so a series card can say how many parts it has).
   const series = await db.select({ id: items.id, title: titleExpr, childPostIds: items.childPostIds, childItemIds: items.childItemIds }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id))
     .where(and(sql`(${items.sourceKind} = 'series' or ${items.nativeKind} = 'series')`, visibleWhere(staff),
-      sql`(exists (select 1 from jsonb_array_elements_text(${items.childItemIds}) e(v) where e.v in (${idList})) or exists (select 1 from jsonb_array_elements_text(${items.childPostIds}) p(v) where p.v in (${sidList})))`));
+      sql`(${items.id}::text in (${idList}) or exists (select 1 from jsonb_array_elements_text(${items.childItemIds}) e(v) where e.v in (${idList})) or exists (select 1 from jsonb_array_elements_text(${items.childPostIds}) p(v) where p.v in (${sidList})))`));
+  // Each series' parts as the reader sees them, in order, so "Part 2 of 6" matches the series page.
+  const partsOf = await visibleParts(series, staff);
   const partOf = new Map<string, { id: string; title: string; index: number; count: number }>();
   for (const se of series) {
-    const keys = [...(se.childPostIds ?? []).map((x) => `p:${x}`), ...(se.childItemIds ?? []).map((x) => `i:${x}`)];
+    const parts = partsOf.get(se.id) ?? [];
     for (const it of list) {
       if (it.id === se.id || partOf.has(it.id)) continue;
-      const sid = sidOf.get(it.id);
-      const at = keys.findIndex((k) => k === `i:${it.id}` || (sid != null && k === `p:${sid}`));
-      if (at >= 0) partOf.set(it.id, { id: se.id, title: se.title, index: at + 1, count: keys.length });
+      const at = parts.indexOf(it.id);
+      if (at >= 0) partOf.set(it.id, { id: se.id, title: se.title, index: at + 1, count: parts.length });
     }
   }
   const parentsShown = new Set([...partOf.values()].map((p) => p.id));
   return list
     .filter((it) => !(opts.dropSeriesWithParts && it.isSeries && parentsShown.has(it.id)))
     .map((it) => {
+      const out: ItemSummary = it.isSeries && partsOf.has(it.id) ? { ...it, seriesParts: partsOf.get(it.id)!.length } : it;
       const p = partOf.get(it.id);
       // A part nested inside its own series card on this list needs no label.
-      return p && !list.some((x) => x.id === p.id && x.children?.some((c) => c.id === it.id)) ? { ...it, partOf: p } : it;
+      return p && !list.some((x) => x.id === p.id && x.children?.some((c) => c.id === it.id)) ? { ...out, partOf: p } : out;
     });
+}
+
+/** The ids of each series' parts that the reader can see, in the series' order. */
+export async function visibleParts(series: { id: string; childPostIds: number[] | null; childItemIds: string[] | null }[], staff: boolean): Promise<Map<string, string[]>> {
+  const postIds = [...new Set(series.flatMap((s) => s.childPostIds ?? []))];
+  const itemIds = [...new Set(series.flatMap((s) => s.childItemIds ?? []))];
+  const byPost = await postsBySourceId(postIds, staff);
+  const seen = new Set<string>();
+  if (itemIds.length) for (const r of await getDb().select({ id: items.id }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id)).where(and(inArray(items.id, itemIds), visibleWhere(staff)))) seen.add(r.id);
+  return new Map(series.map((s) => [s.id, [
+    ...(s.childPostIds ?? []).map((pid) => byPost.get(Number(pid))?.id).filter((x): x is string => !!x),
+    ...(s.childItemIds ?? []).filter((id) => seen.has(id)),
+  ]]));
 }
