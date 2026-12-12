@@ -9,7 +9,7 @@ import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
 import { ItemGrid } from "@components/library/ItemCard";
 import { useIsStaff } from "@components/library/StaffPage";
 import { StaffItemBar } from "@components/library/StaffKit";
-import { libraryApi, fullDate, kindLabel, creditLine } from "@lib/library";
+import { libraryApi, fullDate, kindLabel } from "@lib/library";
 
 const mb = (b) => (b ? ` · ${(b / 1024 / 1024).toFixed(1)} MB` : "");
 const docLabel = (k) => (k === "spreadsheets" ? "Google Sheet" : k === "presentation" ? "Google Slides" : "Google Doc");
@@ -32,6 +32,25 @@ const docSx = {
   "& a": { color: "primary.main" },
   "& h1, & h2, & h3": { mt: 3, mb: 1 },
 };
+
+/** "Originally created by A; stewarded by B", with the author linked to their Network profile when known. */
+function Credit({ author, personId, steward }) {
+  if (!author) return steward ? `Stewarded by ${steward}` : null;
+  const name = personId ? (
+    <Link href={`/network/people/${personId}`} style={{ color: "inherit", textDecoration: "underline" }}>
+      {author}
+    </Link>
+  ) : (
+    author
+  );
+  return steward ? (
+    <>
+      Originally created by {name}; stewarded by {steward}
+    </>
+  ) : (
+    name
+  );
+}
 
 /** Where this part sits in its series: "Part 3 of 6 in <series>", with the previous part (or the series) and the next. */
 function SeriesTop({ nav, idx }) {
@@ -308,12 +327,17 @@ const Item = () => {
             <Typography variant="bodySmall" lightened>
               {[
                 kindLabel(it),
-                creditLine(it.native?.author?.name || it.authorName || null, it.steward),
+                <Credit key="credit" author={it.native?.author?.name || it.authorName || null} personId={it.authorPersonId} steward={it.steward} />,
                 it.publishedAt ? `Published ${fullDate(it.publishedAt)}` : null,
                 it.updatedAt && fullDate(it.updatedAt) !== fullDate(it.publishedAt) ? `updated ${fullDate(it.updatedAt)}` : null,
               ]
-                .filter(Boolean)
-                .join(" · ")}
+                .filter((x) => x && (typeof x === "string" || x.props.author || x.props.steward))
+                .map((x, i) => (
+                  <span key={i}>
+                    {i ? " · " : ""}
+                    {x}
+                  </span>
+                ))}
             </Typography>
             {it.curation === "essential" ? <UiChip size="small" variant="primary" label="Essential" /> : null}
             {it.curation === "recommended" ? <UiChip size="small" label="Staff pick" /> : null}

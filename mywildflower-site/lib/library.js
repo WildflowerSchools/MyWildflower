@@ -47,6 +47,13 @@ const qs = (params) => {
   return q ? `?${q}` : "";
 };
 
+/** The editing routes for the reader's own resources (the same editor staff use, limited to theirs). */
+export const ownerApi = {
+  get: (p) => libraryRequest(`/mine/resources${p}`),
+  post: (p, b) => libraryRequest(`/mine/resources${p}`, json("POST", b)),
+  patch: (p, b) => libraryRequest(`/mine/resources${p}`, json("PATCH", b)),
+};
+
 export const libraryApi = {
   meta: () => libraryRequest("/meta"),
   me: () => libraryRequest("/me"),
@@ -67,6 +74,10 @@ export const libraryApi = {
   setLanguage: (language) => libraryRequest("/me/language", { method: "PUT", body: JSON.stringify({ language }) }),
   setRegions: (regions) => libraryRequest("/me/regions", { method: "PUT", body: JSON.stringify({ regions }) }),
   myResources: () => libraryRequest("/mine/resources"),
+  // The owner's tools on one of their own resources: reviewed, dated, retire, steward.
+  mine: (id, action, body) => libraryRequest(`/mine/resources/${encodeURIComponent(id)}/${action}`, json("POST", body)),
+  people: (q) => libraryRequest(`/mine/people${qs({ q })}`),
+  gaps: () => libraryRequest("/mine/gaps"),
   bookmarks: () => libraryRequest("/mine/bookmarks"),
   isBookmarked: (itemId) => libraryRequest(`/mine/bookmarks/${encodeURIComponent(itemId)}`),
   setBookmark: (itemId, on) =>

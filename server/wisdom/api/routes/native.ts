@@ -225,69 +225,77 @@ export async function setPlacements(itemId: string, subjobKeys: string[], stages
   }
   await db.insert(itemMeta).values({ itemId, stages }).onConflictDoUpdate({ target: itemMeta.itemId, set: { stages } });
 }
-nativeAdminRouter.get("/:id", async (req, res) => {
-  const db = getDb();
-  const [it] = await db.select().from(items).where(and(eq(items.id, String(req.params.id)), eq(items.sourceKind, "native")));
-  if (!it) { res.status(404).json({ error: "Not found" }); return; }
-  const versions = await db.select({ id: itemVersions.id, version: itemVersions.version, title: itemVersions.title, createdAt: itemVersions.createdAt, createdBy: itemVersions.createdBy, sourceModifiedAt: itemVersions.sourceModifiedAt, chars: sql<number>`length(coalesce(${itemVersions.bodyText}, ''))::int` }).from(itemVersions).where(eq(itemVersions.itemId, it.id)).orderBy(desc(itemVersions.version));
-  const pl = await db.select({ key: subjobs.key, name: subjobs.name, jobName: jobs.name, isPrimary: placements.isPrimary }).from(placements).innerJoin(subjobs, eq(subjobs.id, placements.subjobId)).innerJoin(jobs, eq(jobs.id, subjobs.jobId)).where(eq(placements.itemId, it.id)).orderBy(desc(placements.isPrimary));
-  const [meta] = await db.select({ stages: itemMeta.stages }).from(itemMeta).where(eq(itemMeta.itemId, it.id));
-  const children = it.childItemIds.length ? await db.select({ id: items.id, title: items.title }).from(items).where(inArray(items.id, it.childItemIds)) : [];
-  res.json({ item: { id: it.id, title: it.title, description: it.description, url: it.url, status: it.status, nativeKind: it.nativeKind, googleKind: it.googleKind, googleFileId: it.googleFileId, driveMime: it.driveMime, bodyMarkdown: it.bodyMarkdown, childItemIds: it.childItemIds, materialTypeKey: it.materialTypeKey, contributionNote: it.contributionNote, declineNote: it.declineNote, nativeModifiedAt: it.nativeModifiedAt, language: it.language, introHtml: it.introHtml, nativeAttachments: it.nativeAttachments, importedFrom: it.importedFrom ? { kind: it.importedFrom.kind, sourceId: it.importedFrom.sourceId } : null, importedAt: it.importedAt }, versions, placements: pl, stages: meta?.stages ?? [], children: it.childItemIds.map((id) => children.find((c) => c.id === id)).filter(Boolean) });
-});
-nativeAdminRouter.patch("/:id", async (req, res) => {
-  const body = z.object({ title: z.string().max(200).optional(), description: z.string().max(600).nullable().optional(), bodyMarkdown: z.string().max(200_000).optional(), childItemIds: z.array(z.string().uuid()).optional(), url: z.string().url().optional(), subjobKeys: z.array(z.string()).optional(), stages: z.array(z.string()).optional(), language: z.enum(["en", "es", "unknown"]).optional(), introHtml: z.string().max(200_000).nullable().optional(), removeAttachment: z.string().optional() }).parse(req.body);
-  const db = getDb(); const id = String(req.params.id);
-  const [it] = await db.select().from(items).where(and(eq(items.id, id), eq(items.sourceKind, "native")));
-  if (!it) { res.status(404).json({ error: "Not found" }); return; }
-  const set: Record<string, unknown> = {};
-  if (body.title !== undefined) set.title = body.title.trim();
-  if (body.description !== undefined) set.description = body.description?.trim() || null;
-  if (body.bodyMarkdown !== undefined) set.bodyMarkdown = body.bodyMarkdown;
-  if (body.childItemIds !== undefined) set.childItemIds = body.childItemIds;
-  if (body.language !== undefined) set.language = body.language;
-  if (body.introHtml !== undefined) set.introHtml = body.introHtml ? sanitizeBody(body.introHtml) : null;
-  if (body.removeAttachment) set.nativeAttachments = (it.nativeAttachments ?? []).filter((a) => a.driveId !== body.removeAttachment);
-  if (body.url !== undefined) { const g = parseGoogleLink(body.url); if (!g) { res.status(400).json({ error: "That is not a Google link" }); return; } set.googleFileId = g.id; set.googleKind = g.kind; set.url = googleUrl(g.kind, g.id); set.nativeModifiedAt = null; }
-  if (Object.keys(set).length) await db.update(items).set(set).where(eq(items.id, id));
-  if (body.subjobKeys !== undefined || body.stages !== undefined) await setPlacements(id, body.subjobKeys ?? [], body.stages ?? (await db.select({ stages: itemMeta.stages }).from(itemMeta).where(eq(itemMeta.itemId, id)))[0]?.stages ?? []);
-  const r = await refreshNativeItem(id, actor(req));
-  if (r.changed && it.status === "published") await publishNative(id);
-  await db.insert(auditLog).values({ actor: actor(req), action: "native.update", target: id, detail: Object.keys(body) as unknown as Record<string, unknown> }).catch(() => undefined);
-  res.json({ ok: true, refreshed: r });
-});
-nativeAdminRouter.post("/:id/refresh", async (req, res) => { const r = await refreshNativeItem(String(req.params.id), actor(req)); if (r.changed) await publishNative(String(req.params.id)); res.json(r); });
-nativeAdminRouter.get("/:id/versions/:version", async (req, res) => {
-  const [v] = await getDb().select().from(itemVersions).where(and(eq(itemVersions.itemId, String(req.params.id)), eq(itemVersions.version, Number(req.params.version))));
-  if (!v) { res.status(404).json({ error: "Not found" }); return; }
-  res.json({ version: v });
-});
-/** Restore a snapshot: text items get their markdown back; Google items get a new Google Doc made from the snapshot, and the item points at it. */
-nativeAdminRouter.post("/:id/versions/:version/restore", async (req, res) => {
-  const db = getDb(); const id = String(req.params.id);
-  const [it] = await db.select().from(items).where(and(eq(items.id, id), eq(items.sourceKind, "native")));
-  const [v] = await db.select().from(itemVersions).where(and(eq(itemVersions.itemId, id), eq(itemVersions.version, Number(req.params.version))));
-  if (!it || !v) { res.status(404).json({ error: "Not found" }); return; }
-  try {
-    if (it.nativeKind === "text") await db.update(items).set({ bodyMarkdown: v.bodyMarkdown ?? "", title: v.title }).where(eq(items.id, id));
-    else if (it.nativeKind === "google" && v.bodyHtml) {
-      const html = `<html><body>${v.bodyHtml}</body></html>`;
-      const meta = await uploadToDrive(Buffer.from(html, "utf8"), `${v.title} (restored v${v.version})`, "text/html", true);
-      await db.update(items).set({ googleFileId: meta.id, googleKind: "document", driveMime: meta.mimeType, url: meta.webViewLink ?? googleUrl("document", meta.id), nativeModifiedAt: null }).where(eq(items.id, id));
-    } else { res.status(400).json({ error: "This kind of item cannot be restored automatically" }); return; }
-    const r = await refreshNativeItem(id, `${actor(req)} (restore v${v.version})`);
-    if (it.status === "published") await publishNative(id);
-    await db.insert(auditLog).values({ actor: actor(req), action: "native.restore", target: id, detail: { version: v.version } }).catch(() => undefined);
-    res.json({ ok: true, url: (await db.select({ url: items.url }).from(items).where(eq(items.id, id)))[0]?.url, refreshed: r });
-  } catch (e) { res.status(400).json({ error: (e as Error).message }); }
-});
-/** Turn a page written or imported here into a Google Doc, so it is edited in Google like everything else. */
-nativeAdminRouter.post("/:id/to-google", async (req, res) => {
-  try { res.json({ ok: true, ...(await toGoogleDoc(String(req.params.id), actor(req))) }); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
-});
-nativeAdminRouter.post("/:id/detach", async (req, res) => {
-  try { res.json({ ok: true, ...(await detachToHeld(String(req.params.id), actor(req))) }); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
-});
+/**
+ * Editing a resource held in the Library: read it, save changes, refresh from Google, versions, and moving
+ * between a page and a Google Doc. Staff reach these under /admin/native; the people a resource belongs to
+ * (its author or steward) reach the same routes under /mine/resources, behind their own check.
+ */
+export function nativeEditRoutes(r: ReturnType<typeof Router>, guard: (req: any, res: any, next: () => void) => unknown): void {
+  r.get("/:id", guard, async (req, res) => {
+    const db = getDb();
+    const [it] = await db.select().from(items).where(and(eq(items.id, String(req.params.id)), eq(items.sourceKind, "native")));
+    if (!it) { res.status(404).json({ error: "Not found" }); return; }
+    const versions = await db.select({ id: itemVersions.id, version: itemVersions.version, title: itemVersions.title, createdAt: itemVersions.createdAt, createdBy: itemVersions.createdBy, sourceModifiedAt: itemVersions.sourceModifiedAt, chars: sql<number>`length(coalesce(${itemVersions.bodyText}, ''))::int` }).from(itemVersions).where(eq(itemVersions.itemId, it.id)).orderBy(desc(itemVersions.version));
+    const pl = await db.select({ key: subjobs.key, name: subjobs.name, jobName: jobs.name, isPrimary: placements.isPrimary }).from(placements).innerJoin(subjobs, eq(subjobs.id, placements.subjobId)).innerJoin(jobs, eq(jobs.id, subjobs.jobId)).where(eq(placements.itemId, it.id)).orderBy(desc(placements.isPrimary));
+    const [meta] = await db.select({ stages: itemMeta.stages }).from(itemMeta).where(eq(itemMeta.itemId, it.id));
+    const children = it.childItemIds.length ? await db.select({ id: items.id, title: items.title }).from(items).where(inArray(items.id, it.childItemIds)) : [];
+    res.json({ item: { id: it.id, title: it.title, description: it.description, url: it.url, status: it.status, nativeKind: it.nativeKind, googleKind: it.googleKind, googleFileId: it.googleFileId, driveMime: it.driveMime, bodyMarkdown: it.bodyMarkdown, childItemIds: it.childItemIds, materialTypeKey: it.materialTypeKey, contributionNote: it.contributionNote, declineNote: it.declineNote, nativeModifiedAt: it.nativeModifiedAt, language: it.language, introHtml: it.introHtml, nativeAttachments: it.nativeAttachments, importedFrom: it.importedFrom ? { kind: it.importedFrom.kind, sourceId: it.importedFrom.sourceId } : null, importedAt: it.importedAt }, versions, placements: pl, stages: meta?.stages ?? [], children: it.childItemIds.map((id) => children.find((c) => c.id === id)).filter(Boolean) });
+  });
+  r.patch("/:id", guard, async (req, res) => {
+    const body = z.object({ title: z.string().max(200).optional(), description: z.string().max(600).nullable().optional(), bodyMarkdown: z.string().max(200_000).optional(), childItemIds: z.array(z.string().uuid()).optional(), url: z.string().url().optional(), subjobKeys: z.array(z.string()).optional(), stages: z.array(z.string()).optional(), language: z.enum(["en", "es", "unknown"]).optional(), introHtml: z.string().max(200_000).nullable().optional(), removeAttachment: z.string().optional() }).parse(req.body);
+    const db = getDb(); const id = String(req.params.id);
+    const [it] = await db.select().from(items).where(and(eq(items.id, id), eq(items.sourceKind, "native")));
+    if (!it) { res.status(404).json({ error: "Not found" }); return; }
+    const set: Record<string, unknown> = {};
+    if (body.title !== undefined) set.title = body.title.trim();
+    if (body.description !== undefined) set.description = body.description?.trim() || null;
+    if (body.bodyMarkdown !== undefined) set.bodyMarkdown = body.bodyMarkdown;
+    if (body.childItemIds !== undefined) set.childItemIds = body.childItemIds;
+    if (body.language !== undefined) set.language = body.language;
+    if (body.introHtml !== undefined) set.introHtml = body.introHtml ? sanitizeBody(body.introHtml) : null;
+    if (body.removeAttachment) set.nativeAttachments = (it.nativeAttachments ?? []).filter((a) => a.driveId !== body.removeAttachment);
+    if (body.url !== undefined) { const g = parseGoogleLink(body.url); if (!g) { res.status(400).json({ error: "That is not a Google link" }); return; } set.googleFileId = g.id; set.googleKind = g.kind; set.url = googleUrl(g.kind, g.id); set.nativeModifiedAt = null; }
+    if (Object.keys(set).length) await db.update(items).set(set).where(eq(items.id, id));
+    if (body.subjobKeys !== undefined || body.stages !== undefined) await setPlacements(id, body.subjobKeys ?? [], body.stages ?? (await db.select({ stages: itemMeta.stages }).from(itemMeta).where(eq(itemMeta.itemId, id)))[0]?.stages ?? []);
+    const r = await refreshNativeItem(id, actor(req));
+    if (r.changed && it.status === "published") await publishNative(id);
+    await db.insert(auditLog).values({ actor: actor(req), action: "native.update", target: id, detail: Object.keys(body) as unknown as Record<string, unknown> }).catch(() => undefined);
+    res.json({ ok: true, refreshed: r });
+  });
+  r.post("/:id/refresh", guard, async (req, res) => { const r = await refreshNativeItem(String(req.params.id), actor(req)); if (r.changed) await publishNative(String(req.params.id)); res.json(r); });
+  r.get("/:id/versions/:version", guard, async (req, res) => {
+    const [v] = await getDb().select().from(itemVersions).where(and(eq(itemVersions.itemId, String(req.params.id)), eq(itemVersions.version, Number(req.params.version))));
+    if (!v) { res.status(404).json({ error: "Not found" }); return; }
+    res.json({ version: v });
+  });
+  /** Restore a snapshot: text items get their markdown back; Google items get a new Google Doc made from the snapshot, and the item points at it. */
+  r.post("/:id/versions/:version/restore", guard, async (req, res) => {
+    const db = getDb(); const id = String(req.params.id);
+    const [it] = await db.select().from(items).where(and(eq(items.id, id), eq(items.sourceKind, "native")));
+    const [v] = await db.select().from(itemVersions).where(and(eq(itemVersions.itemId, id), eq(itemVersions.version, Number(req.params.version))));
+    if (!it || !v) { res.status(404).json({ error: "Not found" }); return; }
+    try {
+      if (it.nativeKind === "text") await db.update(items).set({ bodyMarkdown: v.bodyMarkdown ?? "", title: v.title }).where(eq(items.id, id));
+      else if (it.nativeKind === "google" && v.bodyHtml) {
+        const html = `<html><body>${v.bodyHtml}</body></html>`;
+        const meta = await uploadToDrive(Buffer.from(html, "utf8"), `${v.title} (restored v${v.version})`, "text/html", true);
+        await db.update(items).set({ googleFileId: meta.id, googleKind: "document", driveMime: meta.mimeType, url: meta.webViewLink ?? googleUrl("document", meta.id), nativeModifiedAt: null }).where(eq(items.id, id));
+      } else { res.status(400).json({ error: "This kind of item cannot be restored automatically" }); return; }
+      const r = await refreshNativeItem(id, `${actor(req)} (restore v${v.version})`);
+      if (it.status === "published") await publishNative(id);
+      await db.insert(auditLog).values({ actor: actor(req), action: "native.restore", target: id, detail: { version: v.version } }).catch(() => undefined);
+      res.json({ ok: true, url: (await db.select({ url: items.url }).from(items).where(eq(items.id, id)))[0]?.url, refreshed: r });
+    } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+  });
+  /** Turn a page written or imported here into a Google Doc, so it is edited in Google like everything else. */
+  r.post("/:id/to-google", guard, async (req, res) => {
+    try { res.json({ ok: true, ...(await toGoogleDoc(String(req.params.id), actor(req))) }); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+  });
+  r.post("/:id/detach", guard, async (req, res) => {
+    try { res.json({ ok: true, ...(await detachToHeld(String(req.params.id), actor(req))) }); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+  });
+}
+nativeEditRoutes(nativeAdminRouter, (_req, _res, next) => next());
 nativeAdminRouter.post("/contributions/:id/approve", async (req, res) => {
   const body = approveSchema.parse(req.body);
   // The one way approval fails for a reason staff can act on: Google refusing the copy.

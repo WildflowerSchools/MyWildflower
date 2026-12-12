@@ -106,7 +106,9 @@ export function RunInfo({ run, runs = [], open, onOpen }) {
 }
 
 /** Pick Library items by searching, in order: series parts and a material type's linked resources. */
-export function ItemListBuilder({ title, ids, setIds, max = 100 }) {
+const staffSearch = (q) => staffApi.get(`/item-search?q=${encodeURIComponent(q)}`).then((r) => r.results);
+
+export function ItemListBuilder({ title, ids, setIds, max = 100, search = staffSearch }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState([]);
   useEffect(() => {
@@ -115,9 +117,8 @@ export function ItemListBuilder({ title, ids, setIds, max = 100 }) {
       return undefined;
     }
     const t = setTimeout(() => {
-      staffApi
-        .get(`/item-search?q=${encodeURIComponent(q.trim())}`)
-        .then((r) => setResults(r.results.slice(0, 8)))
+      search(q.trim())
+        .then((r) => setResults(r.slice(0, 8)))
         .catch(() => setResults([]));
     }, 250);
     return () => clearTimeout(t);
