@@ -7,7 +7,7 @@
 //   node scripts/staging-copy.mjs          copy into a database whose address you paste (the staging app's production
 //                                          database, once it has one)
 //
-// It asks for the live app's production connection string (hidden as you type) and only reads from it.
+// It asks for the live app's production connection string (hidden as you type; or set STAGING_COPY_SOURCE) and only reads from it.
 // The target is wiped and replaced: every schema in it is dropped, then the live data is restored, then the
 // app's access rules are set up again. Live sign-in sessions, Claude connector tokens and emailed sign-in links
 // are not copied, so nobody stays signed in.
@@ -17,6 +17,9 @@
 // script (that would be the live database pasted in the wrong place). It also asks you to type the target's host.
 // Needs pg_dump and psql on the PATH, at least as new as the database server (the Repl has them).
 import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import pg from "pg";
 
@@ -87,28 +90,39 @@ if (!process.env.STAGING_COPY_YES) {
 // 1. Empty the target: drop every schema, then put back an empty public schema.
 const schemas = (await dst.query(`SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema'`)).rows.map((r) => r.nspname);
 console.log(`Dropping ${schemas.length} schemas in the target ...`);
-for (const s of schemas) await dst.query(`DROP SCHEMA IF EXISTS "${s.replace(/"/g, '""')}" CASCADE`);
-await dst.query("CREATE SCHEMA IF NOT EXISTS public");
+for (const s of schemas) {
+  try { await dst.query(`DROP SCHEMA IF EXISTS "${s.replace(/"/g, '""')}" CASCADE`); }
+  // A schema this user does not own (often "public"): drop what is in it that this user owns instead.
+  catch (e) { if (e.code !== "42501") fail(`emptying the target failed: ${e.message}`); await dst.query("DROP OWNED BY CURRENT_USER CASCADE").catch((e2) => fail(`emptying the target failed: ${e2.message}`)); }
+}
+await dst.query("CREATE SCHEMA IF NOT EXISTS public").catch((e) => fail(`preparing the target failed: ${e.message}`));
 // The app's restricted role (its access rules depend on it). Roles are not part of a dump.
 await dst.query(`DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wf_app') THEN CREATE ROLE wf_app NOLOGIN NOINHERIT NOBYPASSRLS; END IF;
   EXECUTE format('GRANT wf_app TO %I', current_user);
-END $$`);
+END $$`).catch((e) => fail(`preparing the target failed (role wf_app): ${e.message}`));
 
 // 2. Copy everything except live sign-ins: data of sessions, connector tokens and board sign-in links stays behind.
 console.log("Copying the live data (this can take a few minutes) ...");
 const dumpArgs = [direct(source), "--no-owner", "--no-privileges", "--quote-all-identifiers",
   "--exclude-table-data=public.sessions", "--exclude-table-data=*.platform_mcp_tokens", "--exclude-table-data=*.platform_mcp_grants",
   "--exclude-table-data=*.board_sign_in_tokens"];
-await new Promise((done, failed) => {
-  const env = { ...process.env, PGSSLMODE: local(source) ? process.env.PGSSLMODE : "require" };
-  const dump = spawn("pg_dump", dumpArgs, { stdio: ["ignore", "pipe", "inherit"], env });
-  const load = spawn("psql", [direct(target), "-v", "ON_ERROR_STOP=1", "-q", "--single-transaction"], { stdio: ["pipe", "ignore", "inherit"], env: { ...process.env, PGSSLMODE: local(target) ? process.env.PGSSLMODE : "require" } });
-  dump.stdout.pipe(load.stdin);
-  let dumpCode = null;
-  dump.on("exit", (c) => { dumpCode = c; });
-  load.on("exit", (c) => (c === 0 && dumpCode === 0 ? done() : failed(new Error(`copy failed (pg_dump ${dumpCode}, psql ${c}). Run the script again.`))));
-}).catch((e) => fail(e.message));
+// Two steps, through a file, so a failure on either side is reported by name instead of breaking a pipe.
+const dumpFile = join(mkdtempSync(join(tmpdir(), "staging-copy-")), "live.sql");
+const sslEnv = (url) => ({ ...process.env, PGSSLMODE: local(url) ? (process.env.PGSSLMODE ?? "prefer") : "require" });
+const run = (cmd, argv, env) => new Promise((done) => {
+  const p = spawn(cmd, argv, { stdio: ["ignore", "inherit", "pipe"], env });
+  let err = "";
+  p.stderr.on("data", (d) => { err += d; process.stderr.write(d); });
+  p.on("error", (e) => done({ code: -1, err: e.message }));
+  p.on("exit", (code) => done({ code, err }));
+});
+const dumped = await run("pg_dump", [...dumpArgs, "--file", dumpFile], sslEnv(source));
+if (dumped.code !== 0) fail(`reading the live database failed (pg_dump exit ${dumped.code}). Nothing in the target was copied over yet; it is empty. The lines above say why.`);
+console.log(`Read ${(statSync(dumpFile).size / 1e6).toFixed(1)} MB. Loading it into the target ...`);
+const loaded = await run("psql", [direct(target), "-v", "ON_ERROR_STOP=1", "-q", "--single-transaction", "-f", dumpFile], sslEnv(target));
+rmSync(dumpFile, { force: true });
+if (loaded.code !== 0) fail(`loading into the target failed (psql exit ${loaded.code}); nothing was loaded. The psql line above names the statement that failed.`);
 
 // 3. Leave nobody signed in, and mark the target as a staging copy.
 await dst.query(`UPDATE mywildflower.users SET authentication_token = NULL, authentication_token_created_at = NULL`).catch(() => {});
