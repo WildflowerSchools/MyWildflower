@@ -115,6 +115,10 @@ await check("the year can be edited: add and remove the board's own items", asyn
   await b.updateCalendarItem(tlA, boardId, it.id, { title: "Annual board retreat" });
   assert.deepEqual(await b.deleteCalendarItem(tlA, boardId, it.id), { deleted: true });
 });
+await check("the board list says which board is the teacher leader's own school", async () => {
+  const mine = (await b.listBoards(tl)).boards.find((x) => x.id === boardId);
+  assert.equal(mine?.myKind, "teacher_leader");
+});
 await check("others don't see it", async () => {
   assert.equal((await b.listBoards(admin)).boards.length, 0);
   await rejects(b.getBoard(admin, boardId), /No such board/, 404);

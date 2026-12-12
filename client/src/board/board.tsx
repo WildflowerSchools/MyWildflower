@@ -27,7 +27,7 @@ export function BoardPage() {
   const [tab, setTab] = useState<Tab>(initial && TABS.some(([k]) => k === initial) ? initial : "overview");
   useEffect(() => { const u = new URL(window.location.href); u.searchParams.set("tab", tab); window.history.replaceState(null, "", u); }, [tab]);
   const h = home.data;
-  if (home.error && !h) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Err msg={home.error} /><p className="mt-4"><Link href="/board" className={link}>Back to your boards</Link></p></main></div>;
+  if (home.error && !h) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Err msg={home.error} /><p className="mt-4"><Link href="/board?all=1" className={link}>Back to your boards</Link></p></main></div>;
   if (!h) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Loading…</main></div>;
   const canEdit = h.board.role === "manage" || h.board.role === "edit";
   const canManage = h.board.role === "manage";
@@ -38,7 +38,7 @@ export function BoardPage() {
         <TopBar>{h.board.role === "staff" ? <span className="text-xs text-[#566c66]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-xs text-[#566c66]">View only</span> : null}</TopBar>
         <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[13rem_1fr]">
           <nav className="lg:sticky lg:top-4 lg:self-start">
-            <div className="mb-3"><Link href="/board" className="text-xs text-[#566c66] hover:underline">← All boards</Link><h2 className="mt-1 font-serif text-xl text-[#137070]">{h.board.name}</h2></div>
+            <div className="mb-3"><BoardSwitcher id={id} name={h.board.name} /></div>
             <ol className="flex gap-1 overflow-x-auto lg:flex-col">
               {TABS.filter(([k]) => k !== "settings" || canManage).map(([k, l]) => (
                 <li key={k}><button onClick={() => setTab(k)} className={`w-full whitespace-nowrap rounded-md px-3 py-2 text-left text-sm ${k === tab ? "bg-[#137070] font-semibold text-white" : "text-[#294844] hover:bg-white"}`}>{l}</button></li>
@@ -451,6 +451,28 @@ function ProposeSchedule({ h, id, canEdit, act }: { h: BoardHome; id: string; ca
     <div className="space-y-2">
       <p className={muted}>No meetings are scheduled yet. Add your board's meetings, or have the tool propose a schedule following Wildflower's calendar for the next {h.board.planMonths} months. Proposed dates stay unconfirmed until you confirm each one.</p>
       {canEdit ? <button className={btn2} onClick={() => act(() => api.planAhead(id))}>Propose a meeting schedule</button> : null}
+    </div>
+  );
+}
+
+// ---------- switching boards ----------
+// Your own school's board comes first, then boards you serve on, then boards shared with Wildflower (read only).
+function BoardSwitcher({ id, name }: { id: string; name: string }) {
+  const [, go] = useLocation();
+  const { data } = useLoad(() => api.list(), []);
+  const boards = data?.boards ?? [];
+  const label = (b: (typeof boards)[number]) => b.role === "staff" ? "shared with Wildflower, view only" : b.myKind === "teacher_leader" ? "your school" : b.role === "view" ? "you serve, view only" : "you serve";
+  const order = (b: (typeof boards)[number]) => (b.myKind === "teacher_leader" ? 0 : b.role === "staff" ? 2 : 1);
+  const sorted = [...boards].sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
+  return (
+    <div>
+      <p className="text-xs uppercase tracking-wide text-[#566c66]">Board</p>
+      {sorted.length > 1 ? (
+        <select aria-label="Switch board" className="mt-1 w-full rounded-md border border-[#cbdad4] bg-white px-2 py-1.5 font-serif text-lg text-[#137070]" value={id} onChange={(e) => go(e.target.value === "__all" ? "/board?all=1" : `/board/${e.target.value}`)}>
+          {sorted.map((b) => <option key={b.id} value={b.id}>{b.name} ({label(b)})</option>)}
+          <option value="__all">All boards…</option>
+        </select>
+      ) : <h2 className="mt-1 font-serif text-xl text-[#137070]">{name}</h2>}
     </div>
   );
 }

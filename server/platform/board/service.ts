@@ -200,10 +200,13 @@ export function guidance() {
 /** The boards this person is on (and, for Foundation staff, boards shared with Wildflower). */
 export async function listBoards(userId: string, opts: { archived?: boolean } = {}) {
   return run(userId, async (q) => {
-    const rows = await q(`SELECT b.*, wf_board_role(b.id) AS role FROM board_boards b
-      WHERE (b.archived_at IS NOT NULL) = $1 ORDER BY b.name`, [!!opts.archived]);
+    // my_kind: how the signed-in person sits on each board (a teacher leader's own school, or a board they serve on).
+    const rows = await q(`SELECT b.*, wf_board_role(b.id) AS role,
+        (SELECT m.kind FROM board_members m WHERE m.board_id = b.id AND m.status IN ('invited', 'active')
+           AND m.email IN (SELECT wf_my_emails()) ORDER BY (m.kind = 'teacher_leader') DESC LIMIT 1) AS my_kind
+      FROM board_boards b WHERE (b.archived_at IS NOT NULL) = $1 ORDER BY b.name`, [!!opts.archived]);
     const [f] = await q<{ ok: boolean }>("SELECT wf_has_feature('board') AS ok");
-    return { boards: rows.map((r) => shapeBoard(r, r.role)), canCreate: !!f?.ok };
+    return { boards: rows.map((r) => ({ ...shapeBoard(r, r.role), myKind: (r.my_kind as string | null) ?? null })), canCreate: !!f?.ok };
   });
 }
 
