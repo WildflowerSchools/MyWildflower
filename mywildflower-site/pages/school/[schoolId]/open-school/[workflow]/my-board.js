@@ -48,7 +48,7 @@ const MyBoard = () => {
                   <Stack direction="row" spacing={3} alignItems="center">
                     <Icon type="group" variant="primary" />
                     <Typography variant="bodyLarge">My Board</Typography>
-                    <Chip label="Future Feature" size="small" />
+                    <Chip label="New" size="small" variant="primary" />
                   </Stack>
                   <Stack spacing={3}>
                     <Typography variant="h2" bold>
@@ -58,13 +58,14 @@ const MyBoard = () => {
                   <Stack>
                     <Grid>
                       <Stack direction="row" spacing={3}>
-                        <Link href="https://forms.gle/KrpzuLvtUkhvQWAN8">
-                          <Button variant="lightened">
-                            <Typography variant="bodyRegular" bold>
-                              Offer feedback
+                        {/* The board tool is part of the same app, at /board. */}
+                        <a href="/board" style={{ textDecoration: "none" }}>
+                          <Button>
+                            <Typography variant="bodyRegular" bold light>
+                              Open the board tool
                             </Typography>
                           </Button>
-                        </Link>
+                        </a>
                       </Stack>
                     </Grid>
                   </Stack>

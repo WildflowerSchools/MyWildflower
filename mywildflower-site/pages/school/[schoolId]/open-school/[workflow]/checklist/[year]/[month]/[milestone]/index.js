@@ -25,6 +25,7 @@ import {
 } from "@ui";
 import Task from "@components/Task";
 import MilestonePageHead from "@components/MilestonePageHead";
+import BoardToolCallout, { isBoardWork } from "@components/school/BoardToolCallout";
 import useMilestone from "@hooks/useMilestone";
 import { getScreenSize } from "@hooks/react-responsive";
 import useAuth from "@lib/utils/useAuth";
@@ -87,6 +88,13 @@ const OpenSchoolMilestonePage = ({}) => {
             />
           </Grid>
         </Grid>
+        {!isLoading && isBoardWork(milestone) ? (
+          <Grid container>
+            <Grid item xs={12}>
+              <BoardToolCallout compact={!screenSize.isSm} />
+            </Grid>
+          </Grid>
+        ) : null}
         <Grid container>
           <Grid item xs={12}>
             <Card noPadding>
