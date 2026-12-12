@@ -2,7 +2,7 @@ import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { useUserContext } from "@lib/useUserContext";
-import { PageContainer, Grid, Typography, Stack } from "@ui";
+import { PageContainer, Grid, Typography, Stack, Card, Icon } from "@ui";
 import Header from "@components/Header";
 import SchoolInfoCard from "@components/school/SchoolInfoCard";
 import AssignedStepsCard from "@components/school/AssignedStepsCard";
@@ -14,6 +14,9 @@ import useSchool from "@hooks/useSchool";
 import { useDashboardProgress } from "@hooks/useDashboard";
 import useSelectedWorkflow from "@hooks/useSelectedWorkflow";
 import { useMemo, useEffect } from "react";
+import OpenSchoolHome from "@components/school/OpenSchoolHome";
+import { AreaSection } from "@components/school/AreaCards";
+import { useFacilitiesProjects } from "@lib/platform";
 
 const SchoolPage = () => {
   const router = useRouter();
@@ -30,6 +33,12 @@ const SchoolPage = () => {
   const { data: progress, isLoading: isLoadingProgress } = useDashboardProgress(
     selectedWorkflow?.id
   );
+  // An open school's Startup Journey (the workflow that does not repeat), for looking back at it.
+  const { selectedWorkflow: ssjWorkflow } = useSelectedWorkflow(
+    school?.data?.attributes?.workflowIds,
+    false
+  );
+  const facilities = useFacilitiesProjects();
 
   // console.log({ selectedWorkflow });
   // console.log({ currentUser });
@@ -242,6 +251,65 @@ const SchoolPage = () => {
 
   // console.log({ school });
 
+  // The home page follows the school's stage. An open school gets its operating home: this month,
+  // the everyday areas, and the rest when it needs them. A school on its Startup Journey gets the
+  // journey first, with facilities up front, and the operating areas kept for later.
+  const hasWorkflows = school?.data?.attributes?.workflowIds?.length > 0;
+  if (!school || (hasWorkflows && isLoadingWorkflow)) {
+    return <PageContainer isLoading={true} />;
+  }
+  if (isOpen && selectedWorkflow?.attributes?.recurring) {
+    return (
+      <PageContainer title={school?.data.attributes.name}>
+        <OpenSchoolHome
+          schoolId={schoolId}
+          workflow={selectedWorkflow.id}
+          ssjWorkflowId={ssjWorkflow?.id}
+          school={school?.data}
+        />
+      </PageContainer>
+    );
+  }
+
+  const facilitiesActive = facilities.active.length > 0;
+  const rightNow = [
+    {
+      name: "Facilities",
+      about: facilitiesActive
+        ? "Your facilities project: space needs, the search, the numbers and the lease."
+        : "Work out the space you need, then find and lease it, with the facilities toolkit.",
+      icon: "buildingHouse",
+      href:
+        facilities.active.length === 1
+          ? `/facilities/${facilities.active[0].id}`
+          : "/facilities",
+      outside: true,
+      note: facilitiesActive ? "Project under way" : null,
+    },
+    {
+      name: "Library",
+      about: "Wildflower's guides, templates and examples for each step of the journey.",
+      icon: "bookOpen",
+      href: "/library",
+    },
+  ];
+  const whenNeeded = [
+    {
+      name: "Board",
+      about: "Form your board, then plan its meetings, minutes and votes.",
+      icon: "group",
+      href: "/board",
+      outside: true,
+    },
+    {
+      name: "Support@",
+      about: "Ask Wildflower for help with anything on the journey.",
+      icon: "homeHeart",
+      href: "mailto:support@wildflowerschools.org",
+      outside: true,
+    },
+  ];
+
   return (
     <PageContainer title={school?.data.attributes.name}>
       <Grid container spacing={6}>
@@ -295,6 +363,30 @@ const SchoolPage = () => {
                 isOpen={isOpen}
                 schoolId={schoolId}
               />
+            )}
+
+            {currentUserViewOnly ? null : (
+              <Grid container spacing={6}>
+                <AreaSection
+                  title="Right now"
+                  intro="What schools on the Startup Journey use most."
+                  areas={rightNow}
+                />
+                <AreaSection title="When you need it" areas={whenNeeded} quiet />
+                <Grid item xs={12}>
+                  <Card variant="lightened" size="small">
+                    <Stack direction="row" spacing={3} alignItems="center">
+                      <Icon type="calendarCheck" variant="lightened" />
+                      <Typography variant="bodyRegular" lightened>
+                        Once the school opens, this page becomes its home for running
+                        the school: the monthly checklist, finance, enrollment and
+                        families, and classrooms. Your Startup Journey stays here to
+                        look back on.
+                      </Typography>
+                    </Stack>
+                  </Card>
+                </Grid>
+              </Grid>
             )}
 
             <WaysToWork waysToWorkData={waysToWorkTogether} />
