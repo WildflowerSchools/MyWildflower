@@ -1,28 +1,22 @@
 // Building blocks for the board pages: the page frame, loading, inputs that save on blur, checks.
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { FeedbackButton } from "@/facilities/FeedbackButton";
+import { AppFrame, frameShell, plainShell } from "@/components/AppFrame";
 import { Badge, Note } from "@/facilities/ui";
 import { api, type Check, type Guidance } from "./api";
 
-export const shell = "min-h-screen bg-[#f4f6f2] text-[#294844]";
-export const btn = "rounded-md bg-[#137070] px-4 py-2 text-sm font-semibold text-[#fffdf8] hover:bg-[#0f5b5b] disabled:opacity-50";
-export const btn2 = "rounded-md border border-[#cbdad4] bg-white px-3 py-1.5 text-sm font-semibold text-[#137070] hover:bg-[#f4f6f2] disabled:opacity-50";
-export const link = "text-[#137070] hover:underline";
-export const input = "w-full rounded-md border border-[#cbdad4] bg-white px-2.5 py-1.5 text-sm text-[#294844] focus:outline-none focus:ring-2 focus:ring-[#137070]/40 disabled:bg-[#f4f6f2]";
-export const muted = "text-sm text-[#566c66]";
+export const shell = frameShell;
+export { plainShell };
+export const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
+export const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-3 py-1.5 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
+export const link = "text-[#007E77] hover:underline";
+export const input = "w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#007E77]/40 disabled:bg-[#F7F7F7]";
+export const muted = "text-sm text-[#6B6B6B]";
 
 export function TopBar({ children }: { children?: ReactNode }) {
   const [me, setMe] = useState<{ email: string; isStaff: boolean } | null>(null);
   useEffect(() => { api.me().then(setMe).catch(() => {}); }, []);
-  return (
-    <header className="border-b border-[#cbdad4] bg-white">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-        <Link href="/board" className="font-serif text-xl text-[#137070]">Wildflower Board</Link>
-        <div className="flex items-center gap-4 text-sm">{children}{me ? <span className="hidden text-[#566c66] sm:inline">{me.email}{me.isStaff ? " · staff" : ""}</span> : null}<FeedbackButton source="board" /><a className={link} href="/api/logout">Sign out</a></div>
-      </div>
-    </header>
-  );
+  return <AppFrame area="board" email={me ? `${me.email}${me.isStaff ? " · staff" : ""}` : null}>{children}</AppFrame>;
 }
 
 /** Load data, with a reload function; errors are shown by the caller. */
@@ -53,7 +47,7 @@ export function Source({ k }: { k?: string | null }) {
   const g = useGuidance();
   const s = k ? g?.sources[k] : null;
   if (!s) return null;
-  return <a className="text-xs text-[#137070] underline" href={s.path} target="_blank" rel="noreferrer">{s.title}</a>;
+  return <a className="text-xs text-[#007E77] underline" href={s.path} target="_blank" rel="noreferrer">{s.title}</a>;
 }
 
 export function Checks({ checks, empty }: { checks: Check[]; empty?: string }) {
@@ -69,7 +63,7 @@ export function Checks({ checks, empty }: { checks: Check[]; empty?: string }) {
 
 export function Err({ msg, onClose }: { msg: string | null; onClose?: () => void }) {
   if (!msg) return null;
-  return <div className="flex items-start justify-between gap-3"><Note tone="bad">{msg}</Note>{onClose ? <button className="text-xs text-[#566c66]" onClick={onClose}>Dismiss</button> : null}</div>;
+  return <div className="flex items-start justify-between gap-3"><Note tone="bad">{msg}</Note>{onClose ? <button className="text-xs text-[#6B6B6B]" onClick={onClose}>Dismiss</button> : null}</div>;
 }
 
 /** A text input that saves when you leave it (or press Enter, for one line). */
@@ -89,9 +83,9 @@ export function Num({ value, onSave, disabled, min = 0, max = 600 }: { value: nu
 export function Field({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#566c66]">{label}</span>
+      <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{label}</span>
       {children}
-      {help ? <span className="mt-1 block text-xs leading-snug text-[#566c66]">{help}</span> : null}
+      {help ? <span className="mt-1 block text-xs leading-snug text-[#6B6B6B]">{help}</span> : null}
     </label>
   );
 }
