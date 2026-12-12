@@ -54,9 +54,9 @@ const Chips = ({ item }) => {
   );
 };
 
-const metaLine = (item, extra = []) =>
+const metaLine = (item, extra = [], showKind = true) =>
   [
-    kindLabel(item),
+    showKind ? kindLabel(item) : null,
     ...extra,
     item.author,
     item.dated || (item.updatedAt ? `Updated ${shortDate(item.updatedAt)}` : null),
@@ -69,6 +69,21 @@ const metaLine = (item, extra = []) =>
 const partCount = (item) => item.children?.length || 0;
 const partsWord = (n) => `${n} part${n === 1 ? "" : "s"}`;
 
+/** "SERIES · 6 PARTS", the same label on the map, in lists and in search. */
+const SeriesLabel = ({ n, title, sx }) => (
+  <Typography variant="bodySmall" bold sx={{ color: "primary.main", ...sx }}>
+    <Box component="span" sx={{ letterSpacing: "0.04em", textTransform: "uppercase" }}>
+      Series · {partsWord(n)}
+    </Box>
+    {title ? (
+      <Box component="span" sx={{ fontWeight: 400 }}>
+        {" "}
+        · {title}
+      </Box>
+    ) : null}
+  </Typography>
+);
+
 /** A series in a list: one stacked card, its part count, its first two parts and a link to all. */
 function SeriesCard({ item, context, showWhy }) {
   const click = (id, extra) => libraryApi.click(id, { ...(context || {}), ...(extra || {}) });
@@ -79,14 +94,17 @@ function SeriesCard({ item, context, showWhy }) {
       <Card size="small" sx={{ height: "100%" }}>
         <Stack spacing={1.25}>
           <Stack spacing={0.25}>
+            <SeriesLabel n={n} />
             <Link href={`/library/item/${item.id}`} onClick={() => click(item.id)}>
               <Typography variant="bodyLarge" bold sx={clamp(2)}>
                 {item.title}
               </Typography>
             </Link>
-            <Typography variant="bodySmall" lightened>
-              {metaLine({ ...item, contentType: "series" }, n ? [partsWord(n)] : [])}
-            </Typography>
+            {metaLine(item, [], false) ? (
+              <Typography variant="bodySmall" lightened>
+                {metaLine(item, [], false)}
+              </Typography>
+            ) : null}
           </Stack>
           {text ? (
             <Typography variant="bodyRegular" lightened sx={clamp(2)}>
@@ -122,9 +140,7 @@ function SeriesGroup({ item, context, shown = 4 }) {
   const n = partCount(item);
   return (
     <Card size="small" sx={{ height: "100%" }}>
-      <Typography variant="bodySmall" bold sx={{ color: "primary.main", letterSpacing: "0.04em", textTransform: "uppercase" }}>
-        Series · {partsWord(n)}
-      </Typography>
+      <SeriesLabel n={n} />
       <Link href={`/library/item/${item.id}`} onClick={() => click(item.id)}>
         <Typography variant="bodyLarge" bold sx={{ ...clamp(2), mt: 0.5 }}>
           {item.title}
@@ -171,16 +187,27 @@ export default function ItemCard({ item, context, showWhy = true, seriesAs = "ca
       <Card size="small" hoverable sx={{ height: "100%" }}>
         <Stack spacing={1.25}>
           <Stack spacing={0.25}>
-            {item.partOf ? (
-              <Typography variant="bodySmall" sx={{ color: "primary.main", ...clamp(1) }}>
-                Part {item.partOf.index} of {item.partOf.count} · {item.partOf.title}
+            {item.partOf && item.partOf.title && item.partOf.index === 1 ? (
+              // In a list, the first part stands for its series: labelled like a series on the map.
+              <SeriesLabel n={item.partOf.count} title={item.partOf.title} sx={clamp(1)} />
+            ) : item.partOf ? (
+              <Typography variant="bodySmall" bold sx={{ color: "primary.main", ...clamp(1) }}>
+                Part {item.partOf.index} of {item.partOf.count}
+                {item.partOf.title ? (
+                  <Box component="span" sx={{ fontWeight: 400 }}>
+                    {" "}
+                    · {item.partOf.title}
+                  </Box>
+                ) : null}
               </Typography>
+            ) : item.isSeries && item.seriesParts ? (
+              <SeriesLabel n={item.seriesParts} />
             ) : null}
             <Typography variant="bodyLarge" bold sx={clamp(2)}>
               {item.title}
             </Typography>
             <Typography variant="bodySmall" lightened>
-              {metaLine(item)}
+              {metaLine(item, [], !(item.isSeries && item.seriesParts))}
             </Typography>
           </Stack>
           {text ? (
