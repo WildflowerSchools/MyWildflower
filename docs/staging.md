@@ -71,14 +71,23 @@ and grants, board sign-in links and unused emailed sign-in links are not copied.
 Files: pictures and documents uploaded on the live app since the move to Replit are in the live app's storage bucket,
 so staging shows them as missing. Older pictures (on S3) show.
 
+## The `staging` branch
+
+Big changes are merged into the `staging` branch, not into `main`. The staging Repl runs `staging`, and the live app
+keeps running `main`. Nothing reaches the live app until `staging` is merged into `main`.
+
 ## Trying a change on staging
 
-1. The change is a pull request, as always. Do not merge it yet.
-2. In the staging Repl: `git fetch origin <branch> && git checkout -B <branch> FETCH_HEAD`, `npm run build`, publish.
-   Checking out a branch replaces `.replit` with the repository's, which is fine: staging's settings are Secrets.
+1. The change is a pull request into `staging`. Several can be open at once, each from its own branch.
+2. To try one before it is merged, in the staging Repl: `git fetch origin <branch> && git checkout -B <branch> FETCH_HEAD`,
+   `npm run build`, publish. Checking out a branch replaces `.replit` with the repository's, which is fine: staging's
+   settings are Secrets.
 3. Test at the staging address. Database changes run against the copy; if one goes wrong, copy the live data in again.
-4. When it is right: merge the pull request, pull and publish the live app as usual, then put staging back on
-   `main` (`git fetch origin main && git checkout -B main origin/main`).
+4. When it is right, merge the pull request into `staging` with a merge commit (pull requests stacked on it stay
+   clean). Then put the staging Repl back on `staging` (`git fetch origin staging && git checkout -B staging
+   origin/staging`), `npm run build`, and publish.
+5. To release to the live app, merge `staging` into `main` in a pull request, then pull and publish the live app as
+   usual. Settings the live app needs for the release go in that pull request's description.
 
 Staging never writes back to the live database. Anything typed into staging stays there and is lost at the next copy.
 
