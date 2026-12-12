@@ -39,9 +39,7 @@ import {
   Avatar,
 } from "./ui/index";
 import Header from "./Header";
-import useAssignedSteps from "@hooks/useAssignedSteps";
-import TranslationToggle from "./TranslationToggle";
-import useWorkflow from "@hooks/useWorkflow";
+import useWorkflows from "@hooks/useWorkflows";
 import { useFeedbackDialog } from "./FeedbackDialog";
 import { hasFeature } from "../lib/features";
 
@@ -145,767 +143,348 @@ const NavListItemIcon = styled(ListItemIcon)`
   padding-left: 8px;
 `;
 
-const WorkflowNavItems = ({
-  school,
-  workflowId,
-  openSection,
-  onSectionClick,
-}) => {
+// The menu is built around one school at a time. A switcher at the top picks the school (your own
+// first), and that school's part of the menu follows its stage: an open school gets its everyday
+// areas, a school on its Startup Journey gets the journey. The wider network comes next, and the
+// person (profile, settings, sign out) sits at the bottom left.
+
+const SectionLabel = ({ children }) => (
+  <Typography
+    variant="bodySmall"
+    lightened
+    bold
+    sx={{ px: 4, pt: 3, pb: 1, textTransform: "uppercase", letterSpacing: "0.06em" }}
+  >
+    {children}
+  </Typography>
+);
+
+const NavItem = ({ icon, label, onClick, href, selected, indent = false, small = false, outside = false, ...props }) => {
   const router = useRouter();
-  const { workflow, isLoading, isError } = useWorkflow(workflowId);
-  const [expanded, setExpanded] = useState(false);
-
-  const { t } = useTranslation("common");
-  // console.log({ workflow });
-
-  // Add current date logic
-  const currentDate = new Date();
-  const currentYear = currentDate.getFullYear();
-  const currentMonth = currentDate.getMonth() + 1; // JavaScript months are 0-based
-
-  useEffect(() => {
-    // Check if any child route is selected
-    const isChecklistSelected = router.asPath.startsWith(
-      `/school/${school.id}/open-school/${workflowId}/checklist`
-    );
-    const isResourcesSelected =
-      router.asPath ===
-      `/school/${school.id}/open-school/${workflowId}/resources`;
-    const isSchoolHomeSelected =
-      router.asPath === `/school/${school.id}/open-school/${workflowId}`;
-    const isVisioningSelected =
-      router.asPath === `/school/${school.id}/ssj/${workflowId}/visioning`;
-    const isPlanningSelected =
-      router.asPath === `/school/${school.id}/ssj/${workflowId}/planning`;
-    const isStartupSelected =
-      router.asPath === `/school/${school.id}/ssj/${workflowId}/startup`;
-    const isSsjMilestonesSelected =
-      router.asPath === `/school/${school.id}/ssj/${workflowId}/milestones`;
-    const isSsjResourcesSelected =
-      router.asPath === `/school/${school.id}/ssj/${workflowId}/resources`;
-
-    // Set expanded if any child route is selected
-    setExpanded(
-      isChecklistSelected ||
-        isSchoolHomeSelected ||
-        isResourcesSelected ||
-        isVisioningSelected ||
-        isPlanningSelected ||
-        isStartupSelected ||
-        isSsjMilestonesSelected ||
-        isSsjResourcesSelected
-    );
-  }, [router.asPath, school.id, workflowId]);
-
-  if (isLoading || !workflow) {
-    return null;
-  }
-
-  const isOpenSchoolChecklist = workflow.attributes.recurring === true;
-  const isSchoolStartupJourney = workflow.attributes.recurring === false;
-
-  if (isOpenSchoolChecklist) {
-    return (
-      <>
-        <NavListItemButton
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setExpanded(!expanded);
-          }}
-          sx={{ pl: 8 }}
-        >
-          <NavListItemIcon>
-            <Icon type="calendar" />
-          </NavListItemIcon>
-          <NavListItemText primary="Open School Checklist" />
-          <Icon
-            type={expanded ? "chevronDown" : "chevronRight"}
-            variant="lightened"
-            size="small"
-          />
-        </NavListItemButton>
-        <Collapse in={expanded} timeout="auto" unmountOnExit>
-          <NavList sx={{ padding: 0 }}>
-            <NavListItemButton
-              onClick={() =>
-                router.push(`/school/${school.id}/open-school/${workflowId}`)
-              }
-              selected={
-                router.asPath === `/school/${school.id}/open-school/${workflowId}`
-              }
-              sx={{ pl: 8 }}
-            >
-              <NavListItemIcon></NavListItemIcon>
-              <NavListItemText secondary="School home" />
-            </NavListItemButton>
-            <NavListItemButton
-              onClick={() =>
-                router.push(
-                  `/school/${school.id}/open-school/${workflowId}/checklist/${currentYear}/${currentMonth}`
-                )
-              }
-              selected={router.asPath.startsWith(
-                `/school/${school.id}/open-school/${workflowId}/checklist`
-              )}
-              sx={{ pl: 8 }}
-            >
-              <NavListItemIcon></NavListItemIcon>
-              <NavListItemText secondary="Checklist" />
-            </NavListItemButton>
-            <NavListItemButton
-              onClick={() =>
-                router.push(
-                  `/school/${school.id}/open-school/${workflowId}/resources`
-                )
-              }
-              selected={
-                router.asPath ===
-                `/school/${school.id}/open-school/${workflowId}/resources`
-              }
-              sx={{ pl: 8 }}
-            >
-              <NavListItemIcon></NavListItemIcon>
-              <NavListItemText secondary="Resources" />
-            </NavListItemButton>
-          </NavList>
-        </Collapse>
-      </>
-    );
-  }
-
-  if (isSchoolStartupJourney) {
-    return (
-      <>
-        <NavListItemButton
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setExpanded(!expanded);
-          }}
-          sx={{ pl: 8 }}
-        >
-          <NavListItemIcon>
-            <Icon type="map" />
-          </NavListItemIcon>
-          <NavListItemText
-            primary={t("ssj_ui_content.school_startup_journey")}
-          />
-          <Icon
-            type={expanded ? "chevronDown" : "chevronRight"}
-            variant="lightened"
-            size="small"
-          />
-        </NavListItemButton>
-        <Collapse in={expanded} timeout="auto" unmountOnExit>
-          <NavList sx={{ padding: 0 }}>
-            <NavListItemButton
-              onClick={() =>
-                router.push(`/school/${school.id}/ssj/${workflowId}/visioning`)
-              }
-              selected={
-                router.asPath ===
-                `/school/${school.id}/ssj/${workflowId}/visioning`
-              }
-              sx={{ pl: 8 }}
-            >
-              <NavListItemIcon></NavListItemIcon>
-              <NavListItemText secondary={t("ssj_phases.visioning")} />
-            </NavListItemButton>
-            <NavListItemButton
-              onClick={() =>
-                router.push(`/school/${school.id}/ssj/${workflowId}/planning`)
-              }
-              selected={
-                router.asPath ===
-                `/school/${school.id}/ssj/${workflowId}/planning`
-              }
-              sx={{ pl: 8 }}
-            >
-              <NavListItemIcon></NavListItemIcon>
-              <NavListItemText secondary={t("ssj_phases.planning")} />
-            </NavListItemButton>
-            <NavListItemButton
-              onClick={() =>
-                router.push(`/school/${school.id}/ssj/${workflowId}/startup`)
-              }
-              selected={
-                router.asPath ===
-                `/school/${school.id}/ssj/${workflowId}/startup`
-              }
-              sx={{ pl: 8 }}
-            >
-              <NavListItemIcon></NavListItemIcon>
-              <NavListItemText secondary={t("ssj_phases.startup")} />
-            </NavListItemButton>
-            <NavListItemButton
-              onClick={() =>
-                router.push(`/school/${school.id}/ssj/${workflowId}/milestones`)
-              }
-              selected={
-                router.asPath ===
-                `/school/${school.id}/ssj/${workflowId}/milestones`
-              }
-              sx={{ pl: 8 }}
-            >
-              <NavListItemIcon></NavListItemIcon>
-              <NavListItemText secondary={t("ssj_ui_content.milestones")} />
-            </NavListItemButton>
-            <NavListItemButton
-              onClick={() =>
-                router.push(`/school/${school.id}/ssj/${workflowId}/resources`)
-              }
-              selected={
-                router.asPath ===
-                `/school/${school.id}/ssj/${workflowId}/resources`
-              }
-              sx={{ pl: 8 }}
-            >
-              <NavListItemIcon></NavListItemIcon>
-              <NavListItemText secondary={t("ssj_ui_content.resources")} />
-            </NavListItemButton>
-          </NavList>
-        </Collapse>
-      </>
-    );
-  }
-
-  return null;
+  const go = () => {
+    if (onClick) return onClick();
+    if (outside) window.location.assign(href);
+    else router.push(href);
+  };
+  return (
+    <NavListItemButton onClick={go} selected={!!selected} sx={indent ? { pl: 8 } : undefined} {...props}>
+      <NavListItemIcon>{icon ? <Icon type={icon} variant={small ? "lightened" : undefined} /> : null}</NavListItemIcon>
+      {small ? <NavListItemText secondary={label} /> : <NavListItemText primary={label} bold />}
+    </NavListItemButton>
+  );
 };
 
-const SchoolNavItem = ({
-  school,
-  openSchoolId,
-  handleSchoolClick,
-  router,
-  openSection,
-  onSectionClick,
-}) => (
-  <div data-cy="school-nav-item">
-    <NavListItemButton
-      onClick={() => handleSchoolClick(school.id)}
-      selected={router.asPath === `/school/${school.id}`}
-    >
-      <NavListItemIcon>
-        <Box
-          sx={{
-            height: 24,
-            width: 24,
-            borderRadius: (theme) => theme.radius.md + "px",
-            backgroundColor: (theme) => theme.color.neutral.main,
-          }}
-        />
-      </NavListItemIcon>
-      <NavListItemText primary={school.name} bold />
-    </NavListItemButton>
-    <Collapse in={openSchoolId === school.id} timeout="auto" unmountOnExit>
-      <NavList sx={{ padding: 0 }}>
-        <NavListItemButton
-          onClick={() => router.push(`/school/${school.id}/to-do-list`)}
-          selected={router.pathname.endsWith("/to-do-list")}
-          sx={{ pl: 8 }}
-        >
-          <NavListItemIcon>
-            <Icon type="inbox" />
-          </NavListItemIcon>
-          <NavListItemText primary="To Do List" />
-        </NavListItemButton>
+const isTeacherLeaderSchool = (school) =>
+  school.role_list?.some((role) => role === "Teacher Leader" || role === "Emerging Teacher Leader") &&
+  !school.end_date;
 
-        {school.workflowIds?.map((workflowId) => (
-          <WorkflowNavItems
-            key={workflowId}
-            school={school}
-            workflowId={workflowId}
-            openSection={openSection}
-            onSectionClick={onSectionClick}
-          />
-        ))}
+const REMEMBERED = "mwCurrentSchoolId";
+
+/** The school the menu is about: the one in the address, else the last one picked, else your own. */
+function useCurrentSchool(schools) {
+  const router = useRouter();
+  const fromPath = router.asPath.match(/^\/school\/([^/?#]+)/)?.[1] ?? null;
+  const [remembered, setRemembered] = useState(null);
+  useEffect(() => {
+    setRemembered(localStorage.getItem(REMEMBERED));
+  }, []);
+  useEffect(() => {
+    if (fromPath && schools.some((s) => s.id === fromPath)) {
+      localStorage.setItem(REMEMBERED, fromPath);
+      setRemembered(fromPath);
+    }
+  }, [fromPath, schools.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const id = [fromPath, remembered].find((x) => x && schools.some((s) => s.id === x));
+  return schools.find((s) => s.id === id) || schools.find(isTeacherLeaderSchool) || schools[0] || null;
+}
+
+const SchoolSwitcher = ({ schools, current }) => {
+  const router = useRouter();
+  if (!current) return null;
+  if (schools.length < 2) {
+    return (
+      <Stack px={4} pt={2} pb={1} spacing={0.5}>
+        <Typography variant="bodySmall" lightened bold sx={{ textTransform: "uppercase", letterSpacing: "0.06em" }}>
+          Your school
+        </Typography>
+        <Typography variant="bodyLarge" bold sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+          {current.name}
+        </Typography>
+      </Stack>
+    );
+  }
+  const own = schools.filter(isTeacherLeaderSchool);
+  const other = schools.filter((s) => !isTeacherLeaderSchool(s));
+  const label = (s) => (own.length && !isTeacherLeaderSchool(s) ? `${s.name} (other school)` : s.name);
+  return (
+    <Box px={2} pt={2} pb={1} data-cy="school-switcher">
+      <Typography variant="bodySmall" lightened bold sx={{ px: 2, pb: 1, textTransform: "uppercase", letterSpacing: "0.06em" }}>
+        School
+      </Typography>
+      <Select
+        value={current.id}
+        onChange={(e) => router.push(`/school/${e.target.value}`)}
+        options={[...own, ...other].map((s) => ({ value: s.id, label: label(s) }))}
+      />
+    </Box>
+  );
+};
+
+/** One school's part of the menu, following its stage. */
+const SchoolMenu = ({ school }) => {
+  const router = useRouter();
+  const { t } = useTranslation("common");
+  const { workflows } = useWorkflows(school.workflowIds || []);
+  const list = workflows.map((w) => w?.data?.data).filter(Boolean);
+  const checklist = list.find((w) => w.attributes?.recurring === true);
+  const journey = list.find((w) => w.attributes?.recurring === false);
+  const base = `/school/${school.id}`;
+  const path = router.asPath.split(/[?#]/)[0];
+  const now = new Date();
+  const [journeyOpen, setJourneyOpen] = useState(false);
+  useEffect(() => {
+    if (journey && path.startsWith(`${base}/ssj/`)) setJourneyOpen(true);
+  }, [path, journey?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const journeyItems = journey
+    ? [
+        ["visioning", t("ssj_phases.visioning")],
+        ["planning", t("ssj_phases.planning")],
+        ["startup", t("ssj_phases.startup")],
+        ["milestones", t("ssj_ui_content.milestones")],
+        ["resources", t("ssj_ui_content.resources")],
+      ]
+    : [];
+  const JourneyItems = ({ indent }) =>
+    journeyItems.map(([k, l]) => (
+      <NavItem
+        key={k}
+        label={l}
+        small
+        indent={indent}
+        href={`${base}/ssj/${journey.id}/${k}`}
+        selected={path === `${base}/ssj/${journey.id}/${k}`}
+      />
+    ));
+
+  if (checklist) {
+    const osc = `${base}/open-school/${checklist.id}`;
+    return (
+      <NavList sx={{ py: 0 }} data-cy="school-menu">
+        <NavItem icon="home" label="Home" href={base} selected={path === base || path === osc} />
+        <NavItem
+          icon="calendarCheck"
+          label="Checklist"
+          href={`${osc}/checklist/${now.getFullYear()}/${now.getMonth() + 1}`}
+          selected={path.startsWith(`${osc}/checklist`)}
+        />
+        <NavItem icon="group" label="Board" href="/board" outside />
+        <NavItem icon="homeHeart" label="Support@" href={`${osc}/support`} selected={path === `${osc}/support`} />
+        <NavItem icon="inbox" label="Your to-dos" href={`${base}/to-do-list`} selected={path === `${base}/to-do-list`} />
+        <SectionLabel>When you need it</SectionLabel>
+        <NavItem icon="buildingHouse" label="Facilities" href="/facilities" outside />
+        {journey ? (
+          <>
+            <NavItem
+              icon="map"
+              label="Startup Journey"
+              onClick={() => setJourneyOpen(!journeyOpen)}
+              selected={false}
+            />
+            <Collapse in={journeyOpen} timeout="auto" unmountOnExit>
+              <JourneyItems indent />
+            </Collapse>
+          </>
+        ) : null}
       </NavList>
-    </Collapse>
-  </div>
-);
+    );
+  }
+
+  return (
+    <NavList sx={{ py: 0 }} data-cy="school-menu">
+      <NavItem icon="home" label="Home" href={base} selected={path === base} />
+      <NavItem icon="inbox" label="Your to-dos" href={`${base}/to-do-list`} selected={path === `${base}/to-do-list`} />
+      {journey ? (
+        <>
+          <SectionLabel>{t("ssj_ui_content.school_startup_journey")}</SectionLabel>
+          <JourneyItems indent={false} />
+        </>
+      ) : null}
+      <SectionLabel>Also for your school</SectionLabel>
+      <NavItem icon="buildingHouse" label="Facilities" href="/facilities" outside />
+      <NavItem icon="group" label="Board" href="/board" outside />
+    </NavList>
+  );
+};
 
 const Nav = ({ toggleNavOpen, navOpen }) => {
   const router = useRouter();
   const { screenSize } = getScreenSize();
-  const { t } = useTranslation("common");
   const [anchorEl, setAnchorEl] = useState(null);
-  const [openSchoolId, setOpenSchoolId] = useState(null);
-  const [openSection, setOpenSection] = useState(null);
-  const {
-    currentUser,
-    isLoggedIn,
-    setCurrentUser,
-    isAdmin,
-    isOperationsGuide,
-  } = useUserContext();
+  const { currentUser, isLoggedIn, setCurrentUser, isAdmin } = useUserContext();
   // Program staff and administrators see the roadmap and the feedback queue.
   const { access: roadmapAccess } = useRoadmapAccess();
+  const schools = (currentUser?.attributes?.schools || []).filter((s) => !s.end_date && s.id);
+  const current = useCurrentSchool(schools);
 
-  // Set initial open school based on route
+  // Close the navigation drawer when the page changes (on phones).
   useEffect(() => {
-    const schoolIdMatch = router.asPath.match(/\/school\/([^/]+)/);
-    if (schoolIdMatch) {
-      setOpenSchoolId(schoolIdMatch[1]);
-    } else {
-      // If we're not on a school route, collapse the school section
-      setOpenSchoolId(null);
-    }
-
-    // Close the navigation drawer when route changes (on mobile)
-    if (screenSize.isSm && navOpen) {
-      toggleNavOpen(false);
-    }
-  }, [router.asPath]);
-
-  // Determine which section should be open based on current route
-  useEffect(() => {
-    if (router.pathname.includes("/school/")) {
-      if (router.pathname.includes("/open-school/")) {
-        setOpenSection("openSchool");
-      } else if (router.pathname.includes("/ssj/")) {
-        setOpenSection("ssj");
-      } else {
-        setOpenSection("school");
-      }
-    } else {
-      // If we're not on a school route, collapse all sections
-      setOpenSection(null);
-    }
-  }, [router.pathname]);
-
-  const handleSectionClick = (section) => {
-    setOpenSection(openSection === section ? null : section);
-  };
-
-  const handleSchoolClick = (schoolId) => {
-    router.push(`/school/${schoolId}`);
-    // Only toggle if it's not already open
-    if (openSchoolId !== schoolId) {
-      setOpenSchoolId(schoolId);
-      handleSectionClick("school");
-    }
-  };
+    if (screenSize.isSm && navOpen) toggleNavOpen(false);
+  }, [router.asPath]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [startFeedback, feedbackDialog, capturingFeedback] = useFeedbackDialog({
     source: "mywildflower",
   });
 
-  // Don't render nav if user is not logged in
-  if (!isLoggedIn) {
-    return null;
-  }
+  if (!isLoggedIn) return null;
 
-  const handleUserClick = (event) => {
-    setAnchorEl(event.currentTarget);
-  };
-
-  const handleClose = () => {
-    setAnchorEl(null);
-  };
-
-  const open = Boolean(anchorEl);
+  const inAdmin = router.asPath.includes("/admin") && isAdmin;
+  const path = router.asPath.split(/[?#]/)[0];
   const handleFeedbackClick = () => {
     if (screenSize.isSm && navOpen) toggleNavOpen();
     startFeedback();
   };
 
-  const { workflow } = router.query;
-
   async function handleLogOut() {
     try {
       await registrationsApi.logout();
-      // console.log(res);
     } catch (err) {
-      if (err?.response?.status !== 401) {
-        console.error("Error logging out:", err);
-      }
+      if (err?.response?.status !== 401) console.error("Error logging out:", err);
     } finally {
       router.push("/logged-out", "/logged-out", { locale: "en" }).then(() => {
-        // Clear the authentication tokens and user state after redirecting
         clearLoggedInState({});
         setCurrentUser(null);
       });
     }
   }
   const logo = "/assets/images/wildflower-logo.png";
-
-  // console.log(screenSize.isSm);
-  // console.log({ currentUser });
-
-  const isTeacherLeaderSchool = (school) =>
-    school.role_list?.some(
-      (role) => role === "Teacher Leader" || role === "Emerging Teacher Leader"
-    ) && !school.end_date;
-
-  const teacherLeaderSchools =
-    currentUser?.attributes?.schools?.filter(isTeacherLeaderSchool) || [];
-  const otherSchools =
-    currentUser?.attributes?.schools?.filter(
-      (school) => !isTeacherLeaderSchool(school) && !school.end_date
-    ) || [];
-  const shouldShowDivider =
-    teacherLeaderSchools.length > 0 && otherSchools.length > 0;
-
-  // console.log({ teacherLeaderSchools, otherSchools, shouldShowDivider });
+  const ownSchool = schools.find(isTeacherLeaderSchool);
+  const homeHref = current ? `/school/${current.id}` : "/network";
 
   return (
-    <StyledNav
-      sx={{
-        display: "flex",
-      }}
-    >
+    <StyledNav sx={{ display: "flex" }}>
       {feedbackDialog}
       <CustomDrawer
         variant={screenSize.isSm ? "temporary" : "permanent"}
         anchor="left"
         open={navOpen}
         onClose={toggleNavOpen}
-        sx={{
-          p: 2,
-          zIndex: 10,
-        }}
+        sx={{ p: 2, zIndex: 10 }}
       >
-        <Stack
-          justifyContent="space-between"
-          direction="column"
-          sx={{ height: "100%" }}
-        >
-          <div>
-            <NavList>
+        <Stack justifyContent="space-between" direction="column" sx={{ height: "100%" }}>
+          <Box sx={{ overflowY: "auto", minHeight: 0 }}>
+            <Box px={4} pt={3} pb={2}>
+              <Link href={homeHref}>
+                <img src={logo} style={{ height: "28px" }} alt="Wildflower" />
+              </Link>
+            </Box>
+
+            {inAdmin ? (
+              <NavList>
+                <SectionLabel>Admin</SectionLabel>
+                <NavItem icon="home" label="Dashboard" href="/admin" selected={path === "/admin"} />
+                <NavItem
+                  icon="layer"
+                  label="Workflows"
+                  onClick={() => {
+                    localStorage.removeItem("workflowId");
+                    router.push("/admin/workflows");
+                  }}
+                  selected={path === "/admin/workflows"}
+                />
+                <NavItem icon="buildingHouse" label="Schools" href="/admin/schools" selected={path === "/admin/schools"} />
+                <NavItem icon="userCircle" label="People" href="/admin/people" selected={path === "/admin/people"} />
+                <NavItem icon="inbox" label="Feedback" href="/admin/feedback" selected={path === "/admin/feedback"} />
+                <NavItem icon="toggle" label="Beta access" href="/admin/beta" selected={path === "/admin/beta"} />
+              </NavList>
+            ) : (
+              <>
+                {current ? (
+                  <>
+                    <SchoolSwitcher schools={schools} current={current} />
+                    <SchoolMenu key={current.id} school={current} />
+                    <Divider sx={{ my: 2, borderColor: theme.color.neutral.lightened }} />
+                  </>
+                ) : null}
+                <NavList sx={{ py: 0 }}>
+                  <SectionLabel>Wildflower</SectionLabel>
+                  {hasFeature(currentUser, "library") ? (
+                    <NavItem icon="bookOpen" label="Library" href="/library" selected={path.startsWith("/library")} />
+                  ) : null}
+                  <NavItem icon="bookReader" label="Network" href="/network" selected={path.startsWith("/network")} />
+                  {currentUser?.personRoleList?.includes("Ops Guide") ? (
+                    <NavItem icon="buildingHouse" label="Your Schools" href="/your-schools" selected={path.startsWith("/your-schools")} />
+                  ) : null}
+                  {roadmapAccess?.canView ? (
+                    <>
+                      <NavItem icon="flag" label="Roadmap" href="/roadmap" selected={path === "/roadmap"} />
+                      {!isAdmin ? (
+                        <NavItem icon="inbox" label="Feedback" href="/admin/feedback" selected={path === "/admin/feedback"} />
+                      ) : null}
+                    </>
+                  ) : null}
+                </NavList>
+              </>
+            )}
+          </Box>
+
+          <Box>
+            <Divider sx={{ my: 1, borderColor: theme.color.neutral.lightened }} />
+            <NavList sx={{ pb: 1 }}>
+              <NavItem
+                icon="commentError"
+                label={capturingFeedback ? "Taking screenshot…" : "App feedback"}
+                onClick={handleFeedbackClick}
+                disabled={capturingFeedback}
+                data-cy="app-feedback-button"
+              />
               <NavListItemButton
-                onClick={handleUserClick}
+                onClick={(e) => setAnchorEl(e.currentTarget)}
                 sx={{ cursor: "pointer" }}
                 data-cy="user-profile-button"
               >
                 <ListItemAvatar>
-                  <Avatar
-                    sx={{ height: 40, width: 40 }}
-                    src={currentUser?.attributes.imageUrl}
-                  />
+                  <Avatar sx={{ height: 36, width: 36 }} src={currentUser?.attributes.imageUrl} />
                 </ListItemAvatar>
                 <NavListItemText
                   primary={`${currentUser?.attributes?.firstName} ${currentUser?.attributes?.lastName}`}
-                  secondary={
-                    currentUser?.personRoleList?.length > 0
-                      ? currentUser.personRoleList
-                          .map((role, index, array) =>
-                            index === array.length - 1 ? role : `${role}, `
-                          )
-                          .join("")
-                      : ""
-                  }
+                  secondary={currentUser?.personRoleList?.length ? currentUser.personRoleList.join(", ") : ""}
                   bold
                 />
-                <Box
-                  sx={{
-                    ml: 1,
-                    display: "flex",
-                    alignItems: "center",
-                    flexShrink: 0,
-                  }}
-                >
+                <Box sx={{ ml: 1, display: "flex", alignItems: "center", flexShrink: 0 }}>
                   <Icon type="dotsVertical" variant="lightened" />
                 </Box>
               </NavListItemButton>
-              {!router.asPath.includes("/admin") && (
-                <>
-                  <NavListItemButton
-                    onClick={() => router.push("/network")}
-                    selected={router.pathname.includes("/network")}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="bookReader" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Network" bold />
-                  </NavListItemButton>
-                  {hasFeature(currentUser, "library") ? (
-                    <NavListItemButton
-                      onClick={() => router.push("/library")}
-                      selected={router.pathname.startsWith("/library")}
-                    >
-                      <NavListItemIcon>
-                        <Icon type="bookOpen" />
-                      </NavListItemIcon>
-                      <NavListItemText primary="Library" bold />
-                    </NavListItemButton>
-                  ) : null}
-                  {currentUser?.personRoleList?.includes("Ops Guide") ? (
-                    <NavListItemButton
-                      onClick={() => router.push("/your-schools")}
-                      selected={router.pathname.includes("/your-schools")}
-                    >
-                      <NavListItemIcon>
-                        <Icon type="buildingHouse" />
-                      </NavListItemIcon>
-                      <NavListItemText primary="Your Schools" bold />
-                    </NavListItemButton>
-                  ) : null}
-                </>
-              )}
-
-              {/* Roadmap and feedback queue: program staff and administrators (outside admin mode) */}
-              {roadmapAccess?.canView && (!isAdmin || !router.asPath.includes("/admin")) && (
-                <>
-                  <NavListItemButton
-                    onClick={() => router.push("/roadmap")}
-                    selected={router.pathname === "/roadmap"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="flag" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Roadmap" bold />
-                  </NavListItemButton>
-                  {!isAdmin ? (
-                    <NavListItemButton
-                      onClick={() => router.push("/admin/feedback")}
-                      selected={router.pathname === "/admin/feedback"}
-                    >
-                      <NavListItemIcon>
-                        <Icon type="inbox" />
-                      </NavListItemIcon>
-                      <NavListItemText primary="Feedback" bold />
-                    </NavListItemButton>
-                  ) : null}
-                </>
-              )}
-
-              {/* Admin Navigation */}
-              {isAdmin && router.asPath.includes("/admin") && (
-                <>
-                  <Divider
-                    sx={{ my: 2, borderColor: theme.color.neutral.lightened }}
-                  />
-                  <NavListItemButton
-                    onClick={() => router.push("/admin")}
-                    selected={router.asPath === "/admin"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="home" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Dashboard" bold />
-                  </NavListItemButton>
-                  <NavListItemButton
-                    onClick={() => {
-                      localStorage.removeItem("workflowId");
-                      router.push("/admin/workflows");
-                    }}
-                    selected={router.asPath === "/admin/workflows"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="layer" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Workflows" bold />
-                  </NavListItemButton>
-                  <NavListItemButton
-                    onClick={() => router.push("/admin/schools")}
-                    selected={router.asPath === "/admin/schools"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="buildingHouse" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Schools" bold />
-                  </NavListItemButton>
-                  <NavListItemButton
-                    onClick={() => router.push("/admin/people")}
-                    selected={router.asPath === "/admin/people"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="userCircle" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="People" bold />
-                  </NavListItemButton>
-                  <NavListItemButton
-                    onClick={() => router.push("/admin/feedback")}
-                    selected={router.pathname === "/admin/feedback"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="inbox" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Feedback" bold />
-                  </NavListItemButton>
-                  <NavListItemButton
-                    onClick={() => router.push("/admin/beta")}
-                    selected={router.pathname === "/admin/beta"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="toggle" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Beta access" bold />
-                  </NavListItemButton>
-                </>
-              )}
-              <Divider
-                sx={{ my: 2, borderColor: theme.color.neutral.lightened }}
-              />
-              <NavListItemButton
-                onClick={handleFeedbackClick}
-                disabled={capturingFeedback}
-                data-cy="app-feedback-button"
-              >
-                <NavListItemIcon>
-                  <Icon type="commentError" />
-                </NavListItemIcon>
-                <NavListItemText
-                  primary={
-                    capturingFeedback ? "Taking screenshot…" : "App feedback"
-                  }
-                  bold
-                />
-              </NavListItemButton>
             </NavList>
             <NavPopover
-              open={open}
+              open={Boolean(anchorEl)}
               anchorEl={anchorEl}
-              onClose={handleClose}
-              anchorOrigin={{
-                vertical: "bottom",
-                horizontal: "left",
-              }}
-              transformOrigin={{
-                vertical: "top",
-                horizontal: "left",
-              }}
+              onClose={() => setAnchorEl(null)}
+              anchorOrigin={{ vertical: "top", horizontal: "left" }}
+              transformOrigin={{ vertical: "bottom", horizontal: "left" }}
             >
               <NavList>
-                <NavListItemButton
-                  onClick={() =>
-                    router.push(`/network/people/${currentUser?.id}`)
-                  }
-                >
-                  <NavListItemIcon>
-                    <Icon type="user" variant="lightened" />
-                  </NavListItemIcon>
-                  <NavListItemText primary="Your Profile" />
-                </NavListItemButton>
-                <Divider
-                  sx={{ my: 2, borderColor: theme.color.neutral.lightened }}
-                />
+                <NavItem icon="user" small label="Your profile" href={`/network/people/${currentUser?.id}`} />
+                <NavItem icon="cog" small label="Settings" href="/settings" />
                 {isAdmin ? (
-                  <NavListItemButton
+                  <NavItem
+                    icon={inAdmin ? "buildingHouse" : "data"}
+                    small
+                    label={inAdmin ? "Switch to Platform" : "Switch to Admin"}
                     onClick={() => {
-                      if (router.asPath.includes("/admin")) {
-                        teacherLeaderSchools.length > 0
-                          ? router.push(
-                              `/school/${teacherLeaderSchools[0]?.id}`
-                            )
-                          : currentUser?.personRoleList?.includes("Ops Guide")
-                          ? router.push("/your-schools")
-                          : router.push("/network");
-                      } else {
-                        router.push("/admin");
-                      }
+                      setAnchorEl(null);
+                      if (inAdmin) router.push(ownSchool ? `/school/${ownSchool.id}` : "/network");
+                      else router.push("/admin");
                     }}
                     data-cy="switch-to-admin-button"
-                  >
-                    <NavListItemIcon>
-                      <Icon
-                        type={
-                          router.asPath.includes("/admin")
-                            ? "buildingHouse"
-                            : "data"
-                        }
-                        variant="lightened"
-                      />
-                    </NavListItemIcon>
-                    <NavListItemText
-                      primary={
-                        router.asPath.includes("/admin")
-                          ? "Switch to Platform"
-                          : "Switch to Admin"
-                      }
-                    />
-                  </NavListItemButton>
+                  />
                 ) : null}
-                <NavListItemButton onClick={() => router.push("/settings")}>
-                  <NavListItemIcon>
-                    <Icon type="cog" variant="lightened" />
-                  </NavListItemIcon>
-                  <NavListItemText primary="Settings" />
-                </NavListItemButton>
-                <Divider
-                  sx={{ my: 2, borderColor: theme.color.neutral.lightened }}
-                />
-                <NavListItemButton onClick={handleLogOut}>
-                  <NavListItemIcon>
-                    <Icon type="logOut" variant="lightened" />
-                  </NavListItemIcon>
-                  <NavListItemText primary="Logout" />
-                </NavListItemButton>
+                <NavItem icon="message" small label="Write to support@" href="mailto:support@wildflowerschools.org?subject=My Wildflower Feedback" outside />
+                <Divider sx={{ my: 2, borderColor: theme.color.neutral.lightened }} />
+                <NavItem icon="logOut" small label="Log out" onClick={handleLogOut} />
               </NavList>
             </NavPopover>
-
-            <Divider
-              sx={{ my: 2, borderColor: theme.color.neutral.lightened }}
-            />
-
-            <NavList>
-              {!router.asPath.includes("/admin") && (
-                <>
-                  {teacherLeaderSchools.length > 0 &&
-                    teacherLeaderSchools.map((school, i) => (
-                      <SchoolNavItem
-                        key={`teacher-leader-${i}`}
-                        school={school}
-                        openSchoolId={openSchoolId}
-                        handleSchoolClick={handleSchoolClick}
-                        router={router}
-                        openSection={openSection}
-                        onSectionClick={handleSectionClick}
-                      />
-                    ))}
-
-                  {shouldShowDivider && (
-                    <Divider
-                      sx={{ my: 2, borderColor: theme.color.neutral.lightened }}
-                    />
-                  )}
-
-                  {otherSchools.length > 0 &&
-                    otherSchools.map((school, i) => (
-                      <SchoolNavItem
-                        key={`other-${i}`}
-                        school={school}
-                        openSchoolId={openSchoolId}
-                        handleSchoolClick={handleSchoolClick}
-                        router={router}
-                        openSection={openSection}
-                        onSectionClick={handleSectionClick}
-                      />
-                    ))}
-                </>
-              )}
-            </NavList>
-          </div>
-
-          <Grid container spacing={3} p={4}>
-            <Grid item xs={12}>
-              <img src={logo} style={{ height: "32px" }} />
-            </Grid>
-            {router.asPath.includes("/admin") ? null : (
-              <Grid item xs={12}>
-                <Link href="mailto:support@wildflowerschools.org?subject=My Wildflower Feedback">
-                  <Card variant="lightened" size="small" hoverable>
-                    <Stack spacing={1}>
-                      <Grid container alignItems="center">
-                        <Grid item flex={1}>
-                          <Typography variant="bodyRegular" bold highlight>
-                            {t("navigation.we_want_to_hear_from_you")}
-                          </Typography>
-                        </Grid>
-                        <Grid item>
-                          <Icon type="chevronRight" variant="primary" />
-                        </Grid>
-                      </Grid>
-                      <Typography variant="bodyRegular" lightened>
-                        {t("navigation.click_here")}
-                      </Typography>
-                    </Stack>
-                  </Card>
-                </Link>
-              </Grid>
-            )}
-          </Grid>
+          </Box>
         </Stack>
       </CustomDrawer>
     </StyledNav>
