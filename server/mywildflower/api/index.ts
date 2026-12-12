@@ -19,7 +19,7 @@ import { authCookie, userFromRequest } from "./auth/middleware";
 /** The signed-in user of the site's "auth" cookie (or of the Authorization header), or null. */
 export const userFromCookie = (req: Request, opts: Pick<MwOptions, "pool" | "jwtSecret">) =>
   userFromRequest(req, opts as MwOptions).then((u) => u ?? userFromRequest(req, opts as MwOptions, authCookie(req)));
-export { createSchoolYearItems } from "./workflow/create";
+export { createSchoolYearItems, startSchoolYearRollOver } from "./workflow/create";
 export * as connector from "./connector";
 export type { Mail, MwOptions, PersonRow, UserRow } from "./types";
 

@@ -36,7 +36,7 @@ const OpenSchoolToDoList = ({}) => {
   const hero = "/assets/images/ssj/SelfManagement_hero.jpg";
 
   const router = useRouter();
-  const { workflow } = router.query;
+  const { workflow, schoolId } = router.query;
   const phase = getCookie("phase");
 
   const [teamAssignments, setTeamAssignments] = useState([]);
@@ -61,7 +61,8 @@ const OpenSchoolToDoList = ({}) => {
     (step) => step.relationships.assignees.data[0].id === currentUser?.id
   );
 
-  const thisMonth = new Date().getMonth();
+  // The checklist's address counts months from 1 (January is 1).
+  const thisMonth = new Date().getMonth() + 1;
   const thisYear = new Date().getFullYear();
 
   // console.log({ currentUser });
@@ -142,7 +143,7 @@ const OpenSchoolToDoList = ({}) => {
                       variant="primary"
                       onClick={() =>
                         router.push(
-                          `/open-school/${workflow}/checklist/${thisYear}/${thisMonth}`
+                          `/school/${schoolId}/open-school/${workflow}/checklist/${thisYear}/${thisMonth}`
                         )
                       }
                     >
