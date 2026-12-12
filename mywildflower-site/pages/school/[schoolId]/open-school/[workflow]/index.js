@@ -33,7 +33,7 @@ const OpenSchool = () => {
   // console.log({mySchoolWorkflowId})
   const { currentUser } = useUserContext();
   const router = useRouter();
-  const { workflow } = router.query;
+  const { workflow, schoolId } = router.query;
 
   const { screenSize } = getScreenSize();
 
@@ -67,7 +67,8 @@ const OpenSchool = () => {
     school = userSchool[0];
   }
 
-  const thisMonth = new Date().getMonth();
+  // The checklist's address counts months from 1 (January is 1).
+  const thisMonth = new Date().getMonth() + 1;
   const thisYear = new Date().getFullYear();
 
   const FutureFeatures = [
@@ -75,31 +76,31 @@ const OpenSchool = () => {
       name: "Enrollment & Family Communications",
       iconType: "highlight",
       imageUrl: "/assets/images/open-school/enrollment-comms.png",
-      ctaLink: `/open-school/${workflow}/enrollment-and-communications`,
+      ctaLink: `/school/${schoolId}/open-school/${workflow}/enrollment-and-communications`,
     },
     {
       name: "Finance & Operations",
       iconType: "pieChart",
       imageUrl: "/assets/images/open-school/finance-ops.png",
-      ctaLink: `/open-school/${workflow}/finance-and-operations`,
+      ctaLink: `/school/${schoolId}/open-school/${workflow}/finance-and-operations`,
     },
     {
       name: "My Board",
       iconType: "group",
       imageUrl: "/assets/images/open-school/board.png",
-      ctaLink: `/open-school/${workflow}/my-board`,
+      ctaLink: `/school/${schoolId}/open-school/${workflow}/my-board`,
     },
     {
       name: "Resources",
       iconType: "listUl",
       imageUrl: "/assets/images/open-school/resources.png",
-      ctaLink: `/open-school/${workflow}/resources`,
+      ctaLink: `/library`,
     },
     {
       name: "Support@",
       iconType: "homeHeart",
       imageUrl: "/assets/images/open-school/support.png",
-      ctaLink: `/open-school/${workflow}/support`,
+      ctaLink: `/school/${schoolId}/open-school/${workflow}/support`,
     },
   ];
 
@@ -150,7 +151,7 @@ const OpenSchool = () => {
         <Grid item xs={12}>
           <Link
             data-cy="open-school-checklist-cta"
-            href={`/open-school/${workflow}/checklist/${thisYear}/${thisMonth}`}
+            href={`/school/${schoolId}/open-school/${workflow}/checklist/${thisYear}/${thisMonth}`}
           >
             <Card
               elevated

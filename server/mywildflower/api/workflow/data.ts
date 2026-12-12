@@ -106,6 +106,45 @@ export async function findProcesses(ctx: Ctx, where: string, args: unknown[], ta
   return rows;
 }
 
+/** What kind of school a checklist is for, which decides which "(charter specific)" style items it shows. */
+export type SchoolKind = "charter" | "independent" | null;
+export function schoolKindOf(school: Row | null | undefined): SchoolKind {
+  if (!school) return null;
+  const g = String(school.governance_type ?? "").trim().toLowerCase();
+  if (g === "charter" || school.charter_id != null) return "charter";
+  if (["non-profit", "llc", "for-profit"].includes(g)) return "independent";
+  return null;
+}
+/**
+ * Whether a checklist item is meant for this kind of school. Items say so in their title, such as
+ * "Hold monthly board meeting (charter specific)" or "(independent school specific) Meet with your board".
+ * When the kind is not known, every item shows.
+ */
+export function fitsSchool(title: unknown, kind: SchoolKind): boolean {
+  const t = String(title ?? "").toLowerCase();
+  if (kind === "independent") return !/\bcharter[ -]specific\b/.test(t);
+  if (kind === "charter") return !/\bindependent( school)?[ -]specific\b/.test(t);
+  return true;
+}
+export async function schoolKindOfWorkflow(ctx: Ctx, workflow: Row): Promise<SchoolKind> {
+  if (workflow.school_id == null) return null;
+  const rows = await q(ctx, "SELECT governance_type, charter_id FROM schools WHERE id = $1 AND deleted_at IS NULL", [workflow.school_id]);
+  return schoolKindOf(rows[0]);
+}
+
+/** Not-done items due in an earlier month of the school year that `date` falls in (September to August). */
+export async function overdueProcesses(ctx: Ctx, workflowId: number, date: string): Promise<Row[]> {
+  const [y, m] = date.split("-").map(Number);
+  const yearStart = `${m >= 9 ? y : y - 1}-09-01`;
+  return findProcesses(
+    ctx,
+    `p.workflow_id = $1 AND p.due_date < date_trunc('month', $2::date)::date AND p.due_date >= $3::date
+       AND p.completion_status IS DISTINCT FROM $4`,
+    [workflowId, date, yearStart, FINISHED],
+    "ORDER BY p.due_date, p.id",
+  );
+}
+
 export const processByExt = async (ctx: Ctx, ext: string) => (await findProcesses(ctx, "p.external_identifier = $1", [ext]))[0] ?? null;
 
 export async function processById(ctx: Ctx, id: number): Promise<Row | null> {

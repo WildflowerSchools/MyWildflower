@@ -22,8 +22,22 @@ export class CreateError extends Error {
 const many = async (db: Db, sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows as Row[];
 const first = async (db: Db, sql: string, args: unknown[] = []) => (await many(db, sql, args))[0] as Row | undefined;
 
-/** The school year the yearly checklist is dated in (OpenSchools::DateCalculator in Rails). */
-export const schoolYear = (opts: MwOptions) => opts.schoolYear ?? { start: 2025, end: 2026 };
+/**
+ * The calendar year the current school year starts in. A school year runs September to August,
+ * and its checklist items are made from July 1, so schools can see the coming year over the summer.
+ */
+export function schoolYearStartOn(date: string): number {
+  const [y, m] = date.split("-").map(Number);
+  return m >= 7 ? y : y - 1;
+}
+/** The school year the yearly checklist is dated in: the host's fixed year if it sets one, otherwise the current one. */
+export const schoolYear = (opts: MwOptions) => {
+  if (opts.schoolYear) return opts.schoolYear;
+  const start = schoolYearStartOn(today(opts));
+  return { start, end: start + 1 };
+};
+/** First and last day of a school year's checklist: September 1 to August 31. */
+export const schoolYearSpan = (year: { start: number; end: number }) => ({ from: `${year.start}-09-01`, to: `${year.end}-08-31` });
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** Last day of the month, in the school year: September to December fall in the first calendar year. */
@@ -312,14 +326,24 @@ export async function inviteSchool(db: Db, opts: MwOptions, params: Row): Promis
 
 /**
  * The yearly roll-over (scripts/create_2025_2026_osc_items.rb in Rails): gives every school's
- * yearly checklist its items for the school year in `opts.schoolYear`. Safe to run twice; items
- * that already exist are left alone. Run it once the host app's school year option has moved on.
+ * yearly checklist its items for the school year in `schoolYear(opts)`. Safe to run twice; items
+ * that already exist are left alone. With `onlyMissing`, only checklists that have no item at all
+ * in that school year are looked at, which makes the daily check cheap once the year is made.
  */
-export async function createSchoolYearItems(opts: MwOptions): Promise<{ workflows: number; created: number; failed: number }> {
+export async function createSchoolYearItems(
+  opts: MwOptions, { onlyMissing = false }: { onlyMissing?: boolean } = {},
+): Promise<{ schoolYear: string; workflows: number; created: number; failed: number }> {
+  const year = schoolYear(opts);
+  const span = schoolYearSpan(year);
   const workflows = await many(
     opts.pool,
     `SELECT w.id FROM workflow_instance_workflows w JOIN workflow_definition_workflows d ON d.id = w.definition_id
-      WHERE d.recurring AND w.deleted_at IS NULL ORDER BY w.id`,
+      WHERE d.recurring AND w.deleted_at IS NULL
+        AND (NOT $1::boolean OR NOT EXISTS (
+              SELECT 1 FROM workflow_instance_processes p
+               WHERE p.workflow_id = w.id AND p.deleted_at IS NULL AND p.due_date BETWEEN $2::date AND $3::date))
+      ORDER BY w.id`,
+    [onlyMissing, span.from, span.to],
   );
   const count = async (db: Db, id: number) =>
     Number((await first(db, "SELECT count(*) AS n FROM workflow_instance_processes WHERE workflow_id = $1 AND deleted_at IS NULL", [id]))?.n ?? 0);
@@ -328,6 +352,8 @@ export async function createSchoolYearItems(opts: MwOptions): Promise<{ workflow
   for (const w of workflows) {
     try {
       created += await rec.transaction(opts, async (db) => {
+        // Two copies of the app may run the check at once: the second waits here, then finds the items made.
+        await db.query("SELECT id FROM workflow_instance_workflows WHERE id = $1 FOR UPDATE", [w.id]);
         const before = await count(db, w.id);
         await initializeWorkflow(db, opts, w.id);
         return (await count(db, w.id)) - before;
@@ -337,5 +363,33 @@ export async function createSchoolYearItems(opts: MwOptions): Promise<{ workflow
       console.error("[mw] school year items failed for workflow", w.id, err);
     }
   }
-  return { workflows: workflows.length, created, failed };
+  return { schoolYear: `${year.start}-${String(year.end).slice(2)}`, workflows: workflows.length, created, failed };
+}
+
+/**
+ * Runs the roll-over by itself: a minute after start, then every six hours, it makes the current
+ * school year's items for any yearly checklist that has none yet. Returns a function that stops it.
+ */
+export function startSchoolYearRollOver(opts: MwOptions): () => void {
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const r = await createSchoolYearItems(opts, { onlyMissing: true });
+      if (r.workflows) console.log(`[mw] school year ${r.schoolYear}: ${r.created} checklist items made for ${r.workflows} checklists (${r.failed} failed)`);
+    } catch (err) {
+      console.error("[mw] school year roll-over failed:", (err as Error).message);
+    } finally {
+      running = false;
+    }
+  };
+  const first = setTimeout(run, 60_000);
+  const every = setInterval(run, 6 * 60 * 60_000);
+  first.unref?.();
+  every.unref?.();
+  return () => {
+    clearTimeout(first);
+    clearInterval(every);
+  };
 }
