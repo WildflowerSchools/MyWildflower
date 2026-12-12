@@ -17,7 +17,8 @@
 // script (that would be the live database pasted in the wrong place). It also asks you to type the target's host.
 // Needs pg_dump and psql on the PATH, at least as new as the database server (the Repl has them).
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { createReadStream, createWriteStream, mkdtempSync, rmSync, statSync } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -52,6 +53,7 @@ const local = (url) => /host=\//.test(url) || (() => { try { const h = new URL(u
 const client = (url) => new pg.Client({ connectionString: direct(url), ssl: local(url) ? undefined : { rejectUnauthorized: false } });
 const one = async (c, sql) => (await c.query(sql)).rows[0];
 const MARKER = "public.mw_staging_copy";
+export const NEON_ONLY = /^ALTER TABLE ONLY .+ ALTER COLUMN .+ SET \(pg_attver=\d+\);$/;
 
 const source = process.env.STAGING_COPY_SOURCE || (await askHidden("Paste the LIVE app's PRODUCTION connection string (only read; input hidden): "));
 if (!host(source)) fail("that does not look like a PostgreSQL connection string.");
@@ -104,7 +106,8 @@ END $$`).catch((e) => fail(`preparing the target failed (role wf_app): ${e.messa
 
 // 2. Copy everything except live sign-ins: data of sessions, connector tokens and board sign-in links stays behind.
 console.log("Copying the live data (this can take a few minutes) ...");
-const dumpArgs = [direct(source), "--no-owner", "--no-privileges", "--quote-all-identifiers",
+// Replit's own bookkeeping schema "_system" stays behind: the staging database keeps its own.
+const dumpArgs = [direct(source), "--no-owner", "--no-privileges", "--quote-all-identifiers", "--exclude-schema=_system",
   "--exclude-table-data=public.sessions", "--exclude-table-data=*.platform_mcp_tokens", "--exclude-table-data=*.platform_mcp_grants",
   "--exclude-table-data=*.board_sign_in_tokens"];
 // Two steps, through a file, so a failure on either side is reported by name instead of breaking a pipe.
@@ -119,9 +122,23 @@ const run = (cmd, argv, env) => new Promise((done) => {
 });
 const dumped = await run("pg_dump", [...dumpArgs, "--file", dumpFile], sslEnv(source));
 if (dumped.code !== 0) fail(`reading the live database failed (pg_dump exit ${dumped.code}). Nothing in the target was copied over yet; it is empty. The lines above say why.`);
-console.log(`Read ${(statSync(dumpFile).size / 1e6).toFixed(1)} MB. Loading it into the target ...`);
-const loaded = await run("psql", [direct(target), "-v", "ON_ERROR_STOP=1", "-q", "--single-transaction", "-f", dumpFile], sslEnv(target));
-rmSync(dumpFile, { force: true });
+console.log(`Read ${(statSync(dumpFile).size / 1e6).toFixed(1)} MB.`);
+// Replit's production databases (Neon) keep a column setting of their own, "pg_attver", which pg_dump writes out
+// and other PostgreSQL servers (such as the development database) refuse. Leave those lines out.
+const loadFile = `${dumpFile}.load`;
+{
+  const out = createWriteStream(loadFile);
+  let dropped = 0;
+  for await (const line of createInterface({ input: createReadStream(dumpFile), crlfDelay: Infinity })) {
+    if (NEON_ONLY.test(line)) { dropped++; continue; }
+    if (!out.write(line + "\n")) await once(out, "drain");
+  }
+  out.end(); await once(out, "finish");
+  if (dropped) console.log(`Left out ${dropped} Neon-only column settings (pg_attver).`);
+}
+console.log("Loading it into the target ...");
+const loaded = await run("psql", [direct(target), "-v", "ON_ERROR_STOP=1", "-q", "--single-transaction", "-f", loadFile], sslEnv(target));
+rmSync(dumpFile, { force: true }); rmSync(loadFile, { force: true });
 if (loaded.code !== 0) fail(`loading into the target failed (psql exit ${loaded.code}); nothing was loaded. The psql line above names the statement that failed.`);
 
 // 3. Leave nobody signed in, and mark the target as a staging copy.
