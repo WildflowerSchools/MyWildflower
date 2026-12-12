@@ -81,6 +81,36 @@ ok(s === 200 && b.resources.length === 1 && b.resources[0].roles.includes("wrote
 ok(s === 200 && b.resources.length === 0, "my resources: not someone else's");
 const send = async (method: string, p: string, who: string) => { const r = await fetch(base + p, { method, headers: { "x-who": who } }); return [r.status, await r.json().catch(() => null)] as const; };
 const sendJson = async (method: string, p: string, who: string, body: unknown) => { const r = await fetch(base + p, { method, headers: { "x-who": who, "content-type": "application/json" }, body: JSON.stringify(body) }); return [r.status, await r.json().catch(() => null)] as const; };
+// My resources: everything about them in one list, and the owner's own tools.
+{
+  const [{ id: own }] = (await db.query(`insert into wisdom.items (source_kind, source_id, native_kind, title, description, url, body_markdown, body_html, body_text, has_text, language, author_name, status)
+    values ('native', 990003, 'text', 'Tess guide', 'Hers', '/item/x', '# Hi', '<p>Hi</p>', 'Hi', true, 'en', 'Tess Tester', 'published') returning id`)).rows;
+  await db.query("insert into wisdom.placements (item_id, subjob_id, is_primary, source) values ($1, $2, true, 'staff')", [own, subjob]);
+  await sendJson("POST", `/flags/${own}`, "ada", { note: "Out of date" });
+  [s, b] = await get("/mine/resources", "tess");
+  const row = b.resources.find((r: any) => r.id === own);
+  ok(row && row.editable && row.flags.length === 1 && row.flags[0].note === "Out of date" && row.reviewDue === true && row.place?.key === subKey && row.bookmarks === 0, "my resources: flags, review due, place and counts in the row");
+  ok((await get(`/mine/resources/${own}`, "tess"))[0] === 200, "owner: open the editor");
+  ok((await get(`/mine/resources/${own}`, "ada"))[0] === 404, "owner: someone else's resource is not there");
+  [s] = await sendJson("PATCH", `/mine/resources/${own}`, "tess", { title: "Tess guide, edited", bodyMarkdown: "# Hi\n\nMore." });
+  ok(s === 200 && (await get(`/map/item/${own}`, "tess"))[1].item.title === "Tess guide, edited", `owner: edit saves (${s})`);
+  ok((await sendJson("PATCH", `/mine/resources/${own}`, "ada", { title: "Hijack" }))[0] === 404, "owner: no one else can edit");
+  [s, b] = await sendJson("POST", `/mine/resources/${own}/reviewed`, "tess", {});
+  ok(s === 200 && b.flagsClosed === 1, "owner: still accurate closes the flag");
+  [s, b] = await get("/mine/resources", "tess");
+  ok(b.resources.find((r: any) => r.id === own).reviewDue === false && b.resources.find((r: any) => r.id === own).flags.length === 0, "owner: reviewed, nothing waiting");
+  ok((await sendJson("POST", `/mine/resources/${own}/dated`, "tess", { dated: true }))[0] === 200 && (await get("/mine/resources", "tess"))[1].resources.find((r: any) => r.id === own).markedDated, "owner: mark out of date");
+  ok((await sendJson("POST", `/mine/resources/${own}/retire`, "tess", { retired: true }))[0] === 200 && (await get(`/map/item/${own}`, "tess"))[0] === 404, "owner: retire takes it off the map");
+  ok((await sendJson("POST", `/mine/resources/${own}/retire`, "tess", { retired: false }))[0] === 200, "owner: put it back");
+  [s, b] = await get("/mine/people?q=ada", "tess");
+  ok(s === 200 && b.people.length === 1 && !("email" in b.people[0]), "owner: find a steward by name, no addresses");
+  ok((await sendJson("POST", `/mine/resources/${own}/steward`, "tess", { userId: b.people[0].id }))[0] === 200, "owner: hand stewardship on");
+  ok((await sendJson("POST", `/mine/resources/${own}/dated`, "ada", { dated: false }))[0] === 200, "the new steward can act on it");
+  await db.query("insert into wisdom.chat_turns (user_id, conversation_id, question, citations, covered) select id, gen_random_uuid(), 'How do we write minutes in Spanish?', $1::jsonb, false from wisdom.users limit 1", [JSON.stringify([{ itemId: own, title: "Tess guide", url: "/x" }])]);
+  [s, b] = await get("/mine/gaps", "tess");
+  ok(s === 200 && b.gaps.length === 1 && b.gaps[0].near[0].id === own && !("userId" in b.gaps[0]), "gaps near your work: unanswered questions that drew on your resources");
+  await db.query("delete from wisdom.chat_turns"); await db.query("delete from wisdom.items where id = $1", [own]);
+}
 ok((await get(`/mine/bookmarks/${item}`, "tess"))[1].bookmarked === false, "not bookmarked yet");
 ok((await send("PUT", `/mine/bookmarks/${item}`, "tess"))[1].bookmarked === true, "bookmark");
 ok((await send("PUT", `/mine/bookmarks/${item}`, "tess"))[0] === 200, "bookmark again is fine");

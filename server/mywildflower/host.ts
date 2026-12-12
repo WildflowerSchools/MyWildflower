@@ -418,6 +418,16 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
         const user = await userFromCookie(req, { pool, jwtSecret });
         return user ? person(user) : null;
       },
+      findPersonByName: async (name) => {
+        const { rows } = await pool.query<{ id: number }>(
+          `SELECT id FROM people
+            WHERE deleted_at IS NULL AND active IS TRUE
+              AND lower(regexp_replace(trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')), '\\s+', ' ', 'g')) = $1
+            LIMIT 2`,
+          [name],
+        );
+        return rows.length === 1 ? rows[0].id : null;
+      },
       connector: connectorHook ? {
         register: connectorHook,
         base,

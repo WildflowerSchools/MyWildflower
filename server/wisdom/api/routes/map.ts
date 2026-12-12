@@ -1,3 +1,4 @@
+import { personIdFor } from "../services/people.js";
 import { Router, type Request } from "express5";
 import { z } from "zod";
 import { and, desc, eq, getDb, inArray, isNull, itemFlags, itemMeta, items, jobs, placements, signals, sql, subjobs, users } from "../../db/index.js";
@@ -140,7 +141,9 @@ mapRouter.get("/item/:id", async (req, res) => {
   const withoutVideo = video ? stripped.replace(new RegExp(`<figure class="wf-media" data-(?:content|drive)-id="${video.key.slice(1)}">[\\s\\S]*?</figure>`, "g"), "") : stripped;
   const [reviewed] = await db.select({ reviewedAt: itemMeta.reviewedAt, reviewedBy: itemMeta.reviewedBy }).from(itemMeta).where(eq(itemMeta.itemId, r.id));
   const [myFlag] = req.wisdomUser ? await db.select({ id: itemFlags.id }).from(itemFlags).where(and(eq(itemFlags.itemId, r.id), eq(itemFlags.userId, req.wisdomUser.id), isNull(itemFlags.resolvedAt))).limit(1) : [];
-  res.json({ item: { ...toSummary(r as ItemRow), authorName: r.authorName, reviewedAt: staff ? reviewed?.reviewedAt ?? null : null, reviewedBy: staff ? reviewed?.reviewedBy ?? null : null, flagged: !!myFlag, publishedAt: r.publishedAt, categories: r.categories, audiences: r.audiences, bodyHtml: libraryLinks(withoutVideo), primaryVideo: video, attachments, linkedDocs: r.linkedDocs.map((d) => ({ url: d.url, kind: d.kind, status: d.status })), contents, seriesNav, native: r.sourceKind === "native" ? { kind: r.nativeKind, googleKind: r.googleKind, googleFileId: r.googleFileId, status: r.status, author, imported: !!r.importedFrom } : null, // So a page with nothing on it can say whether the source is empty or the last import failed.
+  // The author's network profile, when the name belongs to exactly one person there.
+  const authorPersonId = await personIdFor(author?.name ?? r.authorName);
+  res.json({ item: { ...toSummary(r as ItemRow), authorName: r.authorName, authorPersonId, reviewedAt: staff ? reviewed?.reviewedAt ?? null : null, reviewedBy: staff ? reviewed?.reviewedBy ?? null : null, flagged: !!myFlag, publishedAt: r.publishedAt, categories: r.categories, audiences: r.audiences, bodyHtml: libraryLinks(withoutVideo), primaryVideo: video, attachments, linkedDocs: r.linkedDocs.map((d) => ({ url: d.url, kind: d.kind, status: d.status })), contents, seriesNav, native: r.sourceKind === "native" ? { kind: r.nativeKind, googleKind: r.googleKind, googleFileId: r.googleFileId, status: r.status, author, imported: !!r.importedFrom } : null, // So a page with nothing on it can say whether the source is empty or the last import failed.
     importError: staff ? r.importError ?? null : null }, placements: pl, votes: { yes: votes?.yes ?? 0, no: votes?.no ?? 0, mine: mine[0]?.kind ?? null } });
 });
 

@@ -19,7 +19,7 @@ const roleText = (roles = []) => roles.map((r) => roleWords[r] || r).join(", ");
 const SHOWN = 6;
 
 /** A card listing some of the reader's own resources, with "Show all" past the first few. */
-function MyList({ title, empty, load, ready, note, linked }) {
+function MyList({ title, empty, load, ready, note, linked, href, hrefLabel }) {
   const [rows, setRows] = useState(null);
   const [failed, setFailed] = useState(false);
   const [all, setAll] = useState(false);
@@ -31,10 +31,17 @@ function MyList({ title, empty, load, ready, note, linked }) {
   return (
     <Card sx={{ height: "100%" }}>
       <Stack spacing={2}>
-        <Typography variant="bodyLarge" bold>
-          {title}
-          {rows?.length ? ` (${rows.length})` : ""}
-        </Typography>
+        <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
+          <Typography variant="bodyLarge" bold>
+            {title}
+            {rows?.length ? ` (${rows.length})` : ""}
+          </Typography>
+          {href && rows?.length ? (
+            <Link href={href}>
+              <Typography variant="bodySmall">{hrefLabel} →</Typography>
+            </Link>
+          ) : null}
+        </Stack>
         {failed ? (
           <Typography variant="bodySmall" lightened>
             This could not be loaded just now.
@@ -163,6 +170,8 @@ const Library = () => {
           <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
             <MyList
                 title="My resources"
+                href="/library/mine"
+                hrefLabel="Manage"
                 empty="Resources you wrote, submitted or look after as steward will show here."
                 load={() => libraryApi.myResources().then((d) => d.resources)}
                 ready={ready}

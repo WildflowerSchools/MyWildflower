@@ -17,6 +17,7 @@ import type { SessionUser } from "./shared/index.js";
 import { mapRouter } from "./api/routes/map.js";
 import { meRouter } from "./api/routes/me.js";
 import { mineRouter } from "./api/routes/mine.js";
+import { setPersonLookup } from "./api/services/people.js";
 import { flagRouter, reviewRouter } from "./api/routes/stewardship.js";
 import { materialsRouter } from "./api/routes/materials.js";
 import { myItemsRouter } from "./api/routes/my-items.js";
@@ -45,6 +46,8 @@ type Who = MwIdentity & { features: string[] };
 export interface MountLibraryOptions {
   /** The signed-in MyWildflower user of a request, or null. */
   identify: (req: Req4) => Promise<Who | null>;
+  /** The network profile id of the one person with this (lower-case) name, or null. Left out, authors are not linked. */
+  findPersonByName?: (name: string) => Promise<number | null>;
   /** Puts the Library's tools on the app's Claude connector. Left out, there are none. */
   connector?: {
     /** The app's registerConnectorModule. */
@@ -71,6 +74,7 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
   }
 
   // Wisdom's own user lookup reads the person the switch check found (kept on the request).
+  setPersonLookup(opts.findPersonByName ?? null);
   setIdentify(async (req) => (req as unknown as { [WHO]?: MwIdentity })[WHO] ?? null);
 
   const lib = express();
