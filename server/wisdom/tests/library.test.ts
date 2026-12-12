@@ -50,6 +50,7 @@ ok(s === 200 && Array.isArray(b.jobs ?? b), "map of jobs");
 ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), "sub-job lists the resource");
 [s, b] = await get(`/map/item/${item}`, "tess");
 ok(s === 200 && JSON.stringify(b).includes("Use this for board minutes."), "resource page");
+ok((await get("/map/item/not-a-resource", "tess"))[0] === 404, "resource page: a malformed id is not found, not an error");
 [s, b] = await get(`/search?q=${encodeURIComponent("board minutes")}`, "tess");
 ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), `keyword search finds it (${s})`);
 // A series holding that resource: search shows the part (labelled with its series), not the series too.
