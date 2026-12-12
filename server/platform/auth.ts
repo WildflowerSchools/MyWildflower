@@ -14,6 +14,7 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import session from "express-session";
+import { mayUseStaging, STAGING_SIGN_IN_REFUSED } from "../staging";
 import connectPg from "connect-pg-simple";
 import passport from "passport";
 import { OAuth2Client } from "google-auth-library";
@@ -97,6 +98,7 @@ export async function upsertIdentity(p: Identity): Promise<SessionUser> {
  * module). The email sign-in calls this once it has checked the password or emailed link.
  */
 export async function signIn(req: Request, identity: Identity): Promise<SessionUser> {
+  if (!mayUseStaging({ email: identity.email })) throw Object.assign(new Error(STAGING_SIGN_IN_REFUSED), { status: 403 });
   const user = await upsertIdentity(identity);
   await new Promise<void>((ok, fail) => req.session.regenerate((err) => (err ? fail(err) : ok())));
   await new Promise<void>((ok, fail) => req.login(user, (err) => (err ? fail(err) : ok())));

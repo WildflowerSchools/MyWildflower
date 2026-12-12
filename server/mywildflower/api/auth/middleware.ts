@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { MwOptions, UserRow } from "../types";
 import { readJwt } from "./jwt";
+import { mayUseStaging } from "../../../staging";
 
 export const UNAUTHENTICATED = { error: "You need to sign in or sign up before continuing." };
 
@@ -18,6 +19,8 @@ export async function userFromRequest(req: Request, opts: MwOptions, header = re
   const user = rows[0];
   // Signing out replaces users.jti, which cancels every token issued before it.
   if (!user || user.jti !== payload.jti) return null;
+  // The staging copy lets only staff in (always true on the live app).
+  if (!mayUseStaging({ email: user.email, isAdmin: user.is_admin })) return null;
   return user;
 }
 

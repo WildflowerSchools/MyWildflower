@@ -26,3 +26,6 @@ captured, never sent. It adds a stub `mywildflower.users` table if the test data
 Field Guide (no network): starting a board from a Field Guide school, updating from it again, and sending back a new
 director, an officer change, a name correction, someone leaving, bylaws (with a retry when Field Guide can't be
 reached), an adopted resolution, and a failure that is fixed and tried again.
+
+`staging.test.ts` covers the staging switch (server/staging.ts): staff-only sign-in, the email allowlist, refused outside
+writes and the background jobs. It needs no database: `npx tsx server/platform/tests/staging.test.ts`.

@@ -1,6 +1,11 @@
+import "./staging-env"; // must stay first: in the staging copy, staging's own address and bucket
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { installStagingGuards } from "./staging";
+
+// In the staging copy (MW_STAGING=1): email only to the allowlist, no outside writes. Does nothing on the live app.
+installStagingGuards();
 
 const app = express();
 const jsonBody = express.json();

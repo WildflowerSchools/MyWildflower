@@ -10,6 +10,7 @@
 // Each change waits in board_fg_outbox, written in the same transaction as the change, so nothing is lost when Field
 // Guide can't be reached: the server sends it at once and tries again later (sendPending, every few minutes).
 
+import { backgroundJobsAllowed } from "../../staging";
 import { asSystem, asUser, type Q } from "../db";
 import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
 import { BoardError, type Actor } from "./service";
@@ -302,7 +303,7 @@ export async function retryFailed(a: Actor, boardId: string) {
 let timer: NodeJS.Timeout | null = null;
 /** Every five minutes, send what is due (changes that waited because Field Guide could not be reached). */
 export function startFieldGuideSync(): void {
-  if (timer || !fieldGuideConfigured()) return;
+  if (timer || !fieldGuideConfigured() || !backgroundJobsAllowed()) return;
   timer = setInterval(() => { void sendPending().catch((e) => console.error("field guide sync failed:", e?.message ?? e)); }, 5 * 60_000);
   timer.unref?.();
 }
