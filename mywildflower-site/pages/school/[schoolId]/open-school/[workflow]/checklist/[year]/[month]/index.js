@@ -100,9 +100,13 @@ const AdminChecklist = () => {
 
   const [year, month] = timeframe.split("-");
 
+  // On the current month, also show items from earlier months of this school year that are not done.
+  const viewingThisMonth =
+    Number(monthQuery) === currentMonth + 1 && Number(yearQuery) === currentYear;
   const { milestones, isLoading } = useMilestones(workflow, {
     timeframe,
     omit_include: true,
+    ...(viewingThisMonth ? { include_overdue: true } : {}),
   });
 
   function groupMilestones(milestones) {
@@ -120,6 +124,10 @@ const AdminChecklist = () => {
     for (let status in groupedByStatus) {
       groupedByStatus[status] = groupedByStatus[status].reduce((acc, item) => {
         let recurringType = item.attributes.recurringType;
+        // Due before this month: an item carried over because it is not done yet.
+        if (item.attributes.dueDate && item.attributes.dueDate < timeframe) {
+          recurringType = "past_months";
+        }
         // If the recurringType is "annually_month_specific", "summer", or "monthly", use a common key
         if (
           recurringType === "annually_month_specific" ||
@@ -341,7 +349,7 @@ const AdminChecklist = () => {
                   >
                     {groupedMilestones.in_progress.past_months && (
                       <MilestoneGroup
-                        periodName="Past Months"
+                        periodName="Still open from earlier months"
                         milestones={groupedMilestones.in_progress.past_months}
                         workflowId={workflow}
                       />
@@ -404,7 +412,7 @@ const AdminChecklist = () => {
                   >
                     {groupedMilestones.to_do.past_months && (
                       <MilestoneGroup
-                        periodName="Past Months"
+                        periodName="Still open from earlier months"
                         milestones={groupedMilestones.to_do.past_months}
                         workflowId={workflow}
                       />
@@ -461,7 +469,7 @@ const AdminChecklist = () => {
                   >
                     {groupedMilestones.done.past_months && (
                       <MilestoneGroup
-                        periodName="Past Months"
+                        periodName="Still open from earlier months"
                         milestones={groupedMilestones.done.past_months}
                         workflowId={workflow}
                       />

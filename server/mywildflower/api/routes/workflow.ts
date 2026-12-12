@@ -111,6 +111,13 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
         processes = await data.findProcesses(
           ctx, "p.workflow_id = $1 AND $2::date BETWEEN p.suggested_start_date AND p.due_date", [wf.id, date], `ORDER BY p.id ${limit}`,
         );
+        if (present(query.include_overdue)) {
+          // Items from earlier months of the same school year that are not done yet, so nothing missed drops out of sight.
+          const shown = new Set(processes.map((p) => p.id));
+          processes = [...(await data.overdueProcesses(ctx, wf.id, date)).filter((p) => !shown.has(p.id)), ...processes];
+        }
+        const kind = await data.schoolKindOfWorkflow(ctx, wf);
+        processes = processes.filter((p) => data.fitsSchool(p.title, kind));
       } else {
         processes = await data.findProcesses(ctx, "p.workflow_id = $1", [wf.id], `ORDER BY p.position ASC, p.id ${limit}`);
       }

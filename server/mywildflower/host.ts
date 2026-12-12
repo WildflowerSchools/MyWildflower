@@ -16,7 +16,7 @@ import { MailService } from "@sendgrid/mail";
 import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
 import { z } from "zod";
-import { connector, createMyWildflowerRouter, createPool, featuresFor, userFromCookie, type Mail, type MwOptions } from "./api";
+import { connector, createMyWildflowerRouter, createPool, featuresFor, startSchoolYearRollOver, userFromCookie, type Mail, type MwOptions } from "./api";
 
 /** Paths that belong to the rest of the app (and to Vite while developing); everything else is MyWildflower's. */
 const HOST_PREFIXES = [
@@ -228,6 +228,10 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     const user = await userFromCookie(req, { pool, jwtSecret });
     if (user) await pool.query("UPDATE users SET jti = $2, updated_at = now() AT TIME ZONE 'UTC' WHERE id = $1", [user.id, randomUUID()]);
   };
+  // Normally the school year follows the date; MW_SCHOOL_YEAR_START pins it (for example 2025 for 2025-26).
+  const fixedSchoolYear = process.env.MW_SCHOOL_YEAR_START
+    ? { start: Number(process.env.MW_SCHOOL_YEAR_START), end: Number(process.env.MW_SCHOOL_YEAR_START) + 1 }
+    : undefined;
   const api = createMyWildflowerRouter({
     pool,
     jwtSecret,
@@ -237,7 +241,7 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     sendMail: mailer(),
     storage: mwStorage,
     resizeImage: mwResize,
-    schoolYear: process.env.MW_SCHOOL_YEAR_START ? { start: Number(process.env.MW_SCHOOL_YEAR_START), end: Number(process.env.MW_SCHOOL_YEAR_START) + 1 } : undefined,
+    schoolYear: fixedSchoolYear,
     // One sign-in for the whole app: a MyWildflower sign-in opens the shared session too.
     onSignIn: async (req, user, person) => {
       await signIn(req as any, {
@@ -257,6 +261,10 @@ export async function mountMyWildflower(app: Express): Promise<void> {
   app.use("/mw", api);
   await mountLibraryModule(app, pool, jwtSecret, base);
   await registerConnectorTools({ pool, frontendUrl: base } as MwOptions);
+  // Each school's Open School Checklist gets the new school year's items by itself (off with MW_SCHOOL_YEAR_ROLLOVER=off).
+  if ((process.env.MW_SCHOOL_YEAR_ROLLOVER || "").toLowerCase() !== "off") {
+    startSchoolYearRollOver({ pool, schoolYear: fixedSchoolYear } as MwOptions);
+  }
   // The host's own sign-out (/api/logout) also ends the MyWildflower sign-in.
   (platformAuth as any).onSignOut?.(signOutMyWildflower);
 
