@@ -1,3 +1,4 @@
+import "./staging-env"; // must stay first: in the staging copy, staging's own address and bucket
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";

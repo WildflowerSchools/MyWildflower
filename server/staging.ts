@@ -108,6 +108,24 @@ export function installStagingGuards(env: NodeJS.ProcessEnv = process.env): void
   } as typeof MailService.prototype.send;
 }
 
+/**
+ * The repository's .replit file carries the LIVE app's settings (its address, its storage bucket), and a staging Repl
+ * that pulls the repository gets them too. So in staging those two come from staging's own Secrets instead:
+ *   STAGING_APP_BASE_URL       the staging app's address (in the workspace, the workspace's own address is used);
+ *   STAGING_STORAGE_BUCKET_ID  staging's own App Storage bucket (without it, uploads are off in staging).
+ * Runs first thing at start-up (server/staging-env.ts). Does nothing outside staging.
+ */
+export function applyStagingEnv(env: NodeJS.ProcessEnv = process.env): void {
+  if (!isStaging(env)) return;
+  const first = (v?: string) => (v ?? "").split(",")[0].trim();
+  const base = env.REPLIT_DEPLOYMENT
+    ? env.STAGING_APP_BASE_URL?.trim() || (first(env.REPLIT_DOMAINS) ? `https://${first(env.REPLIT_DOMAINS)}` : "")
+    : first(env.REPLIT_DEV_DOMAIN) ? `https://${first(env.REPLIT_DEV_DOMAIN)}` : env.STAGING_APP_BASE_URL?.trim() || "";
+  if (base) env.APP_BASE_URL = base.replace(/\/+$/, ""); else delete env.APP_BASE_URL;
+  if (env.STAGING_STORAGE_BUCKET_ID?.trim()) env.MW_STORAGE_BUCKET_ID = env.STAGING_STORAGE_BUCKET_ID.trim();
+  else delete env.MW_STORAGE_BUCKET_ID;
+}
+
 /** Background jobs run outside staging, or in staging only when STAGING_JOBS=1. */
 export function backgroundJobsAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
   return !isStaging(env) || env.STAGING_JOBS === "1";
