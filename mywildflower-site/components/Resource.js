@@ -1,7 +1,22 @@
-import { Grid, Card, Typography, Stack, Icon, IconButton, Link } from "./ui";
+import { useEffect, useState } from "react";
+import { Grid, Card, Typography, Stack, Icon, IconButton, Link, Chip } from "./ui";
+import { libraryLinkFor } from "@lib/library";
 
+// A resource on a checklist step. When the Library has the same resource (a Connected post or a
+// Google file it holds), it opens the Library's page inside the app; otherwise the link opens in a
+// new tab as before.
 const Resource = ({ title, link, description }) => {
-  return (
+  const [inLibrary, setInLibrary] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setInLibrary(null);
+    libraryLinkFor(link).then((hit) => live && setInLibrary(hit));
+    return () => {
+      live = false;
+    };
+  }, [link]);
+
+  const body = (
     <Card variant="lightened" size="small">
       <Grid
         container
@@ -31,14 +46,31 @@ const Resource = ({ title, link, description }) => {
           </Stack>
         </Grid>
         <Grid item>
-          <a href={link} target="_blank" rel="noopener noreferrer">
-            <IconButton>
-              <Icon type="linkExternal" variant="lightened" />
-            </IconButton>
-          </a>
+          {inLibrary ? (
+            <Stack direction="row" spacing={2} alignItems="center">
+              <Chip label="In the Library" size="small" variant="primary" />
+              <IconButton>
+                <Icon type="chevronRight" variant="lightened" />
+              </IconButton>
+            </Stack>
+          ) : (
+            <a href={link} target="_blank" rel="noopener noreferrer">
+              <IconButton>
+                <Icon type="linkExternal" variant="lightened" />
+              </IconButton>
+            </a>
+          )}
         </Grid>
       </Grid>
     </Card>
+  );
+
+  return inLibrary ? (
+    <Link href={`/library/item/${inLibrary.id}`} aria-label={`${title}, in the Library`}>
+      {body}
+    </Link>
+  ) : (
+    body
   );
 };
 

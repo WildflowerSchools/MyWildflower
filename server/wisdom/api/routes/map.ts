@@ -8,7 +8,7 @@ import { getSettings } from "../settings.js";
 import { itemsForSubjob, mostUsed, parseTypes, postsBySourceId, startHere, subjobItemCounts, titleExpr, toSummary, itemSelect, type ItemRow, type ReaderFilters, visibleWhere } from "../services/items.js";
 import { dropDuplicateByline, mergeAdjacentLists, stripContentTokens } from "../lib/html.js";
 import { freshenBriefly } from "./native.js";
-import { googleKindOfMime, googleUrl, isGoogleAppsMime } from "../services/native.js";
+import { googleKindOfMime, googleUrl, isGoogleAppsMime, parseGoogleLink } from "../services/native.js";
 import { readerLanguage, readerRegions } from "../services/language-pref.js";
 
 /** The region filter for the stage counts, which are raw SQL over an aliased items table. */
@@ -147,6 +147,36 @@ mapRouter.get("/item/:id", async (req, res) => {
   const authorPersonId = await personIdFor(author?.name ?? r.authorName);
   res.json({ item: { ...toSummary(r as ItemRow), authorName: r.authorName, authorPersonId, reviewedAt: staff ? reviewed?.reviewedAt ?? null : null, reviewedBy: staff ? reviewed?.reviewedBy ?? null : null, flagged: !!myFlag, publishedAt: r.publishedAt, categories: r.categories, audiences: r.audiences, bodyHtml: libraryLinks(withoutVideo), primaryVideo: video, attachments, linkedDocs: r.linkedDocs.map((d) => ({ url: d.url, kind: d.kind, status: d.status })), contents, seriesNav, native: r.sourceKind === "native" ? { kind: r.nativeKind, googleKind: r.googleKind, googleFileId: r.googleFileId, status: r.status, author, imported: !!r.importedFrom } : null, // So a page with nothing on it can say whether the source is empty or the last import failed.
     importError: staff ? r.importError ?? null : null }, placements: pl, votes: { yes: votes?.yes ?? 0, no: votes?.no ?? 0, mine: mine[0]?.kind ?? null } });
+});
+
+/**
+ * Which of these links the Library has, so a checklist step can open the Library's copy inside the
+ * app instead of sending people to Connected or Drive. Takes Connected post, series and question
+ * addresses and Google Docs, Sheets, Slides and Drive file links; answers { links: { [url]: { id, title } } }
+ * for the ones this reader can see. Anything else is left out.
+ */
+export function libraryRefOf(url: string): { kind: "post" | "series" | "question"; sourceId: number } | { googleFileId: string } | null {
+  const c = /^https?:\/\/connected\.wildflowerschools\.org\/(posts|series|questions)\/(\d+)/i.exec(url.trim());
+  if (c) return { kind: c[1]!.toLowerCase() === "posts" ? "post" : c[1]!.toLowerCase() === "series" ? "series" : "question", sourceId: Number(c[2]) };
+  const g = parseGoogleLink(url);
+  return g ? { googleFileId: g.id } : null;
+}
+mapRouter.post("/links", async (req, res) => {
+  const parsed = z.object({ urls: z.array(z.string().max(2000)).max(100) }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Send up to 100 links as urls" }); return; }
+  const staff = req.wisdomUser!.role === "staff";
+  const links: Record<string, { id: string; title: string }> = {};
+  await Promise.all([...new Set(parsed.data.urls)].map(async (url) => {
+    const ref = libraryRefOf(url);
+    if (!ref) return;
+    const match = "googleFileId" in ref
+      ? sql`${items.googleFileId} = ${ref.googleFileId}`
+      : sql`((${items.sourceKind} = ${ref.kind} and ${items.sourceId} = ${ref.sourceId}) or ${items.importedFrom} @> ${JSON.stringify(ref)}::jsonb)`;
+    const [r] = await getDb().select({ id: items.id, title: titleExpr }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id))
+      .where(and(match, visibleWhere(staff))).orderBy(sql`case when ${items.sourceKind} = 'native' then 0 else 1 end`, items.id).limit(1);
+    if (r) links[url] = { id: r.id, title: r.title };
+  }));
+  res.json({ links });
 });
 
 /** Resolve a Connected post/series/question id to the wfwisdom item (used for links inside imported content). */

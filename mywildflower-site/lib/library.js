@@ -167,3 +167,49 @@ export function libraryHref(url) {
   if (m && !/^https?:/.test(url.replace(/^https?:\/\/[^/]+/, ""))) return `/library/${m[1]}/${m[2]}`;
   return url;
 }
+
+// ---- Links the Library has ----
+// Checklist steps link to Connected posts and Google files. When the Library holds the same
+// resource, the step opens the Library's page inside the app instead. Lookups made in the same
+// moment go out as one request; the answers are kept for the visit. If the Library is not on for
+// this person (it answers 404), nothing more is asked and every link stays as it is.
+const linkCache = new Map();
+let linkQueue = new Map();
+let linkTimer = null;
+let linksOff = false;
+const LIBRARY_LINK = /connected\.wildflowerschools\.org\/(posts|series|questions)\/\d+|docs\.google\.com\/(document|spreadsheets|presentation)\/d\/|drive\.google\.com\//i;
+
+async function sendLinkQueue() {
+  const batch = linkQueue;
+  linkQueue = new Map();
+  linkTimer = null;
+  const urls = [...batch.keys()];
+  let found = {};
+  if (!linksOff) {
+    for (let i = 0; i < urls.length; i += 100) {
+      try {
+        const body = await libraryRequest("/map/links", { method: "POST", body: JSON.stringify({ urls: urls.slice(i, i + 100) }) });
+        Object.assign(found, body?.links || {});
+      } catch (err) {
+        if (err?.status === 404) linksOff = true;
+        break;
+      }
+    }
+  }
+  for (const [url, waiters] of batch) {
+    const hit = found[url] || null;
+    linkCache.set(url, hit);
+    waiters.forEach((done) => done(hit));
+  }
+}
+
+/** The Library's resource ({ id, title }) for a link, or null. */
+export function libraryLinkFor(url) {
+  if (!url || linksOff || !LIBRARY_LINK.test(url)) return Promise.resolve(null);
+  if (linkCache.has(url)) return Promise.resolve(linkCache.get(url));
+  return new Promise((done) => {
+    if (!linkQueue.has(url)) linkQueue.set(url, []);
+    linkQueue.get(url).push(done);
+    if (!linkTimer) linkTimer = setTimeout(sendLinkQueue, 25);
+  });
+}
