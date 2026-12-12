@@ -6,6 +6,7 @@ import type { MwOptions, PersonRow, UserRow } from "../types";
 import { issueJwt, newJti } from "./jwt";
 import { requireUser, userFromRequest } from "./middleware";
 import { friendlyToken, hashPassword, verifyPassword } from "./password";
+import { mayUseStaging, STAGING_SIGN_IN_REFUSED } from "../../../staging";
 
 /** Emailed links stayed valid for 7 days in the Rails app (the emails themselves say 24 hours). */
 export const EMAIL_TOKEN_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -76,6 +77,7 @@ export function authRoutes(opts: MwOptions): Router {
         user = found && ok ? found : null;
       }
       if (!user) return res.status(401).json(INVALID);
+      if (!mayUseStaging({ email: user.email, isAdmin: user.is_admin })) return res.status(403).json({ error: STAGING_SIGN_IN_REFUSED });
 
       const { body, person } = await serializeUser(user, opts, { self: true });
       if (opts.onSignIn) {
@@ -126,7 +128,8 @@ export function authRoutes(opts: MwOptions): Router {
     "/users/email_login",
     wrap(async (req, res) => {
       const found = await findByEmail(req.body?.email);
-      if (found) {
+      // The staging copy sends sign-in links only to people who may sign in there.
+      if (found && mayUseStaging({ email: found.email, isAdmin: found.is_admin })) {
         const user = await newEmailToken(found);
         await opts.sendMail(loginMail(user, await personOf(user), opts.frontendUrl));
       }
@@ -138,7 +141,8 @@ export function authRoutes(opts: MwOptions): Router {
     "/users/password_reset",
     wrap(async (req, res) => {
       const found = await findByEmail(req.body?.email);
-      if (found) {
+      // The staging copy sends sign-in links only to people who may sign in there.
+      if (found && mayUseStaging({ email: found.email, isAdmin: found.is_admin })) {
         const user = await newEmailToken(found);
         await opts.sendMail(passwordResetMail(user, await personOf(user), opts.frontendUrl, appName));
       }

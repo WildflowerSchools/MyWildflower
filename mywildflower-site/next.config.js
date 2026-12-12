@@ -11,6 +11,8 @@ module.exports = {
     API_URL: process.env.API_URL,
     ENV: process.env.VERCEL_ENV,
     APP_ENV: process.env.APP_ENV,
+    // "1" on the staging copy (MW_STAGING): shows the staging banner on every page.
+    STAGING: process.env.MW_STAGING || "",
   },
   i18n,
 };
