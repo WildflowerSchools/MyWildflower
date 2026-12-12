@@ -260,4 +260,14 @@ await db.query("insert into wisdom.items (source_kind, source_id, title, url, go
   ok((await sendJson("POST", "/map/links", "tess", { urls: "x" }))[0] === 400, "links: a bad request is refused");
 }
 
+// A file still on Connected that can't be fetched (no Connected keys here): a note for a frame, JSON for code.
+await db.query(`insert into wisdom.items (source_kind, source_id, title, url, attachments, language) values ('post', 4407777, 'Roles template', 'https://connected.wildflowerschools.org/posts/4407777', '[{"id": 9917777}]', 'en')`);
+{
+  const r = await fetch(base + "/files/9917777", { headers: { "x-who": "tess", accept: "text/html,application/xhtml+xml,*/*;q=0.8" } });
+  const t = await r.text();
+  ok(r.status === 502 && t.includes("still kept on Connected") && t.includes("https://connected.wildflowerschools.org/posts/4407777"), "file on Connected: a frame gets a note and a link");
+  const j = await fetch(base + "/files/9917777", { headers: { "x-who": "tess", accept: "application/json" } });
+  ok(j.status === 502 && (await j.json()).error.startsWith("Connected did not answer"), "file on Connected: code still gets JSON");
+}
+
 srv.close(); await db.end();

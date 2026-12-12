@@ -1,4 +1,4 @@
-// One board: overview, the year, meetings, people, attendance, resolutions, documents and settings;
+// One board: overview, the year, meetings (with attendance), people (with attendance), resolutions, documents and settings;
 // and one member's page.
 import { useEffect, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
@@ -12,7 +12,7 @@ import { FieldGuideCard } from "./fieldguide";
 import { VoteBox } from "./votes";
 
 const TABS = [
-  ["overview", "Overview"], ["year", "Year"], ["meetings", "Meetings"], ["people", "People"], ["attendance", "Attendance"],
+  ["overview", "Overview"], ["year", "Year"], ["meetings", "Meetings"], ["people", "People"],
   ["resolutions", "Resolutions"], ["documents", "Documents"], ["settings", "Settings"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -22,7 +22,8 @@ export function BoardPage() {
   const id = params?.id ?? "";
   const { data: g } = useLoad(() => api.guidance(), []);
   const home = useLoad(() => api.get(id), [id]);
-  const initial = new URLSearchParams(window.location.search).get("tab") as Tab | null;
+  const asked = new URLSearchParams(window.location.search).get("tab");
+  const initial = (asked === "attendance" ? "meetings" : asked) as Tab | null;
   const [tab, setTab] = useState<Tab>(initial && TABS.some(([k]) => k === initial) ? initial : "overview");
   useEffect(() => { const u = new URL(window.location.href); u.searchParams.set("tab", tab); window.history.replaceState(null, "", u); }, [tab]);
   const h = home.data;
@@ -49,7 +50,6 @@ export function BoardPage() {
             {tab === "year" ? <Year {...props} /> : null}
             {tab === "meetings" ? <Meetings {...props} /> : null}
             {tab === "people" ? <People {...props} /> : null}
-            {tab === "attendance" ? <Attendance {...props} /> : null}
             {tab === "resolutions" ? <Resolutions {...props} /> : null}
             {tab === "documents" ? <Documents {...props} /> : null}
             {tab === "settings" && canManage ? <Settings {...props} /> : null}
@@ -243,6 +243,7 @@ function Year({ h, id, canEdit }: P) {
 function Meetings({ h, id, canEdit }: P) {
   const [, go] = useLocation();
   const list = useLoad(() => api.meetings(id), [id]);
+  const att = useAttendance(h, id);
   const { act, error, clear } = useAct(list.reload);
   const [date, setDate] = useState(""); const [time, setTime] = useState("18:00"); const [title, setTitle] = useState(""); const [kind, setKind] = useState("regular");
   const today = todayIso();
@@ -263,13 +264,14 @@ function Meetings({ h, id, canEdit }: P) {
           {m.status === "cancelled" ? <Badge tone="plain">Cancelled</Badge> : m.status === "held" ? <Badge tone="good">Held</Badge> : m.confirmed ? <Badge tone="good">Confirmed</Badge> : <Badge tone="warn">Not confirmed</Badge>}
           {m.minutesStatus === "approved" ? <Badge tone="good">Minutes approved</Badge> : m.minutesStatus === "draft" ? <Badge tone="warn">Minutes draft</Badge> : null}
         </span>
+        <MeetingAttendance m={m} rows={att.data?.members} />
       </Link>
       {canEdit ? <button className="shrink-0 text-xs text-[#566c66] hover:text-[#137070] hover:underline" title={m.archivedAt ? "Put it back in the meeting lists" : "Take it out of the meeting lists; it stays in the record"} onClick={() => archive(m, !m.archivedAt)}>{m.archivedAt ? "Bring back" : "Archive"}</button> : null}
     </li>
   );
   return (
     <>
-      <Err msg={error || list.error} onClose={clear} />
+      <Err msg={error || list.error || att.error} onClose={clear} />
       <Card title="Upcoming meetings" intro="Planned dates are placeholders until you confirm them. Confirming sends every member a calendar invitation with the board's video link.">
         {list.data && !upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} act={act} /> : null}
         <ul className="divide-y divide-[#eef2ee]">{upcoming.map(row)}</ul>
@@ -283,7 +285,7 @@ function Meetings({ h, id, canEdit }: P) {
           </form>
         ) : null}
       </Card>
-      <Card title="Past meetings"><ul className="divide-y divide-[#eef2ee]">{past.map(row)}</ul>{list.data && !past.length ? <p className={muted}>None yet.</p> : null}</Card>
+      <Card title="Past meetings" intro="Attendance for each meeting held: who was there in person or remotely, of the members expected."><ul className="divide-y divide-[#eef2ee]">{past.map(row)}</ul>{list.data && !past.length ? <p className={muted}>None yet.</p> : null}</Card>
       {archived.length ? (
         <Card title="Archived meetings">
           <button className="text-sm text-[#137070] hover:underline" onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide" : `Show ${archived.length} archived ${archived.length === 1 ? "meeting" : "meetings"}`}</button>
@@ -298,6 +300,8 @@ function Meetings({ h, id, canEdit }: P) {
 function People({ h, id, reload, canManage }: P) {
   const g = useGuidance();
   const { act, error, clear, busy } = useAct(reload);
+  const att = useAttendance(h, id);
+  const rateOf = (mid: string) => att.data?.members.find((r) => r.member.id === mid);
   const [email, setEmail] = useState(""); const [name, setName] = useState(""); const [kind, setKind] = useState("director");
   const [notice, setNotice] = useState<string | null>(null);
   const current = h.members.filter((m) => m.status === "active" || m.status === "invited");
@@ -306,13 +310,14 @@ function People({ h, id, reload, canManage }: P) {
   const roster = (list: Member[]) => (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead><tr className="text-left text-xs uppercase tracking-wide text-[#566c66]"><th className="py-2">Name</th><th>Role</th><th>Term ends</th><th>Access</th><th></th></tr></thead>
+        <thead><tr className="text-left text-xs uppercase tracking-wide text-[#566c66]"><th className="py-2">Name</th><th>Role</th><th>Term ends</th><th title="Meetings attended this school year, of those held">Attendance</th><th>Access</th><th></th></tr></thead>
         <tbody className="divide-y divide-[#eef2ee]">
           {list.map((m) => (
             <tr key={m.id}>
               <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}{!m.emailConfirmed && m.confirmSentAt ? <span className="ml-2" title="We emailed them a link to confirm this address"><Badge tone="plain">Email not confirmed</Badge></span> : null}{h.fieldGuide.schoolId && m.inFieldGuide ? <span className="ml-2" title="Linked to this person in Field Guide"><Badge tone="plain">Field Guide</Badge></span> : null}</td>
               <td>{m.officer ? `${OFFICER_LABEL[m.officer]}, ` : ""}{KIND_LABEL[m.kind]}{!m.voting && m.kind !== "advisor" ? " (not voting)" : ""}{h.board.actingTreasurerId === m.id ? ", acting treasurer" : ""}</td>
               <td>{fmtDate(m.termEnd)}</td>
+              <td>{(() => { const r = rateOf(m.id); if (!r || !r.held) return <span className={muted}>—</span>; return <Link href={`/board/${id}/people/${m.id}`} className={`hover:underline ${r.rate !== null && r.rate < 0.75 ? "font-semibold text-[#8a2a1f]" : "text-[#294844]"}`} title={`${r.attended} of ${r.held} meetings held this school year`}>{pct(r.rate)} <span className="text-xs text-[#566c66]">({r.attended}/{r.held})</span></Link>; })()}</td>
               <td>{m.access === "manage" ? "Manages" : m.access === "edit" ? "Edits" : "Reads"}</td>
               <td className="text-right">{canManage && m.status !== "former" ? <button className="text-xs text-[#137070] hover:underline" disabled={busy} onClick={() => act(async () => { const r = await api.invite(id, m.id); setNotice(`Invitation emailed to ${r.email}.`); })}>{m.invitedAt ? "Invite again" : "Invite"}</button> : null}</td>
             </tr>
@@ -450,45 +455,27 @@ function ProposeSchedule({ h, id, canEdit, act }: { h: BoardHome; id: string; ca
   );
 }
 
-// ---------- attendance (the board evaluation view) ----------
-function Attendance({ h, id }: P) {
-  const sy = h.schoolYear;
-  const start = String(h.board.fiscalYearStartMonth).padStart(2, "0");
-  const [range, setRange] = useState({ from: `${sy}-${start}-01`, to: todayIso() });
-  const att = useLoad(() => api.attendance(id, range), [id, range.from, range.to]);
-  const d = att.data;
-  const held = d?.meetings.filter((m) => m.status === "held") ?? [];
-  const upcoming = d?.meetings.filter((m) => m.status === "planned").slice(0, 4) ?? [];
-  const mark = (v: string | null | undefined) => (v === "present" ? "●" : v === "remote" ? "◐" : v === "absent" ? "○" : "·");
-  const plan = (v: string | null | undefined) => (v === "yes" ? "✓" : v === "no" ? "✗" : v === "maybe" ? "?" : "·");
-  return (
-    <>
-      <Err msg={att.error} />
-      <Card title="Attendance" intro="For the board's yearly evaluation: who came to each meeting held, and who plans to come to the next ones. ● present ◐ remote ○ absent; plans ✓ coming ✗ can't ? maybe."
-        right={<span className="flex items-center gap-2 text-xs"><input type="date" className="rounded border border-[#cbdad4] px-1.5 py-1" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />to<input type="date" className="rounded border border-[#cbdad4] px-1.5 py-1" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></span>}>
-        {!d ? <p className={muted}>Loading…</p> : (
-          <div className="overflow-x-auto">
-            <table className="text-sm">
-              <thead><tr className="text-xs text-[#566c66]"><th className="py-1 pr-3 text-left">Member</th><th className="px-2">Rate</th>
-                {held.map((m) => <th key={m.id} className="px-1.5 font-normal"><Link className={link} href={`/board/${id}/meetings/${m.id}`}>{fmtDate(m.meetsOn, { month: "numeric", day: "numeric" })}</Link></th>)}
-                {upcoming.map((m) => <th key={m.id} className="px-1.5 font-normal italic"><Link className={link} href={`/board/${id}/meetings/${m.id}`}>{fmtDate(m.meetsOn, { month: "numeric", day: "numeric" })}</Link></th>)}
-              </tr></thead>
-              <tbody className="divide-y divide-[#eef2ee]">
-                {d.members.filter((r) => r.member.status !== "former" || r.held).map((r) => (
-                  <tr key={r.member.id}>
-                    <td className="py-1.5 pr-3"><Link className={link} href={`/board/${id}/people/${r.member.id}`}>{r.member.name || r.member.email}</Link>{!r.member.voting ? <span className="text-xs text-[#566c66]"> (not voting)</span> : null}</td>
-                    <td className={`px-2 text-center font-semibold ${r.rate !== null && r.rate < 0.75 ? "text-[#8a2a1f]" : ""}`}>{pct(r.rate)}</td>
-                    {held.map((m) => <td key={m.id} className="px-1.5 text-center">{mark(r.record.find((c) => c.meetingId === m.id)?.attended)}</td>)}
-                    {upcoming.map((m) => <td key={m.id} className="px-1.5 text-center text-[#566c66]">{plan(r.upcoming.find((c) => c.meetingId === m.id)?.plan)}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-    </>
-  );
+// ---------- attendance (shown on the meetings and people pages) ----------
+// The school year so far, plus the next planned meetings.
+function useAttendance(h: BoardHome, id: string) {
+  const from = `${h.schoolYear}-${String(h.board.fiscalYearStartMonth).padStart(2, "0")}-01`;
+  return useLoad(() => api.attendance(id, { from, to: todayIso() }), [id, from]);
+}
+
+type AttRow = Awaited<ReturnType<typeof api.attendance>>["members"][number];
+function MeetingAttendance({ m, rows }: { m: any; rows?: AttRow[] }) {
+  if (!rows || m.status === "cancelled") return null;
+  if (m.status === "held") {
+    const marks = rows.map((r) => r.record.find((c) => c.meetingId === m.id)?.attended).filter((v) => v);
+    if (!marks.length) return <span className="w-full text-xs text-[#566c66]">Attendance not taken</span>;
+    const there = marks.filter((v) => v === "present" || v === "remote").length;
+    const remote = marks.filter((v) => v === "remote").length;
+    return <span className="w-full text-xs text-[#566c66]">{there} of {marks.length} there{remote ? `, ${remote} remote` : ""}</span>;
+  }
+  const plans = rows.map((r) => r.upcoming.find((c) => c.meetingId === m.id)?.plan);
+  if (!plans.some((v) => v)) return null;
+  const yes = plans.filter((v) => v === "yes").length, no = plans.filter((v) => v === "no").length, maybe = plans.filter((v) => v === "maybe").length;
+  return <span className="w-full text-xs text-[#566c66]">{yes} coming{maybe ? `, ${maybe} maybe` : ""}{no ? `, ${no} can't` : ""}</span>;
 }
 
 // ---------- resolutions ----------

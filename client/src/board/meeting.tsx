@@ -119,7 +119,7 @@ function People({ d, reload, canEdit }: P) {
     void act(() => api.updateMeeting(id, m.id, { attendance: next }));
   };
   return (
-    <Card title="Who's coming" intro="Each member says whether they plan to come. After the meeting, the secretary records who was there; that record feeds the attendance page and each member's page.">
+    <Card title="Who's coming" intro="Each member says whether they plan to come. After the meeting, the secretary records who was there; that record shows on the meetings list, the people list and each member's page.">
       <Err msg={error} onClose={clear} />
       <Grid cols={4}>
         <Stat label="Coming" value={counts.yes} help="Members who said they are coming" />
