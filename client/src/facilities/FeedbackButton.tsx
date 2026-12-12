@@ -39,7 +39,7 @@ export function FeedbackButton({ source = "facilities", className }: { source?: 
 
   async function start() {
     setCapturing(true);
-    const picture = await captureVisiblePage("#f4f6f2");
+    const picture = await captureVisiblePage("#F7F7F7");
     setCapturing(false);
     setShot(picture); setInclude(!!picture); setCategory("bug"); setMessage(""); setError(null); setSent(false); setOffset({ x: 0, y: 0 }); setOpen(true);
   }
@@ -67,48 +67,48 @@ export function FeedbackButton({ source = "facilities", className }: { source?: 
 
   return (
     <>
-      <button type="button" onClick={start} disabled={capturing} className={className ?? "text-[#137070] hover:underline disabled:opacity-50"}>
+      <button type="button" onClick={start} disabled={capturing} className={className ?? "text-[#007E77] hover:underline disabled:opacity-50"}>
         {capturing ? "Taking screenshot…" : "App feedback"}
       </button>
       {open ? (
         <div className={`${CAPTURE_EXCLUDE} fixed inset-0 z-50 flex items-center justify-center bg-black/20 p-4`} role="dialog" aria-modal="true" aria-labelledby="feedback-title"
           onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
-          <div className="max-h-[90vh] w-full max-w-lg cursor-move overflow-y-auto rounded-lg bg-white p-5 text-[#294844] shadow-xl" style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
+          <div className="max-h-[90vh] w-full max-w-lg cursor-move overflow-y-auto rounded-lg bg-white p-5 text-[#1A1A1A] shadow-xl" style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
             title="Drag to move" onPointerDown={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}>
             {sent ? (
               <div className="space-y-4">
-                <h2 id="feedback-title" className="font-serif text-xl text-[#137070]">Thank you</h2>
+                <h2 id="feedback-title" className="font-semibold text-xl text-[#007E77]">Thank you</h2>
                 <p className="text-sm">Your note is in the review queue. The MyWildflower team reads every one.</p>
-                <div className="flex justify-end"><button type="button" className="rounded-md bg-[#137070] px-4 py-2 text-sm font-semibold text-[#fffdf8] hover:bg-[#0f5b5b]" onClick={() => setOpen(false)}>Close</button></div>
+                <div className="flex justify-end"><button type="button" className="rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651]" onClick={() => setOpen(false)}>Close</button></div>
               </div>
             ) : (
               <div className="space-y-4">
-                <h2 id="feedback-title" className="font-serif text-xl text-[#137070]">App feedback</h2>
+                <h2 id="feedback-title" className="font-semibold text-xl text-[#007E77]">App feedback</h2>
                 <div className="flex flex-wrap gap-2">
                   {CATEGORIES.map((c) => (
                     <button key={c.value} type="button" title={c.hint} onClick={() => setCategory(c.value)}
-                      className={`rounded-full border px-3 py-1 text-sm ${category === c.value ? "border-[#137070] bg-[#137070] text-white" : "border-[#cbdad4] bg-white text-[#137070] hover:bg-[#f4f6f2]"}`}>
+                      className={`rounded-full border px-3 py-1 text-sm ${category === c.value ? "border-[#007E77] bg-[#007E77] text-white" : "border-[#EAEAEA] bg-white text-[#007E77] hover:bg-[#F7F7F7]"}`}>
                       {c.label}
                     </button>
                   ))}
                 </div>
                 <label className="block">
-                  <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#566c66]">{CATEGORIES.find((c) => c.value === category)!.hint}</span>
+                  <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{CATEGORIES.find((c) => c.value === category)!.hint}</span>
                   <textarea autoFocus value={message} onChange={(e) => setMessage(e.target.value)} rows={5} maxLength={10000}
                     placeholder="What happened, what did you expect, or what would help?"
-                    className="w-full rounded-md border border-[#cbdad4] px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#137070]/40" />
+                    className="w-full rounded-md border border-[#EAEAEA] px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#007E77]/40" />
                 </label>
                 {shot ? (
                   <div className="space-y-2">
                     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} /> Include this screenshot</label>
-                    <img src={shot} alt="Screenshot of the page" className={`max-h-48 w-full rounded border border-[#cbdad4] object-contain object-top ${include ? "" : "opacity-30"}`} />
+                    <img src={shot} alt="Screenshot of the page" className={`max-h-48 w-full rounded border border-[#EAEAEA] object-contain object-top ${include ? "" : "opacity-30"}`} />
                   </div>
-                ) : <p className="text-xs text-[#566c66]">A screenshot could not be taken; your note will be sent without one.</p>}
-                <p className="text-xs text-[#566c66]">Sent with the page address and your browser and screen size, so we can see what you saw.</p>
+                ) : <p className="text-xs text-[#6B6B6B]">A screenshot could not be taken; your note will be sent without one.</p>}
+                <p className="text-xs text-[#6B6B6B]">Sent with the page address and your browser and screen size, so we can see what you saw.</p>
                 {error ? <p className="text-sm text-red-700">{error}</p> : null}
                 <div className="flex justify-end gap-2">
-                  <button type="button" className="rounded-md border border-[#cbdad4] bg-white px-4 py-2 text-sm font-semibold text-[#137070] hover:bg-[#f4f6f2]" onClick={() => setOpen(false)}>Cancel</button>
-                  <button type="button" disabled={sending} className="rounded-md bg-[#137070] px-4 py-2 text-sm font-semibold text-[#fffdf8] hover:bg-[#0f5b5b] disabled:opacity-50" onClick={send}>{sending ? "Sending…" : "Send"}</button>
+                  <button type="button" className="rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7]" onClick={() => setOpen(false)}>Cancel</button>
+                  <button type="button" disabled={sending} className="rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50" onClick={send}>{sending ? "Sending…" : "Send"}</button>
                 </div>
               </div>
             )}

@@ -22,7 +22,7 @@ export function SchoolPicker({ value, onPick }: { value: FgSchool | null; onPick
   if (!configured) return null;
   if (value) {
     return (
-      <div className="flex items-center gap-3 rounded-md border border-[#cbdad4] bg-white px-3 py-2 text-sm">
+      <div className="flex items-center gap-3 rounded-md border border-[#EAEAEA] bg-white px-3 py-2 text-sm">
         <span className="min-w-0 flex-1"><strong>{value.name}</strong>{value.state ? `, ${value.state}` : ""} <span className={muted}>in Field Guide</span></span>
         <button className={btn2} onClick={() => { onPick(null); setText(""); }}>Change</button>
       </div>
@@ -33,10 +33,10 @@ export function SchoolPicker({ value, onPick }: { value: FgSchool | null; onPick
       <input className={input} placeholder="Find your school in Field Guide" value={text} onChange={(e) => setText(e.target.value)} />
       <Err msg={err} />
       {found ? (
-        <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-md border border-[#cbdad4] bg-white shadow">
+        <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-md border border-[#EAEAEA] bg-white shadow">
           {!found.length ? <li className={`px-3 py-2 ${muted}`}>No school in Field Guide by that name.</li> : null}
           {found.map((s) => (
-            <li key={s.id}><button className="block w-full px-3 py-2 text-left text-sm hover:bg-[#f4f6f2]" onClick={() => onPick(s)}>
+            <li key={s.id}><button className="block w-full px-3 py-2 text-left text-sm hover:bg-[#F7F7F7]" onClick={() => onPick(s)}>
               <strong>{s.name}</strong>{s.state ? `, ${s.state}` : ""} <span className={muted}>{s.status ? (OPEN.has(s.status) ? "open" : s.status) : ""}</span>
             </button></li>
           ))}
@@ -55,7 +55,7 @@ export function SchoolPreview({ school }: { school: FgSchool }) {
   if (!p) return <p className={muted}>Reading Field Guide…</p>;
   const people = [...p.teacherLeaders.map((t) => ({ ...t, what: "Teacher leader" })), ...p.board.filter((b) => !p.teacherLeaders.some((t) => t.personId === b.personId)).map((b) => ({ ...b, what: b.role || "Board member" }))];
   return (
-    <div className="rounded-md bg-[#f4f6f2] p-3 text-sm">
+    <div className="rounded-md bg-[#F7F7F7] p-3 text-sm">
       <p className="mb-2">From Field Guide: {p.settings.state ? `${p.settings.state}, ` : ""}{p.settings.stage === "open" ? "open" : "not open yet"}
         {p.settings.firstSchoolYear ? `, first year ${p.settings.firstSchoolYear}-${String((p.settings.firstSchoolYear + 1) % 100).padStart(2, "0")}` : ""}
         {p.settings.fiscalYearStartMonth ? `, fiscal year starts in ${new Date(2000, p.settings.fiscalYearStartMonth - 1, 1).toLocaleString("en-US", { month: "long" })}` : ""}.</p>

@@ -26,21 +26,21 @@ export type StepKey = typeof STEPS[number]["key"];
 
 function Intro({ sec }: { sec: any }) {
   return (
-    <div className="space-y-1 text-sm leading-relaxed text-[#294844]">
+    <div className="space-y-1 text-sm leading-relaxed text-[#1A1A1A]">
       <p>{sec.whatFor}</p>
-      <p className="text-[#566c66]">{sec.whatToDo}</p>
+      <p className="text-[#6B6B6B]">{sec.whatToDo}</p>
     </div>
   );
 }
 
-const th = "px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#566c66]";
+const th = "px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]";
 const td = "px-2 py-1.5 align-top text-sm";
 function Table({ head, children }: { head: string[]; children: React.ReactNode }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] border-collapse">
-        <thead><tr className="border-b border-[#cbdad4]">{head.map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
-        <tbody className="divide-y divide-[#eef2ee]">{children}</tbody>
+        <thead><tr className="border-b border-[#EAEAEA]">{head.map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-[#F0F0F0]">{children}</tbody>
       </table>
     </div>
   );
@@ -51,16 +51,16 @@ export function StartHere() {
   const sh = C.startHere;
   return (
     <div className="space-y-5">
-      <Card title={sh.title} intro={<Intro sec={sh} />}><p className="text-sm text-[#566c66]">{sh.intro}</p></Card>
+      <Card title={sh.title} intro={<Intro sec={sh} />}><p className="text-sm text-[#6B6B6B]">{sh.intro}</p></Card>
       <Card title="The steps">
-        <ol className="space-y-3">{sh.steps.map((x: any) => <li key={x.n} className="flex gap-3 text-sm"><span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#137070] text-xs font-bold text-white">{x.n}</span><span><strong>{x.step}.</strong> {x.what}</span></li>)}</ol>
+        <ol className="space-y-3">{sh.steps.map((x: any) => <li key={x.n} className="flex gap-3 text-sm"><span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#007E77] text-xs font-bold text-white">{x.n}</span><span><strong>{x.step}.</strong> {x.what}</span></li>)}</ol>
       </Card>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Ground rules"><ul className="list-disc space-y-2 pl-5 text-sm">{sh.groundRules.map((r: string) => <li key={r}>{r}</li>)}</ul></Card>
         <Card title="Check in with Wildflower"><ul className="space-y-3 text-sm">{sh.checkIns.map((x: any) => <li key={x.when}><strong>{x.when}.</strong> {x.what}</li>)}</ul></Card>
       </div>
       <Card title="What to look for in a space"><ul className="space-y-2 text-sm">{sh.factors.map((f: any) => <li key={f.n}><strong>{f.factor}</strong> {f.what}</li>)}</ul></Card>
-      <Card title="Words you'll hear"><dl className="grid gap-3 text-sm sm:grid-cols-2">{sh.glossary.map((g: any) => <div key={g.term}><dt className="font-semibold">{g.term}</dt><dd className="text-[#566c66]">{g.meaning}</dd></div>)}</dl></Card>
+      <Card title="Words you'll hear"><dl className="grid gap-3 text-sm sm:grid-cols-2">{sh.glossary.map((g: any) => <div key={g.term}><dt className="font-semibold">{g.term}</dt><dd className="text-[#6B6B6B]">{g.meaning}</dd></div>)}</dl></Card>
     </div>
   );
 }
@@ -87,7 +87,7 @@ export function Prework1({ s, c }: StepProps) {
             <tr key={i}>
               <td className={td}><TextField path={`prework1.roles.${i}.role`} value={r.role} /></td>
               <td className={td}><TextField path={`prework1.roles.${i}.who`} value={r.who} /></td>
-              <td className={`${td} text-xs text-[#566c66]`}>{r.bigPicture}</td><td className={`${td} text-xs text-[#566c66]`}>{r.year0}</td><td className={`${td} text-xs text-[#566c66]`}>{r.onceOpen}</td>
+              <td className={`${td} text-xs text-[#6B6B6B]`}>{r.bigPicture}</td><td className={`${td} text-xs text-[#6B6B6B]`}>{r.year0}</td><td className={`${td} text-xs text-[#6B6B6B]`}>{r.onceOpen}</td>
               <td className={td}><TextField path={`prework1.roles.${i}.adviceFrom`} value={r.adviceFrom} /></td>
             </tr>
           ))}
@@ -151,22 +151,22 @@ export function Prework2({ s, c, set, canEdit, removeRow }: StepProps) {
     <div className="space-y-5">
       <Card title="Licensing rules in your state" intro={<Intro sec={P} />}>
         <div className="mb-4 space-y-2 text-sm">
-          <div className="flex flex-wrap gap-3">{P.links.map((l: any, k: number) => <a key={k} className="text-[#137070] underline" href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}</div>
+          <div className="flex flex-wrap gap-3">{P.links.map((l: any, k: number) => <a key={k} className="text-[#007E77] underline" href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}</div>
           <Note>{P.aiGuideNote}</Note>
-          <details className="rounded-lg border border-[#cbdad4] p-3"><summary className="cursor-pointer font-semibold">What to say when you call the licensing office</summary><p className="mt-2 text-[#566c66]">{P.licensingCall}</p></details>
-          <p className="text-[#566c66]">{P.connectNote}</p>
+          <details className="rounded-lg border border-[#EAEAEA] p-3"><summary className="cursor-pointer font-semibold">What to say when you call the licensing office</summary><p className="mt-2 text-[#6B6B6B]">{P.licensingCall}</p></details>
+          <p className="text-[#6B6B6B]">{P.connectNote}</p>
         </div>
         <Table head={["Topic", "Question", "Answer", "Notes"]}>
           {s.prework2.licensing.map((l, i) => (
             <tr key={i}>
               <td className={`${td} font-medium`}>{P.licensing[i].topic}</td>
-              <td className={`${td} text-xs text-[#566c66]`}>{P.licensing[i].question}</td>
+              <td className={`${td} text-xs text-[#6B6B6B]`}>{P.licensing[i].question}</td>
               <td className={`${td} w-48`}>{i === 4 ? <SelectField path={`prework2.licensing.${i}.answer`} value={l.answer} options={P.outdoorOptions} /> : <TextField path={`prework2.licensing.${i}.answer`} value={l.answer} placeholder={[0, 3, 5].includes(i) ? "number" : ""} />}</td>
               <td className={td}><TextField path={`prework2.licensing.${i}.notes`} value={l.notes} multiline /></td>
             </tr>
           ))}
         </Table>
-        <p className="mt-3 text-xs text-[#566c66]">{P.staffingNote}</p>
+        <p className="mt-3 text-xs text-[#6B6B6B]">{P.staffingNote}</p>
       </Card>
       <Card title="Must-haves and nice-to-haves" intro={P.requirementsIntro}>
         <Table head={["Space or feature", "Kind", "Sq ft", "Notes", ""]}>
@@ -180,7 +180,7 @@ export function Prework2({ s, c, set, canEdit, removeRow }: StepProps) {
             </tr>
           ))}
         </Table>
-        {canEdit ? <button className="mt-3 text-sm font-semibold text-[#137070] hover:underline" onClick={() => set({ path: `prework2.requirements.${s.prework2.requirements.length}`, value: { name: "", kind: "Must have", sqft: null, notes: "" } })}>+ Add a row</button> : null}
+        {canEdit ? <button className="mt-3 text-sm font-semibold text-[#007E77] hover:underline" onClick={() => set({ path: `prework2.requirements.${s.prework2.requirements.length}`, value: { name: "", kind: "Must have", sqft: null, notes: "" } })}>+ Add a row</button> : null}
         <div className="mt-4"><Grid><Stat label="Must-haves, sq ft" value={num(c.prework2.mustHaveSqft)} /><Stat label="Nice-to-haves, sq ft" value={num(c.prework2.niceSqft)} /></Grid></div>
       </Card>
     </div>
@@ -225,7 +225,7 @@ export function OurSchool({ s, c }: StepProps) {
         </Table>
       </Card>
       <Card title="Assumptions">
-        <details><summary className="cursor-pointer text-sm font-semibold text-[#137070]">Wildflower's defaults (change only if you have better numbers)</summary>
+        <details><summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Wildflower's defaults (change only if you have better numbers)</summary>
           <div className="mt-4"><Grid cols={3}>{ASSUMPTIONS.map(([k, row, kind]) => <NumField key={k} path={`school.${k}`} value={t[k] as number} kind={kind} label={C.ourSchool.assumptionLabels[row]} help={C.ourSchool.assumptionNotes?.[row]} />)}</Grid></div>
         </details>
       </Card>
@@ -248,7 +248,7 @@ export function Search({ s, c, set, canEdit }: StepProps) {
     <div className="space-y-5">
       <Card title="Search and screen" intro={<Intro sec={C.search} />}>
         <Note tone="warn"><Linkify text={`${C.search.cdfiWarning} ${C.search.cdfiUrl}`} /></Note>
-        <details className="mt-3 rounded-lg border border-[#cbdad4] p-3 text-sm"><summary className="cursor-pointer font-semibold">What to say when you call the zoning office</summary><p className="mt-2 text-[#566c66]">{C.search.zoningCall}</p></details>
+        <details className="mt-3 rounded-lg border border-[#EAEAEA] p-3 text-sm"><summary className="cursor-pointer font-semibold">What to say when you call the zoning office</summary><p className="mt-2 text-[#6B6B6B]">{C.search.zoningCall}</p></details>
       </Card>
       {filled.map(({ sp, i }) => {
         const r = c.spaces[i].screen!;
@@ -278,10 +278,10 @@ export function Search({ s, c, set, canEdit }: StepProps) {
       {canEdit && next >= 0 ? (
         <Card title={filled.length ? "Add another space" : "Add your first space"}>
           <div className="flex gap-2">
-            <input className="flex-1 rounded-md border border-[#cbdad4] px-3 py-2 text-sm" placeholder="Address or name of the space" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) { set({ path: `spaces.${next}.address`, value: adding.trim() }); setAdding(""); } }} />
-            <button className="rounded-md bg-[#137070] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!adding.trim()} onClick={() => { set({ path: `spaces.${next}.address`, value: adding.trim() }); setAdding(""); }}>Add</button>
+            <input className="flex-1 rounded-md border border-[#EAEAEA] px-3 py-2 text-sm" placeholder="Address or name of the space" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) { set({ path: `spaces.${next}.address`, value: adding.trim() }); setAdding(""); } }} />
+            <button className="rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!adding.trim()} onClick={() => { set({ path: `spaces.${next}.address`, value: adding.trim() }); setAdding(""); }}>Add</button>
           </div>
-          <p className="mt-2 text-xs text-[#566c66]">Up to {MAX_SPACES} spaces. Keep at least three in play.</p>
+          <p className="mt-2 text-xs text-[#6B6B6B]">Up to {MAX_SPACES} spaces. Keep at least three in play.</p>
         </Card>
       ) : null}
     </div>
@@ -298,8 +298,8 @@ export function Visit({ s, c }: StepProps) {
       <Card title="Visit and check" intro={<Intro sec={C.visit} />}>
         <Note>{C.visit.sunlightNote}</Note>
         <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-          <details className="rounded-lg border border-[#cbdad4] p-3"><summary className="cursor-pointer font-semibold">Questions for the building department</summary><p className="mt-2 text-[#566c66]">{C.visit.buildingCall}</p></details>
-          <details className="rounded-lg border border-[#cbdad4] p-3"><summary className="cursor-pointer font-semibold">Questions for the licensing office</summary><p className="mt-2 text-[#566c66]">{C.visit.licensingCall}</p></details>
+          <details className="rounded-lg border border-[#EAEAEA] p-3"><summary className="cursor-pointer font-semibold">Questions for the building department</summary><p className="mt-2 text-[#6B6B6B]">{C.visit.buildingCall}</p></details>
+          <details className="rounded-lg border border-[#EAEAEA] p-3"><summary className="cursor-pointer font-semibold">Questions for the licensing office</summary><p className="mt-2 text-[#6B6B6B]">{C.visit.licensingCall}</p></details>
         </div>
       </Card>
       {!filled.length ? <NoSpaces /> : null}
@@ -310,7 +310,7 @@ export function Visit({ s, c }: StepProps) {
             <h4 className="mb-2 text-sm font-semibold">The 10 checks</h4>
             <div className="grid gap-2 sm:grid-cols-2">
               {C.visit.checks.map((ck: any, k: number) => (
-                <div key={k} className="flex items-center justify-between gap-3 rounded-md border border-[#eef2ee] px-3 py-1.5">
+                <div key={k} className="flex items-center justify-between gap-3 rounded-md border border-[#F0F0F0] px-3 py-1.5">
                   <span className="text-sm" title={ck.help}>{ck.label}</span>
                   <div className="w-36 shrink-0"><SelectField path={`spaces.${i}.checks.${k}`} value={sp.checks[k]} options={O.check} /></div>
                 </div>
@@ -327,8 +327,8 @@ export function Visit({ s, c }: StepProps) {
             <h4 className="mb-2 mt-5 text-sm font-semibold">Contractor quotes</h4>
             <div className="grid gap-3 sm:grid-cols-3">
               {sp.quotes.map((q, k) => (
-                <div key={k} className="space-y-2 rounded-lg border border-[#eef2ee] p-3">
-                  <div className="text-xs font-semibold text-[#566c66]">Contractor {k + 1}</div>
+                <div key={k} className="space-y-2 rounded-lg border border-[#F0F0F0] p-3">
+                  <div className="text-xs font-semibold text-[#6B6B6B]">Contractor {k + 1}</div>
                   <NumField path={`spaces.${i}.quotes.${k}.required`} value={q.required} kind="money" label="Required to open" />
                   <NumField path={`spaces.${i}.quotes.${k}.nice`} value={q.nice} kind="money" label="Nice to have" />
                 </div>
@@ -399,9 +399,9 @@ export function Afford({ s, c }: StepProps) {
         <Card title="Every year of the lease" right={L.status ? <Badge>{L.status}</Badge> : null}>
           <div className="mb-4 max-w-xs">
             <SelectField path="afford.selected" value={String(s.afford.selected)} options={filled.map(({ i }) => String(i + 1))} label="Space to look at" />
-            <p className="mt-1 text-xs text-[#566c66]">{L.selectedName}</p>
+            <p className="mt-1 text-xs text-[#6B6B6B]">{L.selectedName}</p>
           </div>
-          <details className="mb-4 rounded-lg border border-[#cbdad4] p-3"><summary className="cursor-pointer text-sm font-semibold">Try a counteroffer (leave blank to use the landlord's numbers)</summary>
+          <details className="mb-4 rounded-lg border border-[#EAEAEA] p-3"><summary className="cursor-pointer text-sm font-semibold">Try a counteroffer (leave blank to use the landlord's numbers)</summary>
             <div className="mt-3"><Grid cols={3}>{COUNTER.map(([k, label, kind]) => <NumField key={k} path={`afford.counter.${k}`} value={s.afford.counter[k]} kind={kind} label={label} help={TH[label]} placeholder={String(L.from[k] ?? "")} />)}</Grid></div>
           </details>
           <Note tone={toneOf(L.status)}>{L.message}</Note>
@@ -423,7 +423,7 @@ export function Afford({ s, c }: StepProps) {
               ))}
             </Table>
           </div>
-          <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold text-[#137070]">Assumptions for this table</summary>
+          <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Assumptions for this table</summary>
             <div className="mt-3"><Grid cols={3}>
               <NumField path="afford.nnnCamIncrease" value={s.afford.nnnCamIncrease} kind="pct" label="NNN and CAM increase each year" />
               <NumField path="afford.utilRepairsIncrease" value={s.afford.utilRepairsIncrease} kind="pct" label="Utilities and repairs increase each year" />
@@ -447,12 +447,12 @@ export function Reno({ s, c }: StepProps) {
         {!filled.length ? <NoSpaces /> : (
           <>
             <div className="mb-4 max-w-sm"><Label label="Space">
-              <select className="w-full rounded-md border border-[#cbdad4] px-2.5 py-1.5 text-sm" value={pick} onChange={(e) => setPick(Number(e.target.value))}>{filled.map(({ sp, i }) => <option key={i} value={i}>Space {i + 1}: {sp.address}</option>)}</select>
+              <select className="w-full rounded-md border border-[#EAEAEA] px-2.5 py-1.5 text-sm" value={pick} onChange={(e) => setPick(Number(e.target.value))}>{filled.map(({ sp, i }) => <option key={i} value={i}>Space {i + 1}: {sp.address}</option>)}</select>
             </Label></div>
             <Table head={["Item", "Unit", "Low $ per unit", "High $ per unit", "Kind", "Amount for this space"]}>
               {s.reno.items.map((it, k) => (
                 <tr key={k}>
-                  <td className={td}><div className="font-medium">{it.item}</div><div className="text-xs text-[#566c66]">{it.help}</div></td>
+                  <td className={td}><div className="font-medium">{it.item}</div><div className="text-xs text-[#6B6B6B]">{it.help}</div></td>
                   <td className={`${td} text-xs`}>{it.unit}</td>
                   <td className={`${td} w-28`}><NumField path={`reno.items.${k}.low`} value={it.low} kind="money" /></td>
                   <td className={`${td} w-28`}><NumField path={`reno.items.${k}.high`} value={it.high} kind="money" /></td>
@@ -473,7 +473,7 @@ export function Reno({ s, c }: StepProps) {
       <Card title="Paying for renovations" intro={R.fundingNote}>
         <Table head={["Source", "Status", "Notes"]}>
           {s.reno.funding.map((f, k) => (
-            <tr key={k}><td className={td}><div className="font-medium">{R.funding[k].source}</div><div className="text-xs text-[#566c66]">{R.funding[k].help}</div></td>
+            <tr key={k}><td className={td}><div className="font-medium">{R.funding[k].source}</div><div className="text-xs text-[#6B6B6B]">{R.funding[k].help}</div></td>
               <td className={`${td} w-40`}><SelectField path={`reno.funding.${k}.status`} value={f.status} options={R.fundingStatus} /></td>
               <td className={td}><TextField path={`reno.funding.${k}.notes`} value={f.notes} multiline /></td></tr>
           ))}
@@ -491,8 +491,8 @@ export function Loi({ s, c }: StepProps) {
       <Card title="Making an offer" intro={<Intro sec={T} />} right={L.status ? <Badge>{L.status}</Badge> : null}>
         {L.space ? <p className="mb-3 text-sm">For <strong>{L.space}</strong> (the space picked on step 4).</p> : null}
         <Note tone="good"><strong>The one thing to push on:</strong> {L.push}</Note>
-        <div className="mt-3 flex flex-wrap gap-4 text-sm"><a className="font-semibold text-[#137070] underline" href={T.sampleLoiUrl} target="_blank" rel="noreferrer">Open the sample letter of intent</a></div>
-        <p className="mt-3 text-sm text-[#566c66]">{T.involveNote}</p>
+        <div className="mt-3 flex flex-wrap gap-4 text-sm"><a className="font-semibold text-[#007E77] underline" href={T.sampleLoiUrl} target="_blank" rel="noreferrer">Open the sample letter of intent</a></div>
+        <p className="mt-3 text-sm text-[#6B6B6B]">{T.involveNote}</p>
       </Card>
       <Card title="Your offer" intro="The toolkit fills in each term from your numbers. Type over any of them to use your own wording.">
         <Table head={["Term", "Your offer", "Why"]}>
@@ -501,9 +501,9 @@ export function Loi({ s, c }: StepProps) {
             const own = s.loi.overrides[t.term] ?? "";
             return (
               <tr key={t.term}>
-                <td className={`${td} font-medium`}><div className="text-xs text-[#566c66]">{t.section}</div>{t.term}</td>
-                <td className={`${td} w-72`}><TextField path={`loi.overrides.${t.term}`} value={own} placeholder={auto} />{L.notes[t.term] ? <div className="mt-1 text-xs text-[#566c66]">{L.notes[t.term]}</div> : null}</td>
-                <td className={`${td} text-xs text-[#566c66]`}>{t.source}</td>
+                <td className={`${td} font-medium`}><div className="text-xs text-[#6B6B6B]">{t.section}</div>{t.term}</td>
+                <td className={`${td} w-72`}><TextField path={`loi.overrides.${t.term}`} value={own} placeholder={auto} />{L.notes[t.term] ? <div className="mt-1 text-xs text-[#6B6B6B]">{L.notes[t.term]}</div> : null}</td>
+                <td className={`${td} text-xs text-[#6B6B6B]`}>{t.source}</td>
               </tr>
             );
           })}
@@ -547,7 +547,7 @@ export function Lease({ s, c }: StepProps) {
       {L.items.map((it: any, k: number) => (
         <Card key={k} title={`${it.n}. ${it.term}`} right={<Badge tone={it.priority === "Deal-breaker" ? "bad" : it.priority === "Must negotiate" ? "warn" : "plain"}>{it.priority}</Badge>}>
           <div className="grid gap-4 text-sm lg:grid-cols-[1fr_16rem]">
-            <div className="space-y-1.5"><p>{it.means}</p><p className="text-[#566c66]"><strong>Why it matters:</strong> {it.why}</p><p><strong>Ask for:</strong> {it.ask}</p></div>
+            <div className="space-y-1.5"><p>{it.means}</p><p className="text-[#6B6B6B]"><strong>Why it matters:</strong> {it.why}</p><p><strong>Ask for:</strong> {it.ask}</p></div>
             <div className="space-y-2"><SelectField path={`lease.items.${k}.status`} value={s.lease.items[k].status} options={L.status} label="Status" /><TextField path={`lease.items.${k}.notes`} value={s.lease.items[k].notes} multiline label="Notes" /></div>
           </div>
         </Card>

@@ -5,7 +5,7 @@ import { Link, useLocation, useRoute } from "wouter";
 import { Card } from "@/facilities/ui";
 import { api, type FgSchool } from "./api";
 import { SchoolPicker, SchoolPreview } from "./fieldguide";
-import { Badge, btn, btn2, Err, fmtDate, fmtTime, input, link, muted, Note, OFFICER_LABEL, shell, TopBar, useLoad } from "./shared";
+import { Badge, btn, btn2, Err, plainShell, fmtDate, fmtTime, input, link, muted, Note, OFFICER_LABEL, shell, TopBar, useLoad } from "./shared";
 
 // ---------- confirm an email address ----------
 export function BoardConfirmEmailPage() {
@@ -18,9 +18,9 @@ export function BoardConfirmEmailPage() {
       .finally(() => window.history.replaceState(null, "", "/board/confirm-email"));
   }, [token]);
   return (
-    <div className={`${shell} flex items-center justify-center px-4`}>
-      <main className="w-full max-w-md rounded-2xl border border-[#cbdad4] bg-white p-8 shadow-sm">
-        <h1 className="font-serif text-3xl text-[#137070]">Wildflower Board</h1>
+    <div className={`${plainShell} flex items-center justify-center px-4`}>
+      <main className="w-full max-w-md rounded-2xl border border-[#EAEAEA] bg-white p-8 shadow-sm">
+        <h1 className="font-semibold text-3xl text-[#007E77]">Wildflower Board</h1>
         {state === "working" ? <p className="mt-6 text-sm">Confirming your email address…</p> : null}
         {state === "done" ? <div className="mt-6"><Note tone="good">Thank you. Your email address is confirmed.</Note><p className={`mt-4 text-sm ${muted}`}>When your board invites you, you'll get a separate email with a link to sign in. You can also <Link className={link} href="/board/sign-in">ask for a sign-in link</Link>.</p></div> : null}
         <div className="mt-4"><Err msg={error} /></div>
@@ -51,10 +51,10 @@ export function BoardSignInPage() {
     try { await api.requestLink(email); setState("sent"); } catch (e: any) { setError(e.message); setState("idle"); }
   };
   return (
-    <div className={`${shell} flex items-center justify-center px-4`}>
-      <main className="w-full max-w-md rounded-2xl border border-[#cbdad4] bg-white p-8 shadow-sm">
-        <h1 className="font-serif text-3xl text-[#137070]">Wildflower Board</h1>
-        <p className="mt-3 text-sm leading-relaxed text-[#566c66]">Your school board's calendar, meetings, packets, minutes and resolutions, with Wildflower's board guidance built in.</p>
+    <div className={`${plainShell} flex items-center justify-center px-4`}>
+      <main className="w-full max-w-md rounded-2xl border border-[#EAEAEA] bg-white p-8 shadow-sm">
+        <h1 className="font-semibold text-3xl text-[#007E77]">Wildflower Board</h1>
+        <p className="mt-3 text-sm leading-relaxed text-[#6B6B6B]">Your school board's calendar, meetings, packets, minutes and resolutions, with Wildflower's board guidance built in.</p>
         {state === "using" ? <p className="mt-6 text-sm">Signing you in…</p> : null}
         <div className="mt-4"><Err msg={error} /></div>
         {state !== "using" ? (
@@ -71,7 +71,7 @@ export function BoardSignInPage() {
               )}
             </section>
             {cfg?.emailLogin ? (
-              <section className="mt-6 border-t border-[#eef2ee] pt-5">
+              <section className="mt-6 border-t border-[#F0F0F0] pt-5">
                 <h2 className="text-sm font-semibold">Teacher leaders and Wildflower staff</h2>
                 <a href={`${cfg.emailLogin}?next=${encodeURIComponent(next)}`} className={`${btn2} mt-2 block w-full py-2.5 text-center`}>Sign in with MyWildflower</a>
               </section>
@@ -126,16 +126,16 @@ export function BoardsPage() {
         <Err msg={error || err} />
         <Card title="Your boards" intro="One board per school. Teacher leaders and board members see the same calendar, meetings and minutes, here and in Claude.">
           {!data ? <p className={muted}>Loading…</p> : !mine.length ? <p className={muted}>You aren't on a board yet. If a teacher leader added you, use the link in their email.</p> : null}
-          <ul className="divide-y divide-[#eef2ee]">
+          <ul className="divide-y divide-[#F0F0F0]">
             {mine.map((b) => (
-              <li key={b.id}><Link href={`/board/${b.id}`} className="flex items-center justify-between gap-3 py-3 hover:bg-[#f4f6f2]">
-                <span className="font-semibold text-[#137070]">{b.name}</span>
+              <li key={b.id}><Link href={`/board/${b.id}`} className="flex items-center justify-between gap-3 py-3 hover:bg-[#F7F7F7]">
+                <span className="font-semibold text-[#007E77]">{b.name}</span>
                 <span className="flex items-center gap-2">{b.shareWithWildflower ? <Badge tone="good">Shared with Wildflower</Badge> : null}<Badge tone="plain">{b.role === "manage" ? "Manager" : b.role === "edit" ? "Editor" : "Member"}</Badge></span>
               </Link></li>
             ))}
           </ul>
           {data?.canCreate ? (
-            <div className="mt-5 space-y-3 border-t border-[#eef2ee] pt-5">
+            <div className="mt-5 space-y-3 border-t border-[#F0F0F0] pt-5">
               {fgOn ? (
                 <>
                   <SchoolPicker value={school} onPick={setSchool} />
@@ -150,12 +150,12 @@ export function BoardsPage() {
         </Card>
         {shared.length ? (
           <Card title="Shared with Wildflower" intro="Boards that chose to share with Foundation staff. You can read them, not change them.">
-            <ul className="divide-y divide-[#eef2ee]">{shared.map((b) => <li key={b.id}><Link href={`/board/${b.id}`} className="block py-3 font-semibold text-[#137070] hover:bg-[#f4f6f2]">{b.name}</Link></li>)}</ul>
+            <ul className="divide-y divide-[#F0F0F0]">{shared.map((b) => <li key={b.id}><Link href={`/board/${b.id}`} className="block py-3 font-semibold text-[#007E77] hover:bg-[#F7F7F7]">{b.name}</Link></li>)}</ul>
           </Card>
         ) : null}
         <Card title="Use it with Claude">
           <p className={muted}>The MyWildflower connector is already in Wildflower's Claude: turn it on in a chat (the + menu, then Connectors) and sign in once. Claude can then draft agendas, turn notes or a Zoom transcript into minutes, and draft resolutions from the Library's samples. The board still approves and votes here.</p>
-          <p className={`mt-2 ${muted}`}>Board members using their own Claude account can add it themselves: Settings, then Connectors, then Add custom connector, with this address: <code className="rounded bg-[#f4f6f2] px-1.5 py-0.5">{window.location.origin}/mcp</code>.</p>
+          <p className={`mt-2 ${muted}`}>Board members using their own Claude account can add it themselves: Settings, then Connectors, then Add custom connector, with this address: <code className="rounded bg-[#F7F7F7] px-1.5 py-0.5">{window.location.origin}/mcp</code>.</p>
         </Card>
       </main>
     </div>
@@ -168,18 +168,18 @@ export function PublicBoardPage() {
   const { data, error } = useLoad<any>(() => api.publicPage(params?.slug ?? ""), [params?.slug]);
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <div className={`${shell} px-4 py-10`}>
+    <div className={`${plainShell} px-4 py-10`}>
       <main className="mx-auto max-w-3xl space-y-6">
         <Err msg={error} />
         {data ? (
           <>
-            <header><h1 className="font-serif text-3xl text-[#137070]">{data.schoolName || data.name}</h1><p className={muted}>Board of directors</p></header>
+            <header><h1 className="font-semibold text-3xl text-[#007E77]">{data.schoolName || data.name}</h1><p className={muted}>Board of directors</p></header>
             <Card title="Board members">
-              <ul className="divide-y divide-[#eef2ee]">
+              <ul className="divide-y divide-[#F0F0F0]">
                 {data.members.map((m: any, i: number) => (
                   <li key={i} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
-                    <span className="font-semibold">{m.name}{m.officer ? <span className="ml-2 font-normal text-[#566c66]">{OFFICER_LABEL[m.officer]}</span> : null}{m.kind === "teacher_leader" ? <span className="ml-2 font-normal text-[#566c66]">Teacher leader</span> : m.kind === "advisor" ? <span className="ml-2 font-normal text-[#566c66]">Advisor</span> : null}</span>
-                    {m.termEnd ? <span className="text-sm text-[#566c66]">Term {m.termStart ? `${fmtDate(m.termStart, { month: "short", year: "numeric" })} to ` : "to "}{fmtDate(m.termEnd, { month: "short", year: "numeric" })}</span> : null}
+                    <span className="font-semibold">{m.name}{m.officer ? <span className="ml-2 font-normal text-[#6B6B6B]">{OFFICER_LABEL[m.officer]}</span> : null}{m.kind === "teacher_leader" ? <span className="ml-2 font-normal text-[#6B6B6B]">Teacher leader</span> : m.kind === "advisor" ? <span className="ml-2 font-normal text-[#6B6B6B]">Advisor</span> : null}</span>
+                    {m.termEnd ? <span className="text-sm text-[#6B6B6B]">Term {m.termStart ? `${fmtDate(m.termStart, { month: "short", year: "numeric" })} to ` : "to "}{fmtDate(m.termEnd, { month: "short", year: "numeric" })}</span> : null}
                   </li>
                 ))}
               </ul>
@@ -194,7 +194,7 @@ export function PublicBoardPage() {
             {data.minutes ? (
               <Card title="Approved minutes">
                 {!data.minutes.length ? <p className={muted}>None yet.</p> : (
-                  <ul className="divide-y divide-[#eef2ee]">
+                  <ul className="divide-y divide-[#F0F0F0]">
                     {data.minutes.map((m: any) => (
                       <li key={m.meetsOn + m.title} className="py-2">
                         <button className={link} onClick={() => setOpen(open === m.meetsOn ? null : m.meetsOn)}>{fmtDate(m.meetsOn)}: {m.title}</button>

@@ -30,8 +30,8 @@ export function MeetingPage() {
         <TopBar />
         <main className="mx-auto max-w-5xl space-y-5 px-4 py-6">
           <div>
-            <Link href={`/board/${id}?tab=meetings`} className="text-xs text-[#566c66] hover:underline">← {d.board.name}</Link>
-            <h1 className="mt-1 font-serif text-3xl text-[#137070]">{d.meeting.title}</h1>
+            <Link href={`/board/${id}?tab=meetings`} className="text-xs text-[#6B6B6B] hover:underline">← {d.board.name}</Link>
+            <h1 className="mt-1 font-semibold text-3xl text-[#007E77]">{d.meeting.title}</h1>
             <p className={muted}>
               {fmtDate(d.meeting.meetsOn, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}{d.meeting.startTime ? `, ${fmtTime(d.meeting.startTime)}` : ""}
               {d.meeting.location ? ` · ${d.meeting.location}` : ""}
@@ -94,7 +94,7 @@ function Details({ d, reload, canEdit }: P) {
               <button className={btn2} disabled={busy} onClick={() => { if (!m.invitesSentAt || confirm("Mark as not confirmed? Calendars get a cancellation until you confirm again.")) void save({ confirmed: false }); }}>Mark not confirmed</button>
             </>
           )}
-          <span className="text-xs text-[#566c66]">{!m.startTime && !m.confirmed ? "Set a start time to confirm. " : ""}{sent}</span>
+          <span className="text-xs text-[#6B6B6B]">{!m.startTime && !m.confirmed ? "Set a start time to confirm. " : ""}{sent}</span>
           {!m.invitesSentAt ? <button className="ml-auto text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Delete this meeting?")) void act(() => api.deleteMeeting(id, m.id), () => { window.location.href = `/board/${id}?tab=meetings`; }); }}>Delete meeting</button> : null}
         </div>
       ) : null}
@@ -129,31 +129,31 @@ function People({ d, reload, canEdit }: P) {
       </Grid>
       {!held && !d.expected.quorumExpected && m.status === "planned" ? <p className="mt-2 text-sm text-[#7a5a00]">{d.expected.votingYes} voting members have said yes; quorum is {d.quorum}.</p> : null}
       {d.myMemberId && m.status === "planned" ? (
-        <div className="mt-4 rounded-lg border border-[#cbdad4] bg-[#f4f6f2] p-3">
+        <div className="mt-4 rounded-lg border border-[#EAEAEA] bg-[#F7F7F7] p-3">
           <div className="mb-2 text-sm font-semibold">Will you be there?</div>
           <div className="flex flex-wrap items-center gap-2">
-            {(["yes", "maybe", "no"] as const).map((a) => <button key={a} className={`rounded-md border px-3 py-1 text-sm ${mine?.answer === a ? "border-[#137070] bg-[#137070] text-white" : "border-[#cbdad4] bg-white"}`} onClick={() => act(() => api.rsvp(id, m.id, a, note))}>{RSVP_LABEL[a]}</button>)}
+            {(["yes", "maybe", "no"] as const).map((a) => <button key={a} className={`rounded-md border px-3 py-1 text-sm ${mine?.answer === a ? "border-[#007E77] bg-[#007E77] text-white" : "border-[#EAEAEA] bg-white"}`} onClick={() => act(() => api.rsvp(id, m.id, a, note))}>{RSVP_LABEL[a]}</button>)}
             <input className={`${input} min-w-[12rem] flex-1`} placeholder="A note, if you like (joining late, remote…)" value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (mine && note !== mine.note) void act(() => api.rsvp(id, m.id, mine.answer, note)); }} />
           </div>
         </div>
       ) : null}
       <table className="mt-4 w-full text-sm">
-        <thead><tr className="border-b border-[#cbdad4] text-left text-xs uppercase tracking-wide text-[#566c66]"><th className="py-2">Member</th><th>Plans</th><th>Was there</th></tr></thead>
-        <tbody className="divide-y divide-[#eef2ee]">
+        <thead><tr className="border-b border-[#EAEAEA] text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th className="py-2">Member</th><th>Plans</th><th>Was there</th></tr></thead>
+        <tbody className="divide-y divide-[#F0F0F0]">
           {d.members.map((x) => {
             const r = m.rsvp[x.id];
             const at = m.attendance[x.id];
             const flag = at === "absent" && r?.answer === "yes";
             return (
               <tr key={x.id}>
-                <td className="py-2"><Link href={`/board/${id}/people/${x.id}`} className={link}>{x.name || x.email}</Link>{x.officer ? <span className="ml-1 text-xs text-[#566c66]">{OFFICER_LABEL[x.officer]}</span> : null}{!x.voting ? <span className="ml-1 text-xs text-[#566c66]">(not voting)</span> : null}</td>
-                <td>{r ? <span>{RSVP_LABEL[r.answer]}{r.note ? <span className="text-xs text-[#566c66]"> · {r.note}</span> : null}</span> : <span className="text-[#566c66]">–</span>}</td>
+                <td className="py-2"><Link href={`/board/${id}/people/${x.id}`} className={link}>{x.name || x.email}</Link>{x.officer ? <span className="ml-1 text-xs text-[#6B6B6B]">{OFFICER_LABEL[x.officer]}</span> : null}{!x.voting ? <span className="ml-1 text-xs text-[#6B6B6B]">(not voting)</span> : null}</td>
+                <td>{r ? <span>{RSVP_LABEL[r.answer]}{r.note ? <span className="text-xs text-[#6B6B6B]"> · {r.note}</span> : null}</span> : <span className="text-[#6B6B6B]">–</span>}</td>
                 <td className="w-44">
                   {canEdit ? (
-                    <select className="rounded-md border border-[#cbdad4] bg-white px-2 py-1 text-xs" value={at ?? ""} onChange={(e) => setAttend(x.id, e.target.value || null)}>
+                    <select className="rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs" value={at ?? ""} onChange={(e) => setAttend(x.id, e.target.value || null)}>
                       <option value="">Not recorded</option>{Object.entries(ATTEND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                     </select>
-                  ) : at ? ATTEND_LABEL[at] : <span className="text-[#566c66]">–</span>}
+                  ) : at ? ATTEND_LABEL[at] : <span className="text-[#6B6B6B]">–</span>}
                   {flag ? <span className="ml-1 text-xs text-[#7a5a00]" title="Said yes, then was absent">!</span> : null}
                 </td>
               </tr>
@@ -196,17 +196,17 @@ function Agenda({ d, reload, canEdit }: P) {
   return (
     <Card title="Agenda" intro={`${d.totalMinutes} minutes planned${m.durationMinutes ? ` of ${m.durationMinutes}` : ""}. Decisions say who is closest to the work, the motion, and afterwards what happened and the vote.`}>
       <Err msg={error} onClose={clear} />
-      <ol className="divide-y divide-[#eef2ee]">
+      <ol className="divide-y divide-[#F0F0F0]">
         {items.map((x) => (
           <li key={x.id} className={`py-2 ${dragging === x.id ? "opacity-50" : ""}`} onDragOver={(e) => { if (dragging) { e.preventDefault(); dragOver(x.id); } }} onDrop={(e) => { e.preventDefault(); drop(); }}>
             <div className="flex items-center gap-2">
               {canEdit ? <span draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", x.id); setDragging(x.id); }} onDragEnd={() => { if (dragging) drop(); }}
-                className="cursor-grab select-none px-1 text-lg leading-none text-[#8aa39c] active:cursor-grabbing" title="Drag to reorder" aria-label="Drag to reorder">⠿</span> : null}
+                className="cursor-grab select-none px-1 text-lg leading-none text-[#B2B2B2] active:cursor-grabbing" title="Drag to reorder" aria-label="Drag to reorder">⠿</span> : null}
               <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === x.id ? null : x.id)}>
-                <span className="text-xs uppercase tracking-wide text-[#566c66]">{SECTION_LABEL[x.section]}</span>{" "}
+                <span className="text-xs uppercase tracking-wide text-[#6B6B6B]">{SECTION_LABEL[x.section]}</span>{" "}
                 <strong>{x.title}</strong>
-                {x.minutes ? <span className="ml-2 text-xs text-[#566c66]">{x.minutes} min</span> : null}
-                {x.presenter ? <span className="ml-2 text-xs text-[#566c66]">· {x.presenter}</span> : null}
+                {x.minutes ? <span className="ml-2 text-xs text-[#6B6B6B]">{x.minutes} min</span> : null}
+                {x.presenter ? <span className="ml-2 text-xs text-[#6B6B6B]">· {x.presenter}</span> : null}
                 {x.outcome ? <span className="ml-2"><Badge tone={x.outcome === "approved" ? "good" : x.outcome === "not_approved" ? "bad" : "plain"}>{OUTCOMES.find(([k]) => k === x.outcome)?.[1]}</Badge></span> : x.section === "decision" && x.motion ? <span className="ml-2"><Badge tone="warn">Motion</Badge></span> : null}
               </button>
               <Source k={x.source} />
@@ -235,7 +235,7 @@ function AgendaEditor({ item: x, d, canEdit, act, onDelete }: { item: AgendaItem
   const save = (body: Record<string, unknown>) => act(() => api.saveAgenda(id, mid, { id: x.id, ...body }));
   const decision = x.section === "decision" || x.section === "consent" || !!x.motion;
   return (
-    <div className="mt-2 grid gap-3 rounded-lg bg-[#f4f6f2] p-3 sm:grid-cols-2">
+    <div className="mt-2 grid gap-3 rounded-lg bg-[#F7F7F7] p-3 sm:grid-cols-2">
       <Field label="Title"><Text value={x.title} disabled={!canEdit} onSave={(t) => save({ title: t })} /></Field>
       <div className="grid grid-cols-[1fr_auto] gap-3">
         <Field label="Section"><Select value={x.section} disabled={!canEdit} options={SECTIONS} onChange={(s) => s && save({ section: s })} /></Field>
@@ -281,7 +281,7 @@ function Packet({ d, reload, canEdit }: P) {
         <Field label="Books reconciled through" help="The treasurer's check that the bank and the books agree."><Text type="date" value={m.booksReconciledThrough} disabled={!canEdit} onSave={(v) => save({ booksReconciledThrough: v || null })} /></Field>
       </div>
       <div className="mt-4">
-        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#566c66]">Packet</div>
+        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">Packet</div>
         {!m.packetLinks.length ? <p className={muted}>No documents linked yet.</p> : (
           <ul className="space-y-1 text-sm">
             {m.packetLinks.map((l, i) => (
@@ -299,13 +299,13 @@ function Packet({ d, reload, canEdit }: P) {
       </div>
       {d.calendar.length ? (
         <div className="mt-4">
-          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#566c66]">From the board's year, for this meeting</div>
-          <ul className="divide-y divide-[#eef2ee]">
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">From the board's year, for this meeting</div>
+          <ul className="divide-y divide-[#F0F0F0]">
             {d.calendar.map((c) => (
               <li key={c.id} className="flex items-start justify-between gap-3 py-1.5 text-sm">
-                <span className={c.status !== "open" ? "text-[#566c66] line-through" : ""}><strong>{c.title}</strong>{c.detail ? <span className="text-xs text-[#566c66]"> · {c.detail}</span> : null} <Source k={c.source} /></span>
+                <span className={c.status !== "open" ? "text-[#6B6B6B] line-through" : ""}><strong>{c.title}</strong>{c.detail ? <span className="text-xs text-[#6B6B6B]"> · {c.detail}</span> : null} <Source k={c.source} /></span>
                 {canEdit ? (
-                  <select className="rounded-md border border-[#cbdad4] bg-white px-2 py-1 text-xs" value={c.status} onChange={(e) => act(() => api.updateCalendar(id, c.id, { status: e.target.value }))}>
+                  <select className="rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs" value={c.status} onChange={(e) => act(() => api.updateCalendar(id, c.id, { status: e.target.value }))}>
                     <option value="open">Open</option><option value="done">Done</option><option value="skipped">Skipped</option>
                   </select>
                 ) : <Badge tone={c.status === "done" ? "good" : "plain"}>{c.status}</Badge>}
@@ -333,9 +333,9 @@ function Minutes({ d, reload, canEdit }: P) {
       {d.previous ? <p className="mb-3 text-sm">Previous meeting: <Link className={link} href={`/board/${id}/meetings/${d.previous.id}`}>{d.previous.title}, {fmtDate(d.previous.meetsOn)}</Link> (minutes {d.previous.minutesStatus === "approved" ? "approved" : d.previous.minutesStatus === "draft" ? "drafted, to approve at this meeting" : "not written yet"})</p> : null}
       {!approved ? (
         <details className="mb-4" open={!!m.rawNotes && !m.minutes}>
-          <summary className="cursor-pointer text-sm font-semibold text-[#137070]">Notes or transcript {m.rawNotes ? `(${Math.round(m.rawNotes.length / 1000)}k characters)` : ""}</summary>
+          <summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Notes or transcript {m.rawNotes ? `(${Math.round(m.rawNotes.length / 1000)}k characters)` : ""}</summary>
           <div className="mt-2"><Text multiline rows={8} value={m.rawNotes} disabled={!canEdit} placeholder="Paste the secretary's notes or the transcript here." onSave={(t) => save({ rawNotes: t })} /></div>
-          <p className="mt-1 text-xs text-[#566c66]">Kept with the meeting for drafting. Only the approved minutes are the board's record.</p>
+          <p className="mt-1 text-xs text-[#6B6B6B]">Kept with the meeting for drafting. Only the approved minutes are the board's record.</p>
         </details>
       ) : null}
       <Text multiline rows={approved ? 14 : 12} value={m.minutes} disabled={!canEdit || approved} placeholder="No minutes yet." onSave={(t) => save({ minutes: t, ...(m.minutesStatus === "none" && t ? { minutesStatus: "draft" } : {}) })} />
@@ -360,16 +360,16 @@ function Outcomes({ d, reload, canEdit }: P) {
   return (
     <Card title="Resolutions and follow-ups">
       {d.resolutions.length ? (
-        <ul className="mb-4 divide-y divide-[#eef2ee]">
+        <ul className="mb-4 divide-y divide-[#F0F0F0]">
           {d.resolutions.map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-              <span>{r.number ? <span className="mr-2 text-xs text-[#566c66]">{r.number}</span> : null}<strong>{r.title}</strong></span>
+              <span>{r.number ? <span className="mr-2 text-xs text-[#6B6B6B]">{r.number}</span> : null}<strong>{r.title}</strong></span>
               <Badge tone={r.status === "adopted" ? "good" : r.status === "failed" || r.status === "rescinded" ? "bad" : "warn"}>{r.status}</Badge>
             </li>
           ))}
         </ul>
       ) : <p className={`mb-3 ${muted}`}>No resolutions on this meeting. Draft one from a Wildflower template on the <Link className={link} href={`/board/${id}?tab=resolutions`}>Resolutions</Link> page.</p>}
-      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#566c66]">Follow-ups from this meeting</div>
+      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">Follow-ups from this meeting</div>
       <ActionList boardId={id} actions={d.actions} canEdit={canEdit} onChange={reload} meetingId={d.meeting.id} />
     </Card>
   );

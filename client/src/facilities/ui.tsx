@@ -11,14 +11,14 @@ export const money = (x: number | null | undefined, d = 0) => (x === null || x =
 export const pct = (x: number | null | undefined, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : `${(x * 100).toFixed(d)}%`);
 export const num = (x: number | null | undefined) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : Math.round(x).toLocaleString("en-US"));
 
-const inputCls = "w-full rounded-md border border-[#cbdad4] bg-[#fffbe8] px-2.5 py-1.5 text-sm text-[#294844] focus:outline-none focus:ring-2 focus:ring-[#137070]/40 disabled:bg-white disabled:text-[#294844] disabled:border-transparent";
+const inputCls = "w-full rounded-md border border-[#EAEAEA] bg-[#fffbe8] px-2.5 py-1.5 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#007E77]/40 disabled:bg-white disabled:text-[#1A1A1A] disabled:border-transparent";
 
 export function Label({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#566c66]">{label}</span>
+      <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{label}</span>
       {children}
-      {help ? <span className="mt-1 block text-xs leading-snug text-[#566c66]">{help}</span> : null}
+      {help ? <span className="mt-1 block text-xs leading-snug text-[#6B6B6B]">{help}</span> : null}
     </label>
   );
 }
@@ -39,10 +39,10 @@ export function NumField({ path, value, label, help, kind = "num", placeholder }
   };
   const input = (
     <div className="relative">
-      {kind === "money" ? <span className="pointer-events-none absolute left-2.5 top-1.5 text-sm text-[#566c66]">$</span> : null}
+      {kind === "money" ? <span className="pointer-events-none absolute left-2.5 top-1.5 text-sm text-[#6B6B6B]">$</span> : null}
       <input inputMode="decimal" disabled={!canEdit} className={`${inputCls} ${kind === "money" ? "pl-5" : ""} ${kind === "pct" ? "pr-6" : ""}`} value={text} placeholder={placeholder}
         onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
-      {kind === "pct" ? <span className="pointer-events-none absolute right-2.5 top-1.5 text-sm text-[#566c66]">%</span> : null}
+      {kind === "pct" ? <span className="pointer-events-none absolute right-2.5 top-1.5 text-sm text-[#6B6B6B]">%</span> : null}
     </div>
   );
   return label ? <Label label={label} help={help}>{input}</Label> : input;
@@ -70,10 +70,10 @@ export function SelectField({ path, value, options, label, help }: { path: strin
 }
 
 const TONES: Record<string, string> = {
-  good: "bg-[#e1f3f0] text-[#0f5b5b] border-[#9fd3c8]",
+  good: "bg-[#E0F4F3] text-[#005651] border-[#7AD1CC]",
   warn: "bg-[#fdf3d7] text-[#7a5a00] border-[#f0d58a]",
   bad: "bg-[#fbe4e1] text-[#8a2a1f] border-[#efb3aa]",
-  plain: "bg-[#f4f6f2] text-[#294844] border-[#cbdad4]",
+  plain: "bg-[#F7F7F7] text-[#1A1A1A] border-[#EAEAEA]",
 };
 export function toneOf(result: string | null | undefined): keyof typeof TONES {
   if (!result) return "plain";
@@ -88,19 +88,19 @@ export function Badge({ children, tone }: { children: ReactNode; tone?: keyof ty
 
 export function Stat({ label, value, help, big }: { label: string; value: ReactNode; help?: string; big?: boolean }) {
   return (
-    <div className="rounded-lg border border-[#cbdad4] bg-white p-3" title={help}>
-      <div className="text-xs font-semibold uppercase tracking-wide text-[#566c66]">{label}</div>
-      <div className={`${big ? "text-2xl" : "text-lg"} mt-1 font-semibold text-[#137070]`}>{value}</div>
-      {help ? <div className="mt-1 text-xs leading-snug text-[#566c66]">{help}</div> : null}
+    <div className="rounded-lg border border-[#EAEAEA] bg-white p-3" title={help}>
+      <div className="text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{label}</div>
+      <div className={`${big ? "text-2xl" : "text-lg"} mt-1 font-semibold text-[#007E77]`}>{value}</div>
+      {help ? <div className="mt-1 text-xs leading-snug text-[#6B6B6B]">{help}</div> : null}
     </div>
   );
 }
 
 export function Card({ title, children, intro, right }: { title?: string; intro?: ReactNode; children?: ReactNode; right?: ReactNode }) {
   return (
-    <section className="rounded-xl border border-[#cbdad4] bg-white p-5 shadow-sm">
-      {title ? <div className="mb-3 flex items-start justify-between gap-3"><h3 className="font-serif text-xl text-[#137070]">{title}</h3>{right}</div> : null}
-      {intro ? <div className="mb-4 text-sm leading-relaxed text-[#566c66]">{intro}</div> : null}
+    <section className="rounded-xl border border-[#EAEAEA] bg-white p-5 shadow-sm">
+      {title ? <div className="mb-3 flex items-start justify-between gap-3"><h3 className="font-semibold text-xl text-[#007E77]">{title}</h3>{right}</div> : null}
+      {intro ? <div className="mb-4 text-sm leading-relaxed text-[#6B6B6B]">{intro}</div> : null}
       {children}
     </section>
   );
@@ -118,5 +118,5 @@ export function Grid({ children, cols = 3 }: { children: ReactNode; cols?: 2 | 3
 /** Text that may hold links in plain form. */
 export function Linkify({ text }: { text: string }) {
   const parts = text.split(/(https?:\/\/\S+)/g);
-  return <>{parts.map((p, i) => (/^https?:\/\//.test(p) ? <a key={i} className="text-[#137070] underline" href={p} target="_blank" rel="noreferrer">{p}</a> : p))}</>;
+  return <>{parts.map((p, i) => (/^https?:\/\//.test(p) ? <a key={i} className="text-[#007E77] underline" href={p} target="_blank" rel="noreferrer">{p}</a> : p))}</>;
 }
