@@ -16,50 +16,57 @@ switch (Admin > Beta access). It runs the same code as the live app with `MW_STA
 
 Without `MW_STAGING`, none of this does anything: the live app is unchanged. The code is in `server/staging.ts`.
 
+## Settings: Secrets only
+
+The repository's `.replit` file holds the **live** app's settings (Replit stores Shared, Development and Production
+configuration there), and a staging Repl gets that file with every pull. So in the staging Repl:
+
+- put every staging setting under **Secrets**, never under Shared / Development / Production configuration, because a
+  `git pull` or `git reset` replaces those with the live app's;
+- staging's own address and bucket use their own names (`STAGING_APP_BASE_URL`, `STAGING_STORAGE_BUCKET_ID`). In
+  staging mode the app ignores the live `APP_BASE_URL` and `MW_STORAGE_BUCKET_ID` that come with `.replit`.
+
+| Secret | Value |
+| --- | --- |
+| `MW_STAGING` | `1` |
+| `STAGING_ALLOWED_EMAILS` | testers' addresses, comma separated (non-staff testers, and where test email may go) |
+| `STAGING_APP_BASE_URL` | `https://mywildflower-staging.replit.app` (the staging app's address; the site build refuses without it) |
+| `STAGING_STORAGE_BUCKET_ID` | optional: the id of a new App Storage bucket for staging. Without it, uploads are off in staging |
+| `SESSION_SECRET` | a **new** random value of 32+ characters, never the live one |
+| `MW_LIBRARY` | `1` |
+| `OPENAI_API_KEY`, `SENDGRID_API_KEY` | the same as live |
+| `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_SHARED_DRIVE_ID`, `GOOGLE_IMPERSONATE_EMAIL` | the same as live (staging only reads Drive) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the same as live (old pictures, read only) |
+
+Leave out `FIELD_GUIDE_API_URL` / `WFTLS_MYWILDFLOWER_API_TOKEN`, the Bloomfire keys, `MW_DEV_ADMIN_PASSWORD` and any
+`TEST_LOGIN_*`. `EMAIL_LOGIN_PATH` and `MW_MAIL_FROM` come with `.replit` and are right as they are.
+
 ## One-time setup (in Replit)
 
-1. **Create the Repl.** Replit > Create App > Import from GitHub > `WildflowerSchools/MyWildflower`.
-   Name it `MyWildflower Staging`.
-2. **Secrets and configuration.** Under Secrets / Configurations:
-
-   | Name | Value | Scope |
-   | --- | --- | --- |
-   | `MW_STAGING` | `1` | Shared |
-   | `STAGING_ALLOWED_EMAILS` | testers' addresses, comma separated (non-staff testers, and where test email may go) | Shared |
-   | `SESSION_SECRET` | a **new** random value of 32+ characters. Never the live one: then no live sign-in works here | Secret |
-   | `APP_BASE_URL` | `https://<staging app name>.replit.app` | Production |
-   | `EMAIL_LOGIN_PATH` | `/login` | Shared |
-   | `MW_LIBRARY` | `1` | Shared |
-   | `OPENAI_API_KEY`, `SENDGRID_API_KEY`, `MW_MAIL_FROM` | the same as live | Secret / Shared |
-   | `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_SHARED_DRIVE_ID`, `GOOGLE_IMPERSONATE_EMAIL` | the same as live (reads only) | as live |
-   | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the same as live (old pictures, read only) | Secret |
-   | `MW_STORAGE_BUCKET_ID` | the id of a **new** App Storage bucket, `MyWildflower Staging` | Shared |
-
-   Leave out `FIELD_GUIDE_API_URL` and `WFTLS_MYWILDFLOWER_API_TOKEN` (staging would only read Field Guide anyway; add
-   them when a change needs Field Guide reads), the Bloomfire keys, `MW_DEV_ADMIN_PASSWORD` and any `TEST_LOGIN_*`.
-3. **Publish once** (Autoscale is enough). The first start creates the empty tables.
-4. **Copy the live data in**: see below.
-5. **Sign in** at the staging address with your own MyWildflower account. Your live password works, because the copy
+1. **Create the Repl** from `WildflowerSchools/MyWildflower` (done: `MyWildflower Staging`).
+2. **Bring it up to date with GitHub**: in the Shell, `git fetch origin main && git reset --hard origin/main`.
+3. **Add the Secrets** above.
+4. **Copy the live data into staging's development database**: in the Shell, `node scripts/staging-copy.mjs --dev`.
+   It asks for the live app's production database address (see below) and only reads from it.
+5. **Republish** the staging app. Replit creates the production database from the development data the first time
+   (if it asks, turn on "Create production database" and "Set up your production database with your current
+   development data"). Autoscale is enough.
+6. **Sign in** at the staging address with your own MyWildflower account. Your live password works, because the copy
    carries it; live sign-ins do not.
 
-## Copying the live data in
+## Copying the live data in again
 
-In the staging Repl's Shell:
+Same as steps 4 and 5: `node scripts/staging-copy.mjs --dev`, then republish with "Set up your production database with
+your current development data" on (it replaces staging's production data). Or, once staging has a production
+database, copy straight into it: `node scripts/staging-copy.mjs` and paste that database's address when asked.
 
-```
-node scripts/staging-copy.mjs          # into the staging app's production database
-node scripts/staging-copy.mjs --dev    # into the staging Repl's development database
-```
+The live app's production database address: in the **live** Repl, Publishing > Adjust settings > Secrets > `DATABASE_URL`
+(or the Database pane's production connection details). Copy it, do not change anything there.
 
-It asks for two connection strings (hidden as you type): the **live** app's production database (from the live
-Repl's Database pane; only read) and the **staging** app's production database (from this Repl's Database pane;
-replaced). Then it asks you to type the staging database's host to confirm. Afterwards restart or republish the
-staging app.
-
-It refuses to run without `MW_STAGING=1`, when the two are the same database, when the source is itself a staging
-copy, and when the target holds accounts but was not made by this script (the live database pasted in the wrong
-box). Sign-in sessions, Claude connector tokens and grants, board sign-in links and unused emailed sign-in links are
-not copied. Run it again whenever staging should catch up with live; it replaces everything in staging.
+The script refuses to run without `MW_STAGING=1`, when the two are the same database, when the source is itself a
+staging copy, and when the target holds accounts but was not made by this script (the live database pasted in the
+wrong box). It asks you to type the target's host before changing anything. Sign-in sessions, Claude connector tokens
+and grants, board sign-in links and unused emailed sign-in links are not copied.
 
 Files: pictures and documents uploaded on the live app since the move to Replit are in the live app's storage bucket,
 so staging shows them as missing. Older pictures (on S3) show.
@@ -68,9 +75,10 @@ so staging shows them as missing. Older pictures (on S3) show.
 
 1. The change is a pull request, as always. Do not merge it yet.
 2. In the staging Repl: `git fetch origin <branch> && git checkout -B <branch> FETCH_HEAD`, `npm run build`, publish.
+   Checking out a branch replaces `.replit` with the repository's, which is fine: staging's settings are Secrets.
 3. Test at the staging address. Database changes run against the copy; if one goes wrong, copy the live data in again.
 4. When it is right: merge the pull request, pull and publish the live app as usual, then put staging back on
-   `main` (`git checkout main && git pull --ff-only origin main`).
+   `main` (`git fetch origin main && git checkout -B main origin/main`).
 
 Staging never writes back to the live database. Anything typed into staging stays there and is lost at the next copy.
 

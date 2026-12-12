@@ -2,7 +2,7 @@
 // No database needed: npx tsx server/platform/tests/staging.test.ts
 import assert from "node:assert/strict";
 import { MailService } from "@sendgrid/mail";
-import { backgroundJobsAllowed, filterMail, installStagingGuards, mayUseStaging, writeAllowed } from "../../staging";
+import { applyStagingEnv, backgroundJobsAllowed, filterMail, installStagingGuards, mayUseStaging, writeAllowed } from "../../staging";
 
 const live = {} as NodeJS.ProcessEnv;
 const stg = { MW_STAGING: "1", STAGING_ALLOWED_EMAILS: "Tester@Example.org, other@x.org", STAGING_ALLOW_HOSTS: "api.example.com" } as NodeJS.ProcessEnv;
@@ -32,6 +32,17 @@ assert.equal(writeAllowed("https://api.example.com/v1", "PATCH", stg), true);
 assert.equal(writeAllowed("https://evil-api.example.com.attacker.net/", "POST", stg), false);
 assert.equal(backgroundJobsAllowed(stg), false);
 assert.equal(backgroundJobsAllowed({ ...stg, STAGING_JOBS: "1" }), true);
+
+// Address and bucket: the live ones from .replit are replaced in staging, untouched on the live app.
+const liveCfg = { APP_BASE_URL: "https://mywildflower.replit.app", MW_STORAGE_BUCKET_ID: "live-bucket" };
+let e: NodeJS.ProcessEnv = { ...liveCfg, REPLIT_DEPLOYMENT: "1", REPLIT_DOMAINS: "mywildflower.replit.app" };
+applyStagingEnv(e); assert.equal(e.APP_BASE_URL, liveCfg.APP_BASE_URL); assert.equal(e.MW_STORAGE_BUCKET_ID, "live-bucket");
+e = { ...liveCfg, MW_STAGING: "1", REPLIT_DEPLOYMENT: "1", REPLIT_DOMAINS: "mywildflower-staging.replit.app", STAGING_APP_BASE_URL: "https://stage.example/" };
+applyStagingEnv(e); assert.equal(e.APP_BASE_URL, "https://stage.example"); assert.equal(e.MW_STORAGE_BUCKET_ID, undefined);
+e = { ...liveCfg, MW_STAGING: "1", REPLIT_DEPLOYMENT: "1", REPLIT_DOMAINS: "mywildflower-staging.replit.app", STAGING_STORAGE_BUCKET_ID: "stage-bucket" };
+applyStagingEnv(e); assert.equal(e.APP_BASE_URL, "https://mywildflower-staging.replit.app"); assert.equal(e.MW_STORAGE_BUCKET_ID, "stage-bucket");
+e = { ...liveCfg, MW_STAGING: "1", REPLIT_DEV_DOMAIN: "abc.janeway.replit.dev", STAGING_APP_BASE_URL: "https://stage.example" };
+applyStagingEnv(e); assert.equal(e.APP_BASE_URL, "https://abc.janeway.replit.dev");
 
 // Mail: only allowed recipients, subject marked.
 const allowed = new Set(["tester@example.org"]);

@@ -2,8 +2,10 @@
 // Copy the LIVE app's database into the STAGING copy, so large changes can be tried on real data.
 // Run it in the Shell of the staging Repl (the one with MW_STAGING=1), never in the live Repl.
 //
-//   node scripts/staging-copy.mjs          copy into the staging app's production database (you paste its address)
-//   node scripts/staging-copy.mjs --dev    copy into the staging Repl's development database ($DATABASE_URL)
+//   node scripts/staging-copy.mjs --dev    copy into the staging Repl's development database ($DATABASE_URL); then
+//                                          republish, and Replit copies it into the staging app's production database
+//   node scripts/staging-copy.mjs          copy into a database whose address you paste (the staging app's production
+//                                          database, once it has one)
 //
 // It asks for the live app's production connection string (hidden as you type) and only reads from it.
 // The target is wiped and replaced: every schema in it is dropped, then the live data is restored, then the
@@ -42,7 +44,8 @@ function ask(prompt) {
 const host = (url) => { try { return new URL(url).hostname; } catch { return null; } };
 // Neon's "-pooler" address cannot run pg_dump's session settings; use the direct one.
 const direct = (url) => url.replace(/^(postgres(?:ql)?:\/\/[^/]*?)-pooler\./, "$1.");
-const local = (url) => /localhost|127\.0\.0\.1|host=\//.test(url);
+// Databases on the Repl's own network (Replit's development database host "helium", localhost) take no SSL.
+const local = (url) => /host=\//.test(url) || (() => { try { const h = new URL(url).hostname; return h === "localhost" || h === "127.0.0.1" || !h.includes("."); } catch { return false; } })() || /sslmode=disable/.test(url);
 const client = (url) => new pg.Client({ connectionString: direct(url), ssl: local(url) ? undefined : { rejectUnauthorized: false } });
 const one = async (c, sql) => (await c.query(sql)).rows[0];
 const MARKER = "public.mw_staging_copy";
@@ -121,6 +124,9 @@ const rules = spawnSync("npx", ["tsx", "-e", "import('./server/platform/db.ts').
 if (rules.status !== 0) fail("the copy is in place, but setting up access rules failed. Restart the staging app; it sets them up when it starts.");
 
 const check = client(target); await check.connect();
+// Have the app set its access rules up again at its next start too: when Replit copies this development database
+// into a new production database on publishing, the role grants may not come along.
+await check.query("DELETE FROM platform.platform_meta WHERE key = 'sql_version'").catch(() => {});
 console.log(`Done: ${await accounts(check)} accounts copied into ${host(target)}.`);
 await check.end();
-console.log("Next: restart (or republish) the staging app so it starts from the fresh copy.");
+console.log(args.has("--dev") ? "Next: republish the staging app. The first time, let Replit set up its production database from the development data." : "Next: restart (or republish) the staging app so it starts from the fresh copy.");
