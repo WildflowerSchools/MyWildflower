@@ -292,6 +292,12 @@ const SchoolPage = () => {
       icon: "bookOpen",
       href: "/library",
     },
+    {
+      name: "School documents",
+      about: "Your albums, handbook and worksheets, made from Wildflower templates and edited together here.",
+      icon: "fileBlank",
+      href: `/school/${schoolId}/documents`,
+    },
   ];
   const whenNeeded = [
     {

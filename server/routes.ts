@@ -27,6 +27,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountSupport(app);
   const { mountCalendar } = await import("./platform/calendar");
   mountCalendar(app);
+  const { mountSchoolDocs } = await import("./platform/docs");
+  mountSchoolDocs(app);
+  const { mountMenu } = await import("./platform/menu");
+  mountMenu(app);
   const { mountStateCards } = await import("./platform/statecards");
   mountStateCards(app);
 
