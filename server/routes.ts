@@ -37,6 +37,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountEnrollment(app);
   const { mountSignatures } = await import("./platform/signatures");
   mountSignatures(app);
+  const { mountPlan } = await import("./platform/plan");
+  mountPlan(app);
 
   // Register all domain route handlers
   registerAuthRoutes(app as any, isAuthenticated);

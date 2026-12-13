@@ -1,7 +1,8 @@
 // Budget (preview): this month's budget against what has come in and gone out, line by line.
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Box } from "@mui/material";
-import { Typography } from "@ui";
+import { useRouter } from "next/router";
+import { Typography, Link } from "@ui";
 import FinanceFrame, { Panel, Bar } from "@components/finance/FinanceFrame";
 import { SAMPLE as S, money } from "@lib/financeSample";
 
@@ -31,8 +32,13 @@ function Lines({ kind }) {
 }
 
 export default function Budget() {
+  const { schoolId } = useRouter().query;
   return (
     <FinanceFrame tab="/budget">
+      <Typography variant="bodyRegular">
+        Build, compare and adopt your budget in your <Link href={`/school/${schoolId}/plan`}>annual plan</Link>. This page will
+        show the approved budget against your actual numbers once QuickBooks is connected.
+      </Typography>
       <Typography variant="bodyRegular">
         December, two weeks in. Payroll and insurance fall later in the month, so money out looks low for now.
         Classroom materials are over budget by {money(1045 - 900)}.

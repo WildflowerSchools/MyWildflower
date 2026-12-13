@@ -9,7 +9,7 @@ import useAuth from "@lib/utils/useAuth";
 const TABS = [
   ["", "Overview"],
   ["/review", "To review"],
-  ["/budget", "Budget"],
+  ["/budget", "Budget vs actual"],
   ["/month-end", "Month-end"],
   ["/bookkeeper", "Ask a bookkeeper"],
 ];

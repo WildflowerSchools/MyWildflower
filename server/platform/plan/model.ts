@@ -1,0 +1,501 @@
+// The annual plan model: what one version of a school's plan for a year holds (its inputs), how its budget
+// lines and totals are worked out, whether its daily schedule and staffing meet the licensing ratios, and how
+// the Budget Planning Exercises' answers become a school's first draft. Pure functions, no database.
+//
+// The parts can be used alone or together: the enrollment plan (programs and students), tuition and aid,
+// the daily schedule (who is there when), staffing (who works which room and hours) checked against the
+// ratio and group-size rules, and the budget that all of it adds up to.
+
+export type AgeGroup = "infant" | "toddler" | "preschool" | "schoolage";
+export const AGE_GROUPS: Record<AgeGroup, string> = { infant: "Infants", toddler: "Toddlers", preschool: "Preschool (3 to 6)", schoolage: "School age (6 and up)" };
+export interface Program { name: string; seats: number; students: number; ageGroup: AgeGroup; rooms: number }
+/** A part of the day: which share of enrolled children are there (before and after care are usually a share). */
+export interface Block { name: string; start: string; end: string; attendance: number }
+/** A licensing rule for one age group: children per adult, and the largest group in one room (0 = no limit). */
+export interface RatioRule { ageGroup: AgeGroup; childrenPerAdult: number; maxGroup: number }
+export interface TuitionRate { program: string; option: string; annual: number }
+export interface PerStudentLine { name: string; perStudent: number; students: number }
+/** room: the program they work in ("" = floats wherever needed). start and end: their hours on a usual day. */
+export interface Position { role: string; count: number; fte: number; salary: number; room: string; start: string; end: string }
+export interface Line { name: string; amount: number; group?: ExpenseGroup }
+export type ExpenseGroup = "education" | "admin" | "professional" | "other";
+
+export interface Inputs {
+  kind: "independent" | "charter";
+  state: string; // two-letter code, for the licensing card shown beside the ratios
+  enrollment: { programs: Program[] };
+  tuition: {
+    rates: TuitionRate[];
+    // Flexible tuition: the share of students at each level, and how much less the two lower levels pay.
+    mix: { full: number; moderate: number; reduced: number };
+    moderateDiscount: number;
+    reducedDiscount: number;
+    fees: PerStudentLine[]; // before care, after care, summer: yearly price per child and how many children
+  };
+  publicFunding: PerStudentLine[]; // child care subsidy, pre-K, charter per-pupil rates
+  staffing: { positions: Position[]; payrollTaxPct: number; benefitsPerFte: number };
+  schedule: { blocks: Block[] };
+  ratios: RatioRule[];
+  facilities: { rentMonthly: number; rentMonths: number; utilitiesMonthly: number; otherAnnual: number; squareFeet: number };
+  otherIncome: Line[];
+  otherExpenses: Line[];
+}
+
+const num = (v: unknown, min = 0, max = 1e9): number => {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(/[$,%\s]/g, "")) : NaN;
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : 0;
+};
+const text = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const list = <T>(v: unknown, f: (x: any) => T, max = 40): T[] => (Array.isArray(v) ? v.slice(0, max).map(f) : []);
+const pct = (v: unknown) => num(v, 0, 100);
+const time = (v: unknown, dflt: string) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? "").trim()); return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : dflt; };
+const minutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const ageGroup = (v: unknown, name = ""): AgeGroup => {
+  if (v === "infant" || v === "toddler" || v === "preschool" || v === "schoolage") return v;
+  const n = name.toLowerCase();
+  return /nido|infant/.test(n) ? "infant" : /toddler/.test(n) ? "toddler" : /elementary|6 to|9 to/.test(n) ? "schoolage" : "preschool";
+};
+export const DEFAULT_BLOCKS: Block[] = [
+  { name: "Before care", start: "07:30", end: "08:30", attendance: 30 },
+  { name: "Morning work period", start: "08:30", end: "11:30", attendance: 100 },
+  { name: "Lunch and outside", start: "11:30", end: "13:00", attendance: 100 },
+  { name: "Rest and afternoon", start: "13:00", end: "15:00", attendance: 100 },
+  { name: "After care", start: "15:00", end: "17:30", attendance: 40 },
+];
+
+export const EXPENSE_GROUPS: Record<ExpenseGroup, string> = {
+  education: "Classroom and program",
+  admin: "Administration and technology",
+  professional: "Professional services",
+  other: "Other",
+};
+
+export function blankInputs(kind: "independent" | "charter" = "independent"): Inputs {
+  return {
+    kind,
+    state: "",
+    enrollment: { programs: [{ name: "Primary (3 to 6)", seats: 0, students: 0, ageGroup: "preschool", rooms: 1 }] },
+    tuition: { rates: [], mix: { full: 100, moderate: 0, reduced: 0 }, moderateDiscount: 0, reducedDiscount: 0, fees: [] },
+    publicFunding: [],
+    staffing: {
+      positions: [
+        { role: "Teacher leader", count: 1, fte: 1, salary: 0, room: "Primary (3 to 6)", start: "08:00", end: "16:00" },
+        { role: "Assistant", count: 1, fte: 1, salary: 0, room: "Primary (3 to 6)", start: "08:00", end: "16:00" },
+      ],
+      payrollTaxPct: 0, benefitsPerFte: 0,
+    },
+    schedule: { blocks: DEFAULT_BLOCKS.map((b) => ({ ...b })) },
+    ratios: [{ ageGroup: "preschool", childrenPerAdult: 0, maxGroup: 0 }],
+    facilities: { rentMonthly: 0, rentMonths: 12, utilitiesMonthly: 0, otherAnnual: 0, squareFeet: 0 },
+    otherIncome: [],
+    otherExpenses: [
+      { name: "Classroom materials", amount: 0, group: "education" },
+      { name: "Food and snacks", amount: 0, group: "education" },
+      { name: "Insurance", amount: 0, group: "admin" },
+      { name: "Technology and software", amount: 0, group: "admin" },
+      { name: "Bookkeeping, payroll and tax filing", amount: 0, group: "professional" },
+    ],
+  };
+}
+
+/** Anything a person sends becomes well-formed inputs: unknown keys dropped, numbers bounded. */
+export function cleanInputs(raw: any): Inputs {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const per = (x: any): PerStudentLine => ({ name: text(x?.name) || "Unnamed", perStudent: num(x?.perStudent), students: num(x?.students, 0, 10000) });
+  const group = (g: unknown): ExpenseGroup => (g === "education" || g === "admin" || g === "professional" ? g : "other");
+  return {
+    kind: r.kind === "charter" ? "charter" : "independent",
+    state: /^[A-Za-z]{2}$/.test(String(r.state ?? "")) ? String(r.state).toUpperCase() : "",
+    enrollment: { programs: list(r.enrollment?.programs, (p) => ({
+      name: text(p?.name) || "Program", seats: num(p?.seats, 0, 10000), students: num(p?.students, 0, 10000),
+      ageGroup: ageGroup(p?.ageGroup, text(p?.name)), rooms: Math.max(1, Math.round(num(p?.rooms, 1, 20))),
+    }), 20) },
+    tuition: {
+      rates: list(r.tuition?.rates, (t) => ({ program: text(t?.program), option: text(t?.option) || "Full day, 5 days", annual: num(t?.annual) }), 60),
+      mix: { full: pct(r.tuition?.mix?.full), moderate: pct(r.tuition?.mix?.moderate), reduced: pct(r.tuition?.mix?.reduced) },
+      moderateDiscount: pct(r.tuition?.moderateDiscount),
+      reducedDiscount: pct(r.tuition?.reducedDiscount),
+      fees: list(r.tuition?.fees, per, 20),
+    },
+    publicFunding: list(r.publicFunding, per, 20),
+    staffing: {
+      positions: list(r.staffing?.positions, (p) => ({
+        role: text(p?.role) || "Staff", count: num(p?.count, 0, 200), fte: num(p?.fte, 0, 1), salary: num(p?.salary),
+        room: text(p?.room), start: time(p?.start, "08:00"), end: time(p?.end, "16:00"),
+      }), 40),
+      payrollTaxPct: pct(r.staffing?.payrollTaxPct),
+      benefitsPerFte: num(r.staffing?.benefitsPerFte),
+    },
+    facilities: {
+      rentMonthly: num(r.facilities?.rentMonthly), rentMonths: num(r.facilities?.rentMonths, 0, 12),
+      utilitiesMonthly: num(r.facilities?.utilitiesMonthly), otherAnnual: num(r.facilities?.otherAnnual), squareFeet: num(r.facilities?.squareFeet, 0, 1e6),
+    },
+    schedule: { blocks: Array.isArray(r.schedule?.blocks)
+      ? list(r.schedule.blocks, (b) => ({ name: text(b?.name) || "Part of the day", start: time(b?.start, "08:00"), end: time(b?.end, "09:00"), attendance: pct(b?.attendance) }), 20)
+          .sort((a, b) => a.start.localeCompare(b.start))
+      : DEFAULT_BLOCKS.map((b) => ({ ...b })) },
+    ratios: list(r.ratios, (x) => ({ ageGroup: ageGroup(x?.ageGroup), childrenPerAdult: num(x?.childrenPerAdult, 0, 50), maxGroup: num(x?.maxGroup, 0, 200) }), 8)
+      .filter((x, i, all) => all.findIndex((y) => y.ageGroup === x.ageGroup) === i),
+    otherIncome: list(r.otherIncome, (l) => ({ name: text(l?.name) || "Other income", amount: num(l?.amount) })),
+    otherExpenses: list(r.otherExpenses, (l) => ({ name: text(l?.name) || "Other expense", amount: num(l?.amount), group: group(l?.group) })),
+  };
+}
+
+export interface Computed {
+  students: number; seats: number;
+  income: { name: string; amount: number; note?: string }[];
+  expenses: { name: string; amount: number; note?: string }[];
+  totalIncome: number; totalExpenses: number; net: number;
+  perStudent: { income: number; expenses: number };
+  personnelShare: number; facilityShare: number; // of total expenses, percent
+  fte: number;
+  coverage: Coverage;
+  warnings: string[];
+}
+
+export interface CoverageRow {
+  block: string; start: string; end: string; program: string; children: number; rooms: number;
+  need: number | null; have: number; groupOk: boolean; ok: boolean | null;
+}
+export interface Coverage {
+  rows: CoverageRow[];
+  /** Floating staff help where a room is short; ok is false when even they aren't enough. */
+  blocks: { block: string; start: string; end: string; short: number; floaters: number; ok: boolean | null }[];
+  missingRules: AgeGroup[];
+  outOfRatio: number; // parts of the day not covered
+  hoursOpen: number;
+}
+
+/**
+ * Does the day meet the ratios? For each part of the day and each program: the children there (enrolled ×
+ * attendance), the adults the rule needs (per room, rounded up), the adults whose hours cover that whole part
+ * of the day, and whether each room stays within the largest group allowed.
+ */
+export function coverage(i: Inputs): Coverage {
+  const rows: CoverageRow[] = [];
+  const blocks: Coverage["blocks"] = [];
+  const missing = new Set<AgeGroup>();
+  const covers = (p: Position, b: Block) => minutes(p.start) <= minutes(b.start) && minutes(p.end) >= minutes(b.end);
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  for (const b of i.schedule.blocks) {
+    let short = 0, anyUnknown = false;
+    for (const p of i.enrollment.programs) {
+      const children = Math.round((p.students * b.attendance) / 100);
+      const rule = i.ratios.find((r) => r.ageGroup === p.ageGroup);
+      // Children fill rooms at the program's seats per room, so a small before-care group uses one room.
+      const perRoomSeats = p.seats && p.rooms ? p.seats / p.rooms : 0;
+      const rooms = !children ? 0 : perRoomSeats ? Math.min(p.rooms, Math.max(1, Math.ceil(children / perRoomSeats))) : p.rooms;
+      const perRoom = rooms ? children / rooms : 0;
+      const need = !children ? 0 : rule?.childrenPerAdult ? rooms * Math.ceil(perRoom / rule.childrenPerAdult) : null;
+      if (children && !rule?.childrenPerAdult) { missing.add(p.ageGroup); anyUnknown = true; }
+      const have = i.staffing.positions.filter((x) => x.count && same(x.room, p.name) && covers(x, b)).reduce((n, x) => n + Math.round(x.count), 0);
+      const groupOk = !rule?.maxGroup || perRoom <= rule.maxGroup;
+      if (need !== null && have < need) short += need - have;
+      rows.push({ block: b.name, start: b.start, end: b.end, program: p.name, children, rooms, need, have, groupOk, ok: need === null ? null : have >= need && groupOk });
+    }
+    const floaters = i.staffing.positions.filter((x) => x.count && !x.room.trim() && covers(x, b)).reduce((n, x) => n + Math.round(x.count), 0);
+    const groupsOk = rows.filter((r) => r.block === b.name && r.start === b.start).every((r) => r.groupOk);
+    blocks.push({ block: b.name, start: b.start, end: b.end, short, floaters, ok: anyUnknown ? null : short <= floaters && groupsOk });
+  }
+  const first = i.schedule.blocks[0], last = i.schedule.blocks[i.schedule.blocks.length - 1];
+  return {
+    rows, blocks, missingRules: Array.from(missing),
+    outOfRatio: blocks.filter((b) => b.ok === false).length,
+    hoursOpen: first && last ? Math.max(0, (minutes(last.end) - minutes(first.start)) / 60) : 0,
+  };
+}
+
+/** Adults each program needs in each part of the day, in plain words, for planning staffing. */
+export function staffingNeeds(i: Inputs): string[] {
+  const c = coverage(i);
+  return i.enrollment.programs.map((p) => {
+    const rows = c.rows.filter((r) => r.program === p.name && r.need !== null && r.children > 0);
+    if (!rows.length) return `${p.name}: enter the ratio for ${AGE_GROUPS[p.ageGroup].toLowerCase()} to see how many adults it needs.`;
+    const parts = rows.map((r) => `${r.need} from ${r.start} to ${r.end}`);
+    return `${p.name} needs ${parts.join(", ")}.`;
+  });
+}
+
+const round = (n: number) => Math.round(n);
+
+/** Lines and totals for one fiscal year. */
+export function compute(i: Inputs): Computed {
+  const warnings: string[] = [];
+  const students = i.enrollment.programs.reduce((n, p) => n + p.students, 0);
+  const seats = i.enrollment.programs.reduce((n, p) => n + p.seats, 0);
+  if (seats && students > seats) warnings.push("More students are budgeted than there are seats.");
+
+  // Tuition: each program's students at that program's first listed rate (the schedule's other options
+  // are published to families but not priced separately here).
+  let gross = 0;
+  const unpriced: string[] = [];
+  for (const p of i.enrollment.programs) {
+    const rate = i.tuition.rates.find((t) => t.program.toLowerCase() === p.name.toLowerCase()) ?? (i.enrollment.programs.length === 1 ? i.tuition.rates[0] : undefined);
+    if (!rate && p.students) unpriced.push(p.name);
+    gross += p.students * (rate?.annual ?? 0);
+  }
+  if (unpriced.length && i.kind === "independent") warnings.push(`No tuition rate for ${unpriced.join(", ")}.`);
+  const m = i.tuition.mix;
+  const mixTotal = m.full + m.moderate + m.reduced;
+  if (mixTotal && Math.abs(mixTotal - 100) > 0.5) warnings.push(`The flexible tuition levels add up to ${mixTotal}%, not 100%.`);
+  const share = mixTotal ? (m.moderate * i.tuition.moderateDiscount + m.reduced * i.tuition.reducedDiscount) / (mixTotal * 100) : 0;
+  const aid = gross * share;
+
+  const income = [
+    { name: "Tuition (full rates)", amount: round(gross) },
+    ...(aid ? [{ name: "Flexible tuition and aid", amount: -round(aid), note: `${round(share * 100)}% of full tuition` }] : []),
+    ...i.publicFunding.map((f) => ({ name: f.name, amount: round(f.perStudent * f.students), note: `${f.students} × $${f.perStudent.toLocaleString("en-US")}` })),
+    ...i.tuition.fees.map((f) => ({ name: f.name, amount: round(f.perStudent * f.students), note: `${f.students} × $${f.perStudent.toLocaleString("en-US")}` })),
+    ...i.otherIncome.map((l) => ({ name: l.name, amount: round(l.amount) })),
+  ].filter((l) => l.amount !== 0 || l.name.startsWith("Tuition"));
+
+  const fte = i.staffing.positions.reduce((n, p) => n + p.count * p.fte, 0);
+  const salaries = i.staffing.positions.reduce((n, p) => n + p.count * p.fte * p.salary, 0);
+  const taxes = salaries * (i.staffing.payrollTaxPct / 100);
+  const benefits = fte * i.staffing.benefitsPerFte;
+  if (i.staffing.positions.some((p) => p.count && !p.salary)) warnings.push("Some positions have no salary yet.");
+  const rent = i.facilities.rentMonthly * i.facilities.rentMonths;
+  const facility = rent + i.facilities.utilitiesMonthly * 12 + i.facilities.otherAnnual;
+
+  const groups = new Map<ExpenseGroup, number>();
+  for (const l of i.otherExpenses) groups.set(l.group ?? "other", (groups.get(l.group ?? "other") ?? 0) + l.amount);
+  const expenses = [
+    { name: "Salaries", amount: round(salaries), note: `${Math.round(fte * 100) / 100} full-time equivalent` },
+    { name: "Payroll taxes and benefits", amount: round(taxes + benefits) },
+    { name: "Rent", amount: round(rent), note: i.facilities.rentMonths !== 12 ? `${i.facilities.rentMonths} months` : undefined },
+    { name: "Utilities and other facility costs", amount: round(i.facilities.utilitiesMonthly * 12 + i.facilities.otherAnnual) },
+    ...(["education", "admin", "professional", "other"] as ExpenseGroup[]).map((g) => ({ name: EXPENSE_GROUPS[g], amount: round(groups.get(g) ?? 0) })),
+  ].filter((l) => l.amount !== 0 || l.name === "Salaries" || l.name === "Rent");
+
+  const cov = coverage(i);
+  if (cov.missingRules.length) warnings.push(`Enter the licensing ratio for ${cov.missingRules.map((g) => AGE_GROUPS[g].toLowerCase()).join(" and ")}.`);
+  if (cov.outOfRatio) warnings.push(`${cov.outOfRatio} part${cov.outOfRatio === 1 ? "" : "s"} of the day ${cov.outOfRatio === 1 ? "doesn't" : "don't"} have enough adults for the ratios.`);
+  const totalIncome = income.reduce((n, l) => n + l.amount, 0);
+  const totalExpenses = expenses.reduce((n, l) => n + l.amount, 0);
+  return {
+    students, seats, income, expenses, totalIncome, totalExpenses, net: totalIncome - totalExpenses,
+    perStudent: { income: students ? round(totalIncome / students) : 0, expenses: students ? round(totalExpenses / students) : 0 },
+    personnelShare: totalExpenses ? Math.round(((salaries + taxes + benefits) / totalExpenses) * 100) : 0,
+    facilityShare: totalExpenses ? Math.round((facility / totalExpenses) * 100) : 0,
+    fte: Math.round(fte * 100) / 100,
+    coverage: cov,
+    warnings,
+  };
+}
+
+/* ---------- the Budget Planning Exercises ---------- */
+
+export type QuestionType = "text" | "longtext" | "number" | "money" | "percent" | "choice" | "years" | "table";
+export interface Question {
+  id: string; label: string; help?: string; type: QuestionType; options?: string[]; columns?: string[]; rows?: number; only?: "independent" | "charter";
+}
+export interface Section { key: string; title: string; intro: string; questions: Question[] }
+
+// The questions of Wildflower's Budget Planning Exercises (Google Sheets version), in the same order.
+export const EXERCISES: Section[] = [
+  {
+    key: "enrollment", title: "Enrollment",
+    intro: "Most schools don't start at full capacity. Will you start with one age or several? How many students will you add each year, and how many will leave? If a student leaves mid-year, will you fill the seat?",
+    questions: [
+      { id: "kind", label: "Is your school independent or charter?", type: "choice", options: ["Independent", "Charter"] },
+      { id: "program", label: "Which program will you offer?", type: "choice", options: ["Nido (infant environment): 2 months to 12/15 months", "Toddler community: 12/15 months to 3 years", "Nido and toddler (infant to 3 years)", "Primary class: 3 to 6 years", "Toddler and primary (12/15 months to 6 years)", "Elementary class: 6 to 9 years", "Elementary class: 9 to 12 years", "Elementary class: 6 to 12 years", "Other"] },
+      { id: "capacity", label: "How many students will you have when your school is full?", type: "number" },
+      { id: "firstYear", label: "In what year will you open (the fall your first school year starts)?", type: "number" },
+      { id: "enrollmentByYear", label: "Your best estimate of students in each year, from opening until you are full", type: "years", help: "Leave later years blank once you are full." },
+    ],
+  },
+  {
+    key: "schedule", title: "Schedule and staffing",
+    intro: "Your schedule and staffing plan become the biggest part of your budget: compensation.",
+    questions: [
+      { id: "dayHours", label: "What are the hours of your regular school day?", type: "text", help: "For example 8:30 to 3:00, Monday to Friday." },
+      { id: "beforeCare", label: "Will you offer before school care? If yes, what hours, and what share of students do you expect?", type: "longtext" },
+      { id: "afterCare", label: "Will you offer after school care? If yes, what hours, and what share of students do you expect?", type: "longtext" },
+      { id: "programOptions", label: "Will every student enroll five full days a week? If not, describe your options and how many students you expect in each.", type: "longtext" },
+      { id: "vacationCare", label: "Will you offer vacation or summer care? If yes, describe the options and expected enrollment.", type: "longtext" },
+      { id: "ratios", label: "What adult to student ratios will your school keep?", type: "text", help: "Check your state's licensing rules (Library > state licensing cards)." },
+      { id: "staffTeacherLeaders", label: "At full enrollment: how many teacher leaders?", type: "number" },
+      { id: "staffAssistants", label: "At full enrollment: how many assistants?", type: "number" },
+      { id: "staffBeforeAfter", label: "At full enrollment: how many before and after school staff?", type: "number" },
+      { id: "staffSchedule", label: "Your staffing schedule at full enrollment: who works which hours?", type: "longtext", help: "For example: Assistant 1, 10:00 to 6:00, Monday to Friday (40 hours)." },
+      { id: "staffByYear", label: "During your startup years, how many people will work at the school? (Use decimals for part time.)", type: "table", columns: ["Role", "Year 1", "Year 2", "Year 3", "Year 4"], rows: 4 },
+    ],
+  },
+  {
+    key: "compensation", title: "Compensation",
+    intro: "In Visioning you thought about a teacher leader's salary when the school is full. Answer for each teacher leader.",
+    questions: [
+      { id: "salaryTL1", label: "Yearly salary: teacher leader 1", type: "money" },
+      { id: "salaryTL2", label: "Yearly salary: teacher leader 2 (if any)", type: "money" },
+      { id: "salaryThoughts", label: "Your thinking about teacher leader pay, and the range you'd consider", type: "longtext" },
+      { id: "salaryAssistant", label: "Yearly salary for an assistant", type: "money" },
+      { id: "hourlyRate", label: "If you have hourly staff (before and after school), what is the rate per hour?", type: "money" },
+      { id: "contractors", label: "Will you have other paid contractors in your regular program? What will they cost?", type: "longtext" },
+      { id: "payrollStart", label: "There is a lot of work before the doors open. When would you start payroll for teacher leaders and assistants? (Weeks or months, and percent time per person.)", type: "longtext" },
+    ],
+  },
+  {
+    key: "revenue", title: "Revenue",
+    intro: "Research your revenue sources. These numbers don't need to be right: they are a place to start.",
+    questions: [
+      { id: "mixFull", label: "At full enrollment, the share of students paying full tuition", type: "percent", only: "independent" },
+      { id: "mixModerate", label: "The share paying moderately reduced tuition", type: "percent", only: "independent" },
+      { id: "mixReduced", label: "The share paying significantly reduced tuition (low income) or using subsidies or vouchers", type: "percent", only: "independent", help: "To be eligible for the Wildflower loan, a third of enrolled students must qualify as low income." },
+      { id: "hudLowIncome", label: "Your county's HUD low income limit for a family of 4", type: "money", help: "From the HUD Income Limits summary for your county. Wildflower uses the HUD definition of low income." },
+      { id: "subsidies", label: "What do you know about state subsidies and vouchers? Rates, how families apply, rules, and when payments arrive?", type: "longtext", only: "independent" },
+      { id: "subsidyPerStudent", label: "Your estimate of yearly subsidy or voucher funding per student who uses one", type: "money", only: "independent" },
+      { id: "localTuition", label: "Tuition at 3 to 5 nearby programs", type: "table", columns: ["School", "Ages", "Tuition per month", "Montessori?", "Flexible tuition or aid?"], rows: 5 },
+      { id: "tuitionFull", label: "Your yearly tuition: full", type: "money", only: "independent" },
+      { id: "tuitionModerate", label: "Your yearly tuition: moderately reduced", type: "money", only: "independent" },
+      { id: "tuitionReduced", label: "Your yearly tuition: significantly reduced", type: "money", only: "independent" },
+      { id: "feeBefore", label: "Before care: yearly price per child", type: "money" },
+      { id: "feeAfter", label: "After care: yearly price per child", type: "money" },
+      { id: "feeSummer", label: "Summer school or care: price per child", type: "money" },
+      { id: "frlShare", label: "The share of students eligible for free and reduced lunch", type: "percent", only: "charter" },
+      { id: "charterRates", label: "Charter funding per pupil (with your Operations Guide or charter leader)", type: "table", columns: ["Revenue source", "Yearly rate per pupil", "Notes"], rows: 11, only: "charter", help: "Per pupil (general education), compensatory or FRL related, ELL, other categorical, lease aid, state and federal special education, federal CSP, Title, transportation, other." },
+      { id: "charterEligibility", label: "Are all your ages or grades eligible for charter funding? If not, how will you fund the others?", type: "longtext", only: "charter" },
+      { id: "otherFunding", label: "Other funding you know of (local grants and so on)", type: "longtext" },
+    ],
+  },
+  {
+    key: "facilities", title: "Facilities",
+    intro: "Most teacher leaders find a space in Startup, once the school is a legal entity with a bank account. In Planning we work with averages, to give you a price range when you start looking.",
+    questions: [
+      { id: "sqftIndoor", label: "Square feet you need indoors per student, under your state's licensing rules", type: "number", help: "Often 35." },
+      { id: "sqftOutdoor", label: "Square feet you need outdoors per student", type: "number", help: "Often 75." },
+      { id: "rentPerSqft", label: "Average yearly rent per square foot in your neighborhood", type: "money", help: "LoopNet is a good source." },
+      { id: "rentMonthsBefore", label: "How many months before opening would you start paying rent?", type: "number" },
+      { id: "facilityOther", label: "Anything else to budget for your space?", type: "longtext" },
+      { id: "sampleProperties", label: "Links to a few sample properties", type: "longtext" },
+    ],
+  },
+];
+
+const a = (answers: Record<string, unknown>, id: string) => answers[id];
+
+/** The minimum indoor space for a school this size, as the exercises work it out (plus 25% not counted for licensing). */
+export function indoorSquareFeet(answers: Record<string, unknown>): number {
+  return Math.round(num(a(answers, "capacity")) * num(a(answers, "sqftIndoor")) * 1.25);
+}
+
+/** A first draft budget for the opening year (or a later year) from the exercises' answers. */
+export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): Inputs {
+  const kind = String(a(answers, "kind") ?? "").toLowerCase() === "charter" ? "charter" : "independent";
+  const i = blankInputs(kind);
+  const capacity = num(a(answers, "capacity"), 0, 10000);
+  const byYear = Array.isArray(a(answers, "enrollmentByYear")) ? (a(answers, "enrollmentByYear") as unknown[]).map((v) => num(v, 0, 10000)) : [];
+  const students = byYear[yearIndex] || capacity;
+  const program = text(a(answers, "program")) || "Program";
+  i.enrollment.programs = [{ name: program, seats: capacity, students, ageGroup: ageGroup(undefined, program), rooms: 1 }];
+  i.ratios = [{ ageGroup: i.enrollment.programs[0].ageGroup, childrenPerAdult: 0, maxGroup: 0 }];
+
+  if (kind === "independent") {
+    const full = num(a(answers, "tuitionFull"));
+    i.tuition.rates = full ? [{ program, option: "Full day, 5 days", annual: full }] : [];
+    i.tuition.mix = { full: pct(a(answers, "mixFull")), moderate: pct(a(answers, "mixModerate")), reduced: pct(a(answers, "mixReduced")) };
+    if (!i.tuition.mix.full && !i.tuition.mix.moderate && !i.tuition.mix.reduced) i.tuition.mix.full = 100;
+    const off = (v: number) => (full && v && v < full ? Math.round((1 - v / full) * 100) : 0);
+    i.tuition.moderateDiscount = off(num(a(answers, "tuitionModerate")));
+    i.tuition.reducedDiscount = off(num(a(answers, "tuitionReduced")));
+    const subsidy = num(a(answers, "subsidyPerStudent"));
+    if (subsidy) i.publicFunding.push({ name: "Subsidies and vouchers", perStudent: subsidy, students: Math.round(students * (i.tuition.mix.reduced / 100)) });
+  } else {
+    const rows = Array.isArray(a(answers, "charterRates")) ? (a(answers, "charterRates") as unknown[][]) : [];
+    for (const r of rows) {
+      const name = text(r?.[0]); const rate = num(r?.[1]);
+      if (name && rate) i.publicFunding.push({ name, perStudent: rate, students });
+    }
+  }
+  for (const [id, name] of [["feeBefore", "Before care"], ["feeAfter", "After care"], ["feeSummer", "Summer program"]] as const) {
+    const fee = num(a(answers, id));
+    if (fee) i.tuition.fees.push({ name, perStudent: fee, students: 0 });
+  }
+
+  // Staffing: the startup-years table when it has this year, else the full-enrollment plan.
+  const table = Array.isArray(a(answers, "staffByYear")) ? (a(answers, "staffByYear") as unknown[][]) : [];
+  const fromTable = (re: RegExp) => { const row = table.find((r) => re.test(String(r?.[0] ?? ""))); return row ? num(row[1 + yearIndex], 0, 200) : NaN; };
+  const tls = Number.isNaN(fromTable(/teacher/i)) ? num(a(answers, "staffTeacherLeaders"), 0, 20) || 1 : fromTable(/teacher/i);
+  const assistants = Number.isNaN(fromTable(/assist/i)) ? num(a(answers, "staffAssistants"), 0, 50) : fromTable(/assist/i);
+  const extra = Number.isNaN(fromTable(/before|after/i)) ? num(a(answers, "staffBeforeAfter"), 0, 50) : fromTable(/before|after/i);
+  const tl1 = num(a(answers, "salaryTL1")), tl2 = num(a(answers, "salaryTL2")) || tl1;
+  // The school day ("8:30 to 3:00") sets the core of the schedule; before and after care sit around it.
+  const hours = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to|-|–)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(String(a(answers, "dayHours") ?? ""));
+  let dayStart = "08:30", dayEnd = "15:00";
+  if (hours) {
+    const t = (h: string, m: string | undefined, ap: string | undefined, late: boolean) => {
+      let n = +h; if (/pm/i.test(ap ?? "") && n < 12) n += 12; if (!ap && late && n < 8) n += 12;
+      return `${String(Math.min(23, n)).padStart(2, "0")}:${m ?? "00"}`;
+    };
+    dayStart = t(hours[1], hours[2], hours[3], false); dayEnd = t(hours[4], hours[5], hours[6], true);
+  }
+  if (minutes(dayEnd) > minutes(dayStart)) {
+    const mid = `${String(Math.floor((minutes(dayStart) + minutes(dayEnd)) / 120)).padStart(2, "0")}:00`;
+    i.schedule.blocks = [
+      ...(a(answers, "beforeCare") && !/^\s*no\b/i.test(String(a(answers, "beforeCare"))) ? [{ name: "Before care", start: "07:30", end: dayStart, attendance: 30 }] : []),
+      { name: "Morning", start: dayStart, end: mid, attendance: 100 },
+      { name: "Afternoon", start: mid, end: dayEnd, attendance: 100 },
+      ...(a(answers, "afterCare") && !/^\s*no\b/i.test(String(a(answers, "afterCare"))) ? [{ name: "After care", start: dayEnd, end: "17:30", attendance: 40 }] : []),
+    ].filter((b) => minutes(b.end) > minutes(b.start));
+  }
+  // "1:10" or "1 to 10" in the ratios answer is the children per adult.
+  const ratio = /1\s*(?::|to)\s*(\d{1,2})/.exec(String(a(answers, "ratios") ?? ""));
+  if (ratio) i.ratios[0].childrenPerAdult = +ratio[1];
+  const room = { room: program, start: dayStart, end: dayEnd };
+  i.staffing.positions = [
+    { role: "Teacher leader 1", count: Math.min(1, tls), fte: 1, salary: tl1, ...room },
+    ...(tls > 1 ? [{ role: "Teacher leader 2", count: 1, fte: Math.min(1, tls - 1), salary: tl2, ...room }] : []),
+    ...(assistants ? [{ role: "Assistant", count: Math.ceil(assistants), fte: Math.min(1, assistants / Math.ceil(assistants)), salary: num(a(answers, "salaryAssistant")), ...room }] : []),
+    ...(extra ? [{ role: "Before and after school staff", count: Math.ceil(extra), fte: Math.min(1, extra / Math.ceil(extra)), salary: 0, room: "", start: "07:30", end: "17:30" }] : []),
+  ];
+
+  const sqft = indoorSquareFeet(answers);
+  const perSqft = num(a(answers, "rentPerSqft"));
+  i.facilities.squareFeet = sqft;
+  i.facilities.rentMonthly = Math.round((sqft * perSqft) / 12);
+  i.facilities.rentMonths = 12;
+  return i;
+}
+
+/** Turn a person's answers into stored answers: known question ids only, bounded sizes. */
+export function cleanAnswers(raw: any): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const ids = new Map(EXERCISES.flatMap((s) => s.questions.map((q) => [q.id, q] as const)));
+  for (const [id, v] of Object.entries(raw && typeof raw === "object" ? raw : {})) {
+    const q = ids.get(id);
+    if (!q || v === null || v === undefined || v === "") continue;
+    if (q.type === "years") out[id] = list(v, (x) => (x === "" || x == null ? null : num(x, 0, 10000)), 7);
+    else if (q.type === "table") out[id] = list(v, (row) => list(row, (c) => text(c, 500), 8), 20);
+    else if (q.type === "number" || q.type === "money" || q.type === "percent") out[id] = q.type === "percent" ? pct(v) : num(v);
+    else out[id] = text(v, q.type === "longtext" ? 5000 : 300);
+  }
+  return out;
+}
+
+export const fiscalLabel = (y: number) => `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+
+const usd = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
+
+/** The text of the board resolution that adopts a budget, or only its tuition schedule. */
+export function resolutionText(p: { schoolName: string; fiscalYear: number; inputs: Inputs; computed: Computed; scope: "budget" | "tuition"; revises?: boolean }) {
+  const fy = fiscalLabel(p.fiscalYear);
+  const school = p.schoolName || "the school";
+  const ratesText = p.inputs.tuition.rates.length
+    ? p.inputs.tuition.rates.map((r) => `- ${r.program}${r.option ? `, ${r.option}` : ""}: ${usd(r.annual)} a year`).join("\n")
+    : "- (no tuition rates listed)";
+  const flex = p.inputs.tuition.mix.moderate || p.inputs.tuition.mix.reduced
+    ? `\n\nFlexible tuition: about ${p.inputs.tuition.mix.moderate}% of students at a ${p.inputs.tuition.moderateDiscount}% reduction and ${p.inputs.tuition.mix.reduced}% at a ${p.inputs.tuition.reducedDiscount}% reduction.`
+    : "";
+  const fees = p.inputs.tuition.fees.length ? `\n\nOther program fees:\n${p.inputs.tuition.fees.map((f) => `- ${f.name}: ${usd(f.perStudent)} a year`).join("\n")}` : "";
+  if (p.scope === "tuition") {
+    return {
+      title: `Tuition schedule for ${fy}`,
+      body: `RESOLVED, that the Board of ${school} adopts the following tuition schedule for the ${fy} school year:\n\n${ratesText}${flex}${fees}\n\nAnd that the teacher leaders may publish it to families and use it in enrollment agreements.`,
+    };
+  }
+  const c = p.computed;
+  const lines = [...c.income.map((l) => `- ${l.name}: ${usd(l.amount)}`), `Total income: ${usd(c.totalIncome)}`, "", ...c.expenses.map((l) => `- ${l.name}: ${usd(l.amount)}`), `Total expenses: ${usd(c.totalExpenses)}`, "", `Net: ${usd(c.net)}`].join("\n");
+  return {
+    title: `${p.revises ? "Revised operating budget" : "Operating budget"} for ${fy}`,
+    body: `RESOLVED, that the Board of ${school} ${p.revises ? "approves the following revision of its" : "approves the following"} operating budget for the ${fy} fiscal year, as presented, budgeting ${c.students} students:\n\n${lines}\n\nTuition schedule:\n${ratesText}${flex}${fees}\n\nAnd that the teacher leaders may spend within this budget under the school's fiscal policies.`,
+  };
+}

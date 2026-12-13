@@ -8,6 +8,7 @@ import { PageContainer, Card, Grid, Stack, Typography, Button, Link } from "@ui"
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { enrollmentApi, STAGES, CLOSED_STAGES, ageOn, when } from "@lib/enrollment";
+import EnrollmentPlan from "@components/enrollment/EnrollmentPlan";
 
 const blank = { childName: "", birthday: "", program: "", guardianName: "", guardianEmail: "", guardianPhone: "", notes: "" };
 
@@ -104,6 +105,7 @@ export default function Enrollment() {
             {applyLink && settings?.accepting ? <> Families apply at <Link href={applyLink}>{applyLink}</Link>.</> : null}
           </Alert>
         </Grid>
+        {board ? <Grid item xs={12}><EnrollmentPlan schoolId={schoolId} kids={kids} /></Grid> : null}
         {adding ? (
           <Grid item xs={12}>
             <Card>
