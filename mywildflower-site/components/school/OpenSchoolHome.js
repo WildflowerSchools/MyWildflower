@@ -136,6 +136,12 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
 
   // Things a school needs only now and then.
   const now_and_then = [
+    {
+      name: "Annual plan",
+      about: "Next year's enrollment, tuition, schedule, staffing, fundraising and budget, built in scenarios and adopted by the board.",
+      icon: "calendarStar",
+      href: `/school/${schoolId}/plan`,
+    },
     ...(facilitiesActive ? [] : [facilitiesArea]),
     ...(ssjWorkflowId
       ? [
