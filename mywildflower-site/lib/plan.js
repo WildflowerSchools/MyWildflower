@@ -20,7 +20,15 @@ export const planApi = {
   exercises: (school) => req(`/exercises${q(school)}`),
   saveExercises: (school, b) => req(`/exercises${q(school)}`, json("PUT", b)),
   adopted: (school) => req(`/adopted${q(school)}`),
+  fundraising: (school, year, version) => req(`/fundraising${q(school)}${year ? `&year=${year}` : ""}${version ? `&version=${version}` : ""}`),
+  addGift: (school, b) => req(`/gifts${q(school)}`, json("POST", b)),
+  updateGift: (id, b) => req(`/gifts/${id}`, json("PUT", b)),
+  removeGift: (id) => req(`/gifts/${id}`, { method: "DELETE" }),
 };
+
+export const FUNDER_KINDS = { foundation: "Foundation", corporate: "Business", government: "Government", other: "Other" };
+export const FUNDER_STATUS = { prospect: "Not asked yet", applied: "Applied", awarded: "Awarded", declined: "Declined" };
+export const CAMPAIGN_KINDS = { appeal: "Appeal", event: "Event", giving_day: "Giving day", other: "Other" };
 
 export const STATUS = {
   draft: { label: "Draft", color: "default" },
