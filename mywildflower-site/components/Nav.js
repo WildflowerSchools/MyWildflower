@@ -280,6 +280,7 @@ const SchoolMenu = ({ school }) => {
           selected={path.startsWith(`${osc}/checklist`)}
         />
         <NavItem icon="group" label="Board" href="/board" outside />
+        <NavItem icon="fileBlank" label="Documents" href={`${base}/documents`} selected={path.startsWith(`${base}/documents`)} />
         <NavItem icon="homeHeart" label="Support@" href={`${base}/support`} selected={path.startsWith(`${base}/support`)} />
         <NavItem icon="inbox" label="Your to-dos" href={`${base}/to-do-list`} selected={path === `${base}/to-do-list`} />
         <SectionLabel>When you need it</SectionLabel>
@@ -314,6 +315,7 @@ const SchoolMenu = ({ school }) => {
       <SectionLabel>Also for your school</SectionLabel>
       <NavItem icon="buildingHouse" label="Facilities" href="/facilities" outside />
       <NavItem icon="group" label="Board" href="/board" outside />
+      <NavItem icon="fileBlank" label="Documents" href={`${base}/documents`} selected={path.startsWith(`${base}/documents`)} />
       <NavItem icon="homeHeart" label="Support@" href={`${base}/support`} selected={path.startsWith(`${base}/support`)} />
     </NavList>
   );
@@ -400,6 +402,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                 <NavItem icon="userCircle" label="People" href="/admin/people" selected={path === "/admin/people"} />
                 <NavItem icon="inbox" label="Feedback" href="/admin/feedback" selected={path === "/admin/feedback"} />
                 <NavItem icon="homeHeart" label="Support@ queue" href="/admin/support" selected={path === "/admin/support"} />
+                <NavItem icon="fileBlank" label="Document templates" href="/admin/document-templates" selected={path === "/admin/document-templates"} />
                 <NavItem icon="toggle" label="Beta access" href="/admin/beta" selected={path === "/admin/beta"} />
               </NavList>
             ) : (

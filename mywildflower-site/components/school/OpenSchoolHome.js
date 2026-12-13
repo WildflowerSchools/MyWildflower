@@ -116,6 +116,12 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
       soon: true,
     },
     {
+      name: "School documents",
+      about: "Your school's own Docs and Sheets, from Wildflower templates, edited together here.",
+      icon: "fileBlank",
+      href: `/school/${schoolId}/documents`,
+    },
+    {
       name: "Support@",
       about: "Ask Wildflower for help, and see where your requests stand.",
       icon: "homeHeart",
