@@ -209,18 +209,18 @@ export async function createVersion(who: Person, b: any) {
   let name = typeof b?.name === "string" ? b.name.trim().slice(0, 200) : "";
   if (source) {
     inputs = cleanInputs(source.inputs);
-    name ||= revise ? `Revision of ${source.name}` : `Copy of ${source.name}`.slice(0, 200);
+    name ||= revise ? `Revision of ${source.name}` : source.fiscal_year !== fy ? `${fiscalLabel(fy)}, from the ${fiscalLabel(source.fiscal_year)} plan`.slice(0, 200) : `Copy of ${source.name}`.slice(0, 200);
   } else if (from === "exercises") {
     const [ex] = await run(who.userId, async (q) => { await canSee(q, k); return q("SELECT answers FROM plan_exercises WHERE school_key = $1", [k]); });
-    if (!ex) throw new BudgetError(400, "Fill in the budget planning exercises first.");
+    if (!ex) throw new BudgetError(400, "Fill in the school profile first.");
     const answers = ex.answers as Record<string, unknown>;
     const first = Number(answers.firstYear);
     inputs = fromExercises(answers, Number.isInteger(first) && first <= fy ? Math.min(6, fy - first) : 0);
-    name ||= "First draft from the planning exercises";
+    name ||= "First draft from the school profile";
   } else if (from === "blank") {
     inputs = blankInputs(b?.kind === "charter" ? "charter" : "independent");
     name ||= "New budget";
-  } else throw new BudgetError(400, "Start from a blank budget, the planning exercises, or another version.");
+  } else throw new BudgetError(400, "Start from a blank budget, the school profile, or another version.");
 
   const schoolName = source?.school_name ?? (typeof b?.schoolName === "string" ? b.schoolName.trim().slice(0, 300) : null);
   const [row] = await run(who.userId, async (q) => {

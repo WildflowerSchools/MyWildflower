@@ -1,5 +1,5 @@
 // A school's annual plans: each school year's versions (drafts are scenarios), what the board approved, and
-// where to start a new one: from the planning exercises, from scratch, or as a copy of another.
+// where to start a new one: from the school profile, from scratch, or as a copy of another.
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -42,20 +42,25 @@ export default function Plans() {
 
   const years = data ? Array.from(new Set(data.versions.map((v) => v.fiscalYear))).sort((a, b) => b - a) : [];
   const yearChoices = data ? Array.from(new Set([data.currentFiscalYear - 1, data.currentFiscalYear, data.currentFiscalYear + 1, data.currentFiscalYear + 2, ...years])).sort() : [];
+  // after the first year, a plan starts from the one adopted most recently (Matt, Dec 13 2026)
+  const lastAdopted = data ? [...data.versions].filter((v) => v.status === "approved").sort((a, b) => b.fiscalYear - a.fiscalYear)[0] : null;
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 4 ? p : [...p, id]));
 
   return (
     <PlanFrame schoolId={schoolId} tab="/">
       {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
-      <Panel title="Start a plan" intro="Most schools start from the planning exercises: answer the questions once and MyWildflower makes your first draft. Your work saves as you go.">
+      <Panel title="Start a plan" intro="Your first plan starts from your school profile, the founding decisions from the Startup Journey. After that, copy last year’s adopted plan and change what is different this year.">
         <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", alignItems: "center" }}>
           <TextField select size="small" label="School year" value={year ?? ""} onChange={(e) => setYear(Number(e.target.value))} sx={{ width: 160 }}>
             {yearChoices.map((y) => <MenuItem key={y} value={y}>{fiscalLabel(y)}</MenuItem>)}
           </TextField>
-          {data?.exercisesStarted ? (
-            <Button small disabled={busy} onClick={() => create("exercises")}><Typography variant="bodySmall" bold light>Draft from my planning exercises</Typography></Button>
+          {lastAdopted ? (
+            <Button small disabled={busy} onClick={() => create(lastAdopted.id)}><Typography variant="bodySmall" bold light>Start from the {fiscalLabel(lastAdopted.fiscalYear)} adopted plan</Typography></Button>
+          ) : null}
+          {lastAdopted ? null : data?.exercisesStarted ? (
+            <Button small disabled={busy} onClick={() => create("exercises")}><Typography variant="bodySmall" bold light>Draft from my school profile</Typography></Button>
           ) : (
-            <Link href={`/school/${schoolId}/plan/exercises`}><Button small><Typography variant="bodySmall" bold light>Start the planning exercises</Typography></Button></Link>
+            <Link href={`/school/${schoolId}/profile`}><Button small><Typography variant="bodySmall" bold light>Fill in the school profile</Typography></Button></Link>
           )}
           <Button small variant="light" disabled={busy} onClick={() => create("blank")}><Typography variant="bodySmall" bold>Start from scratch</Typography></Button>
         </Box>

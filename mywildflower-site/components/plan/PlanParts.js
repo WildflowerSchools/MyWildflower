@@ -7,7 +7,7 @@ import { money, ratioColor, ratioLabel } from "@lib/plan";
 
 export function PlanFrame({ schoolId, tab, title = "Annual plan", children }) {
   const base = `/school/${schoolId}/plan`;
-  const tabs = [["", "Plans and scenarios"], ["/exercises", "Planning exercises"], ["/compare", "Compare"], ["/fundraising", "Gifts received"]];
+  const tabs = [["", "Plans and scenarios"], ["/compare", "Compare"], ["/fundraising", "Gifts received"]];
   return (
     <PageContainer title={title}>
       <Stack spacing={3}>
@@ -16,7 +16,7 @@ export function PlanFrame({ schoolId, tab, title = "Annual plan", children }) {
           <Typography variant="bodyRegular" lightened>
             Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part
             or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your
-            board.
+            board. Each plan starts from your <NextLink href={`/school/${schoolId}/profile`}>school profile</NextLink> or from last year&apos;s adopted plan.
           </Typography>
         </Stack>
         <Box sx={{ display: "flex", gap: 3, borderBottom: "1px solid #E5E5E5", overflowX: "auto" }}>
