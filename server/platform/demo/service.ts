@@ -1,0 +1,290 @@
+// Demo data for the STAGING copy: two made-up schools, so every new part of the app can be tried without touching
+// a real school's records. Used by scripts/demo-data.ts (Shell) and POST /api/staging/demo-data (Admin > Demo data).
+//
+//   Cloudflower Montessori (demo)   an open school: open school checklist, school profile, an adopted annual plan
+//                                   and scenarios, gifts, enrollment, a board with members, meetings, a resolution
+//                                   and actions, and Support@ requests (one of them for Ask a bookkeeper).
+//   Sprout House (demo)             a school in its Startup Journey: the journey with its first steps done, a
+//                                   half-finished school profile, and a facilities project.
+//
+// The person named is a teacher leader at both. Everyone else is made up, with @example.org addresses. Making the demo
+// again first removes the one made before. Only in staging; no email is sent while it runs, and nothing goes to Field
+// Guide, Google Drive or SignWell (so School documents and signing requests aren't part of it).
+
+import { isStaging } from "../../staging";
+import { createPool } from "../../mywildflower/api/db";
+import * as rec from "../../mywildflower/api/records";
+import { ROLES } from "../../mywildflower/api/store";
+import { createWorkflowForSchool } from "../../mywildflower/api/workflow/create";
+import { completeStep } from "../../mywildflower/api/workflow/actions";
+import { asSystem } from "../db";
+import * as mail from "../mail";
+import * as plan from "../plan/service";
+import * as gifts from "../plan/gifts";
+import * as enrollment from "../enrollment/service";
+import * as support from "../support/service";
+import * as board from "../board/service";
+import * as facilities from "../facilities/service";
+
+export class DemoError extends Error {}
+export interface DemoResult { done: string[]; problems: string[]; schools: { id: string; name: string }[] }
+
+let running = false;
+
+export async function makeDemo(emailIn: string, { remove = false }: { remove?: boolean } = {}): Promise<DemoResult> {
+  if (!isStaging()) throw new DemoError("Demo data is only for the staging copy.");
+  if (running) throw new DemoError("Demo data is already being made. Try again in a minute.");
+  running = true;
+  const before = mail.sendMail;
+  mail.setMailer(async () => {}); // no email from demo data, even to the staging allowlist
+  const pool = createPool(process.env.DATABASE_URL!, "mywildflower");
+  try {
+    return await build(pool, emailIn.trim().toLowerCase(), remove);
+  } finally {
+    mail.setMailer(before);
+    running = false;
+    await pool.end().catch(() => {});
+  }
+}
+
+async function build(pool: import("pg").Pool, email: string, removeOnly: boolean): Promise<DemoResult> {
+  const done: string[] = [];
+  const problems: string[] = [];
+  let open: any, startup: any;
+  const OPEN = "Cloudflower Montessori (demo)";
+  const STARTUP = "Sprout House (demo)";
+  const BOARD_NAME = `${OPEN} board`;
+  const opts = { pool, frontendUrl: "", apiUrl: "", jwtSecret: "demo", sendMail: async () => {} } as any;
+  async function part(name: string, fn: () => Promise<string | void>) {
+    try { const r = await fn(); done.push(r ? `${name}: ${r}` : name); } catch (e: any) { problems.push(`${name}: ${e?.message ?? e}`); }
+  }
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const daysFromNow = (n: number) => iso(new Date(Date.now() + n * 86_400_000));
+  const thisFall = (() => { const d = new Date(); return d.getUTCMonth() >= 6 ? d.getUTCFullYear() : d.getUTCFullYear() - 1; })();
+
+
+  // ---------- the person ----------
+  const me = (await pool.query("SELECT p.*, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id = p.id AND u.deleted_at IS NULL WHERE lower(p.email) = $1 AND p.deleted_at IS NULL ORDER BY u.id NULLS LAST, p.id LIMIT 1", [email])).rows[0];
+  if (!me) throw new DemoError(`No MyWildflower person with the email ${email}.`);
+  const [platformUser] = await asSystem((q) => q<{ id: string }>(
+    `SELECT u.id FROM users u WHERE lower(u.email) = $1
+     UNION SELECT i.user_id FROM platform_identities i WHERE i.provider = 'email' AND i.subject = $2::text LIMIT 1`, [email, String(me.user_id ?? "")]));
+  if (!platformUser) throw new DemoError("Sign in to the staging app once first, so it knows you, then try again.");
+  const who = { userId: platformUser.id, email, name: [me.first_name, me.last_name].filter(Boolean).join(" ") || null };
+  const actor = { ...who, source: "web" as const };
+
+  // ---------- take away the old demo ----------
+  async function removeDemo() {
+    const old = (await pool.query("SELECT id, external_identifier FROM schools WHERE name IN ($1, $2) AND deleted_at IS NULL", [OPEN, STARTUP])).rows;
+    const keys = old.map((s) => String(s.external_identifier));
+    await asSystem(async (q) => {
+      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests"]) {
+        await q(`DELETE FROM ${t} WHERE school_key = ANY($1)`, [keys]);
+      }
+      await q("DELETE FROM board_boards WHERE name = $1", [BOARD_NAME]);
+      await q("DELETE FROM facilities_projects WHERE name = $1", [`${STARTUP}: space search`]).catch(() => {});
+    });
+    const ids = old.map((s) => s.id);
+    if (ids.length) {
+      await pool.query("UPDATE workflow_instance_workflows SET deleted_at = now() WHERE school_id = ANY($1) AND deleted_at IS NULL", [ids]);
+      await pool.query("UPDATE school_relationships SET deleted_at = now() WHERE school_id = ANY($1) AND deleted_at IS NULL", [ids]);
+      await pool.query("UPDATE schools SET deleted_at = now() WHERE id = ANY($1)", [ids]);
+    }
+    await pool.query("UPDATE people SET deleted_at = now() WHERE email LIKE '%.demo@example.org' AND deleted_at IS NULL");
+    return old.length;
+  }
+  await part("removed earlier demo schools", async () => String(await removeDemo()));
+  if (removeOnly) return result();
+
+  // ---------- schools, people and journeys (MyWildflower's own tables) ----------
+  async function definition(recurring: boolean) {
+    const r = await pool.query(
+      `SELECT d.id FROM workflow_definition_workflows d
+        WHERE d.deleted_at IS NULL AND d.recurring IS ${recurring ? "TRUE" : "NOT TRUE"} AND d.published_at IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM workflow_definition_workflows n WHERE n.previous_version_id = d.id AND n.deleted_at IS NULL)
+          AND EXISTS (SELECT 1 FROM workflow_instance_workflows w WHERE w.definition_id = d.id AND w.deleted_at IS NULL)
+        ORDER BY (SELECT count(*) FROM workflow_instance_workflows w WHERE w.definition_id = d.id AND w.deleted_at IS NULL) DESC LIMIT 1`);
+    if (!r.rows[0]) throw new Error(`no published ${recurring ? "open school checklist" : "startup journey"} definition found`);
+    return r.rows[0].id as number;
+  }
+  async function makeSchool(name: string, status: string) {
+    const school = await rec.transaction(opts, async (db) => rec.insert(db, opts, "schools", {
+      name, status, affiliated: true, governance_type: "Non-Profit", external_identifier: await rec.newExternalId(db, "schools"),
+    }));
+    await rec.transaction(opts, (db) => rec.saveAddress(db, opts, "School", school.id, { city: "Minneapolis", state: "MN", zip: "55406", country: "United States" })).catch(() => {});
+    return school;
+  }
+  async function relate(school: any, person: any, role: string, start: string) {
+    await rec.transaction(opts, async (db) => {
+      const sr = await rec.createRelationship(db, opts, school, person, { start_date: start });
+      await rec.addTag(db, opts, "SchoolRelationship", sr.id, "roles", role);
+    });
+  }
+  async function fakePerson(first: string, last: string) {
+    return rec.transaction(opts, async (db) => rec.insert(db, opts, "people", {
+      first_name: first, last_name: last, email: `${first.toLowerCase()}.${last.toLowerCase()}.demo@example.org`,
+      active: true, external_identifier: await rec.newExternalId(db, "people"),
+    }));
+  }
+  async function completeFirstProcesses(workflowId: number, count: number) {
+    const procs = (await pool.query("SELECT id FROM workflow_instance_processes WHERE workflow_id = $1 AND deleted_at IS NULL ORDER BY position, id LIMIT $2", [workflowId, count])).rows;
+    let steps = 0;
+    for (const p of procs) {
+      const s = (await pool.query("SELECT * FROM workflow_instance_steps WHERE process_id = $1 AND deleted_at IS NULL ORDER BY position", [p.id])).rows;
+      for (const step of s) { await rec.transaction(opts, (db) => completeStep(db, opts, step, me.id)); steps++; }
+    }
+    return steps;
+  }
+
+  await part("schools", async () => {
+    open = await makeSchool(OPEN, "Open");
+    startup = await makeSchool(STARTUP, "Emerging");
+    return `${open.external_identifier}, ${startup.external_identifier}`;
+  });
+  if (!open || !startup) return result();
+  const OPEN_KEY = String(open.external_identifier), START_KEY = String(startup.external_identifier);
+
+  await part("people", async () => {
+    await relate(open, me, ROLES.TL, `${thisFall - 2}-07-01`);
+    await relate(startup, me, ROLES.ETL, daysFromNow(-120));
+    const co = await fakePerson("Rosa", "Lindqvist");
+    await relate(open, co, ROLES.TL, `${thisFall - 2}-07-01`);
+    const partner = await fakePerson("Amara", "Okafor");
+    await relate(startup, partner, ROLES.ETL, daysFromNow(-120));
+    return "you + 1 made-up teacher leader at each school";
+  });
+  await part("open school checklist", async () => {
+    const def = await definition(true);
+    const r = await rec.transaction(opts, (db) => createWorkflowForSchool(db, opts, def, OPEN_KEY));
+    const items = (await pool.query("SELECT id FROM workflow_instance_processes WHERE workflow_id = $1 AND deleted_at IS NULL AND due_date < now() ORDER BY due_date LIMIT 12", [r.workflow.id])).rows;
+    let steps = 0;
+    for (const p of items.slice(0, 8)) {
+      for (const step of (await pool.query("SELECT * FROM workflow_instance_steps WHERE process_id = $1 AND deleted_at IS NULL", [p.id])).rows) {
+        await rec.transaction(opts, (db) => completeStep(db, opts, step, me.id)); steps++;
+      }
+    }
+    return `${steps} steps done on past-due items; the rest open`;
+  });
+  await part("startup journey", async () => {
+    const def = await definition(false);
+    const r = await rec.transaction(opts, (db) => createWorkflowForSchool(db, opts, def, START_KEY));
+    return `${await completeFirstProcesses(r.workflow.id, 6)} steps done in the first milestones`;
+  });
+
+  // ---------- the open school: profile, plan, gifts ----------
+  const openProfile = {
+    kind: "Independent", program: "Primary class: 3 to 6 years", capacity: 24, firstYear: thisFall - 2, enrollmentByYear: [14, 20, 24, 24, 24],
+    dayHours: "8:30 to 3:00, Monday to Friday", beforeCare: "7:30 to 8:30, about a third of students", afterCare: "3:00 to 5:30, about half of students",
+    programOptions: "Five full days, or five mornings (8:30 to 12:00) for the youngest. About 4 children on mornings.", vacationCare: "Four weeks of summer camp in June, about 12 children.",
+    ratios: "1 adult to 10 children, never more than 20 in the room", staffTeacherLeaders: 2, staffAssistants: 1, staffBeforeAfter: 1,
+    staffSchedule: "Teacher leaders 8:00 to 4:00. Assistant 8:30 to 3:30. Before and after care staff 7:30 to 8:30 and 3:00 to 5:30.",
+    salaryThoughts: "Same pay for both teacher leaders, with a step each year.", salaryAssistant: 36000, hourlyRate: 19,
+    mixFull: 55, mixModerate: 25, mixReduced: 20, hudLowIncome: 87000, subsidyPerStudent: 9000,
+    subsidies: "About a quarter of families use the state's child care assistance program; payments arrive monthly.",
+    tuitionFull: 15600, tuitionModerate: 11000, tuitionReduced: 6500, feeBefore: 1800, feeAfter: 3600, feeSummer: 900,
+    sqftIndoor: 35, sqftOutdoor: 75, rentPerSqft: 18, rentMonthsBefore: 2,
+  };
+  let adoptedId: string | null = null;
+  await part("school profile (open school)", async () => { await plan.saveExercises(who, OPEN_KEY, { answers: openProfile, schoolName: OPEN }); return `${Object.keys(openProfile).length} answers`; });
+  await part("annual plan", async () => {
+    const v = await plan.createVersion(who, { schoolKey: OPEN_KEY, schoolName: OPEN, fiscalYear: thisFall, from: "exercises", name: `${thisFall}-${String((thisFall + 1) % 100).padStart(2, "0")} budget` });
+    await plan.recordDecision(who, v.id, { scope: "budget", decision: "approved", approvedOn: `${thisFall}-06-12`, note: "Approved at the June board meeting" });
+    adoptedId = v.id;
+    const next = await plan.createVersion(who, { from: v.id, fiscalYear: thisFall + 1, name: "Next year: add a summer program" });
+    await plan.createVersion(who, { from: next.id, name: "Next year: second assistant" });
+    return "this year's budget adopted, two scenarios for next year";
+  });
+  await part("gifts", async () => {
+    const list = [
+      [`${thisFall}-09-15`, "The Halvorsen family", "individual", "Fall appeal", 500, false, ""],
+      [`${thisFall}-10-02`, "Lake Street Community Fund", "institution", "", 5000, true, "Outdoor classroom"],
+      [`${thisFall}-10-20`, "Priya and Sam Patel", "individual", "Fall appeal", 250, false, ""],
+      [`${thisFall}-11-10`, "Anonymous", "individual", "Give to the Max Day", 1200, false, ""],
+      [`${thisFall}-11-14`, "Minnehaha Rotary", "institution", "Give to the Max Day", 1500, false, ""],
+      [`${thisFall}-12-01`, "Grandparents' circle", "individual", "Year-end", 800, false, ""],
+    ] as const;
+    for (const [receivedOn, fromName, source, campaign, amount, restricted, restriction] of list) {
+      await gifts.addGift(who, OPEN_KEY, { fiscalYear: thisFall, receivedOn, fromName, source, campaign, amount, restricted, restriction });
+    }
+    return `${list.length} gifts`;
+  });
+
+  // ---------- enrollment ----------
+  await part("enrollment", async () => {
+    await enrollment.saveSettings(who, OPEN_KEY, {
+      schoolName: OPEN, accepting: true,
+      sessions: [`${thisFall + 1}-${String((thisFall + 2) % 100).padStart(2, "0")}`], programs: ["Primary, full day", "Primary, mornings"],
+      intro: "Thanks for your interest in Cloudflower! Tell us about your child and we'll be in touch about a visit.",
+    });
+    const kids = [
+      ["Juniper A.", "inquiry", "Lena Ahmed"], ["Theo B.", "inquiry", "Marcus Brown"], ["Ivy C.", "visit", "Dana Chen"],
+      ["Milo D.", "applied", "Grace Diaz"], ["Nora E.", "accepted", "Femi Eze"], ["Otis F.", "waitlist", "Hannah Fox"],
+      ["Wren G.", "enrolled", "Luis Garcia"], ["Ada H.", "declined", "Kim Ho"],
+    ] as const;
+    for (const [child, stage, parent] of kids) {
+      const first = parent.split(" ")[0].toLowerCase();
+      await enrollment.addChild(who, OPEN_KEY, {
+        childName: child, stage, program: "Primary, full day", session: `${thisFall + 1}-${String((thisFall + 2) % 100).padStart(2, "0")}`,
+        birthday: `${thisFall - 3}-0${(child.length % 9) + 1}-15`, heardFrom: "A friend",
+        guardian1: { name: parent, email: `${first}.demo@example.org`, phone: "612-555-0100" },
+        ...(stage === "visit" ? { visitOn: daysFromNow(5) } : {}),
+      });
+    }
+    return `${kids.length} children at every stage`;
+  });
+
+  // ---------- Support@ ----------
+  await part("Support@ requests", async () => {
+    const a = await support.createRequest(who, { schoolKey: OPEN_KEY, schoolName: OPEN, topic: "bookkeeping", title: "How do we record a restricted grant?", body: "We got $5,000 from the Lake Street Community Fund for our outdoor classroom. Which account does it go in, and how do we show it's restricted?" });
+    await support.createRequest(who, { schoolKey: OPEN_KEY, schoolName: OPEN, topic: "facilities", title: "Landlord wants to raise rent 12%", body: "Our lease renews in June and the landlord proposed a 12% increase. Is that normal, and how should we respond?" });
+    await support.createRequest(who, { schoolKey: START_KEY, schoolName: STARTUP, topic: "startup", title: "Which comes first: EIN or incorporation?", body: "We're about to file. Do we need our articles of incorporation before applying for an EIN?" });
+    return `3 requests (one is Ask a bookkeeper: ${a.id.slice(0, 8)})`;
+  });
+
+  // ---------- board ----------
+  await part("board", async () => {
+    // The demo school isn't in Field Guide, so the board is made directly (the database adds its creator as a manager).
+    const [row] = await asSystem((q) => q<{ id: string }>(
+      "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+      [BOARD_NAME, OPEN, email, who.name, who.userId]));
+    const boardId = row.id;
+    await board.updateBoard(actor, boardId, { state: "MN", kind: "independent", stage: "open", firstSchoolYear: thisFall - 2, fiscalYearStartMonth: 7, quorumNumber: 3, termYears: 2, minDirectors: 3, maxDirectors: 9, timeZone: "America/Chicago" });
+    const members = [
+      ["Rosa Lindqvist", "rosa.lindqvist.demo@example.org", "teacher_leader", null],
+      ["Helen Park", "helen.park.demo@example.org", "director", "chair"],
+      ["David Osei", "david.osei.demo@example.org", "director", "treasurer"],
+      ["Maria Santos", "maria.santos.demo@example.org", "director", "secretary"],
+      ["Tom Becker", "tom.becker.demo@example.org", "director", null],
+    ] as const;
+    for (const [name, mail, kind, officer] of members) {
+      await board.addMember(actor, boardId, { name, email: mail, kind, officer, voting: true, status: "active", access: kind === "teacher_leader" ? "manage" : "view", termStart: `${thisFall - 1}-07-01`, termEnd: `${thisFall + 1}-06-30` }).catch((e: any) => { if (!/already/i.test(e.message)) throw e; });
+    }
+    await board.planSchoolYear(actor, boardId, thisFall).catch(() => {});
+    const past: any = await board.createMeeting(actor, boardId, { title: "November board meeting", meetsOn: daysFromNow(-25), startTime: "18:30", location: "School, main room", kind: "regular", defaultAgenda: true });
+    const pastId = past.id ?? past.meeting?.id;
+    await board.updateMeeting(actor, boardId, pastId, { status: "held", minutesStatus: "approved", minutes: "Quorum present (4 of 5). Approved October minutes. Reviewed the fall appeal ($2,950 so far) and enrollment for next year (8 families in the pipeline). Treasurer reported the books reconciled through October.", booksReconciledThrough: daysFromNow(-45) }, { allowApprove: true }).catch(() => {});
+    const nextM: any = await board.createMeeting(actor, boardId, { title: "January board meeting", meetsOn: daysFromNow(30), startTime: "18:30", location: "School, main room", kind: "regular", defaultAgenda: true });
+    const nextId = nextM.id ?? nextM.meeting?.id;
+    await board.saveResolution(actor, boardId, { title: "Adopt next year's tuition schedule", body: "Resolved, that the board adopts the tuition schedule for next school year as presented: full tuition $16,100, moderately reduced $11,400, significantly reduced $6,800.", method: "meeting", meetingId: nextId });
+    await board.saveAction(actor, boardId, { title: "Send the year-end appeal letter", owner: "Helen Park", dueOn: daysFromNow(7) });
+    await board.saveAction(actor, boardId, { title: "Get two quotes for liability insurance renewal", owner: "David Osei", dueOn: daysFromNow(40) });
+    return "5 members, a past meeting with approved minutes, an upcoming one with a resolution, 2 actions";
+  });
+
+  // ---------- the startup school ----------
+  await part("school profile (startup school)", async () => {
+    const answers = { kind: "Independent", program: "Toddler community: 12/15 months to 3 years", capacity: 12, firstYear: thisFall + 1, enrollmentByYear: [8, 12, 12], dayHours: "8:00 to 4:00", ratios: "1 adult to 4 toddlers", tuitionFull: 21000 };
+    await plan.saveExercises(who, START_KEY, { answers, schoolName: STARTUP });
+    return `${Object.keys(answers).length} answers (half done)`;
+  });
+  await part("facilities project", async () => {
+    const p: any = await facilities.createProject(who.userId, { name: `${STARTUP}: space search`, sample: true, schoolName: STARTUP }, "web");
+    return p?.id ? "made from the toolkit's sample" : "made";
+  });
+
+  return result();
+
+  function result(): DemoResult {
+    return { done, problems, schools: open && startup ? [{ id: String(open.external_identifier), name: OPEN }, { id: String(startup.external_identifier), name: STARTUP }] : [] };
+  }
+}
