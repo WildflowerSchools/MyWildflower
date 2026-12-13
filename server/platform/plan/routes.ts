@@ -12,10 +12,14 @@
 //   POST   /api/plan/:id/send                   { scope: "budget" | "tuition", meetingId?, method? } as a resolution to the board
 //   POST   /api/plan/:id/decision               { scope, decision: "approved" | "not_approved", approvedOn?, note? } when the board isn't in MyWildflower
 //   POST   /api/plan/:id/withdraw               take it back from the board before the board acts
+//   GET    /api/plan/fundraising?school=KEY&year=2026[&version=id]  the year's gifts against its fundraising plan
+//   POST   /api/plan/gifts?school=KEY           { receivedOn, fromName, source, campaign, amount, note }
+//   PUT    /api/plan/gifts/:id, DELETE /api/plan/gifts/:id
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
+import * as gifts from "./gifts";
 import { BoardError } from "../board/service";
 
 export const planRouter = Router();
@@ -42,6 +46,10 @@ planRouter.get("/exercises", handle((req) => svc.getExercises(who(req).userId, s
 planRouter.put("/exercises", handle((req) => svc.saveExercises(who(req), school(req), req.body ?? {})));
 planRouter.get("/adopted", handle((req) => svc.adopted(who(req).userId, school(req))));
 planRouter.get("/compare", handle((req) => svc.compare(who(req).userId, String(req.query.ids ?? "").split(","))));
+planRouter.get("/fundraising", handle((req) => gifts.fundraising(who(req).userId, school(req), req.query.year, req.query.version)));
+planRouter.post("/gifts", handle((req) => gifts.addGift(who(req), school(req), req.body ?? {}), 201));
+planRouter.put("/gifts/:id", handle((req) => gifts.updateGift(who(req).userId, req.params.id, req.body ?? {})));
+planRouter.delete("/gifts/:id", handle((req) => gifts.deleteGift(who(req).userId, req.params.id)));
 planRouter.get("/", handle((req) => svc.listVersions(who(req).userId, school(req))));
 planRouter.post("/", handle((req) => svc.createVersion(who(req), req.body ?? {}), 201));
 planRouter.get("/:id", handle((req) => svc.getVersion(who(req).userId, req.params.id)));
