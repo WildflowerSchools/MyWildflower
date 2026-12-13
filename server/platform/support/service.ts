@@ -5,11 +5,11 @@
 import { asSystem, asUser, type Q } from "../db";
 import { escapeHtml, sendMail } from "../mail";
 
-export const TOPICS = ["finance", "enrollment", "facilities", "compliance", "people", "board", "technology", "startup", "other"] as const;
+export const TOPICS = ["finance", "enrollment", "facilities", "compliance", "people", "board", "technology", "startup", "bookkeeping", "other"] as const;
 export const TOPIC_LABEL: Record<(typeof TOPICS)[number], string> = {
   finance: "Finance, budget and the books", enrollment: "Enrollment and families", facilities: "Facilities and space",
   compliance: "Licensing, compliance and filings", people: "Hiring, payroll and staff", board: "Board and governance",
-  technology: "Technology and accounts", startup: "Startup Journey", other: "Something else",
+  technology: "Technology and accounts", startup: "Startup Journey", bookkeeping: "Ask a bookkeeper", other: "Something else",
 };
 export const STATUSES = ["new", "in_progress", "waiting_on_school", "done"] as const;
 export type Topic = (typeof TOPICS)[number];
