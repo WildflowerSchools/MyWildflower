@@ -2,8 +2,9 @@
 // scenarios, approved by the board. server/routes.ts calls mountPlan(app) once.
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
-import { platformReady } from "../index";
+import { platformReady, registerConnectorModule } from "../index";
 import { planRouter } from "./routes";
+import { profileConnectorModule } from "./tools";
 
 export function mountPlan(app: Express): void {
   const gate = (_req: Request, res: Response, next: NextFunction) => {
@@ -11,4 +12,5 @@ export function mountPlan(app: Express): void {
     res.status(503).set("Retry-After", "15").json({ message: "Annual plans are starting up. Try again in a minute." });
   };
   app.use("/api/plan", gate, express.json({ limit: "300kb" }), planRouter);
+  registerConnectorModule(profileConnectorModule);
 }
