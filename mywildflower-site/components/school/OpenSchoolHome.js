@@ -5,6 +5,7 @@ import { useUserContext } from "@lib/useUserContext";
 import { useFacilitiesProjects } from "@lib/platform";
 import useMilestones from "@hooks/useMilestones";
 import { AreaSection } from "./AreaCards";
+import CalendarConnect from "@components/CalendarConnect";
 
 import {
   Grid,
@@ -268,6 +269,7 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
                 Nothing new starts next month.
               </Typography>
             )}
+            <CalendarConnect />
           </Stack>
         </Card>
       </Grid>
