@@ -23,6 +23,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountRoadmap(app);
   const { mountBoard } = await import("./platform/board");
   mountBoard(app);
+  const { mountSupport } = await import("./platform/support");
+  mountSupport(app);
 
   // Register all domain route handlers
   registerAuthRoutes(app as any, isAuthenticated);

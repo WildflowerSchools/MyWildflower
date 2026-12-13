@@ -21,6 +21,7 @@ import { clearLoggedInState } from "../lib/handleLogout";
 import { getScreenSize } from "../hooks/react-responsive";
 import { useUserContext } from "../lib/useUserContext";
 import { useRoadmapAccess } from "../lib/roadmap";
+import { useSupportMe } from "../lib/support";
 import { user } from "../lib/utils/fake-data";
 import { theme } from "../styles/theme";
 import registrationsApi from "@api/registrations";
@@ -279,7 +280,7 @@ const SchoolMenu = ({ school }) => {
           selected={path.startsWith(`${osc}/checklist`)}
         />
         <NavItem icon="group" label="Board" href="/board" outside />
-        <NavItem icon="homeHeart" label="Support@" href={`${osc}/support`} selected={path === `${osc}/support`} />
+        <NavItem icon="homeHeart" label="Support@" href={`${base}/support`} selected={path.startsWith(`${base}/support`)} />
         <NavItem icon="inbox" label="Your to-dos" href={`${base}/to-do-list`} selected={path === `${base}/to-do-list`} />
         <SectionLabel>When you need it</SectionLabel>
         <NavItem icon="buildingHouse" label="Facilities" href="/facilities" outside />
@@ -313,6 +314,7 @@ const SchoolMenu = ({ school }) => {
       <SectionLabel>Also for your school</SectionLabel>
       <NavItem icon="buildingHouse" label="Facilities" href="/facilities" outside />
       <NavItem icon="group" label="Board" href="/board" outside />
+      <NavItem icon="homeHeart" label="Support@" href={`${base}/support`} selected={path.startsWith(`${base}/support`)} />
     </NavList>
   );
 };
@@ -324,6 +326,8 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
   const { currentUser, isLoggedIn, setCurrentUser, isAdmin } = useUserContext();
   // Program staff and administrators see the roadmap and the feedback queue.
   const { access: roadmapAccess } = useRoadmapAccess();
+  // Wildflower's support team works the Support@ queue.
+  const supportMe = useSupportMe();
   const schools = (currentUser?.attributes?.schools || []).filter((s) => !s.end_date && s.id);
   const current = useCurrentSchool(schools);
 
@@ -395,6 +399,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                 <NavItem icon="buildingHouse" label="Schools" href="/admin/schools" selected={path === "/admin/schools"} />
                 <NavItem icon="userCircle" label="People" href="/admin/people" selected={path === "/admin/people"} />
                 <NavItem icon="inbox" label="Feedback" href="/admin/feedback" selected={path === "/admin/feedback"} />
+                <NavItem icon="homeHeart" label="Support@ queue" href="/admin/support" selected={path === "/admin/support"} />
                 <NavItem icon="toggle" label="Beta access" href="/admin/beta" selected={path === "/admin/beta"} />
               </NavList>
             ) : (
@@ -414,6 +419,9 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                   <NavItem icon="bookReader" label="Network" href="/network" selected={path.startsWith("/network")} />
                   {currentUser?.personRoleList?.includes("Ops Guide") ? (
                     <NavItem icon="buildingHouse" label="Your Schools" href="/your-schools" selected={path.startsWith("/your-schools")} />
+                  ) : null}
+                  {supportMe?.isTeam ? (
+                    <NavItem icon="homeHeart" label="Support@ queue" href="/admin/support" selected={path === "/admin/support"} />
                   ) : null}
                   {roadmapAccess?.canView ? (
                     <>

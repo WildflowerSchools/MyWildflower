@@ -118,7 +118,7 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
       name: "Support@",
       about: "Ask Wildflower for help, and see where your requests stand.",
       icon: "homeHeart",
-      href: `/school/${schoolId}/open-school/${workflow}/support`,
+      href: `/school/${schoolId}/support`,
     },
     {
       name: "Library",
