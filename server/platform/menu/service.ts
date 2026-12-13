@@ -62,12 +62,13 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
         items: [
           { key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`, `=${osc}`] },
           { key: "checklist", label: "Checklist", href: `${osc}/checklist/${now.getFullYear()}/${now.getMonth() + 1}`, icon: "calendarCheck", match: [`${osc}/checklist`] },
-          plan, finance, enrollment, board, documents, support, todos,
+          finance, enrollment, board, documents, support, todos,
         ],
       },
       {
         label: "When you need it",
         items: [
+          plan,
           facilities,
           ...(s.journeyKey ? [{ key: "journey", label: "Startup Journey", href: `${base}/ssj/${s.journeyKey}/milestones`, icon: "map", match: [`${base}/ssj/`], children: journeyParts }] : []),
         ],
