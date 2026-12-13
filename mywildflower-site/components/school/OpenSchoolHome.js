@@ -96,17 +96,15 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
     },
     {
       name: "Finance & Operations",
-      about: "Budget, cash, tuition, payroll and the books.",
+      about: "Cash, tuition, payroll, the budget and the books, with a bookkeeper to ask. Preview with sample numbers.",
       icon: "pieChart",
-      href: `/school/${schoolId}/open-school/${workflow}/finance-and-operations`,
-      soon: true,
+      href: `/school/${schoolId}/finance`,
     },
     {
       name: "Enrollment & Families",
-      about: "Inquiries, tours, applications, re-enrollment and family messages.",
+      about: "Inquiries, visits, applications and enrollment forms, for schools not using Transparent Classroom for admissions.",
       icon: "highlight",
-      href: `/school/${schoolId}/open-school/${workflow}/enrollment-and-communications`,
-      soon: true,
+      href: `/school/${schoolId}/enrollment`,
     },
     {
       name: "Classrooms & Learning",
