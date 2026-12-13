@@ -3,6 +3,9 @@
 // Budget Planning Exercises. They are answered once and change only when the school reconsiders one. The annual plan
 // starts its first draft from them; later years start from the plan adopted the year before, and a change such as adding
 // summer care is tried as a scenario in the plan. Answers save as you type.
+//
+// The answers are school facts, kept in Field Guide when the school is linked there: working while they are worked out,
+// decided once settled (usually at the end of the Planning Advice Process), ratified when the board approves them.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -45,9 +48,20 @@ export default function SchoolProfile() {
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
       setSaving("Saving…");
-      try { const r = await planApi.saveExercises(schoolId, { answers: next, schoolName }); setD((x) => ({ ...x, preview: r.preview, indoorSquareFeet: r.indoorSquareFeet })); setSaving("Saved"); }
+      try {
+        const r = await planApi.saveExercises(schoolId, { answers: next, schoolName });
+        setD((x) => ({ ...x, preview: r.preview, indoorSquareFeet: r.indoorSquareFeet, fieldGuide: r.fieldGuide }));
+        setSaving(r.fieldGuide?.saved ? "Saved in Field Guide" : "Saved");
+      }
       catch (e) { setSaving(""); setError(`Not saved: ${e.message}`); }
     }, 900);
+  };
+
+  const decide = async () => {
+    const n = d?.fieldGuide?.toDecide || 0;
+    if (!window.confirm(`Mark ${n === 1 ? "this answer" : `these ${n} answers`} decided? Decided answers are treated as final for now; you can still change one later, and the change will wait to be decided in the same way.`)) return;
+    try { const r = await planApi.decideExercises(schoolId, {}); setD(r); setAnswers(r.answers || {}); setSaving(`${r.settled} marked decided`); }
+    catch (e) { setError(e.message); }
   };
 
   const draft = async () => {
@@ -100,13 +114,15 @@ export default function SchoolProfile() {
           </Panel>
         ) : null}
 
+        <FieldGuideStatus fg={d.fieldGuide} onDecide={decide} />
+
         <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
           {d.sections.map((x) => <Chip key={x.key} label={x.title} clickable color={x.key === section ? "primary" : "default"} variant={x.key === section ? "filled" : "outlined"} onClick={() => setSection(x.key)} />)}
           <Box sx={{ ml: "auto" }}><Typography variant="bodySmall" lightened>{saving}</Typography></Box>
         </Box>
         <Panel title={s.title} intro={s.intro}>
           <Stack spacing={2.5}>
-            {s.questions.filter((q) => !q.only || q.only === kind).map((q) => <Question key={q.id} q={q} value={answers[q.id]} onChange={(v) => set(q.id, v)} />)}
+            {s.questions.filter((q) => !q.only || q.only === kind).map((q) => <Question key={q.id} q={q} value={answers[q.id]} fact={d.fieldGuide?.facts?.[q.id]} onChange={(v) => set(q.id, v)} />)}
             {s.key === "facilities" && d.indoorSquareFeet ? <Typography variant="bodySmall">You need about {d.indoorSquareFeet.toLocaleString("en-US")} square feet indoors, counting a quarter more for space licensing doesn&apos;t count.</Typography> : null}
           </Stack>
         </Panel>
@@ -120,6 +136,24 @@ export default function SchoolProfile() {
         )}
       </Stack>
     </PageContainer>
+  );
+}
+
+/** Where the answers stand in Field Guide, and the step that settles them. */
+function FieldGuideStatus({ fg, onDecide }) {
+  if (!fg || !fg.connected) return null;
+  if (fg.message) return <Alert severity="warning">{fg.message}</Alert>;
+  if (!fg.linked) {
+    return <Typography variant="bodySmall" lightened>These answers are saved in MyWildflower. Once your school is linked to its record in Field Guide, they are kept there too.</Typography>;
+  }
+  if (!fg.saved) return null;
+  if (!fg.toDecide) return <Typography variant="bodySmall" lightened>Your answers are kept in Field Guide, Wildflower&apos;s record of schools. Everything here is decided.</Typography>;
+  return (
+    <Panel title={`${fg.toDecide} ${fg.toDecide === 1 ? "answer is" : "answers are"} still being worked out`}
+      intro="Your answers are kept in Field Guide, Wildflower's record of schools. When you have settled them, usually at the end of your Planning Advice Process, mark them decided. Your board ratifies them later."
+      action={<Button small onClick={onDecide}><Typography variant="bodySmall" bold light>Mark decided</Typography></Button>}>
+      {null}
+    </Panel>
   );
 }
 
