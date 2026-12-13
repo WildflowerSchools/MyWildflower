@@ -155,6 +155,12 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
       : []),
     {
       name: "School profile",
+      about: "Your founding decisions: program and ages, size, hours, ratios, pay, tuition and space. The annual plan starts from them.",
+      icon: "palette",
+      href: `/school/${schoolId}/profile`,
+    },
+    {
+      name: "Network listing",
       about: "How the school appears in the Wildflower network.",
       icon: "globe",
       href: `/network/schools/${schoolId}`,

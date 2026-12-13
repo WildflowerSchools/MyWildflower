@@ -293,6 +293,12 @@ const SchoolPage = () => {
       href: "/library",
     },
     {
+      name: "School profile",
+      about: "Work out your founding decisions: program and ages, size, hours, ratios, pay, tuition and space. Your first annual plan is made from them.",
+      icon: "palette",
+      href: `/school/${schoolId}/profile`,
+    },
+    {
       name: "School documents",
       about: "Your albums, handbook and worksheets, made from Wildflower templates and edited together here.",
       icon: "fileBlank",
