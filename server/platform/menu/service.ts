@@ -45,7 +45,6 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
         ["planning", "Planning", "ssj_phases.planning"],
         ["startup", "Startup", "ssj_phases.startup"],
         ["milestones", "Milestones", "ssj_ui_content.milestones"],
-        ["resources", "Resources", "ssj_ui_content.resources"],
       ] as const).map(([k, label, i18n]) => ({
         key: `journey-${k}`, label, i18n, icon: "", href: `${base}/ssj/${s.journeyKey}/${k}`, match: [`${base}/ssj/${s.journeyKey}/${k}`],
       }))
