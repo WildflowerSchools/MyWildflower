@@ -20,8 +20,7 @@ import { useTranslation } from "next-i18next";
 import { clearLoggedInState } from "../lib/handleLogout";
 import { getScreenSize } from "../hooks/react-responsive";
 import { useUserContext } from "../lib/useUserContext";
-import { useRoadmapAccess } from "../lib/roadmap";
-import { useSupportMe } from "../lib/support";
+import { useMenu, currentSchoolOf, rememberSchool, isSelected, relationLabel } from "../lib/menu";
 import { user } from "../lib/utils/fake-data";
 import { theme } from "../styles/theme";
 import registrationsApi from "@api/registrations";
@@ -40,9 +39,7 @@ import {
   Avatar,
 } from "./ui/index";
 import Header from "./Header";
-import useWorkflows from "@hooks/useWorkflows";
 import { useFeedbackDialog } from "./FeedbackDialog";
-import { hasFeature } from "../lib/features";
 
 // import AdviceProcessNavigation from "./page-content/advice/AdviceProcessNavigation";
 
@@ -175,146 +172,77 @@ const NavItem = ({ icon, label, onClick, href, selected, indent = false, small =
   );
 };
 
-const isTeacherLeaderSchool = (school) =>
-  school.role_list?.some((role) => role === "Teacher Leader" || role === "Emerging Teacher Leader") &&
-  !school.end_date;
+const FIND_SCHOOL = "__find";
 
-const REMEMBERED = "mwCurrentSchoolId";
-
-/** The school the menu is about: the one in the address, else the last one picked, else your own. */
-function useCurrentSchool(schools) {
-  const router = useRouter();
-  const fromPath = router.asPath.match(/^\/school\/([^/?#]+)/)?.[1] ?? null;
-  const [remembered, setRemembered] = useState(null);
-  useEffect(() => {
-    setRemembered(localStorage.getItem(REMEMBERED));
-  }, []);
-  useEffect(() => {
-    if (fromPath && schools.some((s) => s.id === fromPath)) {
-      localStorage.setItem(REMEMBERED, fromPath);
-      setRemembered(fromPath);
-    }
-  }, [fromPath, schools.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const id = [fromPath, remembered].find((x) => x && schools.some((s) => s.id === x));
-  return schools.find((s) => s.id === id) || schools.find(isTeacherLeaderSchool) || schools[0] || null;
-}
-
+/** The school picker at the top of the menu: every school you're connected to (your own first). */
 const SchoolSwitcher = ({ schools, current }) => {
   const router = useRouter();
   if (!current) return null;
-  if (schools.length < 2) {
-    return (
-      <Stack px={4} pt={2} pb={1} spacing={0.5}>
-        <Typography variant="bodySmall" lightened bold sx={{ textTransform: "uppercase", letterSpacing: "0.06em" }}>
-          Your school
-        </Typography>
-        <Typography variant="bodyLarge" bold sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-          {current.name}
-        </Typography>
-      </Stack>
-    );
-  }
-  const own = schools.filter(isTeacherLeaderSchool);
-  const other = schools.filter((s) => !isTeacherLeaderSchool(s));
-  const label = (s) => (own.length && !isTeacherLeaderSchool(s) ? `${s.name} (other school)` : s.name);
+  const label = (s) => (relationLabel[s.relation] ? `${s.name} (${relationLabel[s.relation]})` : s.name);
   return (
     <Box px={2} pt={2} pb={1} data-cy="school-switcher">
       <Typography variant="bodySmall" lightened bold sx={{ px: 2, pb: 1, textTransform: "uppercase", letterSpacing: "0.06em" }}>
-        School
+        Your school
       </Typography>
       <Select
-        value={current.id}
-        onChange={(e) => router.push(`/school/${e.target.value}`)}
-        options={[...own, ...other].map((s) => ({ value: s.id, label: label(s) }))}
+        value={current.key}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === FIND_SCHOOL) return router.push("/network");
+          const next = schools.find((x) => x.key === v);
+          if (!next) return;
+          rememberSchool(next.key);
+          if (next.home.startsWith("/board")) window.location.assign(next.home);
+          else router.push(next.home);
+        }}
+        options={[
+          ...schools.map((x) => ({ value: x.key, label: label(x) })),
+          { value: FIND_SCHOOL, label: "Find another school…" },
+        ]}
       />
     </Box>
   );
 };
 
-/** One school's part of the menu, following its stage. */
-const SchoolMenu = ({ school }) => {
-  const router = useRouter();
+/** Draw sections of the shared menu (lib/menu.js). */
+const MenuSections = ({ sections, path }) => {
   const { t } = useTranslation("common");
-  const { workflows } = useWorkflows(school.workflowIds || []);
-  const list = workflows.map((w) => w?.data?.data).filter(Boolean);
-  const checklist = list.find((w) => w.attributes?.recurring === true);
-  const journey = list.find((w) => w.attributes?.recurring === false);
-  const base = `/school/${school.id}`;
-  const path = router.asPath.split(/[?#]/)[0];
-  const now = new Date();
-  const [journeyOpen, setJourneyOpen] = useState(false);
-  useEffect(() => {
-    if (journey && path.startsWith(`${base}/ssj/`)) setJourneyOpen(true);
-  }, [path, journey?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const journeyItems = journey
-    ? [
-        ["visioning", t("ssj_phases.visioning")],
-        ["planning", t("ssj_phases.planning")],
-        ["startup", t("ssj_phases.startup")],
-        ["milestones", t("ssj_ui_content.milestones")],
-        ["resources", t("ssj_ui_content.resources")],
-      ]
-    : [];
-  const JourneyItems = ({ indent }) =>
-    journeyItems.map(([k, l]) => (
-      <NavItem
-        key={k}
-        label={l}
-        small
-        indent={indent}
-        href={`${base}/ssj/${journey.id}/${k}`}
-        selected={path === `${base}/ssj/${journey.id}/${k}`}
-      />
-    ));
-
-  if (checklist) {
-    const osc = `${base}/open-school/${checklist.id}`;
-    return (
-      <NavList sx={{ py: 0 }} data-cy="school-menu">
-        <NavItem icon="home" label="Home" href={base} selected={path === base || path === osc} />
-        <NavItem
-          icon="calendarCheck"
-          label="Checklist"
-          href={`${osc}/checklist/${now.getFullYear()}/${now.getMonth() + 1}`}
-          selected={path.startsWith(`${osc}/checklist`)}
-        />
-        <NavItem icon="group" label="Board" href="/board" outside />
-        <NavItem icon="homeHeart" label="Support@" href={`${base}/support`} selected={path.startsWith(`${base}/support`)} />
-        <NavItem icon="inbox" label="Your to-dos" href={`${base}/to-do-list`} selected={path === `${base}/to-do-list`} />
-        <SectionLabel>When you need it</SectionLabel>
-        <NavItem icon="buildingHouse" label="Facilities" href="/facilities" outside />
-        {journey ? (
-          <>
-            <NavItem
-              icon="map"
-              label="Startup Journey"
-              onClick={() => setJourneyOpen(!journeyOpen)}
-              selected={false}
-            />
-            <Collapse in={journeyOpen} timeout="auto" unmountOnExit>
-              <JourneyItems indent />
-            </Collapse>
-          </>
-        ) : null}
-      </NavList>
-    );
-  }
-
+  const [open, setOpen] = useState({});
+  const tr = (x) => (x.i18n ? t(x.i18n, { defaultValue: x.label }) : x.label);
   return (
     <NavList sx={{ py: 0 }} data-cy="school-menu">
-      <NavItem icon="home" label="Home" href={base} selected={path === base} />
-      <NavItem icon="inbox" label="Your to-dos" href={`${base}/to-do-list`} selected={path === `${base}/to-do-list`} />
-      {journey ? (
-        <>
-          <SectionLabel>{t("ssj_ui_content.school_startup_journey")}</SectionLabel>
-          <JourneyItems indent={false} />
-        </>
-      ) : null}
-      <SectionLabel>Also for your school</SectionLabel>
-      <NavItem icon="buildingHouse" label="Facilities" href="/facilities" outside />
-      <NavItem icon="group" label="Board" href="/board" outside />
-      <NavItem icon="homeHeart" label="Support@" href={`${base}/support`} selected={path.startsWith(`${base}/support`)} />
+      {sections.map((sec, i) => (
+        <Box key={i}>
+          {sec.label ? <SectionLabel>{tr(sec)}</SectionLabel> : null}
+          {sec.items.map((item) =>
+            item.children?.length ? (
+              <Box key={item.key}>
+                <NavItem
+                  icon={item.icon || undefined}
+                  label={tr(item)}
+                  onClick={() => setOpen({ ...open, [item.key]: !(open[item.key] ?? isSelected(item, path)) })}
+                  selected={false}
+                />
+                <Collapse in={open[item.key] ?? isSelected(item, path)} timeout="auto" unmountOnExit>
+                  {item.children.map((c) => (
+                    <NavItem key={c.key} label={tr(c)} small indent href={c.href} selected={isSelected(c, path)} outside={c.outside} />
+                  ))}
+                </Collapse>
+              </Box>
+            ) : (
+              <NavItem
+                key={item.key}
+                icon={item.icon || undefined}
+                label={tr(item)}
+                small={!item.icon}
+                href={item.href}
+                outside={item.outside}
+                selected={isSelected(item, path)}
+              />
+            )
+          )}
+        </Box>
+      ))}
     </NavList>
   );
 };
@@ -324,12 +252,13 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
   const { screenSize } = getScreenSize();
   const [anchorEl, setAnchorEl] = useState(null);
   const { currentUser, isLoggedIn, setCurrentUser, isAdmin } = useUserContext();
-  // Program staff and administrators see the roadmap and the feedback queue.
-  const { access: roadmapAccess } = useRoadmapAccess();
-  // Wildflower's support team works the Support@ queue.
-  const supportMe = useSupportMe();
-  const schools = (currentUser?.attributes?.schools || []).filter((s) => !s.end_date && s.id);
-  const current = useCurrentSchool(schools);
+  const menu = useMenu(!!isLoggedIn);
+  const path = router.asPath.split(/[?#]/)[0];
+  const schools = menu?.schools || [];
+  const current = currentSchoolOf(menu, path);
+  useEffect(() => {
+    if (current && path.startsWith(`/school/${current.key}`)) rememberSchool(current.key);
+  }, [current?.key, path]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Close the navigation drawer when the page changes (on phones).
   useEffect(() => {
@@ -343,7 +272,6 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
   if (!isLoggedIn) return null;
 
   const inAdmin = router.asPath.includes("/admin") && isAdmin;
-  const path = router.asPath.split(/[?#]/)[0];
   const handleFeedbackClick = () => {
     if (screenSize.isSm && navOpen) toggleNavOpen();
     startFeedback();
@@ -362,8 +290,8 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
     }
   }
   const logo = "/assets/images/wildflower-logo.png";
-  const ownSchool = schools.find(isTeacherLeaderSchool);
-  const homeHref = current ? `/school/${current.id}` : "/network";
+  const ownSchool = schools[0];
+  const homeHref = current ? current.home : "/network";
 
   return (
     <StyledNav sx={{ display: "flex" }}>
@@ -407,31 +335,19 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                 {current ? (
                   <>
                     <SchoolSwitcher schools={schools} current={current} />
-                    <SchoolMenu key={current.id} school={current} />
+                    <MenuSections key={current.key} sections={current.sections} path={path} />
                     <Divider sx={{ my: 2, borderColor: theme.color.neutral.lightened }} />
                   </>
+                ) : !menu ? (
+                  <Box px={4}>
+                    <Skeleton height={36} />
+                    <Skeleton height={36} />
+                    <Skeleton height={36} />
+                  </Box>
                 ) : null}
-                <NavList sx={{ py: 0 }}>
-                  <SectionLabel>Wildflower</SectionLabel>
-                  {hasFeature(currentUser, "library") ? (
-                    <NavItem icon="bookOpen" label="Library" href="/library" selected={path.startsWith("/library")} />
-                  ) : null}
-                  <NavItem icon="bookReader" label="Network" href="/network" selected={path.startsWith("/network")} />
-                  {currentUser?.personRoleList?.includes("Ops Guide") ? (
-                    <NavItem icon="buildingHouse" label="Your Schools" href="/your-schools" selected={path.startsWith("/your-schools")} />
-                  ) : null}
-                  {supportMe?.isTeam ? (
-                    <NavItem icon="homeHeart" label="Support@ queue" href="/admin/support" selected={path === "/admin/support"} />
-                  ) : null}
-                  {roadmapAccess?.canView ? (
-                    <>
-                      <NavItem icon="flag" label="Roadmap" href="/roadmap" selected={path === "/roadmap"} />
-                      {!isAdmin ? (
-                        <NavItem icon="inbox" label="Feedback" href="/admin/feedback" selected={path === "/admin/feedback"} />
-                      ) : null}
-                    </>
-                  ) : null}
-                </NavList>
+                {menu ? (
+                  <MenuSections sections={[{ label: "Wildflower", items: menu.wildflower }]} path={path} />
+                ) : null}
               </>
             )}
           </Box>
@@ -481,7 +397,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                     label={inAdmin ? "Switch to Platform" : "Switch to Admin"}
                     onClick={() => {
                       setAnchorEl(null);
-                      if (inAdmin) router.push(ownSchool ? `/school/${ownSchool.id}` : "/network");
+                      if (inAdmin) router.push(ownSchool ? ownSchool.home : "/network");
                       else router.push("/admin");
                     }}
                     data-cy="switch-to-admin-button"

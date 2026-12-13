@@ -27,6 +27,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountSupport(app);
   const { mountCalendar } = await import("./platform/calendar");
   mountCalendar(app);
+  const { mountMenu } = await import("./platform/menu");
+  mountMenu(app);
 
   // Register all domain route handlers
   registerAuthRoutes(app as any, isAuthenticated);

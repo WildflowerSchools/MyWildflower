@@ -136,15 +136,16 @@ export function ProjectPage() {
         <button className="text-[#007E77] hover:underline" onClick={() => setPanel(panel === "share" ? null : "share")}>Share</button>
         <button className="text-[#007E77] hover:underline" onClick={() => setPanel(panel === "history" ? null : "history")}>History</button>
       </TopBar>
-      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[14rem_1fr]">
-        <nav className="lg:sticky lg:top-4 lg:self-start">
-          <div className="mb-3"><Link href="/facilities" className="text-xs text-[#6B6B6B] hover:underline">← All projects</Link><h2 className="mt-1 font-semibold text-xl text-[#007E77]">{P.project.name}</h2></div>
-          <ol className="flex gap-1 overflow-x-auto lg:flex-col">
+      <div className="mx-auto max-w-6xl px-4 py-6">
+        <div className="mb-5 border-b border-[#EAEAEA]">
+          <div className="mb-3"><Link href="/facilities" className="text-xs text-[#6B6B6B] hover:underline">← All projects</Link><h1 className="mt-1 text-2xl font-semibold text-[#1A1A1A]">{P.project.name}</h1></div>
+          <nav aria-label="Toolkit steps" className="-mb-px flex gap-1 overflow-x-auto">
             {STEPS.map((s) => (
-              <li key={s.key}><button onClick={() => setStep(s.key)} className={`w-full whitespace-nowrap rounded-md px-3 py-2 text-left text-sm ${s.key === step ? "bg-[#007E77] font-semibold text-white" : "text-[#1A1A1A] hover:bg-white"}`}>{s.label}</button></li>
+              <button key={s.key} onClick={() => setStep(s.key)} aria-current={s.key === step ? "page" : undefined}
+                className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${s.key === step ? "border-[#00A69C] font-semibold text-[#007E77]" : "border-transparent text-[#4A4A4A] hover:border-[#DADADA] hover:text-[#1A1A1A]"}`}>{s.label}</button>
             ))}
-          </ol>
-        </nav>
+          </nav>
+        </div>
         <main className="min-w-0 space-y-5">
           {P.message ? <div className="flex items-start justify-between gap-3"><Note tone={P.status === "error" ? "bad" : "warn"}>{P.message}</Note><button className="text-xs text-[#6B6B6B]" onClick={P.clearMessage}>Dismiss</button></div> : null}
           {panel === "share" ? <SharePanel project={P.project} onChange={(p) => P.setProject(p)} /> : null}

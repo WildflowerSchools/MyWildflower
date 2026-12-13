@@ -5,6 +5,7 @@ import { Link, useLocation, useRoute } from "wouter";
 import { Card } from "@/facilities/ui";
 import { api, type FgSchool } from "./api";
 import { SchoolPicker, SchoolPreview } from "./fieldguide";
+import { currentSchool, useMenu } from "@/components/AppFrame";
 import { Badge, btn, btn2, Err, plainShell, fmtDate, fmtTime, input, link, muted, Note, OFFICER_LABEL, shell, TopBar, useLoad } from "./shared";
 
 // ---------- confirm an email address ----------
@@ -116,9 +117,13 @@ export function BoardsPage() {
   const shared = data?.boards.filter((b) => b.role === "staff") ?? [];
   // Board opens your own school's board; ?all=1 (the switcher's "All boards") shows this list.
   const showAll = new URLSearchParams(window.location.search).get("all") === "1";
-  const own = ownBoard(data?.boards ?? []);
+  // The board of the school picked in the left menu, else your own school's.
+  const menu = useMenu();
+  const chosenId = currentSchool(menu)?.boardId ?? null;
+  const own = (chosenId ? data?.boards.find((b) => b.id === chosenId) : undefined) ?? ownBoard(data?.boards ?? []);
   useEffect(() => { if (!showAll && own) go(`/board/${own.id}`, { replace: true }); }, [showAll, own?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!showAll && own) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Opening your board…</main></div>;
+  // Until the list is in, show nothing but "Opening…": the list itself only appears when there is no board to open.
+  if (!showAll && (own || (!data && !error))) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Opening your board…</main></div>;
   return (
     <div className={shell}>
       <TopBar />

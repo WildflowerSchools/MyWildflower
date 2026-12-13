@@ -36,15 +36,19 @@ export function BoardPage() {
     <GuidanceCtx.Provider value={g}>
       <div className={shell}>
         <TopBar>{h.board.role === "staff" ? <span className="text-xs text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-xs text-[#6B6B6B]">View only</span> : null}</TopBar>
-        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[13rem_1fr]">
-          <nav className="lg:sticky lg:top-4 lg:self-start">
-            <div className="mb-3"><BoardSwitcher id={id} name={h.board.name} /></div>
-            <ol className="flex gap-1 overflow-x-auto lg:flex-col">
+        <div className="mx-auto max-w-6xl px-4 py-6">
+          <div className="mb-5 border-b border-[#EAEAEA]">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h1 className="text-2xl font-semibold text-[#1A1A1A]">{h.board.name}</h1>
+              <BoardSwitcher id={id} name={h.board.name} />
+            </div>
+            <nav aria-label="Board sections" className="-mb-px flex gap-1 overflow-x-auto">
               {TABS.filter(([k]) => k !== "settings" || canManage).map(([k, l]) => (
-                <li key={k}><button onClick={() => setTab(k)} className={`w-full whitespace-nowrap rounded-md px-3 py-2 text-left text-sm ${k === tab ? "bg-[#007E77] font-semibold text-white" : "text-[#1A1A1A] hover:bg-white"}`}>{l}</button></li>
+                <button key={k} onClick={() => setTab(k)} aria-current={k === tab ? "page" : undefined}
+                  className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${k === tab ? "border-[#00A69C] font-semibold text-[#007E77]" : "border-transparent text-[#4A4A4A] hover:border-[#DADADA] hover:text-[#1A1A1A]"}`}>{l}</button>
               ))}
-            </ol>
-          </nav>
+            </nav>
+          </div>
           <main className="min-w-0 space-y-5">
             {tab === "overview" ? <Overview {...props} /> : null}
             {tab === "year" ? <Year {...props} /> : null}
