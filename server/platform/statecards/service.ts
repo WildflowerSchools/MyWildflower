@@ -1,10 +1,15 @@
 // The Library's state cards, built from Field Guide's State policy research (Matt, Dec 12 2026: "make sure that data
 // from these cards is all stored in the state policy data in a way that we can regenerate the cards").
 //
-// A card joins two Field Guide entries for one state in one collection:
-//   - the researched rules (re-researched on a schedule and reviewed by staff), and
-//   - "Wildflower know-how" (Kind = "Wildflower know-how"): what teacher leaders learned, the paperwork checklist and
-//     Wildflower's templates. It is kept apart so new research never overwrites it.
+// A card joins Field Guide entries for one state in one collection:
+//   - the researched rules (no Kind; re-researched on a schedule and reviewed by staff),
+//   - "Wildflower know-how" (Kind = "Wildflower know-how"): what teacher leaders learned, a plain summary, field notes
+//     beside each rule ("Timeline: ..."), a state glossary, the paperwork checklist and Wildflower's templates. It is
+//     kept apart so new research never overwrites it,
+//   - "Plain words" (Kind = "Plain words"): each rule rewritten in plain language ("Ratios and group sizes: ..."), and
+//   - under the code US, what holds in every state: Wildflower know-how (tips) and a glossary (Kind = "Glossary").
+// Writing rules for the data live in Field Guide on the US know-how entry ("Card rules"): plain words, no
+// forward-looking dates, and Wildflower experience counts as a source.
 // Nothing about a card is stored here except the last copy read from Field Guide (state_facts_cache).
 
 import { asSystem } from "../db";
@@ -131,33 +136,80 @@ const LICENSING_FACTS: { label: string; field: string; group: string }[] = [
   { group: "Time and money", label: "License term and renewal", field: "License term and renewal" },
 ];
 
-export function buildCard(topic: string, state: string, entries: Entry[]) {
-  const know = entries.find((e) => String(e.data?.Kind ?? "").toLowerCase() === "wildflower know-how") ?? null;
-  const rules = entries.find((e) => e !== know) ?? null;
+/** "Label: text" lines (field notes, plain words, glossary) as a map. A line without a label joins the one before. */
+export function parseLabeled(text: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  let last: string | null = null;
+  for (const raw of String(text ?? "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = line.match(/^([^:]{1,60}):\s+(.+)$/);
+    if (m && !/^https?$/i.test(m[1])) { last = m[1].trim(); out.set(last, m[2].trim()); }
+    else if (last) out.set(last, `${out.get(last)} ${line}`);
+  }
+  return out;
+}
+
+// Legal citations in parentheses, such as "(Minn. R. 9503.0155)" or "(142B.65 subds. 4-5)": shown as sources, not read aloud.
+const CITE = /\s*\((?=[^()]*(?:\b(?:Minn|Stat|R|Rule|Rules|subd|subds|subp|ch|Code|CFR|U\.S\.C|L)\.|§|\b\d{3}[A-Z]?\.\d{2,}))[^()]*\)/g;
+export function splitCitations(text: string | null): { text: string | null; cites: string[] } {
+  if (!text) return { text, cites: [] };
+  const cites: string[] = [];
+  const clean = text.replace(CITE, (m) => { cites.push(m.trim().replace(/^\(|\)$/g, "")); return ""; }).replace(/\s+([.,;])/g, "$1").trim();
+  return { text: clean, cites };
+}
+// The research says it found nothing ("Not found", "No processing time stated"): a teacher leader's note can stand in.
+const NOT_FOUND = /\bnot found\b|\bno [a-z ]{0,40}\bstated\b|\bnot (?:re-)?verified\b/i;
+
+const kindOf = (e: Entry) => String(e.data?.Kind ?? "").trim().toLowerCase();
+
+export function buildCard(topic: string, state: string, entries: Entry[], national: Entry[] = []) {
+  const know = entries.find((e) => kindOf(e) === "wildflower know-how") ?? null;
+  const plainEntry = entries.find((e) => kindOf(e) === "plain words") ?? null;
+  const rules = entries.find((e) => !kindOf(e)) ?? null;
   const r = rules?.data ?? {}, k = know?.data ?? {};
-  const steps = String(r["Application steps"] ?? "").split(/\s(?=\d{1,2}\)\s)/).map((s) => s.replace(/^\d+\)\s*/, "").trim()).filter(Boolean);
+  const everywhere = national.find((e) => kindOf(e) === "wildflower know-how")?.data ?? {};
+  const plain = parseLabeled(plainEntry?.data?.["Plain words"]);
+  const notes = parseLabeled(k["Field notes"]);
+  const glossary = new Map<string, string>();
+  for (const e of [...national, ...entries].filter((x) => kindOf(x) === "glossary" || kindOf(x) === "wildflower know-how")) {
+    parseLabeled(e.data?.Glossary).forEach((def, term) => glossary.set(term, def));
+  }
+  const steps = String(r["Application steps"] ?? "").split(/\s(?=\d{1,2}\)\s)/).map((s) => splitCitations(s.replace(/^\d+\)\s*/, "").trim()).text ?? "").filter(Boolean);
   const oldGuides = [...parseLinks(k["Wisdom guide"]), ...parseLinks(r["Wisdom guide"])]
     .filter((g, i, all) => all.findIndex((x) => x.url === g.url) === i)
     .map((g) => ({ ...g, itemId: g.url.match(/\/item\/([0-9a-f-]{36})/)?.[1] ?? null }));
+  const facts = LICENSING_FACTS.map((f) => {
+    const { text: rule, cites } = splitCitations(str(r[f.field]));
+    const note = notes.get(f.field) ?? notes.get(f.label) ?? null;
+    const p = plain.get(f.field) ?? plain.get(f.label) ?? null;
+    const ruleMissing = Boolean(rule && NOT_FOUND.test(rule) && note && !p);
+    return { ...f, plain: p, rule, cites, note, ruleMissing, value: p ?? (ruleMissing ? note : rule) };
+  }).filter((f) => f.value || f.note);
   return {
     topic, title: TOPICS[topic]?.title ?? topic, state, stateName: STATES[state] ?? state,
     found: Boolean(rules || know),
-    summary: str(r.Summary),
+    summary: str(k["Plain summary"]) ?? splitCitations(str(r.Summary)).text,
     agency: { name: str(r["Licensing agency"]), website: str(r["Agency website"]) },
-    facts: LICENSING_FACTS.map((f) => ({ ...f, value: str(r[f.field]) })).filter((f) => f.value),
+    facts,
     steps,
     changes: bullets(r["Changes since Wisdom guide"]),
+    everyStateTips: bullets(everywhere.Tips),
     tips: bullets(k.Tips),
     checklist: parseChecklist(String(k["Paperwork checklist"] ?? "")),
     contacts: bullets(k.Contacts),
     credit: str(k.Credit),
+    glossary: Array.from(glossary.entries()).map(([term, definition]) => ({ term, definition })).sort((a, b) => a.term.localeCompare(b.term)),
     regulations: { text: str(r.Regulations), link: str(r["Regulations link"]) },
     sources: parseLinks(r.Sources),
     oldGuides,
     asOf: str(r["Rules as of"]),
     retrieved: str(r.Retrieved),
     research: rules ? { status: rules.researchStatus ?? null, confidence: rules.confidence ?? null, verification: str(r.Verification) } : null,
-    fieldGuide: { rulesEntryId: rules?.id ?? null, knowhowEntryId: know?.id ?? null, link: process.env.FIELD_GUIDE_API_URL ? `${process.env.FIELD_GUIDE_API_URL.replace(/\/+$/, "")}/state-policy` : null },
+    fieldGuide: {
+      rulesEntryId: rules?.id ?? null, knowhowEntryId: know?.id ?? null, plainEntryId: plainEntry?.id ?? null,
+      link: process.env.FIELD_GUIDE_API_URL ? `${process.env.FIELD_GUIDE_API_URL.replace(/\/+$/, "")}/state-policy` : null,
+    },
   };
 }
 
@@ -166,5 +218,7 @@ export async function getCard(topic: string, state: string, opts: { refresh?: bo
   if (!t) throw Object.assign(new Error("No such card."), { status: 404 });
   if (!STATES[state]) throw Object.assign(new Error("No such state."), { status: 404 });
   const { entries, fetchedAt, stale } = await loadEntries(t.collection, state, opts);
-  return { ...buildCard(topic, state, entries), fetchedAt, stale };
+  // What holds in every state (Wildflower know-how and the glossary) is kept under the code US. A card still shows without it.
+  const national = await loadEntries(t.collection, "US", opts).then((x) => x.entries, () => []);
+  return { ...buildCard(topic, state, entries, national), fetchedAt, stale };
 }
