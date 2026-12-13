@@ -34,6 +34,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const facilities: MenuItem = { key: "facilities", label: "Facilities", href: "/facilities", icon: "buildingHouse", outside: true, match: ["/facilities"] };
   const documents: MenuItem = { key: "documents", label: "Documents", href: `${base}/documents`, icon: "fileBlank", match: [`${base}/documents`] };
   const support: MenuItem = { key: "support", label: "Support@", href: `${base}/support`, icon: "homeHeart", match: [`${base}/support`, `${base}/open-school/`] };
+  const enrollment: MenuItem = { key: "enrollment", label: "Enrollment", href: `${base}/enrollment`, icon: "user", match: [`${base}/enrollment`] };
   const todos: MenuItem = { key: "todos", label: "Your to-dos", href: `${base}/to-do-list`, icon: "inbox", match: [`${base}/to-do-list`] };
   const journeyParts: MenuItem[] = s.journeyKey
     ? ([
@@ -59,7 +60,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
         items: [
           { key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`, `=${osc}`] },
           { key: "checklist", label: "Checklist", href: `${osc}/checklist/${now.getFullYear()}/${now.getMonth() + 1}`, icon: "calendarCheck", match: [`${osc}/checklist`] },
-          board, documents, support, todos,
+          enrollment, board, documents, support, todos,
         ],
       },
       {
@@ -75,7 +76,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   return [
     { label: null, items: [{ key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`] }, todos] },
     ...(journeyParts.length ? [{ label: "Startup Journey", i18n: "ssj_ui_content.school_startup_journey", items: journeyParts.map((i) => ({ ...i, icon: "" })) }] : []),
-    { label: "Also for your school", items: [facilities, board, documents, support] },
+    { label: "Also for your school", items: [facilities, board, documents, enrollment, support] },
   ];
 }
 
