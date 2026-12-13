@@ -38,10 +38,8 @@ export function BoardPage() {
         <TopBar>{h.board.role === "staff" ? <span className="text-xs text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-xs text-[#6B6B6B]">View only</span> : null}</TopBar>
         <div className="mx-auto max-w-6xl px-4 py-6">
           <div className="mb-5 border-b border-[#EAEAEA]">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-2xl font-semibold text-[#1A1A1A]">{h.board.name}</h1>
-              <BoardSwitcher id={id} name={h.board.name} />
-            </div>
+            {/* the school and the board are already named in the left menu, which also switches school (Matt, Dec 13 2026) */}
+            <h1 className="mb-3 text-2xl font-semibold text-[#1A1A1A]">{h.board.name}</h1>
             <nav aria-label="Board sections" className="-mb-px flex gap-1 overflow-x-auto">
               {TABS.filter(([k]) => k !== "settings" || canManage).map(([k, l]) => (
                 <button key={k} onClick={() => setTab(k)} aria-current={k === tab ? "page" : undefined}
@@ -461,26 +459,6 @@ function ProposeSchedule({ h, id, canEdit, act }: { h: BoardHome; id: string; ca
 
 // ---------- switching boards ----------
 // Your own school's board comes first, then boards you serve on, then boards shared with Wildflower (read only).
-function BoardSwitcher({ id, name }: { id: string; name: string }) {
-  const [, go] = useLocation();
-  const { data } = useLoad(() => api.list(), []);
-  const boards = data?.boards ?? [];
-  const label = (b: (typeof boards)[number]) => b.role === "staff" ? "shared with Wildflower, view only" : b.myKind === "teacher_leader" ? "your school" : b.role === "view" ? "you serve, view only" : "you serve";
-  const order = (b: (typeof boards)[number]) => (b.myKind === "teacher_leader" ? 0 : b.role === "staff" ? 2 : 1);
-  const sorted = [...boards].sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
-  return (
-    <div>
-      <p className="text-xs uppercase tracking-wide text-[#6B6B6B]">Board</p>
-      {sorted.length > 1 ? (
-        <select aria-label="Switch board" className="mt-1 w-full rounded-md border border-[#EAEAEA] bg-white px-2 py-1.5 font-semibold text-lg text-[#007E77]" value={id} onChange={(e) => go(e.target.value === "__all" ? "/board?all=1" : `/board/${e.target.value}`)}>
-          {sorted.map((b) => <option key={b.id} value={b.id}>{b.name} ({label(b)})</option>)}
-          <option value="__all">All boards…</option>
-        </select>
-      ) : <h2 className="mt-1 font-semibold text-xl text-[#007E77]">{name}</h2>}
-    </div>
-  );
-}
-
 // ---------- attendance (shown on the meetings and people pages) ----------
 // The school year so far, plus the next planned meetings.
 function useAttendance(h: BoardHome, id: string) {
