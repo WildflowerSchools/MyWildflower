@@ -1,0 +1,52 @@
+// Budgets, under /api/plan. Thin: each calls ./service.ts as the signed-in person.
+//
+//   GET    /api/plan/exercises?school=KEY       the planning exercises' questions and the school's answers
+//   PUT    /api/plan/exercises?school=KEY       { answers, schoolName? }
+//   GET    /api/plan?school=KEY                 the school's versions (drafts are its scenarios)
+//   GET    /api/plan/adopted?school=KEY         adopted tuition schedules and enrollment plans, by year (for Enrollment)
+//   GET    /api/plan/compare?ids=a,b            two to four versions side by side
+//   POST   /api/plan                            { schoolKey, schoolName?, fiscalYear?, name?, from: "blank" | "exercises" | <id>, revise? }
+//   GET    /api/plan/:id                        one version, with its lines and totals
+//   PUT    /api/plan/:id                        { name?, notes?, fiscalYear?, inputs? } (drafts only)
+//   DELETE /api/plan/:id                        (drafts only)
+//   POST   /api/plan/:id/send                   { scope: "budget" | "tuition", meetingId?, method? } as a resolution to the board
+//   POST   /api/plan/:id/decision               { scope, decision: "approved" | "not_approved", approvedOn?, note? } when the board isn't in MyWildflower
+//   POST   /api/plan/:id/withdraw               take it back from the board before the board acts
+
+import { Router, type Request, type Response } from "express";
+import { currentUser } from "../auth";
+import * as svc from "./service";
+import { BoardError } from "../board/service";
+
+export const planRouter = Router();
+
+planRouter.use((req, res, next) => {
+  if (!currentUser(req)) { res.status(401).json({ message: "Sign in first." }); return; }
+  next();
+});
+
+const handle = (fn: (req: Request) => Promise<unknown>, status = 200) => async (req: Request, res: Response) => {
+  try { res.status(status).json(await fn(req)); } catch (e: any) {
+    if (e instanceof svc.BudgetError || e instanceof BoardError) { res.status(e.status).json({ message: e.message }); return; }
+    console.error("budget route failed:", e?.message ?? e);
+    res.status(500).json({ message: "Something went wrong. Please try again." });
+  }
+};
+const who = (req: Request): svc.Person => {
+  const u = currentUser(req)!;
+  return { userId: u.dbUserId, email: u.claims.email, name: [u.claims.first_name, u.claims.last_name].filter(Boolean).join(" ") || null };
+};
+const school = (req: Request) => String(req.query.school ?? "");
+
+planRouter.get("/exercises", handle((req) => svc.getExercises(who(req).userId, school(req))));
+planRouter.put("/exercises", handle((req) => svc.saveExercises(who(req), school(req), req.body ?? {})));
+planRouter.get("/adopted", handle((req) => svc.adopted(who(req).userId, school(req))));
+planRouter.get("/compare", handle((req) => svc.compare(who(req).userId, String(req.query.ids ?? "").split(","))));
+planRouter.get("/", handle((req) => svc.listVersions(who(req).userId, school(req))));
+planRouter.post("/", handle((req) => svc.createVersion(who(req), req.body ?? {}), 201));
+planRouter.get("/:id", handle((req) => svc.getVersion(who(req).userId, req.params.id)));
+planRouter.put("/:id", handle((req) => svc.updateVersion(who(req).userId, req.params.id, req.body ?? {})));
+planRouter.delete("/:id", handle((req) => svc.deleteVersion(who(req).userId, req.params.id)));
+planRouter.post("/:id/send", handle((req) => svc.sendToBoard(who(req), req.params.id, req.body ?? {})));
+planRouter.post("/:id/decision", handle((req) => svc.recordDecision(who(req), req.params.id, req.body ?? {})));
+planRouter.post("/:id/withdraw", handle((req) => svc.withdraw(who(req), req.params.id)));
