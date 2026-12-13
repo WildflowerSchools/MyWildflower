@@ -12,6 +12,12 @@
 //   POST   /api/plan/:id/send                   { scope: "budget" | "tuition", meetingId?, method? } as a resolution to the board
 //   POST   /api/plan/:id/decision               { scope, decision: "approved" | "not_approved", approvedOn?, note? } when the board isn't in MyWildflower
 //   POST   /api/plan/:id/withdraw               take it back from the board before the board acts
+//   GET    /api/plan/staffing/rules?state=MN    the state's staffing rules from Field Guide (age groups, ratios, ways to qualify)
+//   GET    /api/plan/staffing/people?school=KEY the school's people in Field Guide, to name in positions
+//   GET    /api/plan/:id/staff-check            the named people checked against the state's rules
+//   GET    /api/plan/qualifications/mine        your own qualifications in Field Guide
+//   POST   /api/plan/qualifications/mine        report one (kept as self-reported)
+//   PATCH  /api/plan/qualifications/mine/:qid   correct one; POST .../:qid/archive to put one away
 //   GET    /api/plan/fundraising?school=KEY&year=2026[&version=id]  the year's gifts against its fundraising plan
 //   POST   /api/plan/gifts?school=KEY           { receivedOn, fromName, source, campaign, amount, note }
 //   PUT    /api/plan/gifts/:id, DELETE /api/plan/gifts/:id
@@ -19,6 +25,7 @@
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
+import * as staff from "./staff";
 import * as gifts from "./gifts";
 import { BoardError } from "../board/service";
 
@@ -46,6 +53,16 @@ planRouter.get("/exercises", handle((req) => svc.getExercises(who(req).userId, s
 planRouter.put("/exercises", handle((req) => svc.saveExercises(who(req), school(req), req.body ?? {})));
 planRouter.get("/adopted", handle((req) => svc.adopted(who(req).userId, school(req))));
 planRouter.get("/compare", handle((req) => svc.compare(who(req).userId, String(req.query.ids ?? "").split(","))));
+planRouter.get("/staffing/rules", handle((req) => staff.stateRules(req.query.state)));
+planRouter.get("/staffing/people", handle((req) => staff.schoolPeople(who(req).userId, school(req))));
+planRouter.get("/qualifications/mine", handle((req) => staff.myQualifications(who(req))));
+planRouter.post("/qualifications/mine", handle((req) => staff.addMyQualification(who(req), req.body ?? {}), 201));
+planRouter.patch("/qualifications/mine/:qid", handle((req) => staff.editMyQualification(who(req), req.params.qid, req.body ?? {})));
+planRouter.post("/qualifications/mine/:qid/archive", handle((req) => staff.archiveMyQualification(who(req), req.params.qid)));
+planRouter.get("/:id/staff-check", handle(async (req) => {
+  const v: any = await svc.getVersion(who(req).userId, req.params.id);
+  return staff.checkStaff(who(req).userId, v.schoolKey, v.inputs);
+}));
 planRouter.get("/fundraising", handle((req) => gifts.fundraising(who(req).userId, school(req), req.query.year, req.query.version)));
 planRouter.post("/gifts", handle((req) => gifts.addGift(who(req), school(req), req.body ?? {}), 201));
 planRouter.put("/gifts/:id", handle((req) => gifts.updateGift(who(req).userId, req.params.id, req.body ?? {})));

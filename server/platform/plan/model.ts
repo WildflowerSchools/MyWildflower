@@ -6,8 +6,8 @@
 // the daily schedule (who is there when), staffing (who works which room and hours) checked against the
 // ratio and group-size rules, and the budget that all of it adds up to.
 
-export type AgeGroup = "infant" | "toddler" | "preschool" | "schoolage";
-export const AGE_GROUPS: Record<AgeGroup, string> = { infant: "Infants", toddler: "Toddlers", preschool: "Preschool (3 to 6)", schoolage: "School age (6 and up)" };
+export type AgeGroup = "infant" | "toddler" | "twos" | "preschool" | "schoolage";
+export const AGE_GROUPS: Record<AgeGroup, string> = { infant: "Infants", toddler: "Toddlers", twos: "Twos", preschool: "Preschool (3 to 6)", schoolage: "School age (6 and up)" };
 export interface Program { name: string; seats: number; students: number; ageGroup: AgeGroup; rooms: number }
 /** A part of the day: which share of enrolled children are there (before and after care are usually a share). */
 export interface Block { name: string; start: string; end: string; attendance: number }
@@ -16,7 +16,14 @@ export interface RatioRule { ageGroup: AgeGroup; childrenPerAdult: number; maxGr
 export interface TuitionRate { program: string; option: string; annual: number }
 export interface PerStudentLine { name: string; perStudent: number; students: number }
 /** room: the program they work in ("" = floats wherever needed). start and end: their hours on a usual day. */
-export interface Position { role: string; count: number; fte: number; salary: number; room: string; start: string; end: string }
+/** The licensing role a position fills, as the state's staffing rules name them ("" = not a licensed role, e.g. a cook). */
+export type LicensedRole = "" | "director" | "lead_teacher" | "assistant_teacher" | "aide";
+export const LICENSED_ROLES: Record<Exclude<LicensedRole, "">, string> = { director: "Director", lead_teacher: "Lead teacher", assistant_teacher: "Assistant teacher", aide: "Aide" };
+/**
+ * personId / personName: the actual person in the job (their Field Guide id), so their qualifications can be checked
+ * against the state's rules for the licensed role. Empty while the job is open or the plan is a what-if.
+ */
+export interface Position { role: string; count: number; fte: number; salary: number; room: string; start: string; end: string; licensedRole?: LicensedRole; personId?: string; personName?: string }
 export interface Line { name: string; amount: number; group?: ExpenseGroup }
 export type ExpenseGroup = "education" | "admin" | "professional" | "other";
 
@@ -119,7 +126,7 @@ const pct = (v: unknown) => num(v, 0, 100);
 const time = (v: unknown, dflt: string) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? "").trim()); return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : dflt; };
 const minutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const ageGroup = (v: unknown, name = ""): AgeGroup => {
-  if (v === "infant" || v === "toddler" || v === "preschool" || v === "schoolage") return v;
+  if (v === "infant" || v === "toddler" || v === "twos" || v === "preschool" || v === "schoolage") return v;
   const n = name.toLowerCase();
   return /nido|infant/.test(n) ? "infant" : /toddler/.test(n) ? "toddler" : /elementary|6 to|9 to/.test(n) ? "schoolage" : "preschool";
 };
@@ -191,6 +198,9 @@ export function cleanInputs(raw: any): Inputs {
       positions: list(r.staffing?.positions, (p) => ({
         role: text(p?.role) || "Staff", count: num(p?.count, 0, 200), fte: num(p?.fte, 0, 1), salary: num(p?.salary),
         room: text(p?.room), start: time(p?.start, "08:00"), end: time(p?.end, "16:00"),
+        licensedRole: (["director", "lead_teacher", "assistant_teacher", "aide"].includes(p?.licensedRole) ? p.licensedRole : "") as LicensedRole,
+        personId: /^[0-9a-f-]{36}$/i.test(String(p?.personId ?? "")) ? String(p.personId).toLowerCase() : "",
+        personName: text(p?.personName).slice(0, 200),
       }), 40),
       payrollTaxPct: pct(r.staffing?.payrollTaxPct),
       benefitsPerFte: num(r.staffing?.benefitsPerFte),

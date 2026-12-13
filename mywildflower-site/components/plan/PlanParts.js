@@ -59,7 +59,8 @@ export function Num({ label, value, onChange, disabled, prefix, suffix, width = 
 }
 
 /**
- * A list of rows to edit. columns: [{ key, label, type: "text" | "number" | "money" | "percent" | "time" | "date" | "month" | "select", options?, width? }].
+ * A list of rows to edit. columns: [{ key, label, type: "text" | "number" | "money" | "percent" | "time" | "date" | "month" | "select", options?, width?, pick? }].
+ * pick(value) turns a select's choice into several fields at once (a person's id and name).
  */
 export function Rows({ rows, columns, onChange, blank, addLabel = "Add a line", disabled }) {
   const set = (i, k, v) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
@@ -71,7 +72,7 @@ export function Rows({ rows, columns, onChange, blank, addLabel = "Add a line", 
             if (c.type === "select") {
               return (
                 <TextField key={c.key} select size="small" label={c.label} value={r[c.key] ?? ""} disabled={disabled} sx={{ width: c.width || 200 }}
-                  onChange={(e) => set(i, c.key, e.target.value)}>
+                  onChange={(e) => (c.pick ? onChange(rows.map((x, j) => (j === i ? { ...x, ...c.pick(e.target.value) } : x))) : set(i, c.key, e.target.value))}>
                   {c.options.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
                 </TextField>
               );
