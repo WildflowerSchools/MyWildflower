@@ -46,6 +46,70 @@ export interface Inputs {
   facilities: { rentMonthly: number; rentMonths: number; utilitiesMonthly: number; otherAnnual: number; squareFeet: number };
   otherIncome: Line[];
   otherExpenses: Line[];
+  fundraising: Fundraising;
+}
+
+/* ---------- fundraising ---------- */
+// Matt, Dec 13 2026: "Another aspect of annual planning is fundraising planning - has a people, institutions, and a
+// campaigns aspect to it. And then has a plan to actuals components." (Keeping in touch with donors, the CRM part,
+// comes later.)
+
+/** A campaign: an appeal, an event, a giving day. otherGifts: what it should bring from people not listed by name. */
+export interface Campaign { name: string; kind: "appeal" | "event" | "giving_day" | "other"; month: string; goal: number; otherGifts: number; cost: number }
+/** A person the school will ask: how much, how likely (percent), in which campaign and month. */
+export interface DonorAsk { name: string; ask: number; likelihood: number; campaign: string; month: string; note: string }
+/** A foundation, business or government funder, and where the request stands. */
+export interface FunderAsk {
+  name: string; kind: "foundation" | "corporate" | "government" | "other"; ask: number; likelihood: number;
+  status: "prospect" | "applied" | "awarded" | "declined"; deadline: string; campaign: string; restricted: "no" | "yes"; note: string;
+}
+export interface Fundraising { campaigns: Campaign[]; people: DonorAsk[]; institutions: FunderAsk[] }
+export const FUNDER_KINDS = { foundation: "Foundation", corporate: "Business", government: "Government", other: "Other" } as const;
+export const FUNDER_STATUS = { prospect: "Not asked yet", applied: "Applied", awarded: "Awarded", declined: "Declined" } as const;
+export const CAMPAIGN_KINDS = { appeal: "Appeal", event: "Event", giving_day: "Giving day", other: "Other" } as const;
+
+/** What a request is expected to bring: awarded counts in full, declined not at all, the rest by how likely it is. */
+export const expectedFromFunder = (f: Pick<FunderAsk, "ask" | "likelihood" | "status">) =>
+  f.status === "awarded" ? f.ask : f.status === "declined" ? 0 : f.ask * (f.likelihood / 100);
+export const expectedFromPerson = (p: Pick<DonorAsk, "ask" | "likelihood">) => p.ask * (p.likelihood / 100);
+const dollars = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The fundraising plan added up: by source, by campaign (against its goal), and what to watch. */
+export function fundraisingPlan(i: Inputs) {
+  const f = i.fundraising;
+  const people = f.people.reduce((n, p) => n + expectedFromPerson(p), 0);
+  const institutions = f.institutions.reduce((n, x) => n + expectedFromFunder(x), 0);
+  const other = f.campaigns.reduce((n, c) => n + c.otherGifts, 0);
+  const cost = f.campaigns.reduce((n, c) => n + c.cost, 0);
+  const campaigns = f.campaigns.map((c) => {
+    const expected = c.otherGifts
+      + f.people.filter((p) => sameName(p.campaign, c.name)).reduce((n, p) => n + expectedFromPerson(p), 0)
+      + f.institutions.filter((x) => sameName(x.campaign, c.name)).reduce((n, x) => n + expectedFromFunder(x), 0);
+    return { name: c.name, kind: c.kind, month: c.month, goal: round(c.goal), expected: round(expected), cost: round(c.cost) };
+  });
+  const asked = f.people.reduce((n, p) => n + p.ask, 0) + f.institutions.filter((x) => x.status !== "declined").reduce((n, x) => n + x.ask, 0);
+  const warnings: string[] = [];
+  for (const c of campaigns) if (c.goal && c.expected < c.goal) warnings.push(`${c.name} is expected to bring ${dollars(c.expected)}, short of its ${dollars(c.goal)} goal.`);
+  const names = new Set(f.campaigns.map((c) => c.name.trim().toLowerCase()));
+  const loose = [...f.people.map((p) => p.campaign), ...f.institutions.map((x) => x.campaign)].filter((c) => c.trim() && !names.has(c.trim().toLowerCase()));
+  if (loose.length) warnings.push(`Some asks name a campaign that isn't in the list: ${Array.from(new Set(loose)).join(", ")}.`);
+  const restricted = f.institutions.filter((x) => x.restricted === "yes").reduce((n, x) => n + expectedFromFunder(x), 0);
+  return {
+    people: round(people), institutions: round(institutions), otherGifts: round(other), cost: round(cost),
+    total: round(people + institutions + other), net: round(people + institutions + other - cost), asked: round(asked), restricted: round(restricted),
+    campaigns, warnings,
+  };
+}
+
+/** The budget's fundraising lines: what each source is expected to bring (asks weighted by how likely they are). */
+function fundraisingIncome(i: Inputs) {
+  const f = fundraisingPlan(i);
+  return [
+    { name: "Gifts from individuals", amount: f.people, note: `${i.fundraising.people.length} people asked, weighted by how likely` },
+    { name: "Grants from foundations, businesses and government", amount: f.institutions, note: f.restricted ? `${dollars(f.restricted)} restricted to a purpose` : undefined },
+    { name: "Campaign and event gifts from others", amount: f.otherGifts },
+  ];
 }
 
 const num = (v: unknown, min = 0, max = 1e9): number => {
@@ -53,6 +117,10 @@ const num = (v: unknown, min = 0, max = 1e9): number => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : 0;
 };
 const text = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const pick = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T => (allowed.includes(v as T) ? (v as T) : dflt);
+/** A month as YYYY-MM ("" when not set). */
+const monthOf = (v: unknown) => { const m = /^(\d{4})-(\d{2})/.exec(String(v ?? "")); return m && +m[2] >= 1 && +m[2] <= 12 ? `${m[1]}-${m[2]}` : ""; };
+const dateOf = (v: unknown) => { const m = /^\d{4}-\d{2}-\d{2}$/.exec(String(v ?? "").trim()); return m ? m[0] : ""; };
 const list = <T>(v: unknown, f: (x: any) => T, max = 40): T[] => (Array.isArray(v) ? v.slice(0, max).map(f) : []);
 const pct = (v: unknown) => num(v, 0, 100);
 const time = (v: unknown, dflt: string) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? "").trim()); return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : dflt; };
@@ -95,6 +163,7 @@ export function blankInputs(kind: "independent" | "charter" = "independent"): In
     ratios: [{ ageGroup: "preschool", childrenPerAdult: 0, maxGroup: 0 }],
     facilities: { rentMonthly: 0, rentMonths: 12, utilitiesMonthly: 0, otherAnnual: 0, squareFeet: 0 },
     otherIncome: [],
+    fundraising: { campaigns: [], people: [], institutions: [] },
     otherExpenses: [
       { name: "Classroom materials", amount: 0, group: "education" },
       { name: "Food and snacks", amount: 0, group: "education" },
@@ -147,6 +216,20 @@ export function cleanInputs(raw: any): Inputs {
     ratios: list(r.ratios, (x) => ({ ageGroup: ageGroup(x?.ageGroup), childrenPerAdult: num(x?.childrenPerAdult, 0, 50), maxGroup: num(x?.maxGroup, 0, 200) }), 8)
       .filter((x, i, all) => all.findIndex((y) => y.ageGroup === x.ageGroup) === i),
     otherIncome: list(r.otherIncome, (l) => ({ name: text(l?.name) || "Other income", amount: num(l?.amount) })),
+    fundraising: {
+      campaigns: list(r.fundraising?.campaigns, (c) => ({
+        name: text(c?.name) || "Campaign", kind: pick(c?.kind, ["appeal", "event", "giving_day", "other"] as const, "appeal"), month: monthOf(c?.month),
+        goal: num(c?.goal), otherGifts: num(c?.otherGifts), cost: num(c?.cost),
+      }), 10),
+      people: list(r.fundraising?.people, (p) => ({
+        name: text(p?.name) || "Someone", ask: num(p?.ask), likelihood: pct(p?.likelihood ?? 50), campaign: text(p?.campaign), month: monthOf(p?.month), note: text(p?.note, 500),
+      }), 60),
+      institutions: list(r.fundraising?.institutions, (x) => ({
+        name: text(x?.name) || "Funder", kind: pick(x?.kind, ["foundation", "corporate", "government", "other"] as const, "foundation"), ask: num(x?.ask),
+        likelihood: pct(x?.likelihood ?? 50), status: pick(x?.status, ["prospect", "applied", "awarded", "declined"] as const, "prospect"),
+        deadline: dateOf(x?.deadline), campaign: text(x?.campaign), restricted: pick(x?.restricted, ["no", "yes"] as const, "no"), note: text(x?.note, 500),
+      }), 30),
+    },
     otherExpenses: list(r.otherExpenses, (l) => ({ name: text(l?.name) || "Other expense", amount: num(l?.amount), group: group(l?.group) })),
   };
 }
@@ -160,6 +243,7 @@ export interface Computed {
   personnelShare: number; facilityShare: number; // of total expenses, percent
   fte: number;
   coverage: Coverage;
+  fundraising: ReturnType<typeof fundraisingPlan>;
   warnings: string[];
 }
 
@@ -256,6 +340,7 @@ export function compute(i: Inputs): Computed {
     ...(aid ? [{ name: "Flexible tuition and aid", amount: -round(aid), note: `${round(share * 100)}% of full tuition` }] : []),
     ...i.publicFunding.map((f) => ({ name: f.name, amount: round(f.perStudent * f.students), note: `${f.students} × $${f.perStudent.toLocaleString("en-US")}` })),
     ...i.tuition.fees.map((f) => ({ name: f.name, amount: round(f.perStudent * f.students), note: `${f.students} × $${f.perStudent.toLocaleString("en-US")}` })),
+    ...fundraisingIncome(i),
     ...i.otherIncome.map((l) => ({ name: l.name, amount: round(l.amount) })),
   ].filter((l) => l.amount !== 0 || l.name.startsWith("Tuition"));
 
@@ -275,8 +360,10 @@ export function compute(i: Inputs): Computed {
     { name: "Rent", amount: round(rent), note: i.facilities.rentMonths !== 12 ? `${i.facilities.rentMonths} months` : undefined },
     { name: "Utilities and other facility costs", amount: round(i.facilities.utilitiesMonthly * 12 + i.facilities.otherAnnual) },
     ...(["education", "admin", "professional", "other"] as ExpenseGroup[]).map((g) => ({ name: EXPENSE_GROUPS[g], amount: round(groups.get(g) ?? 0) })),
+    { name: "Fundraising costs", amount: round(fundraisingPlan(i).cost), note: "events and campaigns" },
   ].filter((l) => l.amount !== 0 || l.name === "Salaries" || l.name === "Rent");
 
+  for (const w of fundraisingPlan(i).warnings) warnings.push(w);
   const cov = coverage(i);
   if (cov.missingRules.length) warnings.push(`Enter the licensing ratio for ${cov.missingRules.map((g) => AGE_GROUPS[g].toLowerCase()).join(" and ")}.`);
   if (cov.outOfRatio) warnings.push(`${cov.outOfRatio} part${cov.outOfRatio === 1 ? "" : "s"} of the day ${cov.outOfRatio === 1 ? "doesn't" : "don't"} have enough adults for the ratios.`);
@@ -289,6 +376,7 @@ export function compute(i: Inputs): Computed {
     facilityShare: totalExpenses ? Math.round((facility / totalExpenses) * 100) : 0,
     fte: Math.round(fte * 100) / 100,
     coverage: cov,
+    fundraising: fundraisingPlan(i),
     warnings,
   };
 }

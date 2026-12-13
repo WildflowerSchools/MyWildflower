@@ -18,11 +18,15 @@
 //   GET    /api/plan/qualifications/mine        your own qualifications in Field Guide
 //   POST   /api/plan/qualifications/mine        report one (kept as self-reported)
 //   PATCH  /api/plan/qualifications/mine/:qid   correct one; POST .../:qid/archive to put one away
+//   GET    /api/plan/fundraising?school=KEY&year=2026[&version=id]  the year's gifts against its fundraising plan
+//   POST   /api/plan/gifts?school=KEY           { receivedOn, fromName, source, campaign, amount, note }
+//   PUT    /api/plan/gifts/:id, DELETE /api/plan/gifts/:id
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
 import * as staff from "./staff";
+import * as gifts from "./gifts";
 import { BoardError } from "../board/service";
 
 export const planRouter = Router();
@@ -59,6 +63,10 @@ planRouter.get("/:id/staff-check", handle(async (req) => {
   const v: any = await svc.getVersion(who(req).userId, req.params.id);
   return staff.checkStaff(who(req).userId, v.schoolKey, v.inputs);
 }));
+planRouter.get("/fundraising", handle((req) => gifts.fundraising(who(req).userId, school(req), req.query.year, req.query.version)));
+planRouter.post("/gifts", handle((req) => gifts.addGift(who(req), school(req), req.body ?? {}), 201));
+planRouter.put("/gifts/:id", handle((req) => gifts.updateGift(who(req).userId, req.params.id, req.body ?? {})));
+planRouter.delete("/gifts/:id", handle((req) => gifts.deleteGift(who(req).userId, req.params.id)));
 planRouter.get("/", handle((req) => svc.listVersions(who(req).userId, school(req))));
 planRouter.post("/", handle((req) => svc.createVersion(who(req), req.body ?? {}), 201));
 planRouter.get("/:id", handle((req) => svc.getVersion(who(req).userId, req.params.id)));

@@ -7,7 +7,7 @@ import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Chip, MenuItem, Skeleton, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@mui/material";
 import { Stack, Typography, Button, Link } from "@ui";
 import useAuth from "@lib/utils/useAuth";
-import { planApi, STATUS, AGE_GROUPS, EXPENSE_GROUPS, LICENSED_ROLES, fiscalLabel, money } from "@lib/plan";
+import { planApi, STATUS, AGE_GROUPS, EXPENSE_GROUPS, LICENSED_ROLES, FUNDER_KINDS, FUNDER_STATUS, CAMPAIGN_KINDS, fiscalLabel, money } from "@lib/plan";
 import { stateCardsApi } from "@lib/stateCards";
 import { PlanFrame, Panel, Num, Rows, Summary } from "@components/plan/PlanParts";
 
@@ -16,6 +16,7 @@ const PARTS = [
   ["tuition", "Tuition and aid"],
   ["schedule", "Daily schedule"],
   ["staffing", "Staffing and ratios"],
+  ["fundraising", "Fundraising"],
   ["budget", "Budget"],
   ["approval", "Approval"],
 ];
@@ -176,6 +177,8 @@ export default function PlanVersion() {
         ) : null}
 
         {part === "staffing" ? <Staffing inputs={inputs} c={c} needs={v.staffingNeeds} locked={locked} set={set} programNames={programNames} versionId={v.id} schoolKey={v.schoolKey} saving={saving} /> : null}
+
+        {part === "fundraising" ? <Fundraising inputs={inputs} c={c} locked={locked} set={set} schoolId={schoolId} v={v} /> : null}
 
         {part === "budget" ? <Budget inputs={inputs} c={c} locked={locked} set={set} /> : null}
 
@@ -356,7 +359,7 @@ function Budget({ inputs, c, locked, set }) {
           <Num label="Square feet" width={130} value={inputs.facilities.squareFeet} disabled={locked} onChange={(x) => set("facilities.squareFeet", x)} />
         </Box>
       </Panel>
-      <Panel title="Other income" intro="Grants, fundraising and anything else, for the year.">
+      <Panel title="Other income" intro="Anything else, for the year. Gifts and grants go in the Fundraising part.">
         <Rows disabled={locked} rows={inputs.otherIncome} onChange={(r) => set("otherIncome", r)} addLabel="Add income" blank={{ name: "", amount: 0 }}
           columns={[{ key: "name", label: "Line", type: "text", width: 280 }, { key: "amount", label: "A year", type: "money", width: 150 }]} />
       </Panel>
@@ -367,6 +370,63 @@ function Budget({ inputs, c, locked, set }) {
     </Stack>
   );
 }
+
+/** Who the school will ask, and through which campaigns: a short list (most schools get 10 to 20 gifts a year). */
+function Fundraising({ inputs, c, locked, set, schoolId, v }) {
+  const f = c.fundraising;
+  const campaignOptions = [["", "None"], ...inputs.fundraising.campaigns.map((x) => [x.name, x.name])];
+  return (
+    <Stack spacing={2}>
+      <Panel title="What fundraising should bring" action={<Typography variant="bodySmall" bold>{money(f.total)}</Typography>}
+        intro="Each ask counts at its amount times how likely it is; an awarded grant counts in full. These go into the budget.">
+        <Box sx={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          <Fact label="From people" value={money(f.people + f.otherGifts)} />
+          <Fact label="From institutions" value={money(f.institutions)} />
+          <Fact label="Costs" value={money(f.cost)} />
+          <Fact label="Net" value={money(f.net)} />
+          {f.restricted ? <Fact label="Restricted to a purpose" value={money(f.restricted)} /> : null}
+        </Box>
+        <Box sx={{ mt: 1.5 }}>
+          <Link href={`/school/${schoolId}/plan/fundraising?year=${v.fiscalYear}&version=${v.id}`}><Typography variant="bodySmall" bold highlight>Gifts received so far, against this plan</Typography></Link>
+        </Box>
+      </Panel>
+      <Panel title="Campaigns" intro="Your appeals, events and giving days. 'Gifts from others' is what a campaign should bring from people you haven't listed by name below.">
+        <Rows disabled={locked} rows={inputs.fundraising.campaigns} onChange={(r) => set("fundraising.campaigns", r)} addLabel="Add a campaign"
+          blank={{ name: "", kind: "appeal", month: "", goal: 0, otherGifts: 0, cost: 0 }}
+          columns={[{ key: "name", label: "Campaign", type: "text", width: 220 }, { key: "kind", label: "Kind", type: "select", options: Object.entries(CAMPAIGN_KINDS), width: 140 },
+            { key: "month", label: "Month", type: "month", width: 160 }, { key: "goal", label: "Goal", type: "money", width: 130 },
+            { key: "otherGifts", label: "Gifts from others", type: "money", width: 150 }, { key: "cost", label: "Cost", type: "money", width: 120 }]} />
+        {f.campaigns.length ? (
+          <Box sx={{ mt: 1.5 }}>
+            {f.campaigns.map((x) => <Typography key={x.name} variant="bodySmall">{x.name}: expected {money(x.expected)}{x.goal ? ` of a ${money(x.goal)} goal` : ""}</Typography>)}
+          </Box>
+        ) : null}
+      </Panel>
+      <Panel title="People" intro="Families, board members and friends you'll ask, with how likely you think they are to give.">
+        <Rows disabled={locked} rows={inputs.fundraising.people} onChange={(r) => set("fundraising.people", r)} addLabel="Add a person"
+          blank={{ name: "", ask: 0, likelihood: 50, campaign: "", month: "", note: "" }}
+          columns={[{ key: "name", label: "Name", type: "text", width: 220 }, { key: "ask", label: "Ask", type: "money", width: 120 },
+            { key: "likelihood", label: "How likely", type: "percent", width: 120 }, { key: "campaign", label: "Campaign", type: "select", options: campaignOptions, width: 180 },
+            { key: "month", label: "Month", type: "month", width: 160 }]} />
+      </Panel>
+      <Panel title="Institutions" intro="Foundations, businesses and government grants: what you'll ask for, where it stands, and when it's due.">
+        <Rows disabled={locked} rows={inputs.fundraising.institutions} onChange={(r) => set("fundraising.institutions", r)} addLabel="Add a funder"
+          blank={{ name: "", kind: "foundation", ask: 0, likelihood: 50, status: "prospect", deadline: "", campaign: "", restricted: "no", note: "" }}
+          columns={[{ key: "name", label: "Funder", type: "text", width: 220 }, { key: "kind", label: "Kind", type: "select", options: Object.entries(FUNDER_KINDS), width: 140 },
+            { key: "ask", label: "Ask", type: "money", width: 120 }, { key: "status", label: "Where it stands", type: "select", options: Object.entries(FUNDER_STATUS), width: 160 },
+            { key: "likelihood", label: "How likely", type: "percent", width: 120 }, { key: "deadline", label: "Due", type: "date", width: 160 },
+            { key: "restricted", label: "Restricted", type: "select", options: [["no", "No"], ["yes", "Yes"]], width: 120 }]} />
+      </Panel>
+    </Stack>
+  );
+}
+
+const Fact = ({ label, value }) => (
+  <Box>
+    <Typography variant="bodySmall" lightened>{label}</Typography>
+    <Typography variant="bodyRegular" bold>{value}</Typography>
+  </Box>
+);
 
 const Line = ({ l }) => (
   <Box sx={{ display: "flex", gap: 2, py: 0.75, borderTop: "1px solid #F0F0F0" }}>

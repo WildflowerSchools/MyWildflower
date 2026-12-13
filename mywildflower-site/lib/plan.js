@@ -27,10 +27,18 @@ export const planApi = {
   addQualification: (b) => req("/qualifications/mine", json("POST", b)),
   editQualification: (qid, b) => req(`/qualifications/mine/${qid}`, json("PATCH", b)),
   archiveQualification: (qid) => req(`/qualifications/mine/${qid}/archive`, { method: "POST" }),
+  fundraising: (school, year, version) => req(`/fundraising${q(school)}${year ? `&year=${year}` : ""}${version ? `&version=${version}` : ""}`),
+  addGift: (school, b) => req(`/gifts${q(school)}`, json("POST", b)),
+  updateGift: (id, b) => req(`/gifts/${id}`, json("PUT", b)),
+  removeGift: (id) => req(`/gifts/${id}`, { method: "DELETE" }),
 };
 
 /** The licensing roles a position can fill, as the states' staffing rules name them. */
 export const LICENSED_ROLES = { director: "Director", lead_teacher: "Lead teacher", assistant_teacher: "Assistant teacher", aide: "Aide" };
+
+export const FUNDER_KINDS = { foundation: "Foundation", corporate: "Business", government: "Government", other: "Other" };
+export const FUNDER_STATUS = { prospect: "Not asked yet", applied: "Applied", awarded: "Awarded", declined: "Declined" };
+export const CAMPAIGN_KINDS = { appeal: "Appeal", event: "Event", giving_day: "Giving day", other: "Other" };
 
 export const STATUS = {
   draft: { label: "Draft", color: "default" },

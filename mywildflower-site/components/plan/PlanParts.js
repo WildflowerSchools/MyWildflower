@@ -7,7 +7,7 @@ import { money, ratioColor, ratioLabel } from "@lib/plan";
 
 export function PlanFrame({ schoolId, tab, title = "Annual plan", children }) {
   const base = `/school/${schoolId}/plan`;
-  const tabs = [["", "Plans and scenarios"], ["/exercises", "Planning exercises"], ["/compare", "Compare"]];
+  const tabs = [["", "Plans and scenarios"], ["/exercises", "Planning exercises"], ["/compare", "Compare"], ["/fundraising", "Gifts received"]];
   return (
     <PageContainer title={title}>
       <Stack spacing={3}>
@@ -59,7 +59,7 @@ export function Num({ label, value, onChange, disabled, prefix, suffix, width = 
 }
 
 /**
- * A list of rows to edit. columns: [{ key, label, type: "text" | "number" | "money" | "percent" | "time" | "select", options?, width?, pick? }].
+ * A list of rows to edit. columns: [{ key, label, type: "text" | "number" | "money" | "percent" | "time" | "date" | "month" | "select", options?, width?, pick? }].
  * pick(value) turns a select's choice into several fields at once (a person's id and name).
  */
 export function Rows({ rows, columns, onChange, blank, addLabel = "Add a line", disabled }) {
@@ -77,10 +77,11 @@ export function Rows({ rows, columns, onChange, blank, addLabel = "Add a line", 
                 </TextField>
               );
             }
-            if (c.type === "text" || c.type === "time") {
+            if (c.type === "text" || c.type === "time" || c.type === "date" || c.type === "month") {
+              const typed = c.type !== "text";
               return (
-                <TextField key={c.key} size="small" label={c.label} type={c.type === "time" ? "time" : "text"} value={r[c.key] ?? ""} disabled={disabled}
-                  InputLabelProps={c.type === "time" ? { shrink: true } : undefined}
+                <TextField key={c.key} size="small" label={c.label} type={c.type} value={r[c.key] ?? ""} disabled={disabled}
+                  InputLabelProps={typed ? { shrink: true } : undefined}
                   sx={{ width: c.width || (c.type === "time" ? 130 : 220) }} onChange={(e) => set(i, c.key, e.target.value)} />
               );
             }
