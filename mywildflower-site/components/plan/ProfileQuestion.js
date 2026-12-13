@@ -1,9 +1,23 @@
 // One question of the school profile (the founding answers from Wildflower's Budget Planning Exercises).
-import { Box, MenuItem, TextField } from "@mui/material";
+import { Box, Chip, MenuItem, TextField } from "@mui/material";
 import { Stack, Typography } from "@ui";
 
-export default function Question({ q, value, onChange }) {
-  const label = <Typography variant="bodyRegular" bold>{q.label}</Typography>;
+// Where the answer stands in Field Guide: decided or ratified answers are settled; a change to one waits to be decided.
+function FactChip({ fact }) {
+  if (!fact) return null;
+  if (fact.changed) return <Chip size="small" color="warning" variant="outlined" label="Changed, not decided yet" />;
+  if (fact.status === "ratified") return <Chip size="small" color="primary" label="Ratified by the board" />;
+  if (fact.status === "decided") return <Chip size="small" color="primary" variant="outlined" label="Decided" />;
+  return null;
+}
+
+export default function Question({ q, value, onChange, fact }) {
+  const label = (
+    <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+      <Typography variant="bodyRegular" bold>{q.label}</Typography>
+      <FactChip fact={fact} />
+    </Box>
+  );
   const help = q.help ? <Typography variant="bodySmall" lightened>{q.help}</Typography> : null;
   let field;
   if (q.type === "choice") {

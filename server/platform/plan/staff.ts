@@ -64,7 +64,7 @@ export function ratiosFromRules(rules: StateRules): Inputs["ratios"] {
 /* ---------- the school's people ---------- */
 
 /** The school's Field Guide id, from the board that the school's approvals go to. */
-async function fieldGuideSchool(userId: string, schoolKey: string): Promise<string | null> {
+export async function fieldGuideSchool(userId: string, schoolKey: string): Promise<string | null> {
   let boardId: string | null = null;
   try { boardId = (await menuFor(userId)).schools.find((s) => s.key === schoolKey)?.boardId ?? null; } catch { boardId = null; }
   if (!boardId) return null;
