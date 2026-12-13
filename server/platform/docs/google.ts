@@ -38,6 +38,22 @@ export const copyFile = (id: string, name: string, parent: string) =>
 export const makeFolder = (name: string, parent?: string | null) =>
   drive<DriveFile>(`files?fields=id,name`, { method: "POST", body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder", ...(parent ? { parents: [parent] } : {}) }) });
 
+/** Put a file (such as a signed PDF) into a Drive folder. */
+export async function uploadFile(name: string, mimeType: string, data: Uint8Array, parent: string): Promise<DriveFile> {
+  const token = await driveToken(true);
+  if (!token) throw new DriveError(503, "Google Drive isn't connected to MyWildflower yet.");
+  const boundary = `mw${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent] })}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`;
+  const body = Buffer.concat([Buffer.from(head), Buffer.from(data), Buffer.from(`\r\n--${boundary}--`)]);
+  const r = await fetch(`https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=${encodeURIComponent(FIELDS)}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/related; boundary=${boundary}` },
+    body,
+  });
+  if (!r.ok) throw new DriveError(502, `Google Drive said no (${r.status}): ${(await r.text()).slice(0, 300)}`);
+  return (await r.json()) as DriveFile;
+}
+
 /** Give these people edit access, without Google's notification email. Staging shares only with its allowlist. */
 export async function shareWith(fileId: string, emails: string[]): Promise<{ shared: number; skipped: number }> {
   let list = Array.from(new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))));

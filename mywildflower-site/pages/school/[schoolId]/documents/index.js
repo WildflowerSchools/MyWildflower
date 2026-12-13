@@ -9,6 +9,7 @@ import { PageContainer, Card, Grid, Stack, Typography, Button, Link } from "@ui"
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { docsApi, DOC_STAGES, kindLabel, when } from "@lib/schoolDocs";
+import SchoolAgreements from "@components/school/SchoolAgreements";
 
 export default function SchoolDocuments() {
   const router = useRouter();
@@ -146,6 +147,10 @@ export default function SchoolDocuments() {
               )}
             </Stack>
           </Card>
+        </Grid>
+
+        <Grid item xs={12}>
+          <SchoolAgreements schoolId={schoolId} schoolName={schoolName} />
         </Grid>
 
         <Grid item xs={12}>
