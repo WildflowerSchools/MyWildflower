@@ -96,7 +96,7 @@ export async function getDoc(userId: string, id: string) {
 }
 
 /** The Drive folder for a school's documents, made the first time (under SCHOOL_DOCS_FOLDER_ID when set). */
-async function schoolFolder(schoolKey: string, schoolName: string): Promise<string> {
+export async function schoolFolder(schoolKey: string, schoolName: string): Promise<string> {
   const known = await asSystem((q) => q<{ folder_id: string }>("SELECT folder_id FROM school_doc_folders WHERE school_key = $1", [schoolKey]));
   if (known[0]) return known[0].folder_id;
   let root = process.env.SCHOOL_DOCS_FOLDER_ID?.trim() || null;
