@@ -20,7 +20,17 @@ export const planApi = {
   exercises: (school) => req(`/exercises${q(school)}`),
   saveExercises: (school, b) => req(`/exercises${q(school)}`, json("PUT", b)),
   adopted: (school) => req(`/adopted${q(school)}`),
+  staffingRules: (state) => req(`/staffing/rules?state=${encodeURIComponent(state)}`),
+  schoolPeople: (school) => req(`/staffing/people${q(school)}`),
+  staffCheck: (id) => req(`/${id}/staff-check`),
+  myQualifications: () => req("/qualifications/mine"),
+  addQualification: (b) => req("/qualifications/mine", json("POST", b)),
+  editQualification: (qid, b) => req(`/qualifications/mine/${qid}`, json("PATCH", b)),
+  archiveQualification: (qid) => req(`/qualifications/mine/${qid}/archive`, { method: "POST" }),
 };
+
+/** The licensing roles a position can fill, as the states' staffing rules name them. */
+export const LICENSED_ROLES = { director: "Director", lead_teacher: "Lead teacher", assistant_teacher: "Assistant teacher", aide: "Aide" };
 
 export const STATUS = {
   draft: { label: "Draft", color: "default" },
@@ -30,7 +40,7 @@ export const STATUS = {
   replaced: { label: "Replaced by a revision", color: "default" },
 };
 
-export const AGE_GROUPS = { infant: "Infants", toddler: "Toddlers", preschool: "Preschool (3 to 6)", schoolage: "School age (6 and up)" };
+export const AGE_GROUPS = { infant: "Infants", toddler: "Toddlers", twos: "Twos", preschool: "Preschool (3 to 6)", schoolage: "School age (6 and up)" };
 export const EXPENSE_GROUPS = { education: "Classroom and program", admin: "Administration and technology", professional: "Professional services", other: "Other" };
 
 export const money = (n) => `${n < 0 ? "-" : ""}$${Math.abs(Math.round(n || 0)).toLocaleString("en-US")}`;

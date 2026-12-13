@@ -7,7 +7,7 @@ import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Chip, MenuItem, Skeleton, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@mui/material";
 import { Stack, Typography, Button, Link } from "@ui";
 import useAuth from "@lib/utils/useAuth";
-import { planApi, STATUS, AGE_GROUPS, EXPENSE_GROUPS, fiscalLabel, money } from "@lib/plan";
+import { planApi, STATUS, AGE_GROUPS, EXPENSE_GROUPS, LICENSED_ROLES, fiscalLabel, money } from "@lib/plan";
 import { stateCardsApi } from "@lib/stateCards";
 import { PlanFrame, Panel, Num, Rows, Summary } from "@components/plan/PlanParts";
 
@@ -175,7 +175,7 @@ export default function PlanVersion() {
           </Panel>
         ) : null}
 
-        {part === "staffing" ? <Staffing inputs={inputs} c={c} needs={v.staffingNeeds} locked={locked} set={set} programNames={programNames} /> : null}
+        {part === "staffing" ? <Staffing inputs={inputs} c={c} needs={v.staffingNeeds} locked={locked} set={set} programNames={programNames} versionId={v.id} schoolKey={v.schoolKey} saving={saving} /> : null}
 
         {part === "budget" ? <Budget inputs={inputs} c={c} locked={locked} set={set} /> : null}
 
@@ -189,14 +189,31 @@ export default function PlanVersion() {
   );
 }
 
-function Staffing({ inputs, c, needs, locked, set, programNames }) {
+function Staffing({ inputs, c, needs, locked, set, programNames, versionId, schoolKey, saving }) {
   const [card, setCard] = useState(null);
   const [states, setStates] = useState([]);
+  const [rules, setRules] = useState(null);
+  const [people, setPeople] = useState(null);
+  const [check, setCheck] = useState(null);
   useEffect(() => { stateCardsApi.meta().then((m) => setStates(m.states || [])).catch(() => {}); }, []);
   useEffect(() => {
-    if (!inputs.state) { setCard(null); return; }
+    if (!inputs.state) { setCard(null); setRules(null); return; }
     stateCardsApi.card("licensing", inputs.state).then(setCard).catch(() => setCard({ found: false }));
+    planApi.staffingRules(inputs.state).then(setRules).catch(() => setRules(null));
   }, [inputs.state]);
+  useEffect(() => { planApi.schoolPeople(schoolKey).then(setPeople).catch(() => setPeople(null)); }, [schoolKey]);
+  // The check reads the saved plan, so it runs again each time a change is saved.
+  useEffect(() => {
+    if (saving && saving !== "Saved") return;
+    planApi.staffCheck(versionId).then(setCheck).catch(() => setCheck(null));
+  }, [versionId, saving]);
+  const stateRatios = (rules?.ratios || []).filter((r) => AGE_GROUPS[r.key]);
+  const useStateNumbers = () => set("ratios", [
+    ...inputs.ratios.filter((r) => !stateRatios.some((s) => s.key === r.ageGroup)),
+    ...stateRatios.map((r) => ({ ageGroup: r.key, childrenPerAdult: r.childrenPerAdult, maxGroup: r.maxGroup || 0 })),
+  ]);
+  const personOptions = [["", "Not named yet"], ...((people?.people || []).map((p) => [p.personId, p.name]))];
+  for (const p of inputs.staffing.positions) if (p.personId && !personOptions.some(([id]) => id === p.personId)) personOptions.push([p.personId, p.personName || "Someone no longer listed"]);
   const groups = Array.from(new Set(inputs.enrollment.programs.map((p) => p.ageGroup)));
   const ratios = groups.map((g) => inputs.ratios.find((r) => r.ageGroup === g) || { ageGroup: g, childrenPerAdult: 0, maxGroup: 0 });
   const setRatio = (g, k, val) => set("ratios", [...ratios.filter((r) => r.ageGroup !== g), { ...ratios.find((r) => r.ageGroup === g), [k]: val }]);
@@ -219,6 +236,17 @@ function Staffing({ inputs, c, needs, locked, set, programNames }) {
               </Box>
             ))}
             <Typography variant="bodySmall" lightened>Leave "Largest group" at 0 if your state has no limit.</Typography>
+            {stateRatios.length ? (
+              <Box sx={{ bgcolor: "#F2F7F5", borderRadius: 2, p: 1.5 }}>
+                <Typography variant="bodySmall" bold>{rules.entry?.title || inputs.state}: the numbers Wildflower has</Typography>
+                {stateRatios.map((r) => {
+                  const g = rules.ageGroups.find((x) => x.key === r.key);
+                  return <Typography key={r.key} variant="bodySmall">{g?.name || AGE_GROUPS[r.key]}{g ? ` (${g.fromMonths} to ${g.toMonths} months)` : ""}: {r.childrenPerAdult} children per adult{r.maxGroup ? `, groups of up to ${r.maxGroup}` : ", no group limit"}</Typography>;
+                })}
+                {rules.entry?.researchStatus && rules.entry.researchStatus !== "verified" ? <Typography variant="bodySmall" lightened>Not yet checked against the state's rules. Check before you rely on them.</Typography> : null}
+                {locked ? null : <Box sx={{ mt: 1 }}><Button small variant="light" onClick={useStateNumbers}><Typography variant="bodySmall" bold>Use these numbers</Typography></Button></Box>}
+              </Box>
+            ) : null}
           </Stack>
           <Box sx={{ bgcolor: "#F7FAF9", borderRadius: 2, p: 2 }}>
             {!inputs.state ? <Typography variant="bodySmall" lightened>Pick your state to see its rules here.</Typography>
@@ -241,10 +269,14 @@ function Staffing({ inputs, c, needs, locked, set, programNames }) {
         </Box>
       </Panel>
 
-      <Panel title="Staff" intro="Who works in which room, and their usual hours. Leave the room blank for someone who floats wherever they're needed. Salary is for one full-time person.">
+      <Panel title="Staff" intro="Who works in which room, and their usual hours. Leave the room blank for someone who floats wherever they're needed. Salary is for one full-time person. Name the person in a job, and the licensing role they fill, to check their qualifications below.">
         <Rows disabled={locked} rows={inputs.staffing.positions} onChange={(r) => set("staffing.positions", r)} addLabel="Add a position"
-          blank={{ role: "", count: 1, fte: 1, salary: 0, room: programNames[0]?.[0] || "", start: "08:00", end: "16:00" }}
-          columns={[{ key: "role", label: "Role", type: "text", width: 200 }, { key: "count", label: "How many", type: "number", width: 95 },
+          blank={{ role: "", count: 1, fte: 1, salary: 0, room: programNames[0]?.[0] || "", start: "08:00", end: "16:00", licensedRole: "", personId: "", personName: "" }}
+          columns={[{ key: "role", label: "Role", type: "text", width: 200 },
+            { key: "licensedRole", label: "Licensing role", type: "select", options: [["", "None"], ...Object.entries(LICENSED_ROLES)], width: 170 },
+            { key: "personId", label: "Person", type: "select", options: personOptions, width: 200,
+              pick: (id) => ({ personId: id, personName: personOptions.find(([x]) => x === id)?.[1] || "", ...(id ? { count: 1 } : {}) }) },
+            { key: "count", label: "How many", type: "number", width: 95 },
             { key: "room", label: "Room", type: "select", options: [["", "Floats"], ...programNames], width: 170 },
             { key: "start", label: "From", type: "time" }, { key: "end", label: "To", type: "time" },
             { key: "fte", label: "Full-time share", type: "number", width: 130 }, { key: "salary", label: "Salary", type: "money", width: 130 }]} />
@@ -291,11 +323,13 @@ function Staffing({ inputs, c, needs, locked, set, programNames }) {
         </Box>
         <Box sx={{ mt: 1.5 }}>
           <Typography variant="bodySmall" lightened>
-            This checks adults against children for each part of the day as you've described it. Breaks, nap-time rules, mixed-age rooms and
-            staff qualifications are in your state's rules: check them too.
+            This checks adults against children for each part of the day as you've described it. Breaks, nap-time rules and mixed-age rooms
+            are in your state's rules: check them too.
           </Typography>
         </Box>
       </Panel>
+
+      <Qualifications check={check} people={people} rules={rules} state={inputs.state} />
     </Stack>
   );
 }
@@ -397,4 +431,41 @@ function Approval({ v, schoolId, act }) {
 
 export async function getServerSideProps({ locale }) {
   return { props: { ...(await serverSideTranslations(locale, ["common"])) } };
+}
+
+/** Each named person checked against the state's rules for their licensing role, with certificates that run out soon. */
+function Qualifications({ check, people, rules, state }) {
+  const fmt = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  let body;
+  if (!check) body = <Skeleton height={60} />;
+  else if (!check.connected) body = <Typography variant="bodySmall" lightened>MyWildflower isn't connected to Field Guide yet, so qualifications can't be checked here.</Typography>;
+  else if (!state) body = <Typography variant="bodySmall" lightened>Pick your state above.</Typography>;
+  else if (people && !people.linked) body = <Typography variant="bodySmall" lightened>Your school's board isn't linked to Field Guide yet, so MyWildflower doesn't know who works here. Set up your board, or ask support@.</Typography>;
+  else if (!check.people.length) body = <Typography variant="bodySmall" lightened>Name a person and their licensing role in a position above to check them.</Typography>;
+  else body = (
+    <Stack spacing={1.5}>
+      {!check.rulesFound ? <Alert severity="info">Wildflower doesn't have {state}'s staffing qualifications yet. Check the state's rules yourself.</Alert> : null}
+      {check.people.map((p, i) => (
+        <Box key={`${p.personId}-${p.licensedRole}-${i}`} sx={{ borderBottom: "1px solid #EEE", pb: 1 }}>
+          <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+            <Typography variant="bodyRegular" bold>{p.name || "Someone"}</Typography>
+            <Typography variant="bodySmall" lightened>as {LICENSED_ROLES[p.licensedRole] || p.licensedRole}</Typography>
+            {p.qualified === true ? <Chip size="small" color="success" variant="outlined" label="Meets the rules" />
+              : p.qualified === false ? <Chip size="small" color="warning" label="Not yet qualified" /> : <Chip size="small" label="Not checked" />}
+            {p.qualified !== null && !p.hasFirstAidCpr ? <Chip size="small" color="warning" variant="outlined" label="No first aid or CPR on record" /> : null}
+            {p.expiring.map((x) => <Chip key={x.title + x.expiresOn} size="small" color={x.expired ? "error" : "warning"} variant="outlined" label={`${x.title} ${x.expired ? "expired" : "expires"} ${fmt(x.expiresOn)}`} />)}
+          </Box>
+          {p.met ? <Typography variant="bodySmall">Qualifies by: {p.met}</Typography> : null}
+          {p.closest ? <Typography variant="bodySmall">Closest way to qualify: {p.closest}. Still needs {p.missing.join("; ")}.</Typography> : null}
+          {p.note ? <Typography variant="bodySmall" lightened>{p.note}</Typography> : null}
+        </Box>
+      ))}
+      <Typography variant="bodySmall" lightened>
+        Qualifications come from Field Guide: what each person has reported, and what Wildflower staff have checked. People add theirs
+        under <Link href="/qualifications">Your qualifications</Link>.
+        {rules?.entry?.sourceUrl ? <> The rules are from <Link href={rules.entry.sourceUrl} target="_blank" rel="noopener">the state's rules</Link>.</> : null}
+      </Typography>
+    </Stack>
+  );
+  return <Panel title="Are your people qualified?" intro="Each named person against your state's minimum qualifications for their licensing role, and any first aid, CPR or other certificate that has run out or runs out within 60 days.">{body}</Panel>;
 }
