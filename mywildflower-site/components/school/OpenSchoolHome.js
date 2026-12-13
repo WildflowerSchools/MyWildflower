@@ -102,10 +102,9 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
     },
     {
       name: "Enrollment & Families",
-      about: "Inquiries, tours, applications, re-enrollment and family messages.",
+      about: "Inquiries, visits, applications and enrollment forms, for schools not using Transparent Classroom for admissions.",
       icon: "highlight",
-      href: `/school/${schoolId}/open-school/${workflow}/enrollment-and-communications`,
-      soon: true,
+      href: `/school/${schoolId}/enrollment`,
     },
     {
       name: "Classrooms & Learning",

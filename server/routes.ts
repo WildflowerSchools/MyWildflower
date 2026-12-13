@@ -33,6 +33,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountMenu(app);
   const { mountStateCards } = await import("./platform/statecards");
   mountStateCards(app);
+  const { mountEnrollment } = await import("./platform/enrollment");
+  mountEnrollment(app);
 
   // Register all domain route handlers
   registerAuthRoutes(app as any, isAuthenticated);
