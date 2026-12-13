@@ -1,0 +1,76 @@
+// Google Drive calls for school documents, through the service account Wildflower already uses for the
+// Library (GOOGLE_SERVICE_ACCOUNT_JSON, acting as GOOGLE_IMPERSONATE_EMAIL by domain-wide delegation).
+
+import { driveToken } from "../../wisdom/api/lib/google-docs";
+import { allowedEmails, isStaging } from "../../staging";
+
+export class DriveError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export const driveConfigured = () => !!process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+
+async function drive<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = await driveToken(true);
+  if (!token) throw new DriveError(503, "Google Drive isn't connected to MyWildflower yet.");
+  const sep = path.includes("?") ? "&" : "?";
+  const r = await fetch(`https://www.googleapis.com/drive/v3/${path}${sep}supportsAllDrives=true`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+  if (!r.ok) {
+    const text = (await r.text()).slice(0, 300);
+    if (r.status === 404) throw new DriveError(404, "Google Drive can't find that file, or MyWildflower can't open it.");
+    if (r.status === 403) throw new DriveError(403, "MyWildflower isn't allowed to open that file in Google Drive.");
+    throw new DriveError(502, `Google Drive said no (${r.status}): ${text}`);
+  }
+  return (r.status === 204 ? null : await r.json()) as T;
+}
+
+export interface DriveFile { id: string; name: string; mimeType: string; webViewLink?: string; modifiedTime?: string; lastModifyingUser?: { displayName?: string } }
+const FIELDS = "id,name,mimeType,webViewLink,modifiedTime,lastModifyingUser(displayName)";
+
+export const getFile = (id: string) => drive<DriveFile>(`files/${encodeURIComponent(id)}?fields=${encodeURIComponent(FIELDS)}`);
+
+export const copyFile = (id: string, name: string, parent: string) =>
+  drive<DriveFile>(`files/${encodeURIComponent(id)}/copy?fields=${encodeURIComponent(FIELDS)}`, { method: "POST", body: JSON.stringify({ name, parents: [parent] }) });
+
+export const makeFolder = (name: string, parent?: string | null) =>
+  drive<DriveFile>(`files?fields=id,name`, { method: "POST", body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder", ...(parent ? { parents: [parent] } : {}) }) });
+
+/** Give these people edit access, without Google's notification email. Staging shares only with its allowlist. */
+export async function shareWith(fileId: string, emails: string[]): Promise<{ shared: number; skipped: number }> {
+  let list = Array.from(new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))));
+  let skipped = 0;
+  if (isStaging()) {
+    const ok = allowedEmails();
+    skipped = list.filter((e) => !ok.has(e)).length;
+    list = list.filter((e) => ok.has(e));
+  }
+  let shared = 0;
+  for (const email of list) {
+    try {
+      await drive(`files/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=false`, { method: "POST", body: JSON.stringify({ type: "user", role: "writer", emailAddress: email }) });
+      shared++;
+    } catch (e) {
+      skipped++;
+      console.warn(`[school-docs] could not share a document: ${(e as Error).message}`);
+    }
+  }
+  return { shared, skipped };
+}
+
+/** The file id in a Google Docs, Sheets, Slides or Drive link (or a bare id). */
+export function fileIdFrom(link: string): string | null {
+  const t = link.trim();
+  const m = /\/(?:document|spreadsheets|presentation|file)\/d\/([A-Za-z0-9_-]{10,200})/.exec(t) ?? /[?&]id=([A-Za-z0-9_-]{10,200})/.exec(t);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{20,200}$/.test(t) ? t : null;
+}
+
+export function kindOf(mimeType: string): "document" | "spreadsheets" | "presentation" | "file" {
+  if (mimeType === "application/vnd.google-apps.document") return "document";
+  if (mimeType === "application/vnd.google-apps.spreadsheet") return "spreadsheets";
+  if (mimeType === "application/vnd.google-apps.presentation") return "presentation";
+  return "file";
+}
