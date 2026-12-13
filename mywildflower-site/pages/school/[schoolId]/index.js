@@ -305,8 +305,7 @@ const SchoolPage = () => {
       name: "Support@",
       about: "Ask Wildflower for help with anything on the journey.",
       icon: "homeHeart",
-      href: "mailto:support@wildflowerschools.org",
-      outside: true,
+      href: `/school/${schoolId}/support`,
     },
   ];
 
