@@ -156,7 +156,9 @@ export async function sendAdoptions(o: { schoolKey?: string; viewer?: Viewer } =
           break;
         } catch (e) {
           if (e instanceof FieldGuideError && e.status === 403) continue;
-          if (e instanceof FieldGuideError && (e.status === 400 || e.status === 404)) { await note(w.id, { failed: e.message.slice(0, 1000) }); done = true; break; }
+          // Field Guide refused the facts themselves, or doesn't know the school: no point trying again. (A 404 for the
+          // address itself means Field Guide doesn't have this endpoint yet, so it waits.)
+          if (e instanceof FieldGuideError && (e.status === 400 || (e.status === 404 && e.code === "school_not_found"))) { await note(w.id, { failed: e.message.slice(0, 1000) }); done = true; break; }
           await note(w.id, { error: e instanceof Error ? e.message.slice(0, 1000) : "Field Guide couldn't be reached." });
           done = true;
           break;

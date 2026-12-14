@@ -120,7 +120,10 @@ export async function sendMilestones(): Promise<number> {
       sent++;
     } catch (e) {
       const msg = e instanceof Error ? e.message.slice(0, 1000) : "Field Guide couldn't be reached.";
-      if (e instanceof FieldGuideError && !e.retryable) await note(w.id, { failed: msg });
+      // A refusal is final (the person isn't the school's teacher leader any more, or a value doesn't fit), except a 404
+      // for the address itself: Field Guide doesn't have this endpoint yet, so it waits.
+      const routeMissing = e instanceof FieldGuideError && e.status === 404 && e.code !== "school_not_found";
+      if (e instanceof FieldGuideError && !e.retryable && !routeMissing) await note(w.id, { failed: msg });
       else await note(w.id, { error: msg });
     }
   }
