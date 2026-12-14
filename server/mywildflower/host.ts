@@ -17,6 +17,7 @@ import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
 import { STATES as STATE_NAMES, TOPICS as STATE_CARD_TOPICS } from "../platform/statecards/service";
 import { providerCards } from "../platform/providers/service";
+import { resolutionCardSource } from "../platform/board/cards";
 import { z } from "zod";
 import { connector, createMyWildflowerRouter, createPool, featuresFor, startSchoolYearRollOver, userFromCookie, type Mail, type MwOptions } from "./api";
 
@@ -450,8 +451,8 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
       cards: {
         topics: Object.entries(STATE_CARD_TOPICS).map(([key, t]) => ({ key, title: t.title, description: t.description, subjobKeys: t.subjobKeys, keywords: t.keywords })),
         states: STATE_NAMES,
-        // coaches, consultants, trainers and vendors, read from Field Guide's providers
-        sources: [providerCards],
+        // coaches, consultants, trainers and vendors (Field Guide providers), and the board tool's sample resolutions
+        sources: [providerCards, resolutionCardSource],
       },
       listPeople: async () => {
         const tags = (type: string, id: string) =>
