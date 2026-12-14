@@ -137,7 +137,7 @@ export async function menuFor(userId: string) {
       .map((s) => ({ ...s, home: s.relation === "board" && !s.checklistKey && !s.journeyKey ? `/board/${s.boardId}` : `/school/${encodeURIComponent(s.key)}`, sections: schoolSections(s) }));
 
     const wildflower: MenuItem[] = [
-      ...(flags?.library ? [{ key: "library", label: "Library", href: "/library", icon: "bookOpen", match: ["/library"] }] : []),
+      ...(flags?.library ? [{ key: "library", label: "Wisdom", href: "/library", icon: "bookOpen", match: ["/library"] }] : []),
       { key: "network", label: "Network", href: "/network", icon: "bookReader", match: ["/network"] },
       ...(rows.some((r) => r.relation === "guide") ? [{ key: "your-schools", label: "Your Schools", href: "/your-schools", icon: "buildingHouse", match: ["/your-schools"] }] : []),
       ...(flags?.team ? [{ key: "support-queue", label: "Support@ queue", href: "/admin/support", icon: "homeHeart", match: ["=/admin/support"] }] : []),
