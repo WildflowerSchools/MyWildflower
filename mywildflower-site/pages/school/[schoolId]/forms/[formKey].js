@@ -12,6 +12,19 @@ import FormField from "@components/forms/FormField";
 
 const when = (t) => (t ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 
+/** A question MyWildflower already has the answer to: shown, not asked, with where to change it. */
+function KnownField({ field, known }) {
+  return (
+    <Stack spacing={0.5}>
+      <Typography variant="bodyRegular" bold>{field.label}</Typography>
+      <Typography variant="bodyRegular">{known.shown}</Typography>
+      <Typography variant="bodySmall" lightened>
+        From {known.from}. To change it, go to <Link href={known.changeAt.link}>{known.changeAt.label}</Link>.
+      </Typography>
+    </Stack>
+  );
+}
+
 export default function FormPage() {
   const router = useRouter();
   const { schoolId, formKey } = router.query;
@@ -68,11 +81,18 @@ export default function FormPage() {
           </Typography>
         ) : null}
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
+        {d.blockedBy ? (
+          <Alert severity="warning">
+            {d.blockedBy.text} <Link href={d.blockedBy.link}>Open it</Link>.
+          </Alert>
+        ) : null}
         <Card>
           <Stack spacing={3}>
-            {f.fields.map((x) => <FormField key={x.key} field={x} value={answers[x.key]} onChange={(v) => change(x.key, v)} />)}
+            {f.fields.map((x) => d.known?.[x.key]
+              ? <KnownField key={x.key} field={x} known={d.known[x.key]} />
+              : <FormField key={x.key} field={x} value={answers[x.key]} onChange={(v) => change(x.key, v)} />)}
             <Stack direction="row" spacing={2} alignItems="center">
-              <Button disabled={state === "sending"} onClick={send}>
+              <Button disabled={state === "sending" || !!d.blockedBy} onClick={send}>
                 <Typography variant="bodySmall" bold light>{state === "sending" ? "Sending…" : f.kind === "request" ? "Send to Wildflower" : "Send"}</Typography>
               </Button>
               <Typography variant="bodySmall" lightened>

@@ -100,19 +100,20 @@ function fromFact(v: any): FilingRecord | null {
 /* ---------- what Field Guide knows ---------- */
 
 type Fact = { key: string; inForce: { value: unknown } | null; working: { value: unknown } | null };
-interface FgSchool {
+export interface FgSchool {
   school: {
     name: string; state: string | null; status?: string | null; stage?: string | null;
     legalEntity: { name: string; ein?: string | null; fiscalYearEndMonth: number | null } | null;
     addresses?: { physical: string | null; mailing: string | null };
   };
-  teacherLeaders: Array<{ name: string }>;
+  teacherLeaders: Array<{ name: string; email?: string | null }>;
   board: Array<{ name: string; role: string | null; current: boolean }>;
   documents: Array<{ type: string | null; link: string | null; date: string | null }>;
 }
-interface Context { connected: boolean; linked: boolean; fgId: string | null; school: FgSchool | null; facts: Fact[]; message: string | null }
+export interface Context { connected: boolean; linked: boolean; fgId: string | null; school: FgSchool | null; facts: Fact[]; message: string | null }
 
-async function fgContext(who: Person, schoolKey: string): Promise<Context> {
+/** What Field Guide holds for the school: its record and its facts. Other tools (in-app forms) read it too. */
+export async function fgContext(who: Person, schoolKey: string): Promise<Context> {
   if (!fieldGuideConfigured()) return { connected: false, linked: false, fgId: null, school: null, facts: [], message: null };
   const fgId = await fieldGuideSchool(who.userId, schoolKey);
   if (!fgId) return { connected: true, linked: false, fgId: null, school: null, facts: [], message: null };

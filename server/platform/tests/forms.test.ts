@@ -79,5 +79,36 @@ await check("one response: its school and the support team can read it, others c
   await rejects(s.getResponse(tl, "not-an-id"), /No such response/, 404);
 });
 
+await check("answers Field Guide holds are shown, not asked; the Membership Agreement waits on the Planning Advice Process", async () => {
+  const known = await import("../forms/known");
+  const facts: any[] = [{ key: "program", inForce: { value: ["Primary: 3 to 6 years", "Toddler community: 12/15 months to 3 years"] }, working: null }];
+  const ctx = (): any => ({ connected: true, linked: true, fgId: "fg-1", facts, message: null, school: {
+    school: { name: "Acorn", state: "MN", stage: "planning", status: "emerging", legalEntity: null, addresses: { physical: "1 Oak St, Minneapolis, MN", mailing: "PO Box 9, Minneapolis, MN" } },
+    teacherLeaders: [{ name: "Tee Ell", email: "TL1@school.org" }, { name: "Co Leader", email: "co@school.org" }], board: [], documents: [] } });
+  known.setFieldGuideLoader(async () => ctx());
+  const g = await s.getForm(tl, "sup-a", "membership_request");
+  assert.equal(g.known.address.value, "PO Box 9, Minneapolis, MN");
+  assert.deepEqual(g.known.signers.value, [{ name: "Tee Ell", email: "tl1@school.org" }, { name: "Co Leader", email: "co@school.org" }]);
+  assert.match(g.blockedBy!.text, /Planning Advice Process/);
+  // a typed answer to a known question isn't kept
+  const d = await s.saveDraft(tl, "sup-a", "membership_request", { answers: { address: "typed over", opsGuide: "Pat" } });
+  assert.deepEqual(d.answers, { opsGuide: "Pat" });
+  const ready = Object.fromEntries(defs.formByKey("membership_request")!.fields.find((f) => f.key === "ready")!.options!.map((o) => [o, "Yes"]));
+  const answers = { ready, questions: "No, we are ready to move ahead", address: "typed over", signers: [{ name: "Someone", email: "x@y.org" }] };
+  await rejects(s.submit(tl, "sup-a", "membership_request", { answers }), /Not yet: Complete your Planning Advice Process/, 409);
+  facts.push({ key: "planningAdviceCompletedOn", inForce: { value: "2026-11-30" }, working: null });
+  const r = await s.submit(tl, "sup-a", "membership_request", { answers });
+  assert.equal((r.response as any).answers.address, "PO Box 9, Minneapolis, MN");
+  assert.equal((r.response as any).answers.signers.length, 2);
+  // the co-leader is the other teacher leader; ages come from the school's program
+  const v = await s.getForm(tl, "sup-a", "visioning_survey");
+  assert.equal(v.known.coLeader.value, "Co Leader");
+  assert.equal(v.known.adviceDone, undefined);
+  const t = await s.getForm(tl, "sup-a", "tc_setup");
+  assert.deepEqual(t.known.ages.value, ["Toddler", "Primary"]);
+  assert.equal(t.known.affiliated, undefined); // still planning: not signed yet
+  assert.deepEqual(t.known.partners.value, [{ name: "Co Leader", email: "co@school.org" }]);
+});
+
 console.log(`forms: ${n} passed`);
 process.exit(0);
