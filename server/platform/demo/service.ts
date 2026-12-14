@@ -16,7 +16,7 @@ import { createPool } from "../../mywildflower/api/db";
 import * as rec from "../../mywildflower/api/records";
 import { ROLES } from "../../mywildflower/api/store";
 import { createWorkflowForSchool } from "../../mywildflower/api/workflow/create";
-import { completeStep } from "../../mywildflower/api/workflow/actions";
+import { completeStep, unmetPrerequisites } from "../../mywildflower/api/workflow/actions";
 import { asSystem } from "../db";
 import * as mail from "../mail";
 import * as plan from "../plan/service";
@@ -147,11 +147,20 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     await pool.query("UPDATE workflow_instance_workflows SET visible = true WHERE id = $1", [id]);
   }
   async function completeFirstProcesses(workflowId: number, count: number) {
-    const procs = (await pool.query("SELECT id FROM workflow_instance_processes WHERE workflow_id = $1 AND deleted_at IS NULL ORDER BY position, id LIMIT $2", [workflowId, count])).rows;
-    let steps = 0;
-    for (const p of procs) {
-      const s = (await pool.query("SELECT * FROM workflow_instance_steps WHERE process_id = $1 AND deleted_at IS NULL ORDER BY position", [p.id])).rows;
-      for (const step of s) { await rec.transaction(opts, (db) => completeStep(db, opts, step, me.id)); steps++; }
+    // Milestones are done in an order the journey allows: each pass finishes the ones whose prerequisites are done.
+    const procs = (await pool.query("SELECT id FROM workflow_instance_processes WHERE workflow_id = $1 AND deleted_at IS NULL ORDER BY position, id", [workflowId])).rows;
+    let steps = 0, done = 0;
+    const finished = new Set<number>();
+    for (let pass = 0; pass < 10 && done < count; pass++) {
+      const before = done;
+      for (const p of procs) {
+        if (done >= count || finished.has(p.id)) continue;
+        if ((await rec.transaction(opts, (db) => unmetPrerequisites(db, p.id))).length) continue;
+        const s = (await pool.query("SELECT * FROM workflow_instance_steps WHERE process_id = $1 AND deleted_at IS NULL ORDER BY position", [p.id])).rows;
+        for (const step of s) { await rec.transaction(opts, (db) => completeStep(db, opts, step, me.id)); steps++; }
+        finished.add(p.id); done++;
+      }
+      if (done === before) break;
     }
     return steps;
   }

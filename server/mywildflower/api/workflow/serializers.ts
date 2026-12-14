@@ -26,6 +26,14 @@ export function worktime(minutes: number | null | undefined): string | null {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The titles of the unfinished milestones a process waits on. */
+async function waitingOn(ctx: Ctx, processId: number): Promise<string[]> {
+  const process = await data.processById(ctx, processId);
+  if (!process || process.completion_status === FINISHED) return [];
+  const pre = await data.prerequisitesOf(ctx, process);
+  return pre.filter((p) => p.completion_status !== FINISHED).map((p) => String(p.title ?? "").trim()).filter(Boolean);
+}
+
 export function processStatus(process: Row): string {
   if (process.completion_status === UNSTARTED) return process.dependency_cache === 1 ? "to do" : "up next";
   if (process.completion_status === STARTED) return "in progress";
@@ -100,7 +108,9 @@ export const StepSerializer: Serializer = {
     },
     can_unassign: (s, ctx) => assignedTo(s, ctx, me(ctx)),
     is_complete: (s, ctx) => completedFor(s, ctx, me(ctx)),
-    can_complete: async (s, ctx) => !(await completedFor(s, ctx, me(ctx))),
+    // A step can't be finished while its milestone waits on others (actions.ts, mustBeReady), so the page greys it out.
+    can_complete: async (s, ctx) => !(await completedFor(s, ctx, me(ctx))) && !(await waitingOn(ctx, s.process_id)).length,
+    waiting_on: async (s, ctx) => waitingOn(ctx, s.process_id),
     can_uncomplete: async (s, ctx) => {
       const process = await data.processById(ctx, s.process_id);
       return process?.completed_at == null && (await completedByMe(s, ctx, me(ctx)));
