@@ -213,5 +213,24 @@ await check("a board not linked to Field Guide sends nothing", async () => {
   assert.equal((await b.getBoard(tl, plain.board.id)).fieldGuide.schoolId, null);
 });
 
+await check("a linked board's school settings come from Field Guide, not a copy", async () => {
+  const { forgetSchoolSettings } = await import("../board/fieldguide");
+  forgetSchoolSettings();
+  await asSystem((q) => q("UPDATE board_boards SET school_name = 'Typed name', first_school_year = 2030, fiscal_year_start_month = 1 WHERE id = $1", [boardId]));
+  const home = await b.getBoard(tl, boardId);
+  assert.equal(home.board.schoolName, "Acorn Montessori");
+  assert.equal(home.board.firstSchoolYear, 2024);
+  assert.equal(home.board.fiscalYearStartMonth, 7);
+  assert.deepEqual([...home.board.fromFieldGuide].sort(), ["firstSchoolYear", "fiscalYearStartMonth", "schoolName", "stage", "state"]);
+  await assert.rejects(b.updateBoard(tlA, boardId, { state: "NY" }), /state comes from Field Guide/);
+  // the same value again (a form sending every field) is fine, and the board's own settings still save
+  await b.updateBoard(tlA, boardId, { state: "MA", noticeDays: 9 });
+  assert.equal((await b.getBoard(tl, boardId)).board.noticeDays, 9);
+  // when Field Guide changes, the board follows
+  detail.school.state = "NH"; forgetSchoolSettings();
+  assert.equal((await b.getBoard(tl, boardId)).board.state, "NH");
+  detail.school.state = "MA"; forgetSchoolSettings();
+});
+
 console.log(`\n${n} checks passed`);
 process.exit(0);
