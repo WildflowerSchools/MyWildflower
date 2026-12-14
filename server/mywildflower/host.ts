@@ -464,8 +464,12 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
         return rows.map((r) => {
           const roles = [...new Set([...(r.roles ?? []), ...(r.school_roles ?? [])])];
           const all = roles.join(" ").toLowerCase();
-          const kind = /teacher leader/.test(all) ? "tl" as const
-            : /partner|guide|growth lead|foundation|staff/.test(all) || /@wildflowerschools\.org$/i.test(r.email ?? "") ? "staff" as const
+          // A Foundation role wins over a teacher leader one: staff often also hold a teacher leader role
+          // (a demo school, or a school they started before joining), and should show as staff.
+          const staffRole = /foundation|ops guide|operations guide|growth lead|wildflower support|wildflower staff/.test(all);
+          const kind = staffRole ? "staff" as const
+            : /teacher leader/.test(all) ? "tl" as const
+            : /partner|guide|staff/.test(all) || /@wildflowerschools\.org$/i.test(r.email ?? "") ? "staff" as const
             : "other" as const;
           return {
             id: r.id,

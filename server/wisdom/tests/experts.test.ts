@@ -4,7 +4,7 @@
 import express from "express";
 import { mountLibrary } from "../mount";
 import { getPool } from "../db/index";
-import { answerersIn, levelOf, scoreOf } from "../api/services/experts";
+import { answerersIn, expertsForItems, levelOf, scoreOf } from "../api/services/experts";
 
 const ok = (c: unknown, m: string) => { console.log(c ? "PASS" : "FAIL", m); if (!c) process.exitCode = 1; };
 const who: Record<string, { mwUserId: number; email: string; name: string; isAdmin: boolean; features: string[] }> = {
@@ -72,6 +72,12 @@ ok(nt.claim === "teach" && nt.note === "Ask me about cash flow" && nt.level === 
 ok((await call("PUT", `/experts/claims/${jobKey}`, "tess", { level: "done" }))[0] === 200, "Tess names the whole job");
 [s, b] = await call("GET", "/experts", "tess");
 ok(b.people.find((p: any) => p.key === "p101").totals.claims === 1, "Tess: one topic named");
+
+// People beside an answer on the Questions tab: who knows the topics the resources sit in.
+const budgetOne = (await db.query("select id from wisdom.items where source_id = 880001")).rows[0].id;
+const beside = await expertsForItems([budgetOne]);
+ok(beside[0]?.key === "p101" && beside.some((p) => p.key === "p102") && beside[0].topics.some((t) => t.key === subKey), "Questions: experts for an answer's resources, strongest first, with their topics");
+ok((await expertsForItems([])).length === 0, "Questions: no resources, no experts");
 
 // One person's page.
 [s, b] = await call("GET", "/experts/people/p102", "tess");

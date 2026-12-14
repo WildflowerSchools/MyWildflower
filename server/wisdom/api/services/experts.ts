@@ -7,7 +7,7 @@
 //   claim     topics they put their own name to ("I've done this" or "I can teach this")
 // A topic's score weighs those; the score gives a level, from Seedling to Wildflower. People come from the
 // host's network directory (teacher leaders and Foundation staff), matched by email, then by name.
-import { and, chatTurnNotes, chatTurns, eq, expertiseClaims, getDb, items, itemMeta, jobs, placements, sql, subjobs, users } from "../../db/index.js";
+import { and, chatTurnNotes, chatTurns, eq, expertiseClaims, getDb, inArray, items, itemMeta, jobs, placements, sql, subjobs, users } from "../../db/index.js";
 
 export interface DirectoryPerson {
   /** The network profile id (people.id), for /network/people/:id. */
@@ -262,4 +262,41 @@ export async function topicExists(key: string): Promise<boolean> {
   if (j) return true;
   const [s] = await db.select({ k: subjobs.key }).from(subjobs).innerJoin(jobs, eq(jobs.id, subjobs.jobId)).where(and(eq(subjobs.key, key), eq(jobs.hidden, false), eq(jobs.staffOnly, false)));
   return !!s;
+}
+
+export interface SuggestedExpert { key: string; name: string; kind: ExpertPerson["kind"]; school: string | null; image: string | null; topics: { key: string; name: string; level: number }[] }
+
+/**
+ * People to talk to about some resources: whoever has the strongest signal on the jobs and sub-jobs those
+ * resources sit in. The Questions tab shows them beside an answer, next to the resources it drew on.
+ */
+export async function expertsForItems(itemIds: string[], limit = 4): Promise<SuggestedExpert[]> {
+  if (!itemIds.length) return [];
+  const db = getDb();
+  const rows = await db.select({ itemId: placements.itemId, sub: subjobs.key, subName: subjobs.name, job: jobs.key, jobName: jobs.name })
+    .from(placements).innerJoin(subjobs, eq(subjobs.id, placements.subjobId)).innerJoin(jobs, eq(jobs.id, subjobs.jobId))
+    .where(and(inArray(placements.itemId, itemIds), sql`${jobs.key} <> 'archive'`));
+  if (!rows.length) return [];
+  // A sub-job weighs more than its whole job: it is closer to what was asked. Earlier resources weigh more.
+  const weight = new Map<string, number>();
+  const name = new Map<string, string>();
+  for (const r of rows) {
+    const w = 1 / (1 + itemIds.indexOf(r.itemId));
+    weight.set(r.sub, (weight.get(r.sub) ?? 0) + 2 * w);
+    weight.set(r.job, (weight.get(r.job) ?? 0) + w);
+    name.set(r.sub, r.subName); name.set(r.job, r.jobName);
+  }
+  const { map } = await expertMap();
+  return map.people
+    .map((p) => {
+      const hits = p.topics.filter((t) => weight.has(t.key) && t.level > 0);
+      return { p, hits, score: hits.reduce((a, t) => a + t.score * weight.get(t.key)!, 0) };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name))
+    .slice(0, limit)
+    .map(({ p, hits }) => ({
+      key: p.key, name: p.name, kind: p.kind, school: p.school, image: p.image,
+      topics: hits.sort((a, b) => weight.get(b.key)! * b.score - weight.get(a.key)! * a.score).slice(0, 2).map((t) => ({ key: t.key, name: name.get(t.key) ?? t.key, level: t.level })),
+    }));
 }
