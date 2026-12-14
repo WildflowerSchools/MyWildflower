@@ -81,6 +81,8 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests"]) {
         await q(`DELETE FROM ${t} WHERE school_key = ANY($1)`, [keys]);
       }
+      // Approved minutes lock a meeting's agenda and votes; reopen them first so the whole board can go.
+      await q("UPDATE board_meetings SET minutes_status = 'draft' WHERE minutes_status = 'approved' AND board_id IN (SELECT id FROM board_boards WHERE name = $1)", [BOARD_NAME]);
       await q("DELETE FROM board_boards WHERE name = $1", [BOARD_NAME]);
       await q("DELETE FROM facilities_projects WHERE name = $1", [`${STARTUP}: space search`]).catch(() => {});
     });
@@ -121,9 +123,12 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     });
   }
   async function fakePerson(first: string, last: string) {
+    const email = `${first.toLowerCase()}.${last.toLowerCase()}.demo@example.org`;
+    // An earlier run's made-up person is put back rather than made again (people's email is unique, deleted or not).
+    const again = (await pool.query("UPDATE people SET deleted_at = NULL, active = true WHERE email = $1 RETURNING *", [email])).rows[0];
+    if (again) return again;
     return rec.transaction(opts, async (db) => rec.insert(db, opts, "people", {
-      first_name: first, last_name: last, email: `${first.toLowerCase()}.${last.toLowerCase()}.demo@example.org`,
-      active: true, external_identifier: await rec.newExternalId(db, "people"),
+      first_name: first, last_name: last, email, active: true, external_identifier: await rec.newExternalId(db, "people"),
     }));
   }
   async function completeFirstProcesses(workflowId: number, count: number) {
