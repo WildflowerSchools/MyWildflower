@@ -30,7 +30,13 @@ reached), an adopted resolution, and a failure that is fixed and tried again.
 `staging.test.ts` covers the staging switch (server/staging.ts): staff-only sign-in, the email allowlist, refused outside
 writes and the background jobs. It needs no database: `npx tsx server/platform/tests/staging.test.ts`.
 
-<<<<<<< HEAD
+`filings.test.ts` covers the filing hand-offs (/school/:id/filings) with a stand-in Field Guide (no network): only the
+school's people see its filings; questions start from Field Guide's school record, the school's facts, earlier filings and
+School settings; answers and records are checked; a record is saved here and as a decided school fact in Field Guide,
+keeping Field Guide's other entries of a list fact; it is saved here only when Field Guide refuses or can't be reached;
+a school Field Guide doesn't place picks its own state; and only the support team changes the government links. Run
+`support.test.ts`, `calendar.test.ts` and `menu.test.ts` first (their stub users, schools and workflows).
+
 `finance-quickbooks.test.ts` covers reading QuickBooks (finance/quickbooks.ts) against a stand-in company: the reports
 and queries the finance pages use, Intuit's token calls, the sealing of sign-ins, and staging letting only the sign-in
 through. No database: `npx tsx server/platform/tests/finance-quickbooks.test.ts`.
@@ -39,7 +45,7 @@ through. No database: `npx tsx server/platform/tests/finance-quickbooks.test.ts`
 only the school's people connect, read and disconnect; the redirect back must carry a fresh state the same person
 started; sign-ins are sealed and no person's query can read them; Intuit's rotating refresh token is kept, once, when two
 reads race; a dead sign-in asks to connect again; disconnecting tells Intuit and leaves nothing behind.
-=======
+
 `tc.test.ts` runs after `support.test.ts`, the same way. It covers Transparent Classroom with a stand-in TC (no network):
 linking with a school's own token (kept encrypted, never readable through the app role) or through Wildflower's account
 (administrators only), the sync into the enrollment records (current and incoming children, parents, applications, an
@@ -56,4 +62,3 @@ proposal and timeline reflection as screens: one name proposal per school, the o
 profile, only the worksheet's own questions saved, who sees which school's, sending to Support@) and album prefill (the
 Visioning and Planning Album templates seeded once, the Google Docs requests that write the school's facts into a new
 copy without overwriting anything, and a copy still made when Google Docs fails). Google is a stub.
->>>>>>> origin/staging
