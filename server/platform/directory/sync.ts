@@ -266,9 +266,10 @@ export async function sendDirectoryEdits(): Promise<number> {
       if (w.kind === "school") {
         await fieldGuide("PATCH", `/directory/schools/${w.fg_id}`, { body: w.changes, actingFor: w.acting_for, idempotencyKey: `mw-directory:${w.id}` });
       } else {
-        const out = await fieldGuide<{ nameCorrection?: { status: string } | null }>("PATCH", `/people/${w.fg_id}`,
+        const out = await fieldGuide<{ nameCorrection?: { status: string } | null; contactChange?: { status: string } | null }>("PATCH", `/people/${w.fg_id}`,
           { body: w.changes, actingFor: w.acting_for, idempotencyKey: `mw-directory:${w.id}` });
-        inReview = out?.nameCorrection?.status === "sent_for_review";
+        // names, and middle name or phone, are separate review items in Field Guide
+        inReview = out?.nameCorrection?.status === "sent_for_review" || out?.contactChange?.status === "sent_for_review";
       }
       await asSystem((q) => q(`UPDATE directory_fg_writes SET attempts = attempts + 1, written_at = now(), in_review_at = CASE WHEN $2 THEN now() END,
         last_error = NULL, updated_at = now() WHERE id = $1`, [w.id, inReview]));

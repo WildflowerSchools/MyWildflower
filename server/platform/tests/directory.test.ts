@@ -62,7 +62,9 @@ setFieldGuideFetch((async (url: string, init: any) => {
   if (u.pathname === "/directory/schools") return json({ schools: fresh(fgSchools), next: null });
   if (refuse) return json({ error: "no", code: "not_at_school" }, 403);
   if (u.pathname.startsWith("/directory/schools/")) return json({ id: S1, changed: Object.keys(body) });
-  if (u.pathname.startsWith("/people/")) return json({ id: P1, nameCorrection: { reviewItemId: "r1", status: "sent_for_review" } });
+  if (u.pathname.startsWith("/people/")) return json(body.phone !== undefined
+    ? { id: P1, nameCorrection: null, contactChange: { reviewItemId: "r2", status: "sent_for_review" } }
+    : { id: P1, nameCorrection: { reviewItemId: "r1", status: "sent_for_review" }, contactChange: null });
   return json({ error: "unexpected", code: "unexpected" }, 500);
 }) as any);
 
