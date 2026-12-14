@@ -131,6 +131,10 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       first_name: first, last_name: last, email, active: true, external_identifier: await rec.newExternalId(db, "people"),
     }));
   }
+  // A new workflow is hidden until shown; the school's home page and menu only list shown ones.
+  async function showWorkflow(id: number) {
+    await pool.query("UPDATE workflow_instance_workflows SET visible = true WHERE id = $1", [id]);
+  }
   async function completeFirstProcesses(workflowId: number, count: number) {
     const procs = (await pool.query("SELECT id FROM workflow_instance_processes WHERE workflow_id = $1 AND deleted_at IS NULL ORDER BY position, id LIMIT $2", [workflowId, count])).rows;
     let steps = 0;
@@ -161,6 +165,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   await part("open school checklist", async () => {
     const def = await definition(true);
     const r = await rec.transaction(opts, (db) => createWorkflowForSchool(db, opts, def, OPEN_KEY));
+    await showWorkflow(r.workflow.id);
     const items = (await pool.query("SELECT id FROM workflow_instance_processes WHERE workflow_id = $1 AND deleted_at IS NULL AND due_date < now() ORDER BY due_date LIMIT 12", [r.workflow.id])).rows;
     let steps = 0;
     for (const p of items.slice(0, 8)) {
@@ -173,6 +178,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   await part("startup journey", async () => {
     const def = await definition(false);
     const r = await rec.transaction(opts, (db) => createWorkflowForSchool(db, opts, def, START_KEY));
+    await showWorkflow(r.workflow.id);
     return `${await completeFirstProcesses(r.workflow.id, 6)} steps done in the first milestones`;
   });
 
