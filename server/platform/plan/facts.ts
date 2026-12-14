@@ -9,11 +9,13 @@
 
 import { fieldGuide, fieldGuideConfigured, FieldGuideError } from "../fieldguide";
 import { EXERCISES, compute, fromExercises, indoorSquareFeet } from "./model";
+import { foundingPlan } from "./founding";
 import { BudgetError, getExercises, saveExercises, type Person } from "./service";
 import { fieldGuideSchool } from "./staff";
 
 const SOURCE = "MyWildflower School profile";
-const KEYS = EXERCISES.flatMap((s) => s.questions.map((q) => q.id));
+// Questions marked local are kept here only: Field Guide takes only the facts on its own list.
+const KEYS = EXERCISES.flatMap((s) => s.questions.filter((q) => !q.local).map((q) => q.id));
 
 type FactStatus = "working" | "decided" | "ratified";
 interface Fact { key: string; inForce: { value: unknown; status: FactStatus; effectiveFrom: string | null } | null; working: { value: unknown } | null }
@@ -35,7 +37,7 @@ function overlay(base: Base, facts: Fact[], saved: boolean, message: string | nu
     states[f.key] = { status: f.working ? "working" : f.inForce!.status, changed: !!(f.working && f.inForce), decidedOn: f.inForce?.effectiveFrom ?? null };
   }
   const fg: FieldGuideProfile = { connected: true, linked: true, saved, facts: states, toDecide, message };
-  return { ...base, answers, indoorSquareFeet: indoorSquareFeet(answers), preview: compute(fromExercises(answers, 0)), fieldGuide: fg };
+  return { ...base, answers, indoorSquareFeet: indoorSquareFeet(answers), preview: compute(fromExercises(answers, 0)), fiveYear: foundingPlan(answers), fieldGuide: fg };
 }
 
 const alone = (base: Base, connected: boolean, linked: boolean, message: string | null = null) =>

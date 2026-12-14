@@ -191,14 +191,17 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     programOptions: "Five full days, or five mornings (8:30 to 12:00) for the youngest. About 4 children on mornings.", vacationCare: "Four weeks of summer camp in June, about 12 children.",
     ratios: "1 adult to 10 children, never more than 20 in the room", staffTeacherLeaders: 2, staffAssistants: 1, staffBeforeAfter: 1,
     staffSchedule: "Teacher leaders 8:00 to 4:00. Assistant 8:30 to 3:30. Before and after care staff 7:30 to 8:30 and 3:00 to 5:30.",
+    staffByYear: [["Teacher leaders", 1.5, 2, 2, 2], ["Assistants", 0.5, 1, 1, 1], ["Before and after care staff", 0.5, 0.5, 0.75, 0.75]],
+    salaryTL1: 52000, salaryTL2: 52000,
     salaryThoughts: "Same pay for both teacher leaders, with a step each year.", salaryAssistant: 36000, hourlyRate: 19,
     mixFull: 55, mixModerate: 25, mixReduced: 20, hudLowIncome: 87000, subsidyPerStudent: 9000,
     subsidies: "About a quarter of families use the state's child care assistance program; payments arrive monthly.",
     tuitionFull: 15600, tuitionModerate: 11000, tuitionReduced: 6500, feeBefore: 1800, feeAfter: 3600, feeSummer: 900,
     sqftIndoor: 35, sqftOutdoor: 75, rentPerSqft: 18, rentMonthsBefore: 2,
+    payrollTaxPct: 14, otherCostPerStudent: 2400, startupCosts: 45000,
   };
   let adoptedId: string | null = null;
-  await part("school profile (open school)", async () => { await plan.saveExercises(who, OPEN_KEY, { answers: openProfile, schoolName: OPEN }); return `${Object.keys(openProfile).length} answers`; });
+  await part("founding plan (open school)", async () => { await plan.saveExercises(who, OPEN_KEY, { answers: openProfile, schoolName: OPEN }); return `${Object.keys(openProfile).length} answers`; });
   await part("annual plan", async () => {
     const v = await plan.createVersion(who, { schoolKey: OPEN_KEY, schoolName: OPEN, fiscalYear: thisFall, from: "exercises", name: `${thisFall}-${String((thisFall + 1) % 100).padStart(2, "0")} budget` });
     await plan.recordDecision(who, v.id, { scope: "budget", decision: "approved", approvedOn: `${thisFall}-06-12`, note: "Approved at the June board meeting" });
@@ -300,7 +303,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   });
 
   // ---------- the startup school ----------
-  await part("school profile (startup school)", async () => {
+  await part("founding plan (startup school)", async () => {
     const answers = { kind: "Independent", program: "Toddler community: 12/15 months to 3 years", capacity: 12, firstYear: thisFall + 1, enrollmentByYear: [8, 12, 12], dayHours: "8:00 to 4:00", ratios: "1 adult to 4 toddlers", tuitionFull: 21000 };
     await plan.saveExercises(who, START_KEY, { answers, schoolName: STARTUP });
     return `${Object.keys(answers).length} answers (half done)`;

@@ -386,6 +386,8 @@ export function compute(i: Inputs): Computed {
 export type QuestionType = "text" | "longtext" | "number" | "money" | "percent" | "choice" | "years" | "table";
 export interface Question {
   id: string; label: string; help?: string; type: QuestionType; options?: string[]; columns?: string[]; rows?: number; only?: "independent" | "charter";
+  /** Kept in MyWildflower only, until Field Guide's list of school facts has it. */
+  local?: true;
 }
 export interface Section { key: string; title: string; intro: string; questions: Question[] }
 
@@ -467,6 +469,17 @@ export const EXERCISES: Section[] = [
       { id: "sampleProperties", label: "Links to a few sample properties", type: "longtext" },
     ],
   },
+  {
+    // Not in the exercises sheet, which leaves these costs to the budget template. Without them the five-year plan
+    // shows a surplus no school has, so the founding plan asks for them as three rough figures.
+    key: "costs", title: "Other costs",
+    intro: "Three rough figures, so the five-year plan shows what running the school really costs. The annual plan breaks them out line by line later. Your Operations Guide can tell you what schools near you spend.",
+    questions: [
+      { id: "payrollTaxPct", label: "Payroll taxes and benefits, as a share of pay", type: "percent", help: "Employer payroll taxes plus any health or retirement benefits you plan to offer.", local: true },
+      { id: "otherCostPerStudent", label: "Other running costs per student, per year", type: "money", help: "Classroom materials, food, insurance, technology, bookkeeping and the like.", local: true },
+      { id: "startupCosts", label: "One-time costs before you open", type: "money", help: "Early payroll, rent before opening, furniture and materials, licensing and legal fees.", local: true },
+    ],
+  },
 ];
 
 const a = (answers: Record<string, unknown>, id: string) => answers[id];
@@ -511,7 +524,12 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): 
 
   // Staffing: the startup-years table when it has this year, else the full-enrollment plan.
   const table = Array.isArray(a(answers, "staffByYear")) ? (a(answers, "staffByYear") as unknown[][]) : [];
-  const fromTable = (re: RegExp) => { const row = table.find((r) => re.test(String(r?.[0] ?? ""))); return row ? num(row[1 + yearIndex], 0, 200) : NaN; };
+  // A blank cell, or a year past the table's last column, falls back to the full-enrollment answer.
+  const fromTable = (re: RegExp) => {
+    const row = table.find((r) => re.test(String(r?.[0] ?? "")));
+    const cell = row?.[1 + yearIndex];
+    return cell === undefined || cell === null || String(cell).trim() === "" ? NaN : num(cell, 0, 200);
+  };
   const tls = Number.isNaN(fromTable(/teacher/i)) ? num(a(answers, "staffTeacherLeaders"), 0, 20) || 1 : fromTable(/teacher/i);
   const assistants = Number.isNaN(fromTable(/assist/i)) ? num(a(answers, "staffAssistants"), 0, 50) : fromTable(/assist/i);
   const extra = Number.isNaN(fromTable(/before|after/i)) ? num(a(answers, "staffBeforeAfter"), 0, 50) : fromTable(/before|after/i);
@@ -543,8 +561,12 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): 
     { role: "Teacher leader 1", count: Math.min(1, tls), fte: 1, salary: tl1, ...room },
     ...(tls > 1 ? [{ role: "Teacher leader 2", count: 1, fte: Math.min(1, tls - 1), salary: tl2, ...room }] : []),
     ...(assistants ? [{ role: "Assistant", count: Math.ceil(assistants), fte: Math.min(1, assistants / Math.ceil(assistants)), salary: num(a(answers, "salaryAssistant")), ...room }] : []),
-    ...(extra ? [{ role: "Before and after school staff", count: Math.ceil(extra), fte: Math.min(1, extra / Math.ceil(extra)), salary: 0, room: "", start: "07:30", end: "17:30" }] : []),
+    ...(extra ? [{ role: "Before and after school staff", count: Math.ceil(extra), fte: Math.min(1, extra / Math.ceil(extra)), salary: Math.round(num(a(answers, "hourlyRate")) * 2080), room: "", start: "07:30", end: "17:30" }] : []),
   ];
+
+  i.staffing.payrollTaxPct = pct(a(answers, "payrollTaxPct"));
+  const perStudent = num(a(answers, "otherCostPerStudent"));
+  if (perStudent) i.otherExpenses.push({ name: "Other running costs", amount: Math.round(perStudent * students), group: "other" });
 
   const sqft = indoorSquareFeet(answers);
   const perSqft = num(a(answers, "rentPerSqft"));
