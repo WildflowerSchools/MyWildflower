@@ -530,3 +530,35 @@ export async function deleteLink(who: Person, id: string) {
   });
   return listLinks(who);
 }
+
+/* ---------- what other parts of the app wait on (Dec 14 2026) ---------- */
+// Matt, Dec 14 2026: legal and money steps are hard stops, the rest get a notice. A startup school can't accept or
+// enroll families before its child care license is approved (or marked not needed); fundraising, hiring and the money
+// connections show which filing to finish first. A school that is already open, or that Field Guide doesn't have,
+// is never held up here.
+
+export type WaitArea = "enrollment" | "fundraising" | "hiring" | "finance";
+const WAITS: Record<WaitArea, { handoff: string; text: string }> = {
+  enrollment: { handoff: "license", text: "Your child care license isn't approved yet. Families can inquire, visit and apply, but accepting or enrolling them waits until it is (or until you mark it not needed in Filings)." },
+  fundraising: { handoff: "exemption", text: "Your 501(c)(3) status isn't approved yet. Gifts made before then may not be tax-deductible for donors, so finish your tax exemption filing before you ask." },
+  hiring: { handoff: "employer", text: "Your state employer accounts (withholding and unemployment) aren't set up yet. Finish them before anyone starts paid work." },
+  finance: { handoff: "ein", text: "Your school doesn't have its EIN recorded yet. Banks and payroll ask for it, so get it before you connect accounts." },
+};
+const WAIT_SHORT: Record<WaitArea, string> = { enrollment: "child care license", fundraising: "501(c)(3) status", hiring: "state employer accounts", finance: "EIN" };
+
+const startupSchool = (ctx: Context) => {
+  const s = ctx.school?.school;
+  if (!s) return false;
+  return String(s.status ?? "").toLowerCase() !== "open" && !/^year/i.test(String(s.stage ?? ""));
+};
+
+/** What an area of the app waits on for this school, or null. */
+export async function waitingOn(who: Person, schoolKey: string, area: string): Promise<{ wait: Blocker | null }> {
+  const w = WAITS[area as WaitArea];
+  if (!w) throw new FilingError(404, "No such area.");
+  const [ctx, local] = await Promise.all([fgContext(who, schoolKey), load(who, schoolKey)]);
+  if (!startupSchool(ctx)) return { wait: null };
+  const h = HANDOFF_BY_KEY.get(w.handoff)!;
+  if (done(current(h, local.rows, ctx))) return { wait: null };
+  return { wait: { short: WAIT_SHORT[area as WaitArea], text: w.text, link: page(schoolKey, w.handoff) } };
+}

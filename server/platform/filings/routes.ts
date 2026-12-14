@@ -5,6 +5,7 @@
 //   GET  /api/filings/schools/:key/:handoff           one hand-off: questions with what's known, links, the record
 //   PUT  /api/filings/schools/:key/:handoff/answers   { answers: { questionId: text } }
 //   PUT  /api/filings/schools/:key/:handoff/record    { status, route?, state?, agency?, filedOn?, number?, approvedOn?, expiresOn?, link?, note? }
+//   GET  /api/filings/schools/:key/waits/:area        what enrollment, fundraising, hiring or finance waits on (or null)
 //   GET  /api/filings/links                           every state's government pages (canEdit for the support team)
 //   POST /api/filings/links                           add or change one { id?, state, handoff, label, url, note?, position?, checkedOn? }
 //   DELETE /api/filings/links/:id
@@ -34,6 +35,7 @@ filingsRouter.post("/links", handle((req) => svc.saveLink(who(req), req.body ?? 
 filingsRouter.delete("/links/:id", handle((req) => svc.deleteLink(who(req), req.params.id)));
 filingsRouter.get("/schools/:key", handle((req) => svc.listFilings(who(req), req.params.key)));
 filingsRouter.put("/schools/:key/state", handle((req) => svc.setState(who(req), req.params.key, req.body ?? {})));
+filingsRouter.get("/schools/:key/waits/:area", handle((req) => svc.waitingOn(who(req), req.params.key, req.params.area)));
 filingsRouter.get("/schools/:key/:handoff", handle((req) => svc.getFiling(who(req), req.params.key, req.params.handoff)));
 filingsRouter.put("/schools/:key/:handoff/answers", handle((req) => svc.saveAnswers(who(req), req.params.key, req.params.handoff, req.body ?? {})));
 filingsRouter.put("/schools/:key/:handoff/record", handle((req) => svc.recordFiling(who(req), req.params.key, req.params.handoff, req.body ?? {})));

@@ -3,6 +3,7 @@
 // enrolled. The school's own people do everything here as themselves (RLS in sql/016_enrollment.sql); a family's
 // application comes in through the public page and is written by the server after it is checked.
 
+import { waitingOn } from "../filings/service";
 import { randomBytes } from "node:crypto";
 import { asSystem, asUser, type Q } from "../db";
 import { escapeHtml, sendMail } from "../mail";
@@ -155,9 +156,17 @@ export async function saveWeights(p: Person, schoolKey: string, b: any) {
   });
 }
 
+/** A startup school accepts or enrolls families only once its child care license is in hand (Matt, Dec 14 2026). */
+async function mustBeLicensed(p: Person, schoolKey: string, stage: string) {
+  if (stage !== "accepted" && stage !== "enrolled") return;
+  const { wait } = await waitingOn(p, schoolKey, "enrollment");
+  if (wait) throw new EnrollmentError(409, `Not yet: ${wait.text}`);
+}
+
 export async function addChild(p: Person, schoolKey: string, b: any) {
   const f = childFields(b, { requireGuardian: false });
   const stage = STAGES.includes(b.stage) ? (b.stage as Stage) : "inquiry";
+  await mustBeLicensed(p, schoolKey, stage);
   return asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const c = (await q<{ id: string }>(`INSERT INTO enrollment_children(school_key, stage, child_name, child_pronouns, child_gender, birthday, session, program,
@@ -196,9 +205,10 @@ const TC_OWNED = ["stage", "childName", "childGender", "birthday", "session", "p
 export async function updateChild(p: Person, id: string, b: any) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new EnrollmentError(404, "Not found.");
   return asUser(p.userId, async (q) => {
-    const before = (await q<{ stage: Stage; tc: boolean }>(
-      "SELECT stage, (tc_child_id IS NOT NULL OR tc_application_id IS NOT NULL) AS tc FROM enrollment_children WHERE id = $1", [id]))[0];
+    const before = (await q<{ stage: Stage; tc: boolean; schoolKey: string }>(
+      `SELECT stage, (tc_child_id IS NOT NULL OR tc_application_id IS NOT NULL) AS tc, school_key AS "schoolKey" FROM enrollment_children WHERE id = $1`, [id]))[0];
     if (!before) throw new EnrollmentError(404, "Not found.");
+    if (b.stage !== undefined && b.stage !== before.stage) await mustBeLicensed(p, before.schoolKey, b.stage);
     // Transparent Classroom owns these for its children and applications (tc/service.ts copies them on each sync).
     if (before.tc && TC_OWNED.some((k) => b[k] !== undefined))
       throw new EnrollmentError(409, "This child's details come from Transparent Classroom. Change them there, then sync.");

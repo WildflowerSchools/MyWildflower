@@ -10,6 +10,7 @@ import { AreaHeader } from "@components/AreaPage";
 import useAuth from "@lib/utils/useAuth";
 import { planApi, STATUS, FUNDER_STATUS, fiscalLabel, money } from "@lib/plan";
 import { Panel } from "@components/plan/PlanParts";
+import WaitNotice from "@components/WaitNotice";
 
 const today = () => new Date().toLocaleDateString("en-CA");
 const thisYear = () => { const [y, m] = today().split("-").map(Number); return m >= 7 ? y : y - 1; };
@@ -69,6 +70,7 @@ export default function Fundraising() {
           </TextField>
           {d?.plan ? <Typography variant="bodySmall" lightened>Against <Link href={`/school/${schoolId}/plan/${d.plan.versionId}?part=fundraising`}>{d.plan.versionName}</Link> ({STATUS[d.plan.status]?.label})</Typography> : null}
         </Box>
+        <WaitNotice schoolId={schoolId} area="fundraising" />
         {error ? <Alert severity="error">{error}</Alert> : null}
         {!d ? <Skeleton height={200} /> : (
           <>

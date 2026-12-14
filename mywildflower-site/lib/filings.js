@@ -12,6 +12,7 @@ export const filingsApi = {
   one: (school, key) => hostRequest(`${s(school)}/${encodeURIComponent(key)}`),
   saveAnswers: (school, key, answers) => hostRequest(`${s(school)}/${encodeURIComponent(key)}/answers`, json("PUT", { answers })),
   record: (school, key, r) => hostRequest(`${s(school)}/${encodeURIComponent(key)}/record`, json("PUT", r)),
+  waits: (school, area) => hostRequest(`${s(school)}/waits/${encodeURIComponent(area)}`),
   links: () => hostRequest("/api/filings/links"),
   saveLink: (l) => hostRequest("/api/filings/links", json("POST", l)),
   deleteLink: (id) => hostRequest(`/api/filings/links/${id}`, { method: "DELETE" }),
