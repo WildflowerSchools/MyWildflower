@@ -1,5 +1,6 @@
-// Frame for every Library page: MyWildflower's page layout, sign-in, and the "library" beta switch
-// (anyone it is off for is sent to Network). Laid out like Network: one heading with the search box beside it.
+// Frame for every Wisdom page (the Library, shown as "Wisdom" in the menu): MyWildflower's page layout,
+// sign-in, and the "library" beta switch (anyone it is off for is sent to Network). The page title sits
+// above the tabs; each section's own heading sits below them, with the search box beside it as on Network.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { Stack, Box, Breadcrumbs, Tabs, Tab } from "@mui/material";
@@ -40,7 +41,7 @@ export function LibrarySearchBox({ initial = "", autoFocus = false }) {
         name="search"
         fullWidth
         autoFocus={autoFocus}
-        placeholder="Search the Library..."
+        placeholder="Search Wisdom..."
         value={q}
         onChange={(e) => setQ(e.target.value)}
         endAdornment={
@@ -48,21 +49,23 @@ export function LibrarySearchBox({ initial = "", autoFocus = false }) {
             <Icon type="search" variant="lightened" />
           </IconButton>
         }
-        inputProps={{ "aria-label": "Search the Library" }}
+        inputProps={{ "aria-label": "Search Wisdom" }}
       />
     </form>
   );
 }
 
+export const WISDOM_TITLE = "Explore the Wildflower Community's Wisdom";
+
 const TABS = [
-  { key: "home", label: "Start here", href: "/library" },
-  { key: "map", label: "Map", href: "/library/map" },
-  { key: "ask", label: "Ask", href: "/library/ask" },
+  { key: "map", label: "Documents", href: "/library/map" },
+  { key: "ask", label: "Questions", href: "/library/ask" },
+  { key: "experts", label: "Experts", href: "/library/experts" },
   { key: "materials", label: "Get feedback on a draft", href: "/library/materials" },
   { key: "share", label: "Share your materials", href: "/library/share" },
 ];
 
-/** The Library's own sections, under the page title. Staff also see their tools. */
+/** Wisdom's sections, under the page title. Staff also see their tools. */
 export function LibraryTabs({ tab, staff }) {
   const tabs = staff ? [...TABS, { key: "staff", label: "Staff", href: "/library/admin" }] : TABS;
   return (
@@ -70,7 +73,7 @@ export function LibraryTabs({ tab, staff }) {
       value={tabs.some((t) => t.key === tab) ? tab : false}
       variant="scrollable"
       scrollButtons="auto"
-      aria-label="Library sections"
+      aria-label="Wisdom sections"
       sx={{ borderBottom: 1, borderColor: "divider", minHeight: 40, "& .MuiTab-root": { minHeight: 40, textTransform: "none" } }}
     >
       {tabs.map((t) => (
@@ -83,20 +86,25 @@ export function LibraryTabs({ tab, staff }) {
 /**
  * heading: the page's one title, beside the search box as on Network. intro: an optional short line
  * under it. actions: buttons on the right when there is no search box. crumbs: [{ label, href }] after
- * "Library", only for pages below a section (a resource, a sub-job, a type). tab: the section shown.
+ * "Wisdom", only for pages below a section (a resource, a sub-job, a type). tab: the section shown.
  */
 export default function LibraryPage({ heading, intro, actions, crumbs = [], search = true, searchInitial = "", tab, children }) {
   const { ready } = useLibraryAccess();
   const filters = useLibraryFilters(ready);
   return (
-    <PageContainer title="Library" isLoading={!ready}>
+    <PageContainer title="Wisdom" isLoading={!ready}>
       <Stack spacing={3} sx={{ "& .MuiButton-root": { textTransform: "none" } }}>
-        <LibraryTabs tab={tab} staff={filters.user?.role === "staff"} />
+        <Stack spacing={1.5}>
+          <Typography variant="h3" bold>
+            {WISDOM_TITLE}
+          </Typography>
+          <LibraryTabs tab={tab} staff={filters.user?.role === "staff"} />
+        </Stack>
         {crumbs.length ? (
           <Breadcrumbs aria-label="Where you are">
-            <Link href="/library">
+            <Link href="/library/map">
               <Typography variant="bodySmall" lightened>
-                Library
+                Wisdom
               </Typography>
             </Link>
             {crumbs.map((c) =>

@@ -48,7 +48,7 @@ const Resource = ({ title, link, description }) => {
         <Grid item>
           {inLibrary ? (
             <Stack direction="row" spacing={2} alignItems="center">
-              <Chip label="In the Library" size="small" variant="primary" />
+              <Chip label="In Wisdom" size="small" variant="primary" />
               <IconButton>
                 <Icon type="chevronRight" variant="lightened" />
               </IconButton>
@@ -66,7 +66,7 @@ const Resource = ({ title, link, description }) => {
   );
 
   return inLibrary ? (
-    <Link href={`/library/item/${inLibrary.id}`} aria-label={`${title}, in the Library`}>
+    <Link href={`/library/item/${inLibrary.id}`} aria-label={`${title}, in Wisdom`}>
       {body}
     </Link>
   ) : (

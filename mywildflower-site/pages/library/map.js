@@ -1,4 +1,4 @@
-// The Library map: the filter row (Stage starts at the reader's school's stage), the jobs on the left,
+// Wisdom's Documents tab (the map): the filter row (Stage starts at the reader's school's stage), the jobs on the left,
 // and the chosen job's sub-jobs with their best resources on the right. The job is kept in the address.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
@@ -10,6 +10,7 @@ import LibraryFilters from "@components/library/LibraryFilters";
 import { ItemGrid } from "@components/library/ItemCard";
 import { useLibraryFilters, filterKey } from "@lib/libraryFilters";
 import { libraryApi, NOT_RUNNING } from "@lib/library";
+import MyShelf from "@components/library/MyShelf";
 
 const q1 = (v) => (typeof v === "string" ? v : "");
 
@@ -55,7 +56,7 @@ const MapPage = () => {
   const visibleSubs = (job?.job?.key === jobKey ? job.subjobs : []).filter((s) => !stage || (s.stages || []).includes(stage));
 
   return (
-    <LibraryPage tab="map" heading="Everything, organized by the job in front of you">
+    <LibraryPage tab="map" heading="Documents, organized by the job in front of you">
       <LibraryFilters ready={ready} stage />
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!map && !error ? <Skeleton variant="rounded" height={320} /> : null}
@@ -149,6 +150,7 @@ const MapPage = () => {
               )}
             </Stack>
           </Box>
+          <MyShelf ready={ready} />
         </>
       ) : null}
     </LibraryPage>
