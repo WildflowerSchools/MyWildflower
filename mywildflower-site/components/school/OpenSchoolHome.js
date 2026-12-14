@@ -1,10 +1,11 @@
+import { useEffect, useState } from "react";
 import { Skeleton } from "@mui/material";
 
 import { getScreenSize } from "@hooks/react-responsive";
 import { useUserContext } from "@lib/useUserContext";
 import useMilestones from "@hooks/useMilestones";
-import { Bar } from "@components/finance/FinanceFrame";
-import { SAMPLE as F, money } from "@lib/financeSample";
+import { SAMPLE as F, cashOutlook, money } from "@lib/financeSample";
+import { planApi } from "@lib/plan";
 import CalendarConnect from "@components/CalendarConnect";
 
 import {
@@ -249,73 +250,105 @@ const CardHead = ({ icon, title, href, cta }) => (
   </Stack>
 );
 
-// The school year's financial projection: income and expenses against the adopted budget, the year-end
-// result, and the lowest point for cash.
+// The school year's financial projection: income and expenses against the adopted budget, with the part already
+// earned or spent in orange, then monthly cash flow (columns) with the cash balance (line). The cash range follows
+// the school's fiscal year (its end month from Field Guide): through this year's end, or in the year's last three
+// months, through the end of next year (Matt, Dec 13 2026).
+const EARNED = "#F2A93B";
+const TEAL = "#00A69C";
+
+const SplitBar = ({ toDate, projected, budget }) => {
+  const max = Math.max(1, budget, projected);
+  const pct = (n) => `${Math.max(0, Math.min(100, (n / max) * 100))}%`;
+  return (
+    <div style={{ position: "relative", height: 10, background: "#EEF2F1", borderRadius: 5, overflow: "hidden" }}>
+      <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: pct(projected), background: TEAL, opacity: 0.45 }} />
+      <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: pct(toDate), background: EARNED }} />
+      {budget >= max ? null : <div style={{ position: "absolute", top: 0, bottom: 0, left: `calc(${pct(budget)} - 2px)`, width: 2, background: "#6B6B6B" }} />}
+    </div>
+  );
+};
+
+const CashChart = ({ o }) => {
+  const W = 640, H = 210, top = 14, bottom = 36, left = 8, right = 8;
+  const ms = o.months;
+  const n = ms.length;
+  const slot = (W - left - right) / n;
+  const nets = ms.map((m) => m.net), bals = ms.map((m) => m.balance);
+  const hi = Math.max(0, ...nets, ...bals), lo = Math.min(0, ...nets, ...bals);
+  const y = (v) => top + ((hi - v) / (hi - lo || 1)) * (H - top - bottom);
+  const x = (i) => left + slot * i + slot / 2;
+  const line = ms.map((m, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(m.balance).toFixed(1)}`).join(" ");
+  const yearBreak = ms.findIndex((m) => m.nextYear);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Monthly cash flow and cash balance">
+      <line x1={left} x2={W - right} y1={y(0)} y2={y(0)} stroke="#D6D6D6" />
+      {yearBreak > 0 ? <line x1={left + slot * yearBreak} x2={left + slot * yearBreak} y1={top - 6} y2={H - bottom + 4} stroke="#BDBDBD" strokeDasharray="3 3" /> : null}
+      {ms.map((m, i) => {
+        const h = Math.abs(y(m.net) - y(0));
+        return (
+          <g key={m.key}>
+            <rect x={x(i) - slot * 0.32} width={slot * 0.64} y={m.net >= 0 ? y(m.net) : y(0)} height={Math.max(1, h)} rx={2}
+              fill={m.net >= 0 ? TEAL : "#C2410C"} opacity={m.actual ? 0.95 : 0.4}>
+              <title>{`${m.label} ${m.year}: ${m.net >= 0 ? "in" : "out"} ${money(Math.abs(m.net))} net, cash ${money(m.balance)}${m.actual ? "" : " (projected)"}`}</title>
+            </rect>
+            <text x={x(i)} y={H - bottom + 16} textAnchor="middle" fontSize="11" fill="#8A8A8A">{m.label}</text>
+            {m.label === "Jan" || i === 0 ? <text x={x(i)} y={H - bottom + 30} textAnchor="middle" fontSize="10" fill="#B0B0B0">{m.year}</text> : null}
+          </g>
+        );
+      })}
+      <path d={line} fill="none" stroke="#1F4E4A" strokeWidth="2.2" />
+      {ms.map((m, i) => <circle key={m.key} cx={x(i)} cy={y(m.balance)} r={m.key === o.low.key ? 4.5 : 2.5} fill={m.key === o.low.key ? EARNED : "#1F4E4A"} />)}
+    </svg>
+  );
+};
+
 const ProjectionCard = ({ schoolId }) => {
-  const p = F.projection;
-  const net = p.income.projected - p.expenses.projected;
-  const budgetNet = p.income.budget - p.expenses.budget;
-  const maxCash = Math.max(...p.cashByMonth.map((c) => c.cash));
-  const line = (label, v) => (
+  const [fyEnd, setFyEnd] = useState(null);
+  useEffect(() => {
+    if (!schoolId) return;
+    planApi.fiscalYear(schoolId).then((r) => setFyEnd(r), () => setFyEnd({ month: 6, source: "default" }));
+  }, [schoolId]);
+  if (!fyEnd) return <Card sx={{ height: "100%" }}><Skeleton height={360} /></Card>;
+  const o = cashOutlook(fyEnd.month);
+  const net = o.income.projected - o.expenses.projected;
+  const budgetNet = o.income.budget - o.expenses.budget;
+  const line = (label, v, done) => (
     <Stack spacing={1}>
       <Stack direction="row" justifyContent="space-between">
         <Typography variant="bodyRegular">{label}</Typography>
         <Stack direction="row" spacing={2} alignItems="baseline">
-          <Typography variant="bodyRegular" bold>
-            {money(v.projected)}
-          </Typography>
-          <Typography variant="bodySmall" lightened>
-            of {money(v.budget)} budgeted
-          </Typography>
+          <Typography variant="bodyRegular" bold>{money(v.projected)}</Typography>
+          <Typography variant="bodySmall" lightened>of {money(v.budget)} budgeted</Typography>
         </Stack>
       </Stack>
-      <Bar value={v.projected} max={Math.max(v.budget, v.projected)} />
+      <SplitBar toDate={v.toDate} projected={v.projected} budget={v.budget} />
+      <Typography variant="bodyMini" lightened>{money(v.toDate)} {done} so far</Typography>
     </Stack>
   );
+  const dot = (color, round) => <span style={{ display: "inline-block", width: 10, height: round ? 3 : 10, borderRadius: round ? 2 : 2, background: color, marginRight: 6, verticalAlign: "middle" }} />;
   return (
     <Card sx={{ height: "100%" }} data-cy="open-school-projection">
       <Stack spacing={4}>
         <CardHead icon="pieChart" title="Financial projections" href={`/school/${schoolId}/finance/budget`} cta="Budget" />
         <Typography variant="bodyRegular" lightened>
-          {p.year}, projected through {p.through}
+          Fiscal year {o.year}: a year-end {net >= 0 ? "surplus" : "deficit"} of {money(Math.abs(net))} is projected (the budget planned {money(Math.abs(budgetNet))}{budgetNet < 0 ? " deficit" : ""}).
         </Typography>
-        {line("Income", p.income)}
-        {line("Expenses", p.expenses)}
-        <Stack direction="row" justifyContent="space-between" alignItems="baseline">
-          <Typography variant="bodyRegular" bold>
-            Year-end {net >= 0 ? "surplus" : "deficit"}
-          </Typography>
-          <Typography variant="h4" bold>
-            {money(Math.abs(net))}
-          </Typography>
-        </Stack>
-        <Typography variant="bodySmall" lightened>
-          The budget planned {budgetNet >= 0 ? "a surplus" : "a deficit"} of {money(Math.abs(budgetNet))}.
-        </Typography>
+        {line("Income", o.income, "earned")}
+        {line("Expenses", o.expenses, "spent")}
         <Stack spacing={1}>
-          <Typography variant="bodyRegular">
-            Cash is lowest in {p.lowCash.month}: {money(p.lowCash.amount)}
-          </Typography>
-          <Stack direction="row" spacing={1} alignItems="flex-end" sx={{ height: 56 }}>
-            {p.cashByMonth.map((c) => (
-              <Stack key={c.m} alignItems="center" spacing={0.5} sx={{ flex: 1 }}>
-                <div
-                  title={`${c.m}: ${money(c.cash)}`}
-                  style={{
-                    width: "100%",
-                    height: Math.max(4, Math.round((c.cash / maxCash) * 40)),
-                    background: c.m === p.lowCash.month.slice(0, 3) ? "#F2A93B" : "#00A69C",
-                    borderRadius: 3,
-                  }}
-                />
-                <Typography variant="bodyMini" lightened>
-                  {c.m}
-                </Typography>
-              </Stack>
-            ))}
+          <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+            <Typography variant="bodyRegular" bold>Cash, month by month</Typography>
+            <Typography variant="bodySmall" lightened>through {o.endLabel}</Typography>
           </Stack>
+          <CashChart o={o} />
+          <Typography variant="bodySmall" lightened>
+            {dot(TEAL)}money in, net{"   "}{dot("#C2410C")}money out, net{"   "}{dot("#1F4E4A", true)}cash balance. Paler columns are projected.
+            {" "}Cash is lowest in {o.low.label} {o.low.year}: {money(o.low.balance)}.
+          </Typography>
         </Stack>
         <SampleNote />
+        {fyEnd.source === "default" ? <Typography variant="bodyMini" lightened>Fiscal year assumed to end in June: Field Guide doesn&apos;t have this school&apos;s fiscal year end yet.</Typography> : null}
       </Stack>
     </Card>
   );

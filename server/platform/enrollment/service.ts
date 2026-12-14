@@ -58,6 +58,13 @@ function guardian(v: any, required: boolean) {
   if (required && !out.name) throw new EnrollmentError(400, "Please give the main parent or guardian's name.");
   return Object.fromEntries(Object.entries(out).filter(([, x]) => x != null));
 }
+/** How likely a child is to re-enroll: 0, 25, 50, 75 or 100 percent, or null (not set). */
+const reenroll = (v: unknown): number | null => {
+  if (v === null || v === "") return null;
+  const n = Number(v);
+  if (![0, 25, 50, 75, 100].includes(n)) throw new EnrollmentError(400, "Choose 0%, 25%, 50%, 75% or 100%.");
+  return n;
+};
 const list = (v: unknown, allowed: string[]) => (Array.isArray(v) ? v.map(String).filter((x) => allowed.includes(x)) : []);
 const strList = (v: unknown, max = 20) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, max).map((x) => x.slice(0, 200)) : []);
 
@@ -75,10 +82,10 @@ function childFields(b: any, opts: { requireGuardian: boolean }) {
 const CHILD = `id, school_key AS "schoolKey", stage, child_name AS "childName", child_pronouns AS "childPronouns", child_gender AS "childGender",
   birthday::text, session, program, guardian1, guardian2, home_language AS "homeLanguage", race_ethnicity AS "raceEthnicity",
   heard_from AS "heardFrom", visit_on::text AS "visitOn", start_on::text AS "startOn", notes, came_from AS "cameFrom",
-  stage_changed_at AS "stageChangedAt", created_at AS "createdAt"`;
+  reenroll_pct AS "reenrollPct", stage_changed_at AS "stageChangedAt", created_at AS "createdAt"`;
 const SETTINGS = `school_key AS "schoolKey", school_name AS "schoolName", slug, accepting, sessions, programs, intro,
   notify_email AS "notifyEmail", ask_equity AS "askEquity", charter, admissions, admissions_other AS "admissionsOther",
-  after_submit_url AS "afterSubmitUrl", updated_at AS "updatedAt"`;
+  after_submit_url AS "afterSubmitUrl", stage_weights AS "stageWeights", updated_at AS "updatedAt"`;
 
 async function mustBeAtSchool(q: Q, schoolKey: string) {
   const ok = await q<{ ok: boolean }>("SELECT $1 IN (SELECT wf_my_school_keys()) AS ok", [schoolKey]);
@@ -90,7 +97,7 @@ export async function getBoard(p: Person, schoolKey: string) {
     await mustBeAtSchool(q, schoolKey);
     const settings = (await q(`SELECT ${SETTINGS} FROM enrollment_settings WHERE school_key = $1`, [schoolKey]))[0] ?? null;
     const children = await q(`SELECT c.id, c.stage, c.child_name AS "childName", c.birthday::text, c.program, c.session,
-        c.guardian1->>'name' AS "guardianName", c.came_from AS "cameFrom", c.visit_on::text AS "visitOn", c.stage_changed_at AS "stageChangedAt",
+        c.guardian1->>'name' AS "guardianName", c.came_from AS "cameFrom", c.reenroll_pct AS "reenrollPct", c.visit_on::text AS "visitOn", c.stage_changed_at AS "stageChangedAt",
         (SELECT count(*)::int FROM enrollment_forms f WHERE f.child_id = c.id AND f.status IN ('received', 'not_needed')) AS "formsDone",
         (SELECT count(*)::int FROM enrollment_forms f WHERE f.child_id = c.id) AS "formsTotal"
       FROM enrollment_children c WHERE c.school_key = $1 ORDER BY c.stage_changed_at DESC LIMIT 1000`, [schoolKey]);
@@ -127,16 +134,37 @@ export async function saveSettings(p: Person, schoolKey: string, b: any) {
   });
 }
 
+/** The stages that count toward next year's class, and how much each counts by default (percent). */
+export const DEFAULT_WEIGHTS: Record<string, number> = { inquiry: 10, visit: 25, applied: 50, accepted: 80, waitlist: 20 };
+
+/** How much each admissions stage counts toward next year's projected class (whole percents, 0 to 100). */
+export async function saveWeights(p: Person, schoolKey: string, b: any) {
+  const w: Record<string, number> = {};
+  for (const k of Object.keys(DEFAULT_WEIGHTS)) {
+    const v = b?.[k] === undefined ? DEFAULT_WEIGHTS[k] : Number(b[k]);
+    if (!Number.isFinite(v) || v < 0 || v > 100) throw new EnrollmentError(400, "Each stage's weight is a percent from 0 to 100.");
+    w[k] = Math.round(v);
+  }
+  return asUser(p.userId, async (q) => {
+    await mustBeAtSchool(q, schoolKey);
+    const row = await q(`INSERT INTO enrollment_settings(school_key, slug, stage_weights) VALUES ($1, $2, $3::jsonb)
+        ON CONFLICT (school_key) DO UPDATE SET stage_weights = EXCLUDED.stage_weights, updated_at = now()
+        RETURNING ${SETTINGS}`, [schoolKey, slugFrom(null), JSON.stringify(w)]);
+    return row[0];
+  });
+}
+
 export async function addChild(p: Person, schoolKey: string, b: any) {
   const f = childFields(b, { requireGuardian: false });
   const stage = STAGES.includes(b.stage) ? (b.stage as Stage) : "inquiry";
   return asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const c = (await q<{ id: string }>(`INSERT INTO enrollment_children(school_key, stage, child_name, child_pronouns, child_gender, birthday, session, program,
-        guardian1, guardian2, home_language, race_ethnicity, heard_from, visit_on, start_on, notes)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13,$14,$15,$16) RETURNING id`,
+        guardian1, guardian2, home_language, race_ethnicity, heard_from, visit_on, start_on, notes, reenroll_pct)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
       [schoolKey, stage, f.child_name, f.child_pronouns, f.child_gender, f.birthday, f.session, f.program, JSON.stringify(f.guardian1),
-       JSON.stringify(f.guardian2), f.home_language, f.race_ethnicity, f.heard_from, day(b.visitOn), day(b.startOn), text(b.notes, 20000)]))[0];
+       JSON.stringify(f.guardian2), f.home_language, f.race_ethnicity, f.heard_from, day(b.visitOn), day(b.startOn), text(b.notes, 20000),
+       b.reenrollPct === undefined ? null : reenroll(b.reenrollPct)]))[0];
     await q("INSERT INTO enrollment_events(child_id, by_email, kind, detail) VALUES ($1, $2, 'created', $3)", [c.id, p.email, `Added as ${STAGE_LABEL[stage]}`]);
     if (stage === "accepted" || stage === "enrolled") await ensureForms(q, c.id);
     return { id: c.id };
@@ -184,6 +212,7 @@ export async function updateChild(p: Person, id: string, b: any) {
     if (b.visitOn !== undefined) set("visit_on", day(b.visitOn));
     if (b.startOn !== undefined) set("start_on", day(b.startOn));
     if (b.notes !== undefined) set("notes", text(b.notes, 20000));
+    if (b.reenrollPct !== undefined) set("reenroll_pct", reenroll(b.reenrollPct));
     if (sets.length) {
       vals.push(id);
       await q(`UPDATE enrollment_children SET ${sets.join(", ")}, updated_at = now() WHERE id = $${vals.length}`, vals);

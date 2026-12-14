@@ -2,6 +2,7 @@
 //
 //   GET    /api/enrollment/schools/:key                 the school's settings and families by stage   (people at the school)
 //   PUT    /api/enrollment/schools/:key/settings        { schoolName, accepting, programs[], sessions[], intro, notifyEmail, askEquity, charter }
+//   PUT    /api/enrollment/schools/:key/weights         { inquiry, visit, applied, accepted, waitlist } percents toward next year's class
 //   POST   /api/enrollment/schools/:key/children        add an inquiry (or a family at any stage)
 //   GET    /api/enrollment/children/:id                 one family: details, forms, timeline
 //   PATCH  /api/enrollment/children/:id                 change stage or details
@@ -51,6 +52,7 @@ const who = (req: Request): svc.Person => { const u = currentUser(req)!; return 
 
 enrollmentRouter.get("/schools/:key", handle((req) => svc.getBoard(who(req), req.params.key)));
 enrollmentRouter.put("/schools/:key/settings", handle((req) => svc.saveSettings(who(req), req.params.key, req.body ?? {})));
+enrollmentRouter.put("/schools/:key/weights", handle((req) => svc.saveWeights(who(req), req.params.key, req.body ?? {})));
 enrollmentRouter.post("/schools/:key/children", handle((req) => svc.addChild(who(req), req.params.key, req.body ?? {}), 201));
 enrollmentRouter.get("/children/:id", handle((req) => svc.getChild(who(req), req.params.id)));
 enrollmentRouter.patch("/children/:id", handle((req) => svc.updateChild(who(req), req.params.id, req.body ?? {})));

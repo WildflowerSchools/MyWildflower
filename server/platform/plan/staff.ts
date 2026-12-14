@@ -169,3 +169,22 @@ async function mine(who: Person): Promise<string> {
   if (!id) throw new BudgetError(404, "Field Guide doesn't have a record with your email yet. Ask support@ to add you.");
   return id;
 }
+
+/**
+ * The month the school's fiscal year ends (1 to 12), from its legal entity in Field Guide. June (6) when Field Guide
+ * isn't connected, the school isn't linked, or the entity has no fiscal year end recorded; source says which.
+ */
+export async function fiscalYearEnd(userId: string, schoolKey: string): Promise<{ month: number; source: "fieldguide" | "default" }> {
+  await mustSee(userId, schoolKey);
+  const dflt = { month: 6, source: "default" as const };
+  if (!fieldGuideConfigured()) return dflt;
+  const fg = await fieldGuideSchool(userId, schoolKey);
+  if (!fg) return dflt;
+  try {
+    const d = await fieldGuide<{ school: { legalEntity: { fiscalYearEndMonth: number | null } | null } }>("GET", `/schools/${fg}`);
+    const m = Number(d.school?.legalEntity?.fiscalYearEndMonth);
+    return Number.isInteger(m) && m >= 1 && m <= 12 ? { month: m, source: "fieldguide" } : dflt;
+  } catch {
+    return dflt;
+  }
+}
