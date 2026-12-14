@@ -88,7 +88,7 @@ export default function FoundingPlan() {
       setSaving("Saving…");
       try {
         const r = await planApi.saveExercises(schoolId, { answers: next, schoolName });
-        setD((x) => ({ ...x, preview: r.preview, fiveYear: r.fiveYear, indoorSquareFeet: r.indoorSquareFeet, fieldGuide: r.fieldGuide }));
+        setD((x) => ({ ...x, preview: r.preview, fiveYear: r.fiveYear, indoorSquareFeet: r.indoorSquareFeet, outdoorSquareFeet: r.outdoorSquareFeet, fieldGuide: r.fieldGuide }));
         setSaving(r.fieldGuide?.saved ? "Saved in Field Guide" : "Saved");
       } catch (e) { setSaving(""); setError(`Not saved: ${e.message}`); }
     }, 900);
@@ -198,7 +198,12 @@ export default function FoundingPlan() {
                     </Box>
                   ))}
                 </Box>
-                {s.key === "facilities" && d.indoorSquareFeet ? <Typography variant="bodySmall">You need about {d.indoorSquareFeet.toLocaleString("en-US")} square feet indoors, counting a quarter more for space licensing doesn&apos;t count.</Typography> : null}
+                {s.key === "facilities" && d.indoorSquareFeet ? (
+                  <Typography variant="bodySmall">
+                    You need about {d.indoorSquareFeet.toLocaleString("en-US")} square feet indoors, counting a quarter more for space licensing doesn&apos;t count
+                    {d.outdoorSquareFeet ? `, and about ${d.outdoorSquareFeet.toLocaleString("en-US")} square feet outdoors` : ""}.
+                  </Typography>
+                ) : null}
                 <Box sx={{ display: "flex", gap: 1, pt: 1 }}>
                   {step > 0 ? <Button small variant="light" onClick={() => { setStep(step - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}><Typography variant="bodySmall" bold>Back</Typography></Button> : null}
                   {step < sections.length - 1 ? (
@@ -266,7 +271,9 @@ function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked
     plan.fullIn ? `Full in ${plan.fullIn}.` : null,
     plan.breaksEvenIn ? `First year with a surplus: ${plan.breaksEvenIn}.` : null,
     plan.lowestCumulative < 0 ? `At its lowest the running total is ${money(plan.lowestCumulative)}: plan startup fundraising or a loan to cover it.` : null,
+    plan.years?.[0]?.prePayroll || plan.years?.[0]?.preRent ? `The first year counts ${money(plan.years[0].prePayroll + plan.years[0].preRent)} of pay and rent before opening.` : null,
   ].filter(Boolean);
+  const loan = plan.loan?.answered ? plan.loan : null;
 
   return (
     <Panel title="Your first five years"
@@ -347,6 +354,12 @@ function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked
           </Box>
         </Box>
         {notes.length ? <Typography variant="bodySmall">{notes.join(" ")}</Typography> : null}
+        {plan.checks?.length ? <Alert severity="warning">{plan.checks.join(" ")}</Alert> : null}
+        {loan ? (
+          <Typography variant="bodySmall" style={{ color: loan.meets ? undefined : "#C2410C" }}>
+            Wildflower loan: {loan.lowIncome}% of your students are low income (it needs at least a third) and {loan.lowToMiddle}% low to middle income (at least two thirds){loan.meets ? "." : ". Not there yet."}
+          </Typography>
+        ) : null}
         {plan.missing?.length ? <Typography variant="bodySmall" lightened>To finish the numbers, answer: {plan.missing.join("; ")}.</Typography> : null}
         {sheet.note ? <Typography variant="bodySmall" lightened>{sheet.note}</Typography> : null}
       </Stack>
