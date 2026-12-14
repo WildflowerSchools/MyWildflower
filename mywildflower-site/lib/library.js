@@ -11,7 +11,7 @@ export class LibraryError extends Error {
 
 /** What to show when the Library answers 404 from its home or search: it is not running on this site yet. */
 export const NOT_RUNNING =
-  "The Library is not running on this site yet. An administrator needs to finish setting it up (the MW_LIBRARY setting, a republish, then copying in the Wisdom data). Please check back soon.";
+  "Wisdom is not running on this site yet. An administrator needs to finish setting it up (the MW_LIBRARY setting, a republish, then copying in the Wisdom data). Please check back soon.";
 
 export async function libraryRequest(path, options = {}) {
   const res = await fetch(`/library-api${path}`, {
@@ -78,6 +78,10 @@ export const libraryApi = {
   mine: (id, action, body) => libraryRequest(`/mine/resources/${encodeURIComponent(id)}/${action}`, json("POST", body)),
   people: (q) => libraryRequest(`/mine/people${qs({ q })}`),
   gaps: () => libraryRequest("/mine/gaps"),
+  experts: () => libraryRequest("/experts"),
+  expert: (key) => libraryRequest(`/experts/people/${encodeURIComponent(key)}`),
+  claimTopic: (topic, level, note) => libraryRequest(`/experts/claims/${encodeURIComponent(topic)}`, json("PUT", { level, note })),
+  dropTopic: (topic) => libraryRequest(`/experts/claims/${encodeURIComponent(topic)}`, { method: "DELETE" }),
   bookmarks: () => libraryRequest("/mine/bookmarks"),
   isBookmarked: (itemId) => libraryRequest(`/mine/bookmarks/${encodeURIComponent(itemId)}`),
   setBookmark: (itemId, on) =>

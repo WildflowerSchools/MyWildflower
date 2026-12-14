@@ -35,3 +35,8 @@ linking with a school's own token (kept encrypted, never readable through the ap
 (administrators only), the sync into the enrollment records (current and incoming children, parents, applications, an
 accepted application becoming the child's row, a child who left), TC-owned fields refused in MyWildflower, academics read
 from TC, and a failed sync kept on the link.
+
+`roles.test.ts` runs after `support.test.ts`, the same way. It covers the Roles tab under Staff: only the school's people,
+Wildflower's list of roles (added once; startup tasks on request), holders and supporters from the current staff list,
+"held since" restarting with a new holder, wishes saved one cell at a time, suggested holders that follow wishes and
+spread the load, who divides the roles, and when the yearly review falls due.
