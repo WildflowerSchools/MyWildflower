@@ -1,11 +1,13 @@
 // REST routes for the web app, under /api/facilities. Thin: each one calls the same service function
 // Claude's tools call, as the signed-in person.
 
-import { Router, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
+import multer from "multer";
 import { CONTENT } from "@shared/facilities/content";
 import { ChangeError } from "@shared/facilities/changes";
 import { currentUser } from "../auth";
 import * as svc from "./service";
+import * as deal from "./deal";
 
 export const facilitiesRouter = Router();
 
@@ -39,3 +41,40 @@ facilitiesRouter.post("/projects/:id/wildflower-sharing", handle((req) => svc.se
 facilitiesRouter.get("/projects/:id/history", handle((req) => svc.history(uid(req), req.params.id, Math.min(Number(req.query.limit) || 50, 500))));
 facilitiesRouter.post("/projects/:id/members", handle((req) => svc.addMember(uid(req), req.params.id, String(req.body?.email ?? ""), req.body?.role ?? "editor", "web")));
 facilitiesRouter.delete("/projects/:id/members/:email", handle((req) => svc.removeMember(uid(req), req.params.id, req.params.email, "web")));
+
+// ---------- the deal itself: letters of intent, uploaded documents, questions, guidance ----------
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
+const oneFile = (req: Request, res: Response, next: NextFunction) => upload.single("file")(req, res, (err: any) => {
+  if (err) { res.status(400).json({ message: err.code === "LIMIT_FILE_SIZE" ? "That file is larger than 20 MB." : "The upload didn't work. Please try again." }); return; }
+  next();
+});
+
+facilitiesRouter.get("/projects/:id/deal", handle(async (req) => {
+  const [features, lois] = await Promise.all([deal.features(uid(req)), deal.listLois(uid(req), req.params.id)]);
+  return { features, lois, isStaff: currentUser(req)!.isStaff };
+}));
+facilitiesRouter.post("/projects/:id/lois", handle((req) => deal.saveLoi(uid(req), req.params.id, { body: req.body?.body, note: req.body?.note }, "web")));
+facilitiesRouter.post("/projects/:id/lois/status", handle((req) => deal.setLoiStatus(uid(req), req.params.id, String(req.body?.status ?? ""), "web")));
+facilitiesRouter.post("/projects/:id/lois/share", handle((req) => deal.shareLoiWithSupport(uid(req), req.params.id, "web")));
+facilitiesRouter.post("/projects/:id/lois/google-doc", handle((req) => deal.loiGoogleDoc(uid(req), req.params.id, "web")));
+
+facilitiesRouter.get("/projects/:id/documents", handle((req) => deal.listDocuments(uid(req), req.params.id)));
+facilitiesRouter.post("/projects/:id/documents", oneFile, handle(async (req) => {
+  const f = (req as any).file as { buffer: Buffer; originalname: string } | undefined;
+  if (!f) throw new svc.FacilitiesError("Choose a file first.");
+  // Browsers send the name as latin1 bytes; read it back as UTF-8 so accents survive.
+  const name = Buffer.from(f.originalname, "latin1").toString("utf8");
+  const d = await deal.addDocument(uid(req), req.params.id, String(req.body?.kind ?? ""), name, await deal.textOf(f.buffer, name), "web");
+  return deal.startReview(uid(req), req.params.id, d.id, "web");
+}));
+facilitiesRouter.post("/projects/:id/documents/:doc/review", handle((req) => deal.startReview(uid(req), req.params.id, req.params.doc, "web")));
+facilitiesRouter.delete("/projects/:id/documents/:doc", handle((req) => deal.removeDocument(uid(req), req.params.id, req.params.doc, "web")));
+
+facilitiesRouter.get("/projects/:id/questions", handle((req) => deal.listQuestions(uid(req), req.params.id, typeof req.query.step === "string" ? req.query.step : undefined)));
+facilitiesRouter.post("/projects/:id/questions", handle((req) => deal.ask(uid(req), req.params.id, String(req.body?.step ?? ""), String(req.body?.question ?? ""), "web")));
+facilitiesRouter.post("/projects/:id/questions/:q/flag", handle((req) => deal.flagAnswer(uid(req), req.params.id, req.params.q, req.body?.flagged !== false, String(req.body?.note ?? ""))));
+
+facilitiesRouter.get("/guidance", handle((req) => deal.getGuidance(uid(req))));
+facilitiesRouter.put("/guidance", handle((req) => deal.saveGuidance(uid(req), { playbook: req.body?.playbook, disclaimer: req.body?.disclaimer, sourceDoc: req.body?.sourceDoc })));
+facilitiesRouter.post("/guidance/pull", handle((req) => deal.pullPlaybook(uid(req), String(req.body?.link ?? ""))));
+facilitiesRouter.get("/guidance/questions", handle((req) => deal.staffQuestions(uid(req))));

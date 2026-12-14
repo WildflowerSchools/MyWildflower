@@ -72,3 +72,9 @@ key and by sign-in.
 `finance-gusto.test.ts` covers reading Gusto (finance/gusto.ts) against a stand-in company: sign-in and the single-use
 refresh, the company a token is for, payroll costs this fiscal year, the next payday, people on payroll, and staging. No
 database: `npx tsx server/platform/tests/finance-gusto.test.ts`. `finance.test.ts` also covers connecting Gusto.
+
+`facilities-deal.test.ts` runs the same way as `service.test.ts`. It covers the deal tools on steps 6 to 8 of the facilities
+toolkit: the letter of intent filled in from the toolkit (blanks kept and highlighted), saved versions and status, sharing
+with facilities support (email captured), the Google Doc (a stand-in), the "facilities_ai" switch, uploaded documents and
+their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
+model is a stand-in: nothing reaches the network.

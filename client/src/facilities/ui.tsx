@@ -1,10 +1,13 @@
 // Small building blocks for the toolkit screens: fields bound to a path, results, notes.
 // Every field writes through set({ path, value }); nothing here computes a toolkit number.
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Change } from "@shared/facilities/changes";
 
 export interface Ctx { set: (c: Change | Change[]) => void; canEdit: boolean }
 export const EditCtx = createContext<Ctx>({ set: () => {}, canEdit: false });
+/** The project a step belongs to, for the parts that keep their own records (letters, uploads, questions). */
+export interface ProjectInfo { id: string; role: string; shareWithWildflower: boolean; onShared: () => void }
+export const ProjectCtx = createContext<ProjectInfo>({ id: "", role: "viewer", shareWithWildflower: false, onShared: () => {} });
 const useEdit = () => useContext(EditCtx);
 
 export const money = (x: number | null | undefined, d = 0) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`);
@@ -48,13 +51,34 @@ export function NumField({ path, value, label, help, kind = "num", placeholder }
   return label ? <Label label={label} help={help}>{input}</Label> : input;
 }
 
+/** A text box that is as tall as what is in it (or its placeholder), and wraps long lines. */
+export function GrowingText({ minRows = 1, className, ...props }: { minRows?: number; className?: string; value: string; placeholder?: string; disabled?: boolean; onChange?: (e: any) => void; onBlur?: () => void; onKeyDown?: (e: any) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    // With nothing typed, make room for the whole placeholder (the toolkit's suggested wording).
+    const empty = !props.value && props.placeholder;
+    if (empty) el.value = props.placeholder!;
+    el.style.height = `${el.scrollHeight + 2}px`;
+    if (empty) el.value = "";
+  };
+  useLayoutEffect(fit, [props.value, props.placeholder]);
+  useEffect(() => { window.addEventListener("resize", fit); return () => window.removeEventListener("resize", fit); });
+  return <textarea ref={ref} rows={minRows} {...props} className={`${className ?? ""} block resize-none overflow-hidden whitespace-pre-wrap break-words`} />;
+}
+
 export function TextField({ path, value, label, help, multiline, type = "text", placeholder }: { path: string; value: string; label?: string; help?: string; multiline?: boolean; type?: "text" | "date" | "url"; placeholder?: string }) {
   const { set, canEdit } = useEdit();
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const commit = () => { if (text !== value) set({ path, value: text }); };
   const props = { disabled: !canEdit, className: inputCls, value: text, placeholder, onChange: (e: any) => setText(e.target.value), onBlur: commit };
-  const input = multiline ? <textarea rows={2} {...props} /> : <input type={type} {...props} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
+  // Text grows to fit and wraps, so nothing typed is cut off. Dates and links keep the browser's own field.
+  const input = type === "text"
+    ? <GrowingText {...props} minRows={multiline ? 2 : 1} onKeyDown={multiline ? undefined : (e: any) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } }} />
+    : <input type={type} {...props} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
   return label ? <Label label={label} help={help}>{input}</Label> : input;
 }
 
