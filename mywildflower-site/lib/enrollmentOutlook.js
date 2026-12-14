@@ -136,3 +136,45 @@ export function seatsFrom(adopted, nextYear) {
 }
 
 export const one = (n) => (Math.round(n * 10) / 10).toLocaleString("en-US");
+
+/** Seats in the adopted plan for the school year starting in fall `fallYear`, or null when that year has no plan. */
+export function seatsFor(adopted, fallYear) {
+  const y = (adopted?.years || []).find((x) => x.fiscalYear === fallYear && x.plan?.programs?.length);
+  return y ? y.plan.programs.reduce((n, p) => n + (p.seats || 0), 0) : null;
+}
+
+/** "2027-28" for the year starting in fall 2027. */
+export const yearLabel = label;
+
+/**
+ * The home page's Enrollment card numbers. Open school: this year's and next year's seats, enrolled now, the weighted
+ * returners, and new students for next year (enrolled already plus the weighted pipeline). Startup school: the same for
+ * its opening year (fall `openingFall`), with nobody enrolled now and no returners.
+ */
+export function enrollmentSummary(kids, weights, adopted, { open, openingFall, today = new Date() } = {}) {
+  const yrs = schoolYears(today);
+  const targetFall = open ? yrs.nextFallYear : Math.max(openingFall || yrs.nextFallYear, yrs.nextFallYear);
+  const target = label(targetFall);
+  const forTarget = (c) => !c.session || c.session === target;
+  const re = open ? reenrollment(kids, today) : null;
+  const enrolledNext = kids.filter((c) => c.stage === "enrolled" && (open ? c.session === target : forTarget(c))).length;
+  const stages = WEIGHTED_STAGES.map((k) => {
+    const count = kids.filter((c) => c.stage === k && forTarget(c)).length;
+    const weight = Number.isFinite(Number(weights?.[k])) ? Number(weights[k]) : DEFAULT_WEIGHTS[k];
+    return { key: k, count, weight, expected: (count * weight) / 100 };
+  });
+  const pipelineExpected = stages.reduce((n, s) => n + s.expected, 0);
+  const reenrollExpected = re ? re.expected : 0;
+  const numbers = {
+    capacityNow: open ? seatsFor(adopted, targetFall - 1) : null,
+    capacityNext: seatsFor(adopted, targetFall),
+    enrolledNow: re ? re.current : null,
+    reenrollExpected: re ? reenrollExpected : null,
+    enrolledNext,
+    pipelineExpected,
+    newExpected: enrolledNext + pipelineExpected,
+    total: reenrollExpected + enrolledNext + pipelineExpected,
+    ...Object.fromEntries(stages.map((s) => [s.key, s.count])),
+  };
+  return { open: !!open, now: yrs.now, target, re, stages, numbers };
+}

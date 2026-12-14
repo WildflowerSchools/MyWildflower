@@ -15,6 +15,7 @@ import { useDashboardProgress } from "@hooks/useDashboard";
 import useSelectedWorkflow from "@hooks/useSelectedWorkflow";
 import { useMemo, useEffect } from "react";
 import OpenSchoolHome from "@components/school/OpenSchoolHome";
+import EnrollmentCard from "@components/school/EnrollmentCard";
 import { AreaSection } from "@components/school/AreaCards";
 import { useFacilitiesProjects } from "@lib/platform";
 
@@ -378,6 +379,10 @@ const SchoolPage = () => {
                 isOpen={isOpen}
                 schoolId={schoolId}
               />
+            )}
+
+            {currentUserViewOnly ? null : (
+              <EnrollmentCard schoolId={schoolId} openingDate={school?.data?.attributes?.expectedStartDate} />
             )}
 
             {currentUserViewOnly ? null : (

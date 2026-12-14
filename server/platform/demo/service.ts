@@ -84,7 +84,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     const old = (await pool.query("SELECT id, external_identifier FROM schools WHERE name IN ($1, $2, $3) AND deleted_at IS NULL", [OPEN, STARTUP, OLDER_DEMO])).rows;
     const keys = old.map((s) => String(s.external_identifier));
     await asSystem(async (q) => {
-      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests", "staff_members", "staff_candidates", "staff_settings", "school_roles", "school_roles_settings", "school_filings", "school_filing_settings"]) {
+      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests", "staff_members", "staff_candidates", "staff_settings", "school_roles", "school_roles_settings", "school_filings", "school_filing_settings", "enrollment_snapshots"]) {
         await q(`DELETE FROM ${t} WHERE school_key = ANY($1)`, [keys]);
       }
       // Approved minutes lock a meeting's agenda and votes; reopen them first so the whole board can go.
@@ -274,6 +274,10 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       await tuition.saveTuition(who, c.id, { schoolYear: now, level, annual: level === "custom" ? 9000 : null });
     }
     await tuition.saveBilling(who, OPEN_KEY, { schoolYear: now, installments: 10, firstDue: `${thisFall}-08-01`, dueDay: 1, deposit: 500, lateFee: 25, lateAfterDays: 10, siblingPct: 10 });
+    // Last week's pipeline, so the home page's Enrollment card shows what changed since then.
+    await asSystem((q) => q(`INSERT INTO enrollment_snapshots (school_key, year_label, taken_on, numbers) VALUES ($1, $2, current_date - 7, $3::jsonb)
+      ON CONFLICT (school_key, year_label, taken_on) DO UPDATE SET numbers = EXCLUDED.numbers`,
+      [OPEN_KEY, next, JSON.stringify({ inquiry: 1, visit: 1, applied: 0, accepted: 1, waitlist: 1, enrolledNext: 0 })]));
     return `${kids.length} families for next fall at every stage, and ${firsts.length} enrolled this year with tuition set`;
 
   });

@@ -8,6 +8,8 @@ import { SAMPLE as F, cashOutlook, money } from "@lib/financeSample";
 import { useFinance, cashOutlookFromBooks, shortDay } from "@lib/finance";
 import { planApi } from "@lib/plan";
 import CalendarConnect from "@components/CalendarConnect";
+import EnrollmentCard from "@components/school/EnrollmentCard";
+import StaffingCard from "@components/school/StaffingCard";
 
 import {
   Grid,
@@ -197,6 +199,13 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
       </Grid>
       <Grid item xs={12} md={6}>
         <UnreconciledCard schoolId={schoolId} fin={fin} />
+      </Grid>
+
+      <Grid item xs={12} md={7}>
+        <EnrollmentCard schoolId={schoolId} open />
+      </Grid>
+      <Grid item xs={12} md={5}>
+        <StaffingCard schoolId={schoolId} />
       </Grid>
     </Grid>
   );
