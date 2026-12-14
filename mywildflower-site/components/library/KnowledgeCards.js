@@ -18,7 +18,7 @@ export default function KnowledgeCards({ cards, compact = false }) {
   return (
     <Stack spacing={1}>
       {cards.map((c) => (
-        <Link key={`${c.topic}-${c.state || ""}`} href={cardHref(c, remembered)} sx={{ textDecoration: "none" }}>
+        <Link key={c.href} href={cardHref(c, remembered)} sx={{ textDecoration: "none" }}>
           <Box
             sx={{
               p: compact ? 1.25 : 2,
