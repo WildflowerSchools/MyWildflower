@@ -267,80 +267,7 @@ function Collections({ fin }) {
   );
 }
 
-const STRIPE_ERRORS = {
-  cancelled: "Stripe wasn't connected: the sign-in was cancelled.",
-  signed_in_as_someone_else: "Stripe wasn't connected: you came back signed in to MyWildflower as someone else. Try again.",
-  not_at_school: "Stripe wasn't connected: only people at this school can connect it.",
-  not_set_up: "Signing in with Stripe isn't set up yet. Use a read-only key instead.",
-  refused: "Stripe didn't accept the connection. Try again, or use a read-only key.",
-};
-
-/** The school's Stripe: connected (and to what), or the two ways to connect it. */
-function StripePanel({ fin }) {
-  const { query } = useRouter();
-  const [key, setKey] = useState("");
-  const [err, setErr] = useState(null);
-  const st = fin.summary?.connections?.stripe;
-  const conn = st?.connection;
-  const save = async () => {
-    setErr(null);
-    try { await fin.connectStripeKey(key); setKey(""); } catch (e) { setErr(e.message); }
-  };
-  const notice = query.connected === "stripe" ? <Alert severity="success">Stripe is connected.</Alert>
-    : query.connect_error ? <Alert severity="warning">{STRIPE_ERRORS[query.connect_error] || STRIPE_ERRORS.refused}</Alert> : null;
-  if (fin.loading) return <Skeleton height={160} />;
-  if (conn) {
-    return (
-      <Panel title="Stripe" action={<Chip size="small" color={conn.status === "connected" ? "success" : "warning"} label={conn.status === "connected" ? "Connected" : "Needs a new key"} />}>
-        {notice}
-        <Typography variant="bodySmall">
-          {conn.name || conn.provider}{conn.environment === "test" ? " (test mode)" : ""}, connected {ago(conn.connectedAt)}
-          {conn.lastReadAt ? `, read ${ago(conn.lastReadAt)}` : ""}. MyWildflower only reads from it.
-        </Typography>
-        {conn.status !== "connected" ? <Typography variant="bodySmall" style={{ marginTop: 8 }}>Stripe no longer accepts the connection. Disconnect, then connect again with a new key.</Typography> : null}
-        <Box sx={{ mt: 1.5, display: "flex", gap: 1.5 }}>
-          <Button small variant="light" disabled={fin.busy} onClick={fin.refresh}>Read again</Button>
-          <Button small variant="text" disabled={fin.busy} onClick={() => { if (window.confirm("Disconnect Stripe? If you used a key, also delete it in Stripe (Developers > API keys).")) fin.disconnect("stripe"); }}>Disconnect</Button>
-        </Box>
-      </Panel>
-    );
-  }
-  return (
-    <Panel title="Stripe" action={<Chip size="small" label="Not connected" />}>
-      {notice}
-      <Typography variant="bodySmall">
-        Stripe takes tuition by bank transfer or card, runs autopay and sends receipts. Connecting the school's Stripe
-        account lets MyWildflower show what has been paid, who is behind and what is on its way to the bank. It only reads.
-      </Typography>
-      {!st?.ready ? (
-        <Typography variant="bodyMini" lightened style={{ marginTop: 8 }}>Connecting Stripe is coming soon.</Typography>
-      ) : (
-        <>
-          {st.signIn ? (
-            <Box sx={{ mt: 1.5 }}><Button small variant="contained" onClick={() => fin.connect("stripe")}>Sign in with Stripe</Button></Box>
-          ) : null}
-          <Typography variant="bodySmall" bold style={{ marginTop: 16 }}>{st.signIn ? "Or use a read-only key" : "Connect with a read-only key"}</Typography>
-          <Box component="ol" sx={{ pl: 2.5, my: 1, "& li": { fontSize: 14, mb: 0.5 } }}>
-            <li>In your Stripe dashboard, go to Developers, then API keys, and choose <b>Create restricted key</b>.</li>
-            <li>Name it "MyWildflower". Set <b>Read</b> for Balance, Charges, Customers, Invoices, Payouts and Subscriptions. Leave everything else at None.</li>
-            <li>Create the key, copy it (it starts with rk_live_) and paste it here.</li>
-          </Box>
-          <Box sx={{ display: "flex", gap: 1.5, alignItems: "flex-start", flexWrap: "wrap" }}>
-            <TextField size="small" value={key} onChange={(e) => setKey(e.target.value)} placeholder="rk_live_..." sx={{ minWidth: 320, bgcolor: "white" }}
-              inputProps={{ autoComplete: "off", spellCheck: false }} error={!!err} helperText={err || " "} />
-            <Button small variant="contained" disabled={!key.trim() || fin.busy} onClick={save}>{fin.busy ? "Checking…" : "Connect"}</Button>
-          </Box>
-          <Typography variant="bodyMini" lightened>
-            The key is checked with Stripe, then stored encrypted; nobody can see it again, here or in Claude. Never paste the
-            secret key (sk_live_): it can move money. No Stripe account yet? Ask Support@.
-          </Typography>
-        </>
-      )}
-    </Panel>
-  );
-}
-
-function SetupView({ schoolId, fin }) {
+function SetupView({ schoolId }) {
   const yrs = schoolYears();
   const [adopted, setAdopted] = useState(null);
   useEffect(() => { planApi.adopted(schoolId).then(setAdopted, () => setAdopted({ years: [] })); }, [schoolId]);
@@ -369,7 +296,9 @@ function SetupView({ schoolId, fin }) {
         ))}
         <Typography variant="bodyMini" lightened>Scales are set in the annual plan so the board adopts them with the budget. The {yrs.next} scale goes to families with re-enrollment.</Typography>
       </Panel>
-      <StripePanel fin={fin} />
+      <Typography variant="bodySmall" lightened>
+        The connection to Stripe is in <Link href={`/school/${schoolId}/finance/settings`}>Finance settings</Link>.
+      </Typography>
     </>
   );
 }
@@ -378,6 +307,13 @@ export default function TuitionBilling() {
   const router = useRouter();
   const { schoolId } = router.query;
   const VIEWS = ["families", "projected", "plan", "collections", "setup"];
+  // The Stripe connection moved to Finance > Settings: a return from Stripe to the old set-up view goes there.
+  useEffect(() => {
+    if (schoolId && router.query.view === "setup" && (router.query.connected || router.query.connect_error)) {
+      const { connected, connect_error: e } = router.query;
+      router.replace({ pathname: "/school/[schoolId]/finance/settings", query: { schoolId, ...(connected ? { connected } : {}), ...(e ? { connect_error: e } : {}) } });
+    }
+  }, [schoolId, router]);
   const view = VIEWS.includes(router.query.view) ? router.query.view : "families";
   const fin = useFinance(schoolId);
   const setView = (v) => router.replace({ pathname: router.pathname, query: { ...router.query, view: v } }, undefined, { shallow: true });
@@ -388,9 +324,9 @@ export default function TuitionBilling() {
         <Tab value="projected" label="Next year's class" />
         <Tab value="plan" label="Billing plan" />
         <Tab value="collections" label="Collections" />
-        <Tab value="setup" label="Set-up" />
+        <Tab value="setup" label="Tuition scales" />
       </Tabs>
-      {!schoolId ? null : view === "families" ? <FamiliesView schoolId={schoolId} /> : view === "projected" ? <ProjectedView schoolId={schoolId} /> : view === "plan" ? <PlanView schoolId={schoolId} /> : view === "collections" ? <Collections fin={fin} /> : <SetupView schoolId={schoolId} fin={fin} />}
+      {!schoolId ? null : view === "families" ? <FamiliesView schoolId={schoolId} /> : view === "projected" ? <ProjectedView schoolId={schoolId} /> : view === "plan" ? <PlanView schoolId={schoolId} /> : view === "collections" ? <Collections fin={fin} /> : <SetupView schoolId={schoolId} />}
     </FinanceFrame>
   );
 }

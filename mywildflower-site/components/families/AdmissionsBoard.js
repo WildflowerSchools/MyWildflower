@@ -64,10 +64,10 @@ export default function AdmissionsBoard({ schoolId, board }) {
           applyLink && settings?.accepting ? (
             <>Families apply at <Link href={applyLink}>{applyLink}</Link> and show up here under Applied.</>
           ) : (
-            <>Your application page isn't taking applications right now. Turn it on in <Link href={`/school/${schoolId}/settings`}>School settings</Link>.</>
+            <>Your application page isn't taking applications right now. Turn it on in <Link href={`/school/${schoolId}/families?tab=settings`}>Families settings</Link>.</>
           )
         ) : (
-          <>Choose where families apply (Transparent Classroom, MyWildflower or something else) in <Link href={`/school/${schoolId}/settings`}>School settings</Link>.</>
+          <>Choose where families apply (Transparent Classroom, MyWildflower or something else) in <Link href={`/school/${schoolId}/families?tab=settings`}>Families settings</Link>.</>
         )}
       </Alert>
       <Box sx={{ display: "flex", gap: 3, overflowX: "auto", pb: 2 }}>{STAGES.map(column)}</Box>

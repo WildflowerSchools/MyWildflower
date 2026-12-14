@@ -23,15 +23,30 @@ export function BoardPage() {
   const { data: g } = useLoad(() => api.guidance(), []);
   const home = useLoad(() => api.get(id), [id]);
   const asked = new URLSearchParams(window.location.search).get("tab");
+  const embedded = new URLSearchParams(window.location.search).get("embed") === "1";
   const initial = (asked === "attendance" ? "meetings" : asked) as Tab | null;
   const [tab, setTab] = useState<Tab>(initial && TABS.some(([k]) => k === initial) ? initial : "overview");
   useEffect(() => { const u = new URL(window.location.href); u.searchParams.set("tab", tab); window.history.replaceState(null, "", u); }, [tab]);
   const h = home.data;
+  if (embedded && !h) return <p className={muted}>{home.error ?? "Loading…"}</p>;
   if (home.error && !h) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Err msg={home.error} /><p className="mt-4"><Link href="/board?all=1" className={link}>Back to your boards</Link></p></main></div>;
   if (!h) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Loading…</main></div>;
   const canEdit = h.board.role === "manage" || h.board.role === "edit";
   const canManage = h.board.role === "manage";
   const props = { h, id, reload: home.reload, canEdit, canManage };
+  // School settings shows this board's Settings tab in a frame (?embed=1): only the settings, no menu, heading or tabs.
+  if (embedded) {
+    return (
+      <GuidanceCtx.Provider value={g}>
+        <EmbedHeight />
+        <div className="font-[Inter,'Helvetica_Neue',Helvetica,Arial,sans-serif] text-[#1A1A1A]">
+          <main className="min-w-0 space-y-5">
+            {canManage ? <Settings {...props} /> : <Note>Only the board's managers can change its settings.</Note>}
+          </main>
+        </div>
+      </GuidanceCtx.Provider>
+    );
+  }
   return (
     <GuidanceCtx.Provider value={g}>
       <div className={shell}>
@@ -60,6 +75,20 @@ export function BoardPage() {
       </div>
     </GuidanceCtx.Provider>
   );
+}
+
+/** In a frame, tell the page around it how tall the content is, so the frame needs no scroll bar of its own. */
+function EmbedHeight() {
+  useEffect(() => {
+    if (window.parent === window) return;
+    document.body.style.background = "transparent";
+    const send = () => window.parent.postMessage({ type: "mw-embed-height", height: document.documentElement.scrollHeight }, window.location.origin);
+    const ro = new ResizeObserver(send);
+    ro.observe(document.body);
+    send();
+    return () => ro.disconnect();
+  }, []);
+  return null;
 }
 
 interface P { h: BoardHome; id: string; reload: () => void; canEdit: boolean; canManage: boolean }

@@ -61,7 +61,7 @@ export default function StaffPerson() {
               <Button small><Stack direction="row" spacing={1} alignItems="center"><Typography variant="bodySmall" bold light>{f.payrollLink && /^https:/.test(f.payrollLink) ? `Open in ${home?.label || "payroll"}` : `Open ${home?.label || "payroll"}`}</Typography><Icon type="linkExternal" size="small" variant="lightened" /></Stack></Button>
             </Link>
           ) : (
-            <Link href={`/school/${schoolId}/settings?tab=staff`}><Button small variant="light"><Typography variant="bodySmall" bold>Set up your payroll system</Typography></Button></Link>
+            <Link href={`/school/${schoolId}/staff?tab=settings`}><Button small variant="light"><Typography variant="bodySmall" bold>Set up your payroll system</Typography></Button></Link>
           )}
         </Stack>
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
@@ -121,7 +121,7 @@ export default function StaffPerson() {
                   {home ? (
                     <Typography variant="bodySmall">Your school runs payroll in {home.label}.{payUrl ? <> <Link href={payUrl} target="_blank" rel="noopener noreferrer">Open it</Link>.</> : null} Pay, tax forms and direct deposit stay there.</Typography>
                   ) : (
-                    <Typography variant="bodySmall">Choose your payroll system in <Link href={`/school/${schoolId}/settings?tab=staff`}>School settings</Link> to link each person to it.</Typography>
+                    <Typography variant="bodySmall">Choose your payroll system in <Link href={`/school/${schoolId}/staff?tab=settings`}>Staff settings</Link> to link each person to it.</Typography>
                   )}
                 </Stack>
               </Card>

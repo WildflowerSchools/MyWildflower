@@ -2,35 +2,27 @@
 // and the summary strip (students, money, ratios) that stays in view while a plan is edited.
 import NextLink from "next/link";
 import { Box, Chip, IconButton, MenuItem, TextField } from "@mui/material";
-import { PageContainer, Stack, Typography, Button } from "@ui";
+import { Stack, Typography, Button } from "@ui";
 import { money, ratioColor, ratioLabel } from "@lib/plan";
+import AreaPage from "@components/AreaPage";
 
 export function PlanFrame({ schoolId, tab, title = "Annual plan", children }) {
   const base = `/school/${schoolId}/plan`;
-  const tabs = [["", "Plans and scenarios"], ["/compare", "Compare"], ["/fundraising", "Gifts received"]];
+  const tabs = [["/", "Plans and scenarios", base], ["/compare", "Compare", `${base}/compare`], ["/fundraising", "Gifts received", `${base}/fundraising`]];
   return (
-    <PageContainer title={title}>
-      <Stack spacing={3}>
-        <Stack spacing={1}>
-          <Typography variant="h2">Annual plan</Typography>
-          <Typography variant="bodyRegular" lightened>
-            Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part
-            or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your
-            board. Each plan starts from your <NextLink href={`/school/${schoolId}/profile`}>startup plan</NextLink> or from last year&apos;s adopted plan.
-          </Typography>
-        </Stack>
-        <Box sx={{ display: "flex", gap: 3, borderBottom: "1px solid #E5E5E5", overflowX: "auto" }}>
-          {tabs.map(([p, label]) => (
-            <Box key={label} component={NextLink} href={`${base}${p}`}
-              sx={{ pb: 1.25, whiteSpace: "nowrap", fontWeight: 600, fontSize: 15, textDecoration: "none", borderBottom: "2px solid",
-                borderColor: tab === (p || "/") ? "#00A69C" : "transparent", color: tab === (p || "/") ? "#007E77" : "#6B6B6B" }}>
-              {label}
-            </Box>
-          ))}
-        </Box>
-        {children}
-      </Stack>
-    </PageContainer>
+    <AreaPage
+      pageTitle={title}
+      title="Annual plan"
+      intro={<>
+        Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part
+        or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your
+        board. Each plan starts from your <NextLink href={`/school/${schoolId}/profile`}>startup plan</NextLink> or from last year&apos;s adopted plan.
+      </>}
+      tabs={tabs}
+      tab={tab}
+    >
+      {children}
+    </AreaPage>
   );
 }
 

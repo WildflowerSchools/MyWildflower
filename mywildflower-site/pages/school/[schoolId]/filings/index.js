@@ -6,6 +6,7 @@ import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Chip, MenuItem, Skeleton, TextField } from "@mui/material";
 import { PageContainer, Card, Stack, Typography, Link } from "@ui";
+import { AreaHeader } from "@components/AreaPage";
 import useAuth from "@lib/utils/useAuth";
 import { filingsApi, STATUS_COLOR, fmtDate } from "@lib/filings";
 
@@ -46,12 +47,10 @@ export default function Filings() {
   return (
     <PageContainer title="Filings">
       <Stack spacing={3}>
-        <Stack spacing={1}>
-          <Typography variant="h3" bold>Filings</Typography>
-          <Typography variant="bodyRegular" lightened>
-            The government filings your school makes. Each one gathers what the form will ask (much of it you've already told us), links to the right government page, and keeps what came back: the date, the number and the certificate.
-          </Typography>
-        </Stack>
+        <AreaHeader
+          title="Filings"
+          intro="The government filings your school makes. Each one gathers what the form will ask (much of it you've already told us), links to the right government page, and keeps what came back: the date, the number and the certificate."
+        />
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
         {!d ? <Skeleton height={400} /> : (
           <>

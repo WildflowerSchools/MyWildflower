@@ -179,7 +179,7 @@ await check("Stripe sign-in: off until set up; then same-person state, platform 
   assert.match(await s.stripeCallback(other.userId, { state: st2, code: "x" }, { fetch: stripeFake }), /signed_in_as_someone_else/);
   const st3 = new URL((await s.startConnect(tl, "sup-a", "stripe")).url).searchParams.get("state")!;
   stripeLog.length = 0;
-  assert.equal(await s.stripeCallback(tl.userId, { state: st3, code: "the-code" }, { fetch: stripeFake }), "/school/sup-a/finance/tuition?view=setup&connected=stripe");
+  assert.equal(await s.stripeCallback(tl.userId, { state: st3, code: "the-code" }, { fetch: stripeFake }), "/school/sup-a/finance/settings?connected=stripe");
   assert.equal(stripeLog[0], "POST connect.stripe.com/oauth/token Bearer sk_test_platform");
   assert.ok(stripeLog.slice(1).every((l) => l.endsWith("Bearer sk_test_platform acct_school")));
   const [t] = await asSystem((q) => q("SELECT sealed FROM finance_tokens WHERE school_key = 'sup-a' AND provider = 'stripe'"));
@@ -208,7 +208,7 @@ await check("Gusto: off until set up; same-person state; lands on Staff settings
   const st = new URL((await s.startConnect(tl, "sup-a", "gusto")).url).searchParams.get("state")!;
   assert.match(await s.stripeCallback(tl.userId, { state: st, code: "x" }, { fetch: gf }), /expired/); // a Gusto state can't finish Stripe
   const st2 = new URL((await s.startConnect(tl, "sup-a", "gusto")).url).searchParams.get("state")!;
-  assert.equal(await s.gustoCallback(tl.userId, { state: st2, code: "c" }, { fetch: gf }), "/school/sup-a/settings?tab=staff&connected=gusto");
+  assert.equal(await s.gustoCallback(tl.userId, { state: st2, code: "c" }, { fetch: gf }), "/school/sup-a/staff?tab=settings&connected=gusto");
   const sum = await s.summary(tl, "sup-a");
   assert.equal(sum.connections.gusto.connection.name, "Acorn Payroll");
   assert.equal(sum.gusto.people, 0);

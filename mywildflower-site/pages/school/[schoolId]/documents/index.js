@@ -6,6 +6,7 @@ import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Chip, Skeleton, TextField } from "@mui/material";
 import { PageContainer, Card, Grid, Stack, Typography, Button, Link } from "@ui";
+import { AreaHeader } from "@components/AreaPage";
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { docsApi, DOC_STAGES, kindLabel, when } from "@lib/schoolDocs";
@@ -78,15 +79,10 @@ export default function SchoolDocuments() {
     <PageContainer title="School documents">
       <Grid container spacing={6}>
         <Grid item xs={12}>
-          <Stack spacing={1}>
-            <Typography variant="h3" bold>
-              School documents
-            </Typography>
-            <Typography variant="bodyLarge" lightened>
-              {schoolName ? `${schoolName}'s` : "Your school's"} own Google Docs, Sheets and Slides. Everyone at the school
-              can open and edit them here, together.
-            </Typography>
-          </Stack>
+          <AreaHeader
+            title="School documents"
+            intro={`${schoolName ? `${schoolName}'s` : "Your school's"} own Google Docs, Sheets and Slides. Everyone at the school can open and edit them here, together.`}
+          />
         </Grid>
         {error ? (
           <Grid item xs={12}>

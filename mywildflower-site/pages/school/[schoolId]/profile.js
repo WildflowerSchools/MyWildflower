@@ -16,6 +16,7 @@ import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Checkbox, ListItemText, MenuItem, Skeleton, Step, StepButton, Stepper, TextField } from "@mui/material";
 import { PageContainer, Stack, Typography, Button } from "@ui";
+import { AreaHeader } from "@components/AreaPage";
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { planApi, money } from "@lib/plan";
@@ -122,14 +123,10 @@ export default function FoundingPlan() {
   const adoptedYears = (adopted?.years || []).filter((y) => y.plan?.totals);
   const locked = adoptedYears.length > 0 && !editing;
   const intro = (
-    <Stack spacing={1}>
-      <Typography variant="h2">Startup plan</Typography>
-      <Typography variant="bodyRegular" lightened>
-        Your school&apos;s first five years: the program and ages, size, hours, staff and pay, tuition and space you decide on
-        during the Startup Journey, and what they add up to each year. You answer it a step at a time, and it stays the same
-        unless you decide to reconsider something. Your first annual plan is made from it.
-      </Typography>
-    </Stack>
+    <AreaHeader
+      title="Startup plan"
+      intro="Your school's first five years: the program and ages, size, hours, staff and pay, tuition and space you decide on during the Startup Journey, and what they add up to each year. You answer it a step at a time, and it stays the same unless you decide to reconsider something. Your first annual plan is made from it."
+    />
   );
 
   if (!d) return <PageContainer title="Startup plan"><Stack spacing={3}>{intro}{error ? <Alert severity="error">{error}</Alert> : <Skeleton height={300} />}</Stack></PageContainer>;

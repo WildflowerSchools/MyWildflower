@@ -2,9 +2,9 @@
 // school's QuickBooks pass fin, from useFinance) or the "preview" notice (pages still on sample numbers).
 // "Ask a bookkeeper" is real (a Support@ topic).
 import { useRouter } from "next/router";
-import NextLink from "next/link";
 import { Alert, Box, Skeleton } from "@mui/material";
 import { PageContainer, Stack, Typography, Button } from "@ui";
+import { AreaHeader, AreaTabs } from "@components/AreaPage";
 import useAuth from "@lib/utils/useAuth";
 import { ago } from "@lib/finance";
 
@@ -18,6 +18,7 @@ const TABS = [
   ["/loans", "Loans"],
   ["/public-funding", "Public funding"],
   ["/bookkeeper", "Ask a bookkeeper"],
+  ["/settings", "Settings"],
 ];
 
 const CONNECT_ERRORS = {
@@ -83,31 +84,8 @@ export default function FinanceFrame({ tab, children, sample = true, note, fin }
   return (
     <PageContainer title="Finance">
       <Stack spacing={3}>
-        <Typography variant="h2">Finance</Typography>
-        <Box sx={{ display: "flex", gap: 3, borderBottom: "1px solid #E5E5E5", overflowX: "auto" }}>
-          {TABS.map(([p, label]) => {
-            const on = tab === (p || "/");
-            return (
-                <Box
-                  key={label}
-                  component={NextLink}
-                  href={`${base}${p}`}
-                  sx={{
-                    pb: 1.25,
-                    whiteSpace: "nowrap",
-                    fontWeight: 600,
-                    fontSize: 15,
-                    textDecoration: "none",
-                    borderBottom: "2px solid",
-                    borderColor: on ? "#00A69C" : "transparent",
-                    color: on ? "#007E77" : "#6B6B6B",
-                  }}
-                >
-                  {label}
-                </Box>
-            );
-          })}
-        </Box>
+        <AreaHeader title="Finance" />
+        <AreaTabs label="Finance sections" value={tab} tabs={TABS.map(([p, label]) => [p || "/", label, `${base}${p}`])} />
         {fin ? <ConnectionBar fin={fin} /> : sample ? (
           <Alert severity="info">
             Preview with sample numbers. This is how finance will work once your school's QuickBooks, Stripe and Gusto are

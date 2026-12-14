@@ -5,6 +5,7 @@ import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Chip, MenuItem, Skeleton, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import { PageContainer, Card, Grid, Stack, Typography, Button, Link, Icon } from "@ui";
+import { AreaHeader } from "@components/AreaPage";
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { supportApi, statusColor, statusLabel, when, useSupportMe } from "@lib/support";
@@ -57,15 +58,10 @@ export default function SchoolSupport() {
     <PageContainer title="Support@">
       <Grid container spacing={6}>
         <Grid item xs={12}>
-          <Stack spacing={1}>
-            <Typography variant="h3" bold>
-              Support@
-            </Typography>
-            <Typography variant="bodyLarge" lightened>
-              Ask Wildflower for help with anything{schoolName ? ` at ${schoolName}` : ""}, and see where
-              each request stands. Everyone at the school can see and add to these requests.
-            </Typography>
-          </Stack>
+          <AreaHeader
+            title="Support@"
+            intro={`Ask Wildflower for help with anything${schoolName ? ` at ${schoolName}` : ""}, and see where each request stands. Everyone at the school can see and add to these requests.`}
+          />
         </Grid>
         {error ? (
           <Grid item xs={12}>
