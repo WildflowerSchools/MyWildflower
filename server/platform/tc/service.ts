@@ -7,7 +7,7 @@
 // from TC when a page asks and is not kept. TC stays the place to change those details.
 //
 // Who may do what: the school's own people sync and read (the writes run as them, under the enrollment rules in
-// sql/016_enrollment.sql); the link with its token is read and written only by the server (sql/029).
+// sql/016_enrollment.sql); the link with its token is read and written only by the server (sql/032).
 
 import { asSystem, asUser, type Q } from "../db";
 import { mustBeAtSchool, EnrollmentError, STAGE_LABEL, type Person, type Stage } from "../enrollment/service";
