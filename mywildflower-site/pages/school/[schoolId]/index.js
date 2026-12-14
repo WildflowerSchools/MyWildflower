@@ -25,7 +25,11 @@ const SchoolPage = () => {
   const { t } = useTranslation("common");
 
   const { data: school } = useSchool(schoolId);
-  const isOpen = school?.data?.attributes?.status === "Open";
+  // A school is treated as open once it has its open school checklist (the workflow that repeats), as the
+  // menu does, even if its status hasn't been changed to Open yet; otherwise by its status.
+  const { selectedWorkflow: checklistWorkflow, isLoading: isLoadingChecklist } =
+    useSelectedWorkflow(school?.data?.attributes?.workflowIds, true);
+  const isOpen = !!checklistWorkflow || school?.data?.attributes?.status === "Open";
 
   const { selectedWorkflow, isLoading: isLoadingWorkflow } =
     useSelectedWorkflow(school?.data?.attributes?.workflowIds, isOpen);
@@ -255,7 +259,7 @@ const SchoolPage = () => {
   // the everyday areas, and the rest when it needs them. A school on its Startup Journey gets the
   // journey first, with facilities up front, and the operating areas kept for later.
   const hasWorkflows = school?.data?.attributes?.workflowIds?.length > 0;
-  if (!school || (hasWorkflows && isLoadingWorkflow)) {
+  if (!school || (hasWorkflows && (isLoadingWorkflow || isLoadingChecklist))) {
     return <PageContainer isLoading={true} />;
   }
   if (isOpen && selectedWorkflow?.attributes?.recurring) {
