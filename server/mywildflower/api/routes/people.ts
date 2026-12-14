@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { newCtx, pageParams, paginationMeta, serialize } from "../jsonapi";
+import { newCtx, pageParams, paginationMeta, serialize, viewerParams } from "../jsonapi";
 import { PersonBasicSerializer, PersonSerializer } from "../serializers";
 import { lower, personByExt, ROLES, taggedWith } from "../store";
 import type { MwOptions } from "../types";
@@ -11,7 +11,7 @@ export function peopleRoutes(opts: MwOptions): Router {
   router.get(
     "/",
     wrap(async (req, res) => {
-      const ctx = newCtx(opts);
+      const ctx = newCtx(opts, viewerParams(req));
       const where = ["p.deleted_at IS NULL"];
       const args: unknown[] = [];
       for (const [param, role] of [["ops_guide", ROLES.OPS_GUIDE], ["rgl", ROLES.RGL], ["etl", ROLES.ETL]] as const) {
@@ -38,7 +38,7 @@ export function peopleRoutes(opts: MwOptions): Router {
     "/:id",
     wrap(async (req, res) => {
       const network = present(req.query.network);
-      const ctx = newCtx(opts, network ? { network: true } : {});
+      const ctx = newCtx(opts, { ...viewerParams(req), ...(network ? { network: true } : {}) });
       const person = await personByExt(ctx, String(req.params.id));
       if (!person) return res.status(404).json(NOT_FOUND);
       const include = network

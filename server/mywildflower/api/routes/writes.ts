@@ -2,7 +2,7 @@
 import { Router, type Request } from "express";
 import { requireAdmin } from "../auth/middleware";
 import { ts } from "../db";
-import { newCtx, serialize, type Row } from "../jsonapi";
+import { newCtx, serialize, viewerParams, type Row } from "../jsonapi";
 import { addPartnerMail, networkInviteMail, openTlInvitePartnerMail, ssjInviteMail, ssjInvitePartnerMail } from "../mail";
 import { inviteSchool } from "../workflow/create";
 import * as rec from "../records";
@@ -76,7 +76,7 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
         throw err;
       }
       await send(networkInviteMail(created.user, created.person as PersonRow, opts.frontendUrl, appName));
-      res.status(201).json(await serialize(PersonSerializer, created.person, ctx()));
+      res.status(201).json(await serialize(PersonSerializer, created.person, newCtx(opts, viewerParams(req))));
     }),
   );
 
@@ -103,7 +103,7 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       if (err instanceof Invalid) return res.status(422).json({ errors: err.messages });
       throw err;
     }
-    res.json(await serialize(PersonSerializer, await personByExt(ctx(), String(req.params.id)), ctx()));
+    res.json(await serialize(PersonSerializer, await personByExt(ctx(), String(req.params.id)), newCtx(opts, viewerParams(req))));
   });
   people.put("/:id", updatePerson);
   people.patch("/:id", updatePerson);
