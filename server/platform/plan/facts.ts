@@ -31,7 +31,9 @@ function overlay(base: Base, facts: Fact[], saved: boolean, message: string | nu
   let toDecide = 0;
   for (const f of facts) {
     if (!KEYS.includes(f.key) || (!f.working && !f.inForce)) continue;
-    const value = f.working ? f.working.value : f.inForce!.value;
+    let value = f.working ? f.working.value : f.inForce!.value;
+    // Field Guide kept the program as one choice before schools could pick several.
+    if (f.key === "program" && typeof value === "string") value = [value];
     if (value === null || value === undefined) delete answers[f.key]; else answers[f.key] = value;
     if (f.working) toDecide++;
     states[f.key] = { status: f.working ? "working" : f.inForce!.status, changed: !!(f.working && f.inForce), decidedOn: f.inForce?.effectiveFrom ?? null };
