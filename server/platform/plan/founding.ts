@@ -1,5 +1,5 @@
 // The founding five-year plan (Matt, Dec 13 2026: the school profile is really the school's founding plan, its first
-// five years). Built from the same answers as Isabelle Bibbler's Budget Planning Exercises sheet: each year is the first
+// five years). Built from the same answers as Wildflower's Budget Planning Exercises sheet: each year is the first
 // draft budget those answers make for that year (enrollment from the year-by-year estimate, staff from the
 // startup-years table), in today's dollars. Pure functions, no database.
 

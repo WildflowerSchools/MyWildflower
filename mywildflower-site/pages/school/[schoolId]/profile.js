@@ -1,6 +1,6 @@
 // The founding plan (Matt, Dec 13 2026: the school profile is really the school's founding plan, its first five years).
 // The founding decisions a school makes during the Startup Journey's planning (kind of school, program and ages, size,
-// hours and care options, ratios, pay, tuition, space), asked in the order of Isabelle Bibbler's Budget Planning
+// hours and care options, ratios, pay, tuition, space), asked in the order of Wildflower's Budget Planning
 // Exercises sheet, a step at a time, and shown as one five-year table of what they add up to. The school can make a
 // Google Sheet of that table to look at and share. The annual plan starts its first draft from these answers.
 //
