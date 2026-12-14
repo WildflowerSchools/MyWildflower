@@ -57,7 +57,7 @@ export default function AdmissionsBoard({ schoolId, board }) {
     <Stack spacing={3}>
       <Alert severity="info">
         {settings?.admissions === "transparent_classroom" ? (
-          <>Your school takes applications in Transparent Classroom. You can still track families here if it helps.</>
+          <>Your school takes applications in Transparent Classroom. Its applications show here once it's connected; change their state in Transparent Classroom. You can add families who haven't applied yet here too.</>
         ) : settings?.admissions === "other" ? (
           <>Your school takes applications in {settings.admissionsOther || "another system"}. Track families here as they move along.</>
         ) : settings?.admissions === "mywildflower" ? (
