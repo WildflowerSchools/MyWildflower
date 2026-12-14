@@ -38,8 +38,13 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const families: MenuItem = { key: "families", label: "Families", href: `${base}/families`, icon: "userCircle", match: [`${base}/families`, `${base}/enrollment`] };
   const staff: MenuItem = { key: "staff", label: "Staff", href: `${base}/staff`, icon: "user", match: [`${base}/staff`] };
   const finance: MenuItem = { key: "finance", label: "Finance", href: `${base}/finance`, icon: "wallet", match: [`${base}/finance`] };
-  const plan: MenuItem = { key: "plan", label: "Annual plan", href: `${base}/plan`, icon: "calendarStar", match: [`${base}/plan`] };
-  const profile: MenuItem = { key: "profile", label: "Startup plan", href: `${base}/profile`, icon: "palette", match: [`${base}/profile`] };
+  // Planning holds the startup plan and the annual plans; gifts have their own Fundraising page (Matt, Dec 14 2026).
+  // An open school lands on its annual plans; a school on the Startup Journey on its startup plan, the first tab.
+  const planning: MenuItem = {
+    key: "planning", label: "Planning", href: s.checklistKey ? `${base}/plan` : `${base}/profile`, icon: "calendarStar",
+    match: [`${base}/plan`, `${base}/profile`],
+  };
+  const fundraising: MenuItem = { key: "fundraising", label: "Fundraising", href: `${base}/fundraising`, icon: "star", match: [`${base}/fundraising`] };
   const filings: MenuItem = { key: "filings", label: "Filings", href: `${base}/filings`, icon: "checkDouble", match: [`${base}/filings`] };
   const settings: MenuItem = { key: "settings", label: "School settings", href: `${base}/settings`, icon: "cog", match: [`${base}/settings`, `${base}/enrollment/settings`] };
   const todos: MenuItem = { key: "todos", label: "Your to-dos", href: `${base}/to-do-list`, icon: "inbox", match: [`${base}/to-do-list`] };
@@ -73,8 +78,8 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
         items: [
           // This school year's checklist steps show up in Your to-dos; the whole checklist is here (Matt, Dec 14 2026).
           { key: "checklist", label: "Checklist", href: `${osc}/checklist/${now.getFullYear()}/${now.getMonth() + 1}`, icon: "calendarCheck", match: [`${osc}/checklist`] },
-          plan,
-          profile,
+          planning,
+          fundraising,
           filings,
           facilities,
           ...(s.journeyKey ? [{ key: "journey", label: "Startup Journey", href: `${base}/ssj/${s.journeyKey}/milestones`, icon: "map", match: [`${base}/ssj/`], children: journeyParts }] : []),
@@ -87,7 +92,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   return [
     { label: null, items: [{ key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`] }, todos] },
     ...(journeyParts.length ? [{ label: "Startup Journey", i18n: "ssj_ui_content.school_startup_journey", items: journeyParts.map((i) => ({ ...i, icon: "" })) }] : []),
-    { label: "Also for your school", items: [profile, plan, filings, facilities, board, families, staff, finance, documents, support, settings] },
+    { label: "Also for your school", items: [planning, fundraising, filings, facilities, board, families, staff, finance, documents, support, settings] },
   ];
 }
 

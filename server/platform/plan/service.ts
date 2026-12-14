@@ -242,11 +242,11 @@ export async function createVersion(who: Person, b: any) {
     name ||= revise ? `Revision of ${source.name}` : source.fiscal_year !== fy ? `${fiscalLabel(fy)}, from the ${fiscalLabel(source.fiscal_year)} plan`.slice(0, 200) : `Copy of ${source.name}`.slice(0, 200);
   } else if (from === "exercises") {
     const [ex] = await run(who.userId, async (q) => { await canSee(q, k); return q("SELECT answers FROM plan_exercises WHERE school_key = $1", [k]); });
-    if (!ex) throw new BudgetError(400, "Fill in the school profile first.");
+    if (!ex) throw new BudgetError(400, "Fill in the startup plan first.");
     const answers = ex.answers as Record<string, unknown>;
     const first = Number(answers.firstYear);
     inputs = fromExercises(answers, Number.isInteger(first) && first <= fy ? Math.min(6, fy - first) : 0);
-    name ||= "First draft from the school profile";
+    name ||= "First draft from the startup plan";
   } else if (from === "blank") {
     inputs = blankInputs(b?.kind === "charter" ? "charter" : "independent");
     name ||= "New budget";

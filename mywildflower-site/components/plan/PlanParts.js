@@ -1,25 +1,28 @@
 // Pieces shared by the annual plan pages: the frame with its tabs, a small table editor for lists of lines,
 // and the summary strip (students, money, ratios) that stays in view while a plan is edited.
-import NextLink from "next/link";
 import { Box, Chip, IconButton, MenuItem, TextField } from "@mui/material";
 import { Stack, Typography, Button } from "@ui";
 import { money, ratioColor, ratioLabel } from "@lib/plan";
 import AreaPage from "@components/AreaPage";
 
-export function PlanFrame({ schoolId, tab, title = "Annual plan", children }) {
-  const base = `/school/${schoolId}/plan`;
-  const tabs = [["/", "Plans and scenarios", base], ["/compare", "Compare", `${base}/compare`], ["/fundraising", "Gifts received", `${base}/fundraising`]];
+/**
+ * Planning (Matt, Dec 14 2026): the startup plan and the annual plans, one menu item with two tabs. `tab` is "profile"
+ * for the startup plan; anything else is the annual plans (their list, one plan, and the side-by-side comparison).
+ */
+const INTRO = {
+  profile: "Your school's first five years: the program and ages, size, hours, staff and pay, tuition and space you decide on during the Startup Journey, and what they add up to each year. You answer it a step at a time, and it stays the same unless you decide to reconsider something. Your first annual plan can be made from it.",
+  plans: "Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your board.",
+};
+export function PlanFrame({ schoolId, tab, title, children }) {
+  const which = tab === "profile" ? "profile" : "plans";
+  const tabs = [["profile", "Startup plan", `/school/${schoolId}/profile`], ["plans", "Annual plans and scenarios", `/school/${schoolId}/plan`]];
   return (
     <AreaPage
-      pageTitle={title}
-      title="Annual plan"
-      intro={<>
-        Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part
-        or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your
-        board. Each plan starts from your <NextLink href={`/school/${schoolId}/profile`}>startup plan</NextLink> or from last year&apos;s adopted plan.
-      </>}
+      pageTitle={title || (which === "profile" ? "Startup plan" : "Annual plans")}
+      title="Planning"
+      intro={INTRO[which]}
       tabs={tabs}
-      tab={tab}
+      tab={which}
     >
       {children}
     </AreaPage>

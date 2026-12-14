@@ -16,11 +16,10 @@ import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Checkbox, ListItemText, MenuItem, Skeleton, Step, StepButton, Stepper, TextField } from "@mui/material";
 import { PageContainer, Stack, Typography, Button } from "@ui";
-import { AreaHeader } from "@components/AreaPage";
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { planApi, money } from "@lib/plan";
-import { Panel } from "@components/plan/PlanParts";
+import { Panel, PlanFrame } from "@components/plan/PlanParts";
 import Question from "@components/plan/ProfileQuestion";
 
 // Answered on the five-year table itself, so the steps leave them out.
@@ -122,14 +121,7 @@ export default function FoundingPlan() {
 
   const adoptedYears = (adopted?.years || []).filter((y) => y.plan?.totals);
   const locked = adoptedYears.length > 0 && !editing;
-  const intro = (
-    <AreaHeader
-      title="Startup plan"
-      intro="Your school's first five years: the program and ages, size, hours, staff and pay, tuition and space you decide on during the Startup Journey, and what they add up to each year. You answer it a step at a time, and it stays the same unless you decide to reconsider something. Your first annual plan is made from it."
-    />
-  );
-
-  if (!d) return <PageContainer title="Startup plan"><Stack spacing={3}>{intro}{error ? <Alert severity="error">{error}</Alert> : <Skeleton height={300} />}</Stack></PageContainer>;
+  if (!d) return <PlanFrame schoolId={schoolId} tab="profile">{error ? <Alert severity="error">{error}</Alert> : <Skeleton height={300} />}</PlanFrame>;
   const kind = String(answers.kind || "").toLowerCase() === "charter" ? "charter" : "independent";
   const all = d.sections.flatMap((x) => x.questions);
   const kindQ = all.find((q) => q.id === "kind");
@@ -147,9 +139,8 @@ export default function FoundingPlan() {
   const done = (sec) => sec.questions.length > 0 && sec.questions.every((q) => !blank(answers[q.id]));
 
   return (
-    <PageContainer title="Startup plan">
+    <PlanFrame schoolId={schoolId} tab="profile">
       <Stack spacing={3}>
-        {intro}
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
 
         <FiveYears plan={d.fiveYear} adoptedYears={adoptedYears} sheet={sheet} onSheet={makeSheet}
@@ -229,7 +220,7 @@ export default function FoundingPlan() {
           </Panel>
         )}
       </Stack>
-    </PageContainer>
+    </PlanFrame>
   );
 }
 

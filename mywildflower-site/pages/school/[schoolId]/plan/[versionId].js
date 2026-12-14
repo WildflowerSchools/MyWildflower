@@ -388,7 +388,7 @@ function Fundraising({ inputs, c, locked, set, schoolId, v }) {
           {f.restricted ? <Fact label="Restricted to a purpose" value={money(f.restricted)} /> : null}
         </Box>
         <Box sx={{ mt: 1.5 }}>
-          <Link href={`/school/${schoolId}/plan/fundraising?year=${v.fiscalYear}&version=${v.id}`}><Typography variant="bodySmall" bold highlight>Gifts received so far, against this plan</Typography></Link>
+          <Link href={`/school/${schoolId}/fundraising?year=${v.fiscalYear}&version=${v.id}`}><Typography variant="bodySmall" bold highlight>Gifts received so far, against this plan</Typography></Link>
         </Box>
       </Panel>
       <Panel title="Campaigns" intro="Your appeals, events and giving days. 'Gifts from others' is what a campaign should bring from people you haven't listed by name below.">
