@@ -13,6 +13,8 @@ import {
   processProgress, ProcessSerializer, ResourceSerializer, resourcesByCategory, StepSerializer, WorkflowSerializer,
 } from "../workflow/serializers";
 import { NOT_FOUND, present, railsQuery, wrap } from "./util";
+import { currentUser } from "../../../platform/auth";
+import { milestoneCompleted, milestoneWrites } from "../../../platform/plan/journey";
 
 const STEP_INCLUDE = ["process", "documents", "assignments", "assignments.assignee"];
 
@@ -232,7 +234,8 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
   );
 
   /** Runs a change on one step inside a transaction and answers with the step as it is afterwards. */
-  const stepAction = (name: string, run: (db: Parameters<Parameters<typeof transaction>[1]>[0], step: Row, me: Row, req: Request) => Promise<void>) =>
+  const stepAction = (name: string, run: (db: Parameters<Parameters<typeof transaction>[1]>[0], step: Row, me: Row, req: Request) => Promise<void>,
+    after?: (req: Request, step: Row) => Promise<void>) =>
     workflow.put(
       `/steps/:id/${name}`,
       wrap(async (req, res) => {
@@ -240,12 +243,15 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
         const me = await personById(ctx, req.mwUser?.person_id ?? null);
         if (!me) return res.status(404).json(NOT_FOUND);
         try {
+          let changed: Row | null = null;
           const found = await transaction(opts, async (db) => {
             const step = (await data.findSteps(ctx, "s.external_identifier = $1", [String(req.params.id)], "FOR UPDATE OF s", db.query.bind(db)))[0];
             if (!step) return false;
             await run(db, step, me, req);
+            changed = step;
             return true;
           });
+          if (changed && after) void after(req, changed).catch(() => {});
           if (!found) return res.status(404).json(NOT_FOUND);
         } catch (err) {
           if (err instanceof actions.NotAllowed) return res.status(err.status).json({ error: err.message });
@@ -257,7 +263,19 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
     );
   class Missing extends Error {}
 
-  stepAction("complete", (db, step, me) => actions.completeStep(db, opts, step, me.id));
+  // A finished milestone that Field Guide tracks (the advice processes, the membership agreement) is written there:
+  // the school's stage and the date it was completed (platform/plan/journey.ts).
+  const milestoneToFieldGuide = async (req: Request, step: Row) => {
+    const user = currentUser(req);
+    if (!user) return;
+    const p = (await opts.pool.query(
+      `SELECT p.title, p.completion_status, p.due_date, w.external_identifier AS workflow_key
+         FROM workflow_instance_processes p JOIN workflow_instance_workflows w ON w.id = p.workflow_id
+        WHERE p.id = $1 AND p.deleted_at IS NULL`, [step.process_id])).rows[0];
+    if (!p || p.completion_status !== data.FINISHED || p.due_date != null || !milestoneWrites(p.title)) return;
+    await milestoneCompleted({ userId: user.dbUserId, email: user.claims.email, workflowKey: String(p.workflow_key), title: String(p.title) });
+  };
+  stepAction("complete", (db, step, me) => actions.completeStep(db, opts, step, me.id), milestoneToFieldGuide);
   stepAction("uncomplete", (db, step, me) => actions.uncompleteStep(db, opts, step, me.id));
   stepAction("reorder", (db, step, _me, req) => actions.reorderStep(db, opts, step, req.body?.step?.after_position));
   stepAction("select_option", async (db, step, me, req) => {
@@ -265,7 +283,7 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
     const option = (await db.query("SELECT * FROM workflow_decision_options WHERE external_identifier = $1", [ext])).rows[0];
     if (!option) throw new Missing();
     await actions.selectOption(db, opts, step, me.id, option);
-  });
+  }, milestoneToFieldGuide);
   stepAction("assign", async (db, step, me, req) => {
     const ext = req.body?.person_id ?? railsQuery(req).person_id;
     const person = present(ext) ? await personByExt(ctxFor(req), String(ext)) : me;
