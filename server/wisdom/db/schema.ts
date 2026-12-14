@@ -517,3 +517,16 @@ export const bookmarks = pgTable("bookmarks", {
   itemId: uuid("item_id").notNull().references(() => items.id, { onDelete: "cascade" }),
   createdAt: now(),
 }, (t) => [primaryKey({ columns: [t.userId, t.itemId] }), index("bookmarks_user_idx").on(t.userId, t.createdAt)]);
+
+/**
+ * A person saying they know a topic (a job or sub-job of the map, by key), shown on the Experts page.
+ * level: done (has done it, can share how it went) | teach (can walk someone through it).
+ */
+export const expertiseClaims = pgTable("expertise_claims", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  topicKey: text("topic_key").notNull(),
+  level: text("level").notNull().default("done"),
+  note: text("note"),
+  createdAt: now(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.topicKey] }), index("expertise_claims_topic_idx").on(t.topicKey), check("expertise_claims_level", sql`${t.level} in ('done','teach')`)]);

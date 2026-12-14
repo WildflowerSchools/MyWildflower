@@ -36,7 +36,7 @@ export function planRows(schoolName: string, answers: Record<string, unknown>, t
     return rows.length;
   };
 
-  rows.push([`${schoolName}: founding five-year plan`]);
+  rows.push([`${schoolName}: startup five-year plan`]);
   rows.push([`Worked out by MyWildflower on ${today} from the school's answers to the Budget Planning Exercises, in today's dollars. Change the answers in MyWildflower, then update this sheet there; changes made here are replaced.`]);
   rows.push([]);
   const header = at();
@@ -69,6 +69,7 @@ export function planRows(schoolName: string, answers: Record<string, unknown>, t
     p.breaksEvenIn ? `First year with a surplus: ${p.breaksEvenIn}.` : "No year shows a surplus yet.",
     p.lowestCumulative < 0 ? `At its lowest, the running total is ${p.lowestCumulative.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })}: plan startup fundraising or a loan to cover it.` : "",
     p.missing.length ? `Still to answer: ${p.missing.join("; ")}.` : "",
+    p.loan?.answered ? `Wildflower loan income mix: ${p.loan.lowIncome}% low income (needs a third), ${p.loan.lowToMiddle}% low to middle income (needs two thirds)${p.loan.meets ? "." : ": not there yet."}` : "",
   ].filter(Boolean);
   for (const n of notes) rows.push([n]);
   return { rows, header, money, bold: [header, income, expenses, net], lastCol: last, plan: p };
@@ -104,7 +105,7 @@ export async function updateFoundingSheet(who: Person, schoolKey: string, school
     let made = false;
     if (!id) {
       const folder = await schoolFolder(schoolKey, name);
-      id = (await g.createFile(`${name}: founding five-year plan`, SPREADSHEET, folder)).id;
+      id = (await g.createFile(`${name}: startup five-year plan`, SPREADSHEET, folder)).id;
       made = true;
     }
 
