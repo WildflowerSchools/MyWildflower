@@ -29,3 +29,8 @@ reached), an adopted resolution, and a failure that is fixed and tried again.
 
 `staging.test.ts` covers the staging switch (server/staging.ts): staff-only sign-in, the email allowlist, refused outside
 writes and the background jobs. It needs no database: `npx tsx server/platform/tests/staging.test.ts`.
+`facilities-deal.test.ts` runs the same way as `service.test.ts`. It covers the deal tools on steps 6 to 8 of the facilities
+toolkit: the letter of intent filled in from the toolkit (blanks kept and highlighted), saved versions and status, sharing
+with facilities support (email captured), the Google Doc (a stand-in), the "facilities_ai" switch, uploaded documents and
+their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
+model is a stand-in: nothing reaches the network.
