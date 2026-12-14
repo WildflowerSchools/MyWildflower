@@ -30,6 +30,11 @@ reached), an adopted resolution, and a failure that is fixed and tried again.
 `staging.test.ts` covers the staging switch (server/staging.ts): staff-only sign-in, the email allowlist, refused outside
 writes and the background jobs. It needs no database: `npx tsx server/platform/tests/staging.test.ts`.
 
+`roles.test.ts` runs after `support.test.ts`, the same way. It covers the Roles tab under Staff: only the school's people,
+Wildflower's list of roles (added once; startup tasks on request), holders and supporters from the current staff list,
+"held since" restarting with a new holder, wishes saved one cell at a time, suggested holders that follow wishes and
+spread the load, who divides the roles, and when the yearly review falls due.
+
 `worksheets.test.ts` runs after `support.test.ts`, the same way. It covers Startup Journey worksheets (the school name
 proposal and timeline reflection as screens: one name proposal per school, the opening year carried in from the School
 profile, only the worksheet's own questions saved, who sees which school's, sending to Support@) and album prefill (the
