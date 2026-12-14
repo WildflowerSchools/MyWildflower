@@ -1,9 +1,10 @@
 // The facilities pages: the sign-in page, the list of projects, and a project.
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
-import { api, type HistoryEntry, type Project, type ProjectSummary } from "./api";
+import { api, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
+import { AnswerView } from "./deal";
 import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search, StartHere, STEPS, Visit, type StepKey, type StepProps } from "./steps";
-import { Badge, Card, EditCtx, Note } from "./ui";
+import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
 import { useProject } from "./useProject";
 // The "App feedback" link (screenshot plus a note); the component lives with the feedback module's files.
 import { FeedbackButton } from "./FeedbackButton";
@@ -76,6 +77,8 @@ export function ProjectsPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api.list().then(setList).catch((e) => setErr(e.message)); }, []);
+  const [isStaff, setIsStaff] = useState(false);
+  useEffect(() => { api.me().then((m) => setIsStaff(m.isStaff)).catch(() => {}); }, []);
   const create = async (sample: boolean) => {
     setBusy(true); setErr(null);
     try { const p = await api.create(sample ? { name: "Sample Montessori (practice)", sample: true } : { name, schoolName: name }); go(`/facilities/${p.id}`); }
@@ -109,9 +112,61 @@ export function ProjectsPage() {
             <ul className="divide-y divide-[#eef2ee]">{shared.map((p) => <li key={p.id}><Link href={`/facilities/${p.id}`} className="flex justify-between py-3 hover:bg-[#f4f6f2]"><span className="font-semibold text-[#137070]">{p.name}</span><span className="text-xs text-[#566c66]">{new Date(p.updatedAt).toLocaleDateString()}</span></Link></li>)}</ul>
           </Card>
         ) : null}
+        {isStaff ? (
+          <Card title="For facilities support" intro="How reviews and the question box answer: the playbook they follow, the sentence under every answer, and what schools have asked.">
+            <Link href="/facilities/guidance" className="text-sm font-semibold text-[#007E77] underline">Open the guidance and the questions asked</Link>
+          </Card>
+        ) : null}
         <Card title="Use it with Claude">
           <p className="text-sm text-[#566c66]">If you use Claude, add MyWildflower as a connector (Settings, then Connectors, then Add custom connector) with this address: <code className="rounded bg-[#f4f6f2] px-1.5 py-0.5">{window.location.origin}/mcp</code>. Claude can then read your project, fill it in as you talk, and review a lease against the checklist, with the same numbers you see here.</p>
         </Card>
+      </main>
+    </div>
+  );
+}
+
+// ---------- for facilities support: the playbook, the closing sentence, what schools asked ----------
+export function GuidancePage() {
+  const [g, setG] = useState<Guidance | null>(null);
+  const [playbook, setPlaybook] = useState("");
+  const [closing, setClosing] = useState("");
+  const [doc, setDoc] = useState("");
+  const [asked, setAsked] = useState<Asked[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "good" | "bad" | "warn"; text: string } | null>(null);
+  const take = (x: Guidance) => { setG(x); setPlaybook(x.playbook); setClosing(x.disclaimer); setDoc(x.sourceDoc); };
+  useEffect(() => { api.guidance().then(take).catch((e) => setMsg({ tone: "bad", text: e.message })); api.staffQuestions().then(setAsked).catch(() => setAsked([])); }, []);
+  const run = async (fn: () => Promise<void>) => { setBusy(true); setMsg(null); try { await fn(); } catch (e: any) { setMsg({ tone: "bad", text: e.message }); } finally { setBusy(false); } };
+  const dirty = !!g && (playbook !== g.playbook || closing !== g.disclaimer || doc !== g.sourceDoc);
+  return (
+    <div className={shell}>
+      <TopBar />
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+        <div><Link href="/facilities" className="text-xs text-[#566c66] hover:underline">← All projects</Link><h1 className="mt-1 font-serif text-2xl text-[#137070]">Facilities guidance</h1></div>
+        {msg ? <Note tone={msg.tone}>{msg.text}</Note> : null}
+        {g ? (
+          <>
+            <Card title="The playbook" intro="How Wildflower reviews a letter of intent and a lease. Reviews and answers follow it. Schools never see this text, only answers written with it.">
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row">
+                <input className="flex-1 rounded-md border border-[#EAEAEA] px-3 py-2 text-sm" placeholder="Link to the playbook's Google Doc" value={doc} onChange={(e) => setDoc(e.target.value)} />
+                <button className={btn2} disabled={busy || !doc.trim()} onClick={() => run(async () => { const r = await api.pullPlaybook(doc); setPlaybook(r.text); setMsg({ tone: "warn", text: "The Google Doc's text is in the box. Read it over, then save." }); })}>Bring in the Google Doc's text</button>
+              </div>
+              <GrowingText className="w-full rounded-md border border-[#EAEAEA] bg-[#fffbe8] px-3 py-2 text-sm" minRows={10} value={playbook} placeholder="Paste the playbook here." onChange={(e) => setPlaybook(e.target.value)} />
+              <p className="mt-1 text-xs text-[#6B6B6B]">{playbook.length.toLocaleString()} characters{g.updatedAt ? ` · last saved ${new Date(g.updatedAt).toLocaleString()}` : " · nothing saved yet: reviews use the toolkit's lease checklist alone"}</p>
+            </Card>
+            <Card title="The sentence under every answer" intro="Shown under every review and every answer, word for word. Leave it empty to use the standard sentence.">
+              <GrowingText className="w-full rounded-md border border-[#EAEAEA] bg-[#fffbe8] px-3 py-2 text-sm" minRows={2} value={closing} placeholder={g.defaultDisclaimer} onChange={(e) => setClosing(e.target.value)} />
+            </Card>
+            <Card title="When it sends a school to you instead of advising" intro="In these situations a review or answer says what the document says, and tells the school to talk to facilities support and their lawyer before doing anything.">
+              <ul className="list-disc space-y-1 pl-5 text-sm">{g.highStakes.map((h) => <li key={h}>{h}</li>)}</ul>
+            </Card>
+            <div className="flex items-center gap-3"><button className={btn} disabled={busy || !dirty} onClick={() => run(async () => { take(await api.saveGuidance({ playbook, disclaimer: closing, sourceDoc: doc })); setMsg({ tone: "good", text: "Saved. New reviews and answers use it from now on." }); })}>Save</button>{dirty ? <span className="text-sm text-[#6B6B6B]">You have changes that aren't saved.</span> : null}</div>
+            <Card title="What schools asked" intro="Questions and answers on the projects schools share with Wildflower, flagged answers first.">
+              {asked === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : asked.length === 0 ? <p className="text-sm text-[#6B6B6B]">Nothing asked yet.</p>
+                : <ul className="space-y-3">{asked.map((a) => <AnswerView key={a.id} a={a} head={<p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{a.project} · step {a.step === "loi" ? 6 : 7}</p>} />)}</ul>}
+            </Card>
+          </>
+        ) : null}
       </main>
     </div>
   );
@@ -129,6 +184,7 @@ export function ProjectPage() {
   const [panel, setPanel] = useState<"share" | "history" | null>(null);
   useEffect(() => { window.scrollTo(0, 0); const u = new URL(window.location.href); u.searchParams.set("step", step); window.history.replaceState(null, "", u); }, [step]);
   const ctx = useMemo(() => ({ set: P.set, canEdit: P.canEdit }), [P.set, P.canEdit]);
+  const info = useMemo(() => ({ id, role: P.project?.role ?? "viewer", shareWithWildflower: !!P.project?.shareWithWildflower, onShared: () => P.setProject((old) => old && { ...old, shareWithWildflower: true }) }), [id, P.project?.role, P.project?.shareWithWildflower, P.setProject]);
 
   if (P.loadError) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Note tone="bad">{P.loadError}</Note><p className="mt-4"><Link href="/facilities" className="text-[#137070] underline">Back to your projects</Link></p></main></div>;
   if (!P.project || !P.state || !P.computed) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10 text-sm text-[#566c66]">Loading…</main></div>;
@@ -156,9 +212,11 @@ export function ProjectPage() {
           {P.message ? <div className="flex items-start justify-between gap-3"><Note tone={P.status === "error" ? "bad" : "warn"}>{P.message}</Note><button className="text-xs text-[#566c66]" onClick={P.clearMessage}>Dismiss</button></div> : null}
           {panel === "share" ? <SharePanel project={P.project} onChange={(p) => P.setProject(p)} /> : null}
           {panel === "history" ? <HistoryPanel id={id} /> : null}
+          <ProjectCtx.Provider value={info}>
           <EditCtx.Provider value={ctx}>
             <View s={P.state} c={P.computed} canEdit={P.canEdit} set={P.set} removeRow={P.removeRow} />
           </EditCtx.Provider>
+          </ProjectCtx.Provider>
           <div className="flex justify-between pt-2">
             {idx > 0 ? <button className={btn2} onClick={() => setStep(STEPS[idx - 1].key)}>← {STEPS[idx - 1].short}</button> : <span />}
             {idx < STEPS.length - 1 ? <button className={btn} onClick={() => setStep(STEPS[idx + 1].key)}>{STEPS[idx + 1].short} →</button> : null}

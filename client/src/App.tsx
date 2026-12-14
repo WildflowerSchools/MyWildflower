@@ -22,7 +22,7 @@ import StaffRolesPage from "@/pages/staff-roles";
 import MessagesPage from "@/pages/messages";
 import TasksPage from "@/pages/tasks";
 import AcceptInvitationPage from "@/pages/accept-invitation";
-import { SignInPage, ProjectsPage, ProjectPage } from "@/facilities/pages";
+import { SignInPage, ProjectsPage, ProjectPage, GuidancePage } from "@/facilities/pages";
 import { BoardConfirmEmailPage, BoardSignInPage, BoardsPage, PublicBoardPage } from "@/board/pages";
 import { BoardPage, MemberPage } from "@/board/board";
 import { MeetingPage } from "@/board/meeting";
@@ -70,6 +70,9 @@ function Router() {
       {/* Facilities Toolkit routes */}
       <Route path="/facilities">
         {() => (isLoading ? null : isAuthenticated ? <ProjectsPage /> : <SignInPage />)}
+      </Route>
+      <Route path="/facilities/guidance">
+        {() => <RequireFacilitiesAuth component={GuidancePage} />}
       </Route>
       <Route path="/facilities/:id">
         {() => <RequireFacilitiesAuth component={ProjectPage} />}
