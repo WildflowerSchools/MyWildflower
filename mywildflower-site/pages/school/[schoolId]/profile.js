@@ -50,6 +50,7 @@ export default function FoundingPlan() {
   const [sheet, setSheet] = useState({ busy: false, url: null, note: "" });
   const [error, setError] = useState(null);
   const timer = useRef(null);
+  const stepFromLink = useRef(false);
 
   const load = useCallback(async () => {
     if (!schoolId) return;
@@ -117,6 +118,12 @@ export default function FoundingPlan() {
   if (!d) return <PageContainer title="Founding plan"><Stack spacing={3}>{intro}{error ? <Alert severity="error">{error}</Alert> : <Skeleton height={300} />}</Stack></PageContainer>;
   const kind = String(answers.kind || "").toLowerCase() === "charter" ? "charter" : "independent";
   const sections = d.sections.map((s) => ({ ...s, questions: s.questions.filter((q) => !q.only || q.only === kind) }));
+  // ?step=startup (from a Startup Journey milestone) opens that step once.
+  if (router.query.step && !stepFromLink.current) {
+    stepFromLink.current = true;
+    const at = sections.findIndex((x) => x.key === router.query.step);
+    if (at > 0 && at !== step) setTimeout(() => setStep(at), 0);
+  }
   const s = sections[Math.min(step, sections.length - 1)];
   const done = (sec) => sec.questions.length > 0 && sec.questions.every((q) => !blank(answers[q.id]));
 

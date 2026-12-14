@@ -383,7 +383,7 @@ export function compute(i: Inputs): Computed {
 
 /* ---------- the Budget Planning Exercises ---------- */
 
-export type QuestionType = "text" | "longtext" | "number" | "money" | "percent" | "choice" | "years" | "table";
+export type QuestionType = "text" | "longtext" | "number" | "money" | "percent" | "choice" | "years" | "table" | "date" | "link";
 export interface Question {
   id: string; label: string; help?: string; type: QuestionType; options?: string[]; columns?: string[]; rows?: number; only?: "independent" | "charter";
   /** Kept in MyWildflower only, until Field Guide's list of school facts has it. */
@@ -478,6 +478,28 @@ export const EXERCISES: Section[] = [
       { id: "payrollTaxPct", label: "Payroll taxes and benefits, as a share of pay", type: "percent", help: "Employer payroll taxes plus any health or retirement benefits you plan to offer.", local: true },
       { id: "otherCostPerStudent", label: "Other running costs per student, per year", type: "money", help: "Classroom materials, food, insurance, technology, bookkeeping and the like.", local: true },
       { id: "startupCosts", label: "One-time costs before you open", type: "money", help: "Early payroll, rent before opening, furniture and materials, licensing and legal fees.", local: true },
+    ],
+  },
+  {
+    // Facts that Startup Journey milestones establish and Field Guide had no place for until Dec 14 2026 (the
+    // milestone alignment sheet's "new fact needed" rows). Answered here as the school gets to them; each milestone
+    // page points here. The advice process dates and the stage are written by the milestones themselves.
+    key: "startup", title: "Startup Journey",
+    intro: "Record these as you reach the matching Startup Journey milestones. They are kept in Field Guide with the rest of your school's facts, so Wildflower staff can see where your school stands without asking.",
+    questions: [
+      { id: "opsHandbookUrl", label: "Your Startup Operations Handbook (link)", type: "link", help: "Startup Journey milestone: Begin your Startup Operations Handbook" },
+      { id: "licensingPath", label: "Does your school need a child care license?", type: "choice", options: ["Licensed", "License-exempt", "Not known yet"], help: "Startup Journey milestone: Research licensing process" },
+      { id: "licensingAgency", label: "The licensing agency", type: "text" },
+      { id: "licenseAppliedOn", label: "License application submitted on", type: "date", help: "Startup Journey milestone: Prepare licensing applications" },
+      { id: "licenseGrantedOn", label: "License granted on", type: "date", help: "Startup Journey milestone: Complete licensing application" },
+      { id: "stateTaxExemptionOn", label: "State tax exemption granted on", type: "date", help: "Startup Journey milestone: Complete state specific tax-exemptions & filings" },
+      { id: "charitableRegistrationOn", label: "State charitable solicitation registration filed on", type: "date" },
+      { id: "bankName", label: "Your school's bank (the bank's name only, never account numbers)", type: "text", help: "Startup Journey milestone: Open a bank account" },
+      { id: "bankOpenedOn", label: "Bank account opened on", type: "date" },
+      { id: "calendarType", label: "School calendar", type: "choice", options: ["School year", "Year-round"], help: "Startup Journey milestone: Prepare school calendar" },
+      { id: "firstDayOfSchool", label: "First day with students", type: "date" },
+      { id: "benefitsProvider", label: "Employee benefits provider", type: "text", help: "Startup Journey milestone: Purchase employee benefits" },
+      { id: "loanApplicationStage", label: "Wildflower loan application", type: "choice", options: ["Not applying", "Started", "Submitted", "Approved", "Declined"], help: "Startup Journey milestone: Begin or apply for a Sunlight loan" },
     ],
   },
 ];
@@ -586,6 +608,9 @@ export function cleanAnswers(raw: any): Record<string, unknown> {
     if (q.type === "years") out[id] = list(v, (x) => (x === "" || x == null ? null : num(x, 0, 10000)), 7);
     else if (q.type === "table") out[id] = list(v, (row) => list(row, (c) => text(c, 500), 8), 20);
     else if (q.type === "number" || q.type === "money" || q.type === "percent") out[id] = q.type === "percent" ? pct(v) : num(v);
+    // A date as YYYY-MM-DD and a link as a web address, or nothing: Field Guide takes no other shape.
+    else if (q.type === "date") { const d = text(v, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`))) out[id] = d; }
+    else if (q.type === "link") { const l = text(v, 1000).trim(); if (/^https?:\/\/\S+$/i.test(l)) out[id] = l; }
     else out[id] = text(v, q.type === "longtext" ? 5000 : 300);
   }
   return out;

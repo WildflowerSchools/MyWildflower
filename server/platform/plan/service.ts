@@ -14,6 +14,7 @@ import {
   EXERCISES, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
 } from "./model";
 import { foundingPlan } from "./founding";
+import { adoptionStatus, queueAdoption, sendAdoptions } from "./adopt";
 
 export class BudgetError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -85,6 +86,8 @@ async function syncWithBoard(rows: any[]) {
       }
     }
   });
+  // An adoption just recorded goes to Field Guide now, for the board's teacher leaders or members (./adopt.ts).
+  if (changed) void sendAdoptions({ schoolKey: waiting[0].school_key });
   return changed;
 }
 
@@ -111,6 +114,8 @@ async function setStatus(q: Q, v: any, which: "budget" | "tuition", next: Status
               updated_at = now()
         WHERE id = $1`,
       [v.id, next, o.on ?? null, o.note ?? null, !!o.clearResolution, tuitionFollows]);
+    // What the board adopted goes to Field Guide as ratified school facts (./adopt.ts).
+    if (next === "approved") await queueAdoption(q, v, "budget", o.on ?? today(), tuitionFollows);
   } else {
     if (next === "approved") {
       await q(`UPDATE plan_versions SET tuition_status = 'replaced', updated_at = now() WHERE school_key = $1 AND fiscal_year = $2 AND tuition_status = 'approved' AND id <> $3`, [v.school_key, v.fiscal_year, v.id]);
@@ -123,6 +128,7 @@ async function setStatus(q: Q, v: any, which: "budget" | "tuition", next: Status
               updated_at = now()
         WHERE id = $1`,
       [v.id, next, o.on ?? null, o.note ?? null, !!o.clearResolution]);
+    if (next === "approved") await queueAdoption(q, v, "tuition", o.on ?? today());
   }
 }
 
@@ -212,7 +218,7 @@ export async function getVersion(userId: string, id: string) {
   const v = await readVersion(userId, id);
   const related = await run(userId, (q) => q(
     "SELECT id, name, status, tuition_status, fiscal_year FROM plan_versions WHERE school_key = $1 AND id <> $2 AND fiscal_year = $3 ORDER BY created_at DESC", [v.school_key, v.id, v.fiscal_year]));
-  return { ...shape(v, { full: true }), sameYear: related.map((r) => ({ id: r.id, name: r.name, status: r.status, tuitionStatus: r.tuition_status })), boardId: v.board_id ?? (await boardFor(userId, v.school_key)) };
+  return { ...shape(v, { full: true }), factsToFieldGuide: await adoptionStatus(v.id), sameYear: related.map((r) => ({ id: r.id, name: r.name, status: r.status, tuitionStatus: r.tuition_status })), boardId: v.board_id ?? (await boardFor(userId, v.school_key)) };
 }
 
 /**
@@ -353,6 +359,7 @@ export async function recordDecision(who: Person, id: string, b: any) {
   const on = typeof b?.approvedOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.approvedOn) ? b.approvedOn : today();
   const note = typeof b?.note === "string" && b.note.trim() ? `${b.note.trim().slice(0, 900)} (recorded by ${who.name || who.email})` : `Recorded by ${who.name || who.email}`;
   await asSystem((q) => setStatus(q, v, scope, decision, { on, note }));
+  if (decision === "approved") await sendAdoptions({ schoolKey: v.school_key, viewer: { userId: who.userId, email: who.email } });
   return getVersion(who.userId, id);
 }
 
