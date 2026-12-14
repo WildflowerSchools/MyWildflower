@@ -2,7 +2,7 @@
 // roles and responsibilities practice: start from Wildflower's list of common roles, each person says how much they
 // want each role (want it, glad to, want to grow into it, rather not), the team settles one holder per role and the
 // people who support them, and writes down how the holder keeps the others involved. The team reviews the whole set
-// every year and whenever someone joins or leaves. Tables: sql/027_roles.sql. People are the Staff section's people.
+// every year and whenever someone joins or leaves. Tables: sql/028_roles.sql. People are the Staff section's people.
 
 import { asUser, type Q } from "../db";
 import { listStaff, StaffError, type Person } from "./service";
