@@ -53,6 +53,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   let open: any, startup: any;
   const OPEN = "Cloudflower Montessori (demo)";
   const STARTUP = "Sprout House (demo)";
+  const OLDER_DEMO = "Cloudflower Montessori";
   const BOARD_NAME = `${OPEN} board`;
   const opts = { pool, frontendUrl: "", apiUrl: "", jwtSecret: "demo", sendMail: async () => {} } as any;
   async function part(name: string, fn: () => Promise<string | void>) {
@@ -75,7 +76,8 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
 
   // ---------- take away the old demo ----------
   async function removeDemo() {
-    const old = (await pool.query("SELECT id, external_identifier FROM schools WHERE name IN ($1, $2) AND deleted_at IS NULL", [OPEN, STARTUP])).rows;
+    // Also the older made-up "Cloudflower Montessori" from before this tool, so there is only one Cloudflower.
+    const old = (await pool.query("SELECT id, external_identifier FROM schools WHERE name IN ($1, $2, $3) AND deleted_at IS NULL", [OPEN, STARTUP, OLDER_DEMO])).rows;
     const keys = old.map((s) => String(s.external_identifier));
     await asSystem(async (q) => {
       for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests"]) {
