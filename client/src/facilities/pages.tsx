@@ -6,16 +6,16 @@ import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search,
 import { Badge, Card, EditCtx, Note } from "./ui";
 import { useProject } from "./useProject";
 // The "App feedback" link (screenshot plus a note); the component lives with the feedback module's files.
-import { AppFrame, frameShell, plainShell } from "@/components/AppFrame";
+import { AppFrame, frameShell, pageBody, pageTitle, plainShell, tabClass, tabRow } from "@/components/AppFrame";
 
 const shell = frameShell;
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7]";
 
-function TopBar({ children }: { children?: React.ReactNode }) {
+function TopBar() {
   const [me, setMe] = useState<{ email: string; isStaff: boolean } | null>(null);
   useEffect(() => { api.me().then(setMe).catch(() => {}); }, []);
-  return <AppFrame area="facilities" email={me ? `${me.email}${me.isStaff ? " · staff" : ""}` : null}>{children}</AppFrame>;
+  return <AppFrame area="facilities" email={me ? `${me.email}${me.isStaff ? " · staff" : ""}` : null} />;
 }
 
 // ---------- sign-in: what everyone sees at the root when signed out ----------
@@ -79,7 +79,8 @@ export function ProjectsPage() {
   return (
     <div className={shell}>
       <TopBar />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+      <main className={`space-y-6 ${pageBody}`}>
+        <h1 className={pageTitle}>Facilities</h1>
         {err ? <Note tone="bad">{err}</Note> : null}
         <Card title="Your facilities projects" intro="One project per school or space search. Everyone you share it with sees the same numbers, in the web app and in Claude.">
           {list === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : null}
@@ -119,8 +120,9 @@ export function ProjectPage() {
   const P = useProject(id);
   const initial = (new URLSearchParams(window.location.search).get("step") as StepKey) || null;
   const [step, setStep] = useState<StepKey>(initial && STEPS.some((s) => s.key === initial) ? initial : "start");
-  const [panel, setPanel] = useState<"share" | "history" | null>(null);
-  useEffect(() => { window.scrollTo(0, 0); const u = new URL(window.location.href); u.searchParams.set("step", step); window.history.replaceState(null, "", u); }, [step]);
+  // Settings (sharing and history) is the last tab, after the toolkit's steps; ?step=settings opens it.
+  const [settings, setSettings] = useState(new URLSearchParams(window.location.search).get("step") === "settings");
+  useEffect(() => { window.scrollTo(0, 0); const u = new URL(window.location.href); u.searchParams.set("step", settings ? "settings" : step); window.history.replaceState(null, "", u); }, [step, settings]);
   const ctx = useMemo(() => ({ set: P.set, canEdit: P.canEdit }), [P.set, P.canEdit]);
 
   if (P.loadError) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Note tone="bad">{P.loadError}</Note><p className="mt-4"><Link href="/facilities" className="text-[#007E77] underline">Back to your projects</Link></p></main></div>;
@@ -131,25 +133,30 @@ export function ProjectPage() {
 
   return (
     <div className={shell}>
-      <TopBar>
-        <span className={`text-xs ${P.status === "error" ? "text-[#8a2a1f]" : "text-[#6B6B6B]"}`}>{P.canEdit ? saveText : P.project.role === "staff" ? "View only (shared with Wildflower)" : "View only"}</span>
-        <button className="text-[#007E77] hover:underline" onClick={() => setPanel(panel === "share" ? null : "share")}>Share</button>
-        <button className="text-[#007E77] hover:underline" onClick={() => setPanel(panel === "history" ? null : "history")}>History</button>
-      </TopBar>
-      <div className="mx-auto max-w-6xl px-4 py-6">
-        <div className="mb-5 border-b border-[#EAEAEA]">
-          <div className="mb-3"><Link href="/facilities" className="text-xs text-[#6B6B6B] hover:underline">← All projects</Link><h1 className="mt-1 text-2xl font-semibold text-[#1A1A1A]">{P.project.name}</h1></div>
-          <nav aria-label="Toolkit steps" className="-mb-px flex gap-1 overflow-x-auto">
+      <TopBar />
+      <div className={pageBody}>
+        <div className="mb-5 border-b border-[#E5E5E5]">
+          <Link href="/facilities" className="text-xs text-[#6B6B6B] hover:underline">← All projects</Link>
+          <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-3">
+            <h1 className={pageTitle}>{P.project.name}</h1>
+            <span className={`text-sm ${P.status === "error" ? "text-[#8a2a1f]" : "text-[#6B6B6B]"}`}>{P.canEdit ? saveText : P.project.role === "staff" ? "View only (shared with Wildflower)" : "View only"}</span>
+          </div>
+          <nav aria-label="Toolkit steps" className={tabRow}>
             {STEPS.map((s) => (
-              <button key={s.key} onClick={() => setStep(s.key)} aria-current={s.key === step ? "page" : undefined}
-                className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${s.key === step ? "border-[#00A69C] font-semibold text-[#007E77]" : "border-transparent text-[#4A4A4A] hover:border-[#DADADA] hover:text-[#1A1A1A]"}`}>{s.label}</button>
+              <button key={s.key} onClick={() => { setSettings(false); setStep(s.key); }} aria-current={!settings && s.key === step ? "page" : undefined} className={tabClass(!settings && s.key === step)}>{s.label}</button>
             ))}
+            <button onClick={() => setSettings(true)} aria-current={settings ? "page" : undefined} className={tabClass(settings)}>Settings</button>
           </nav>
         </div>
         <main className="min-w-0 space-y-5">
           {P.message ? <div className="flex items-start justify-between gap-3"><Note tone={P.status === "error" ? "bad" : "warn"}>{P.message}</Note><button className="text-xs text-[#6B6B6B]" onClick={P.clearMessage}>Dismiss</button></div> : null}
-          {panel === "share" ? <SharePanel project={P.project} onChange={(p) => P.setProject(p)} /> : null}
-          {panel === "history" ? <HistoryPanel id={id} /> : null}
+          {settings ? (
+            <>
+              <SharePanel project={P.project} onChange={(p) => P.setProject(p)} />
+              <HistoryPanel id={id} />
+            </>
+          ) : (
+          <>
           <EditCtx.Provider value={ctx}>
             <View s={P.state} c={P.computed} canEdit={P.canEdit} set={P.set} removeRow={P.removeRow} />
           </EditCtx.Provider>
@@ -157,6 +164,8 @@ export function ProjectPage() {
             {idx > 0 ? <button className={btn2} onClick={() => setStep(STEPS[idx - 1].key)}>← {STEPS[idx - 1].short}</button> : <span />}
             {idx < STEPS.length - 1 ? <button className={btn} onClick={() => setStep(STEPS[idx + 1].key)}>{STEPS[idx + 1].short} →</button> : null}
           </div>
+          </>
+          )}
         </main>
       </div>
     </div>

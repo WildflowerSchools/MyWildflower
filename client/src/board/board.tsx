@@ -5,8 +5,8 @@ import { Link, useLocation, useRoute } from "wouter";
 import { Card, Grid, Stat } from "@/facilities/ui";
 import { api, type BoardHome, type CalendarItem, type Member, type Resolution, type TemplateItem } from "./api";
 import {
-  ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pct,
-  RSVP_LABEL, SECTION_LABEL, Select, shell, Source, Text, todayIso, TopBar, useAct, useGuidance, useLoad,
+  ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pageBody, pageTitle, pct,
+  RSVP_LABEL, SECTION_LABEL, Select, shell, Source, tabClass, tabRow, Text, todayIso, TopBar, useAct, useGuidance, useLoad,
 } from "./shared";
 import { FieldGuideCard } from "./fieldguide";
 import { VoteBox } from "./votes";
@@ -50,15 +50,17 @@ export function BoardPage() {
   return (
     <GuidanceCtx.Provider value={g}>
       <div className={shell}>
-        <TopBar>{h.board.role === "staff" ? <span className="text-xs text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-xs text-[#6B6B6B]">View only</span> : null}</TopBar>
-        <div className="mx-auto max-w-6xl px-4 py-6">
-          <div className="mb-5 border-b border-[#EAEAEA]">
+        <TopBar />
+        <div className={pageBody}>
+          <div className="mb-5 border-b border-[#E5E5E5]">
             {/* the school and the board are already named in the left menu, which also switches school (Matt, Dec 13 2026) */}
-            <h1 className="mb-3 text-2xl font-semibold text-[#1A1A1A]">{h.board.name}</h1>
-            <nav aria-label="Board sections" className="-mb-px flex gap-1 overflow-x-auto">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h1 className={pageTitle}>{h.board.name}</h1>
+              {h.board.role === "staff" ? <span className="text-sm text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-sm text-[#6B6B6B]">View only</span> : null}
+            </div>
+            <nav aria-label="Board sections" className={tabRow}>
               {TABS.filter(([k]) => k !== "settings" || canManage).map(([k, l]) => (
-                <button key={k} onClick={() => setTab(k)} aria-current={k === tab ? "page" : undefined}
-                  className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${k === tab ? "border-[#00A69C] font-semibold text-[#007E77]" : "border-transparent text-[#4A4A4A] hover:border-[#DADADA] hover:text-[#1A1A1A]"}`}>{l}</button>
+                <button key={k} onClick={() => setTab(k)} aria-current={k === tab ? "page" : undefined} className={tabClass(k === tab)}>{l}</button>
               ))}
             </nav>
           </div>
@@ -410,9 +412,9 @@ export function MemberPage() {
     <GuidanceCtx.Provider value={g}>
       <div className={shell}>
         <TopBar />
-        <main className="mx-auto max-w-4xl space-y-5 px-4 py-6">
+        <main className={`max-w-4xl space-y-5 ${pageBody}`}>
           <Link href={`/board/${id}?tab=people`} className="text-xs text-[#6B6B6B] hover:underline">← {h.board.name}</Link>
-          <h1 className="font-semibold text-2xl text-[#007E77]">{m.name || m.email}</h1>
+          <h1 className={pageTitle}>{m.name || m.email}</h1>
           <Err msg={error} onClose={clear} />
           <Card title="On the board">
             <div className="grid gap-3 sm:grid-cols-3">

@@ -9,6 +9,12 @@ type Area = "board" | "facilities";
 
 /** Classes for the page around the frame: room for the menu on wide screens, MyWildflower's colors and type. */
 export const frameShell = "min-h-screen bg-[#F7F7F7] text-[#1A1A1A] font-[Inter,'Helvetica_Neue',Helvetica,Arial,sans-serif] lg:pl-64";
+/** The page header and tabs every MyWildflower area page uses (the site's components/AreaPage.js draws the same). */
+export const pageBody = "px-6 py-6";
+export const pageTitle = "text-2xl font-semibold text-[#1A1A1A]";
+export const tabRow = "-mb-px flex gap-6 overflow-x-auto";
+export const tabClass = (on: boolean) =>
+  `whitespace-nowrap border-b-2 pb-2.5 pt-1 text-[15px] font-semibold ${on ? "border-[#00A69C] text-[#007E77]" : "border-transparent text-[#6B6B6B] hover:text-[#1A1A1A]"}`;
 /** The same look without the menu, for sign-in and public pages. */
 export const plainShell = "min-h-screen bg-[#F7F7F7] text-[#1A1A1A] font-[Inter,'Helvetica_Neue',Helvetica,Arial,sans-serif]";
 
@@ -162,10 +168,10 @@ function Menu({ area, email }: { area: Area; email: string | null }) {
 }
 
 /**
- * The left menu (a drawer on phones) and a slim bar at the top of the page for page-level notes
- * such as "View only". Put it first inside a div with frameShell.
+ * The left menu (a drawer on phones, opened from a slim bar that shows only on phones). Put it first inside a div
+ * with frameShell. Page notes such as "View only" go in the page's own header.
  */
-export function AppFrame({ area, children, email }: { area: Area; children?: ReactNode; email: string | null }) {
+export function AppFrame({ area, email }: { area: Area; email: string | null }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -184,13 +190,13 @@ export function AppFrame({ area, children, email }: { area: Area; children?: Rea
           <aside className="absolute inset-y-0 left-0 w-72 bg-white px-3 py-4 shadow-xl"><Menu area={area} email={email} /></aside>
         </div>
       ) : null}
-      <header className="border-b border-[#EAEAEA] bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2.5">
-          <button className="rounded-md p-1.5 text-[#1A1A1A] hover:bg-[#F7F7F7] lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
+      {/* No bar across the top on wide screens: the page's own heading comes first, as on every other page. On a
+          phone, a slim bar holds the menu button. */}
+      <header className="border-b border-[#EAEAEA] bg-white lg:hidden">
+        <div className="flex items-center justify-between gap-4 px-4 py-2.5">
+          <button className="rounded-md p-1.5 text-[#1A1A1A] hover:bg-[#F7F7F7]" aria-label="Open menu" onClick={() => setOpen(true)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-6 w-6"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
           </button>
-          <span className="text-sm font-semibold text-[#6B6B6B]">{area === "board" ? "Board" : "Facilities"}</span>
-          <div className="flex items-center gap-4 text-sm">{children}</div>
         </div>
       </header>
     </>

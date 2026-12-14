@@ -7,7 +7,7 @@ import { api, type AgendaItem, type MeetingView } from "./api";
 import { ActionList } from "./board";
 import { VoteBox } from "./votes";
 import {
-  ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, link, muted, Num, OFFICER_LABEL, RSVP_LABEL,
+  ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, link, muted, Num, OFFICER_LABEL, pageBody, pageTitle, RSVP_LABEL,
   SECTION_LABEL, Select, shell, Source, Text, TopBar, useAct, useLoad,
 } from "./shared";
 
@@ -28,10 +28,10 @@ export function MeetingPage() {
     <GuidanceCtx.Provider value={g}>
       <div className={shell}>
         <TopBar />
-        <main className="mx-auto max-w-5xl space-y-5 px-4 py-6">
+        <main className={`max-w-5xl space-y-5 ${pageBody}`}>
           <div>
             <Link href={`/board/${id}?tab=meetings`} className="text-xs text-[#6B6B6B] hover:underline">← {d.board.name}</Link>
-            <h1 className="mt-1 font-semibold text-3xl text-[#007E77]">{d.meeting.title}</h1>
+            <h1 className={`mt-1 ${pageTitle}`}>{d.meeting.title}</h1>
             <p className={muted}>
               {fmtDate(d.meeting.meetsOn, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}{d.meeting.startTime ? `, ${fmtTime(d.meeting.startTime)}` : ""}
               {d.meeting.location ? ` · ${d.meeting.location}` : ""}

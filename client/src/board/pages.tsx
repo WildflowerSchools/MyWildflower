@@ -6,7 +6,7 @@ import { Card } from "@/facilities/ui";
 import { api, type FgSchool } from "./api";
 import { SchoolPicker, SchoolPreview } from "./fieldguide";
 import { currentSchool, useMenu } from "@/components/AppFrame";
-import { Badge, btn, btn2, Err, plainShell, fmtDate, fmtTime, input, link, muted, Note, OFFICER_LABEL, shell, TopBar, useLoad } from "./shared";
+import { Badge, btn, btn2, Err, plainShell, fmtDate, fmtTime, input, link, muted, Note, OFFICER_LABEL, pageBody, shell, TopBar, useLoad } from "./shared";
 
 // ---------- confirm an email address ----------
 export function BoardConfirmEmailPage() {
@@ -127,7 +127,7 @@ export function BoardsPage() {
   return (
     <div className={shell}>
       <TopBar />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+      <main className={`space-y-6 ${pageBody}`}>
         <Err msg={error || err} />
         <Card title="Your boards" intro="One board per school. Teacher leaders and board members see the same calendar, meetings and minutes, here and in Claude.">
           {!data ? <p className={muted}>Loading…</p> : !mine.length ? <p className={muted}>You aren't on a board yet. If a teacher leader added you, use the link in their email.</p> : null}

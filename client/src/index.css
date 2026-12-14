@@ -1,3 +1,12 @@
+/* Inter, served by the site (mywildflower-site/public/assets/fonts), the same file the rest of MyWildflower uses. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
