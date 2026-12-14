@@ -77,7 +77,7 @@ export interface Guidance {
   sources: Record<string, { title: string; path: string }>;
   roleDescriptions: Record<"traditional" | "teal", { name: string; purpose: string[]; points: string[] }>;
   skills: string[]; officers: string[]; onboarding: { key: string; title: string; source: string | null }[];
-  defaultAgenda: TemplateItem[]; resolutionTemplates: { key: string; title: string; when: string; body: string; libraryPath?: string; source: string | null }[];
+  defaultAgenda: TemplateItem[]; resolutionTemplates: { key: string; title: string; when: string; body: string; notes?: string; dated?: string; group: string; cardPath: string; source: string | null }[]; resolutionGroups: { key: string; title: string }[];
   policies: { key: string; title: string; source: string; reviewYears: number }[]; documentKinds: Record<string, string>;
 }
 

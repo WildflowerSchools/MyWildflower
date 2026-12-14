@@ -121,7 +121,10 @@ export function BoardsPage() {
   const menu = useMenu();
   const chosenId = currentSchool(menu)?.boardId ?? null;
   const own = (chosenId ? data?.boards.find((b) => b.id === chosenId) : undefined) ?? ownBoard(data?.boards ?? []);
-  useEffect(() => { if (!showAll && own) go(`/board/${own.id}`, { replace: true }); }, [showAll, own?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // From a Wisdom resolution card (?resolution=<key>): open the board's Resolutions tab with that sample picked.
+  const resolution = new URLSearchParams(window.location.search).get("resolution");
+  const suffix = resolution ? `?tab=resolutions&resolution=${encodeURIComponent(resolution)}` : "";
+  useEffect(() => { if (!showAll && own) go(`/board/${own.id}${suffix}`, { replace: true }); }, [showAll, own?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Until the list is in, show nothing but "Opening…": the list itself only appears when there is no board to open.
   if (!showAll && (own || (!data && !error))) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Opening your board…</main></div>;
   return (
@@ -133,7 +136,7 @@ export function BoardsPage() {
           {!data ? <p className={muted}>Loading…</p> : !mine.length ? <p className={muted}>You aren't on a board yet. If a teacher leader added you, use the link in their email.</p> : null}
           <ul className="divide-y divide-[#F0F0F0]">
             {mine.map((b) => (
-              <li key={b.id}><Link href={`/board/${b.id}`} className="flex items-center justify-between gap-3 py-3 hover:bg-[#F7F7F7]">
+              <li key={b.id}><Link href={`/board/${b.id}${suffix}`} className="flex items-center justify-between gap-3 py-3 hover:bg-[#F7F7F7]">
                 <span className="font-semibold text-[#007E77]">{b.name}</span>
                 <span className="flex items-center gap-2">{b.shareWithWildflower ? <Badge tone="good">Shared with Wildflower</Badge> : null}<Badge tone="plain">{b.role === "manage" ? "Manager" : b.role === "edit" ? "Editor" : "Member"}</Badge></span>
               </Link></li>
