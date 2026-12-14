@@ -5,6 +5,7 @@
 import { asUser, type Q } from "../db";
 import * as support from "../support/service";
 import { FORMS, formByKey, type Field, type FormDef } from "./defs";
+import { blockedBy, knownAnswers, type Known } from "./known";
 
 export type Person = { userId: string; email: string; name?: string | null };
 export class FormError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -19,7 +20,7 @@ async function mustBeAtSchool(q: Q, schoolKey: string) {
 const must = (key: string): FormDef => { const f = formByKey(key); if (!f) throw new FormError(404, "No such form."); return f; };
 
 /** Keeps only answers to the form's own questions, in the right shape. With strict, required ones must be there. */
-export function clean(def: FormDef, raw: any, strict: boolean): Record<string, unknown> {
+export function clean(def: FormDef, raw: any, strict: boolean, known: Known = {}): Record<string, unknown> {
   const a = raw && typeof raw === "object" ? raw : {};
   const out: Record<string, unknown> = {};
   const str = (v: unknown, max: number, f: Field) => {
@@ -28,6 +29,8 @@ export function clean(def: FormDef, raw: any, strict: boolean): Record<string, u
     return s;
   };
   for (const f of def.fields) {
+    // An answer kept elsewhere is that answer, whatever was typed.
+    if (known[f.key]) { out[f.key] = known[f.key].value; continue; }
     const v = a[f.key];
     let val: unknown = null;
     switch (f.type) {
@@ -87,17 +90,22 @@ export const catalog = () => FORMS.map((f) => ({ key: f.key, title: f.title, kin
 /** A form, your draft of it, and what the school has sent before. */
 export async function getForm(p: Person, schoolKey: string, key: string) {
   const def = must(key);
-  return asUser(p.userId, async (q) => {
+  const got = await asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const [draft] = await q(`SELECT ${COLS} FROM form_responses WHERE school_key = $1 AND form_key = $2 AND created_by = $3 AND status = 'draft'`, [schoolKey, key, p.userId]);
     const sent = await q(`SELECT ${COLS} FROM form_responses WHERE school_key = $1 AND form_key = $2 AND status = 'submitted' ORDER BY submitted_at DESC LIMIT 20`, [schoolKey, key]);
     return { form: def, draft: draft ?? null, sent };
   });
+  const [known, blocked] = await Promise.all([knownAnswers(p, schoolKey, def), blockedBy(p, schoolKey, def)]);
+  return { ...got, known, blockedBy: blocked };
 }
 
 export async function saveDraft(p: Person, schoolKey: string, key: string, b: any) {
   const def = must(key);
-  const answers = clean(def, b?.answers, false);
+  const known = await knownAnswers(p, schoolKey, def);
+  const raw = { ...(b?.answers ?? {}) };
+  for (const k of Object.keys(known)) delete raw[k];
+  const answers = clean(def, raw, false);
   return asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const [r] = await q(`INSERT INTO form_responses(school_key, school_name, form_key, answers, created_by, by_email, by_name)
@@ -112,7 +120,9 @@ export async function saveDraft(p: Person, schoolKey: string, key: string, b: an
 /** Sends the form. A request form opens a Support@ request with the answers. */
 export async function submit(p: Person, schoolKey: string, key: string, b: any) {
   const def = must(key);
-  const answers = clean(def, b?.answers, true);
+  const blocked = await blockedBy(p, schoolKey, def);
+  if (blocked) throw new FormError(409, `Not yet: ${blocked.text}`);
+  const answers = clean(def, b?.answers, true, await knownAnswers(p, schoolKey, def));
   const schoolName = b?.schoolName ? String(b.schoolName).slice(0, 300) : null;
   const row = await asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);

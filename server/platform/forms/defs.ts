@@ -3,8 +3,11 @@
 // request with the answers, so the team works it in the queue; a "survey" is kept for Wildflower to read.
 
 export type FieldType = "text" | "long" | "email" | "date" | "yesno" | "choice" | "multi" | "checklist" | "people";
+/** Where a question's answer is already kept (./known.ts): the form shows it, read-only, instead of asking. */
+export type KnownSource = "fg.teacherLeaders" | "fg.otherTeacherLeaders" | "fg.mailingAddress" | "fg.affiliated"
+  | "fact.visioningAdvice" | "fact.planningAdvice" | "fact.firstYear" | "fact.ages";
 export interface Field {
-  key: string; label: string; type: FieldType; required?: boolean; help?: string;
+  key: string; label: string; type: FieldType; required?: boolean; help?: string; from?: KnownSource;
   options?: string[];      // choice, multi; checklist rows
   columns?: string[];      // checklist answers per row
 }
@@ -12,6 +15,8 @@ export interface FormDef {
   key: string; title: string; kind: "survey" | "request"; intro: string; topic?: string;
   /** The old addresses this form replaces, so a step's link opens it here. */
   replaces: string[];
+  /** A milestone that must be done before the form can be sent (Matt, Dec 14 2026: legal steps are hard stops). */
+  needs?: { from: KnownSource; text: string; link: string };
   fields: Field[];
   done: string;
 }
@@ -25,10 +30,10 @@ export const FORMS: FormDef[] = [
     replaces: ["typeform.com/to/CHgC2L"],
     fields: [
       { key: "pronouns", label: "Your pronouns", type: "text" },
-      { key: "coLeader", label: "Have you found a co-leader? If so, their full name.", type: "text" },
+      { key: "coLeader", label: "Have you found a co-leader? If so, their full name.", type: "text", from: "fg.otherTeacherLeaders" },
       { key: "opsGuide", label: "Your Wildflower Operations Guide", type: "text" },
-      { key: "openOn", label: "When are you planning to open your school?", type: "date" },
-      { key: "adviceDone", label: "Have you completed the advice process on your Visioning Album?", type: "yesno" },
+      { key: "openOn", label: "When are you planning to open your school?", type: "date", from: "fact.firstYear" },
+      { key: "adviceDone", label: "Have you completed the advice process on your Visioning Album?", type: "yesno", from: "fact.visioningAdvice" },
       { key: "nameIdea", label: "If you have a name in mind for your school, share it here.", type: "text", help: "Teams choose their name formally in Planning, using the school name selection process." },
       { key: "experience", label: "A few sentences about your Visioning experience", type: "long" },
       { key: "change", label: "Is there anything about Visioning you would change, or wish had gone differently?", type: "long" },
@@ -41,11 +46,11 @@ export const FORMS: FormDef[] = [
     replaces: ["typeform.com/to/LCC8HW"],
     fields: [
       { key: "pronouns", label: "Your pronouns", type: "text" },
-      { key: "coLeader", label: "Do you have a co-teacher leader? If so, their full name.", type: "text" },
+      { key: "coLeader", label: "Do you have a co-teacher leader? If so, their full name.", type: "text", from: "fg.otherTeacherLeaders" },
       { key: "opsGuide", label: "Your Wildflower Operations Guide", type: "text", required: true },
-      { key: "adviceDone", label: "Have you completed the advice process on your Planning Album?", type: "yesno", required: true },
-      { key: "affiliated", label: "Has your school signed the Network Membership Agreement?", type: "yesno", required: true },
-      { key: "openOn", label: "When do you plan to open your school?", type: "date", required: true },
+      { key: "adviceDone", label: "Have you completed the advice process on your Planning Album?", type: "yesno", required: true, from: "fact.planningAdvice" },
+      { key: "affiliated", label: "Has your school signed the Network Membership Agreement?", type: "yesno", required: true, from: "fg.affiliated" },
+      { key: "openOn", label: "When do you plan to open your school?", type: "date", required: true, from: "fact.firstYear" },
       { key: "experience", label: "One or two sentences about your Planning experience", type: "long" },
     ],
     done: "Thank you. Your Operations Guide can see your answers.",
@@ -54,9 +59,10 @@ export const FORMS: FormDef[] = [
     key: "membership_request", title: "Network Membership Agreement request", kind: "request", topic: "startup",
     intro: "Fill this in when your school is ready to join the Wildflower Network: you've finished your Planning Album and advice process and talked the decision over with your Operations Guide, Regional Site Entrepreneur and board. Wildflower then sends the agreement to everyone who signs.",
     replaces: ["forms.gle/6dQt9FkE34BRoWct5", "1FAIpQLScMFF3cPHk75HbuCIjuez8ww-zCfYjbLRW77ACG-3I0ZXzZSQ"],
+    needs: { from: "fact.planningAdvice", text: "Complete your Planning Advice Process first. The Membership Agreement comes after it.", link: "ssj" },
     fields: [
-      { key: "address", label: "School address (or a temporary one)", type: "text" },
-      { key: "signers", label: "Each teacher leader who will sign the Agreement and Acknowledgement form", type: "people", required: true },
+      { key: "address", label: "School address (or a temporary one)", type: "text", from: "fg.mailingAddress" },
+      { key: "signers", label: "Each teacher leader who will sign the Agreement and Acknowledgement form", type: "people", required: true, from: "fg.teacherLeaders" },
       { key: "opsGuide", label: "Your Operations Guide", type: "text" },
       {
         key: "ready", label: "Where things stand", type: "checklist", columns: YNS, required: true,
@@ -85,13 +91,13 @@ export const FORMS: FormDef[] = [
     intro: "Ask Wildflower to set up a Transparent Classroom account for your school.",
     replaces: ["forms.gle/78iVEycJ4SxRzTCz5", "1FAIpQLSeR48GA0gOv0RPSama5bI7ROsl8Ihq6LCybQgpNb9Arp-z0jQ"],
     fields: [
-      { key: "affiliated", label: "Has your school joined the Wildflower Network?", type: "choice", options: YNS, required: true },
-      { key: "address", label: "School address (or city, state and zip code if you don't know it yet)", type: "text", required: true },
+      { key: "affiliated", label: "Has your school joined the Wildflower Network?", type: "choice", options: YNS, required: true, from: "fg.affiliated" },
+      { key: "address", label: "School address (or city, state and zip code if you don't know it yet)", type: "text", required: true, from: "fg.mailingAddress" },
       { key: "county", label: "Which county is your school likely to be in?", type: "text", required: true },
       { key: "phone", label: "School phone number", type: "text" },
       { key: "schoolEmail", label: "School email (many schools use info@schoolname.org)", type: "email" },
-      { key: "ages", label: "Age levels", type: "multi", required: true, options: ["Infant", "Toddler", "Primary", "Lower Elementary", "Upper Elementary", "Adolescent"] },
-      { key: "partners", label: "Your partner teacher leaders", type: "people" },
+      { key: "ages", label: "Age levels", type: "multi", required: true, options: ["Infant", "Toddler", "Primary", "Lower Elementary", "Upper Elementary", "Adolescent"], from: "fact.ages" },
+      { key: "partners", label: "Your partner teacher leaders", type: "people", from: "fg.otherTeacherLeaders" },
       { key: "forms", label: "Which Wildflower template forms should we add to your account?", type: "multi", required: true,
         options: ["Application (with income questions for your region)", "Enrollment Agreement", "Photo and Media Release", "Before and After Care Agreement"] },
     ],
