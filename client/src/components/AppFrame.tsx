@@ -72,6 +72,7 @@ const ICONS: Record<string, ReactNode> = {
   bookOpen: ico("M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 5v16"),
   bookReader: ico("M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0"),
   flag: ico("M5 21V4h11l-1 4 1 4H5"),
+  checkDouble: ico("M2 12l5 5L17 7M12 17l10-10"),
 };
 
 function Item({ item, path, small }: { item: MenuItem; path: string; small?: boolean }) {

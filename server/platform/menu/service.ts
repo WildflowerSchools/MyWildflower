@@ -40,6 +40,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const finance: MenuItem = { key: "finance", label: "Finance", href: `${base}/finance`, icon: "wallet", match: [`${base}/finance`] };
   const plan: MenuItem = { key: "plan", label: "Annual plan", href: `${base}/plan`, icon: "calendarStar", match: [`${base}/plan`] };
   const profile: MenuItem = { key: "profile", label: "Founding plan", href: `${base}/profile`, icon: "palette", match: [`${base}/profile`] };
+  const filings: MenuItem = { key: "filings", label: "Filings", href: `${base}/filings`, icon: "checkDouble", match: [`${base}/filings`] };
   const settings: MenuItem = { key: "settings", label: "School settings", href: `${base}/settings`, icon: "cog", match: [`${base}/settings`, `${base}/enrollment/settings`] };
   const todos: MenuItem = { key: "todos", label: "Your to-dos", href: `${base}/to-do-list`, icon: "inbox", match: [`${base}/to-do-list`] };
   const journeyParts: MenuItem[] = s.journeyKey
@@ -74,6 +75,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
           { key: "checklist", label: "Checklist", href: `${osc}/checklist/${now.getFullYear()}/${now.getMonth() + 1}`, icon: "calendarCheck", match: [`${osc}/checklist`] },
           plan,
           profile,
+          filings,
           facilities,
           ...(s.journeyKey ? [{ key: "journey", label: "Startup Journey", href: `${base}/ssj/${s.journeyKey}/milestones`, icon: "map", match: [`${base}/ssj/`], children: journeyParts }] : []),
           settings,
@@ -85,7 +87,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   return [
     { label: null, items: [{ key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`] }, todos] },
     ...(journeyParts.length ? [{ label: "Startup Journey", i18n: "ssj_ui_content.school_startup_journey", items: journeyParts.map((i) => ({ ...i, icon: "" })) }] : []),
-    { label: "Also for your school", items: [profile, plan, facilities, board, families, staff, finance, documents, support, settings] },
+    { label: "Also for your school", items: [profile, plan, filings, facilities, board, families, staff, finance, documents, support, settings] },
   ];
 }
 
@@ -142,6 +144,7 @@ export async function menuFor(userId: string) {
       { key: "network", label: "Network", href: "/network", icon: "bookReader", match: ["/network"] },
       ...(rows.some((r) => r.relation === "guide") ? [{ key: "your-schools", label: "Your Schools", href: "/your-schools", icon: "buildingHouse", match: ["/your-schools"] }] : []),
       ...(flags?.team ? [{ key: "support-queue", label: "Support@ queue", href: "/admin/support", icon: "homeHeart", match: ["=/admin/support"] }] : []),
+      ...(flags?.team && !flags?.admin ? [{ key: "filing-links", label: "Filing links", href: "/admin/filing-links", icon: "checkDouble", match: ["=/admin/filing-links"] }] : []),
       ...(flags?.admin || flags?.program ? [{ key: "roadmap", label: "Roadmap", href: "/roadmap", icon: "flag", match: ["=/roadmap"] }] : []),
       ...(!flags?.admin && flags?.program ? [{ key: "feedback", label: "Feedback", href: "/admin/feedback", icon: "inbox", match: ["=/admin/feedback"] }] : []),
     ];

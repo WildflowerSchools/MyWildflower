@@ -25,6 +25,7 @@ import * as enrollment from "../enrollment/service";
 import * as tuition from "../enrollment/tuition";
 import * as support from "../support/service";
 import * as staff from "../staff/service";
+import * as filings from "../filings/service";
 import * as board from "../board/service";
 import * as facilities from "../facilities/service";
 
@@ -82,7 +83,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     const old = (await pool.query("SELECT id, external_identifier FROM schools WHERE name IN ($1, $2, $3) AND deleted_at IS NULL", [OPEN, STARTUP, OLDER_DEMO])).rows;
     const keys = old.map((s) => String(s.external_identifier));
     await asSystem(async (q) => {
-      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests", "staff_members", "staff_candidates", "staff_settings"]) {
+      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests", "staff_members", "staff_candidates", "staff_settings", "school_filings", "school_filing_settings"]) {
         await q(`DELETE FROM ${t} WHERE school_key = ANY($1)`, [keys]);
       }
       // Approved minutes lock a meeting's agenda and votes; reopen them first so the whole board can go.
@@ -316,6 +317,27 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   });
 
   // ---------- Support@ ----------
+  await part("filings", async () => {
+    // The open school has filed everything it needed; the startup school is incorporated and waiting on its EIN.
+    const y = thisFall - 3;
+    const open: Array<[string, Record<string, unknown>]> = [
+      ["incorporation", { status: "approved", filedOn: `${y - 1}-11-04`, approvedOn: `${y - 1}-11-09`, number: "DEMO-INC-4471" }],
+      ["ein", { status: "approved", filedOn: `${y - 1}-11-16`, approvedOn: `${y - 1}-11-16`, number: "00-0000000" }],
+      ["exemption", { status: "approved", route: "group", filedOn: `${y}-01-12`, approvedOn: `${y}-03-02`, note: "Added to the Wildflower group exemption." }],
+      ["charity", { status: "approved", filedOn: `${y}-03-20`, approvedOn: `${y}-04-02`, number: "DEMO-CH-118", expiresOn: `${thisFall + 1}-06-30` }],
+      ["employer", { status: "approved", filedOn: `${y}-06-01`, approvedOn: `${y}-06-15`, number: "WH 0000000 / UI 0000000" }],
+      ["license", { status: "approved", filedOn: `${y}-04-10`, approvedOn: `${y}-08-01`, number: "DEMO-LIC-2290", expiresOn: `${thisFall + 1}-07-31` }],
+      ["subsidy", { status: "approved", filedOn: `${y}-08-05`, approvedOn: `${y}-09-01`, number: "DEMO-PROV-31" }],
+      ["prek", { status: "not_needed", note: "The city's pre-K program doesn't fund toddler and primary programs like ours." }],
+    ];
+    await filings.setState(who, OPEN_KEY, { state: "MN" });
+    for (const [k, r] of open) await filings.recordFiling(who, OPEN_KEY, k, r);
+    await filings.setState(who, START_KEY, { state: "MN" });
+    await filings.saveAnswers(who, START_KEY, "incorporation", { answers: { registeredAgent: "Ada Demo, 100 Demo Street, Saint Paul MN" } });
+    await filings.recordFiling(who, START_KEY, "incorporation", { status: "approved", filedOn: `${thisFall}-10-01`, approvedOn: `${thisFall}-10-03`, number: "DEMO-INC-9902" });
+    await filings.recordFiling(who, START_KEY, "ein", { status: "preparing" });
+    return `${open.length} for the open school, 2 for the startup school`;
+  });
   await part("Support@ requests", async () => {
     const a = await support.createRequest(who, { schoolKey: OPEN_KEY, schoolName: OPEN, topic: "bookkeeping", title: "How do we record a restricted grant?", body: "We got $5,000 from the Lake Street Community Fund for our outdoor classroom. Which account does it go in, and how do we show it's restricted?" });
     await support.createRequest(who, { schoolKey: OPEN_KEY, schoolName: OPEN, topic: "facilities", title: "Landlord wants to raise rent 12%", body: "Our lease renews in June and the landlord proposed a 12% increase. Is that normal, and how should we respond?" });

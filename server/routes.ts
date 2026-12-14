@@ -37,6 +37,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountEnrollment(app);
   const { mountStaff } = await import("./platform/staff");
   mountStaff(app);
+  const { mountFilings } = await import("./platform/filings");
+  mountFilings(app);
   const { mountSignatures } = await import("./platform/signatures");
   mountSignatures(app);
   const { mountPlan } = await import("./platform/plan");

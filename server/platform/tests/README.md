@@ -29,3 +29,10 @@ reached), an adopted resolution, and a failure that is fixed and tried again.
 
 `staging.test.ts` covers the staging switch (server/staging.ts): staff-only sign-in, the email allowlist, refused outside
 writes and the background jobs. It needs no database: `npx tsx server/platform/tests/staging.test.ts`.
+
+`filings.test.ts` covers the filing hand-offs (/school/:id/filings) with a stand-in Field Guide (no network): only the
+school's people see its filings; questions start from Field Guide's school record, the school's facts, earlier filings and
+School settings; answers and records are checked; a record is saved here and as a decided school fact in Field Guide,
+keeping Field Guide's other entries of a list fact; it is saved here only when Field Guide refuses or can't be reached;
+a school Field Guide doesn't place picks its own state; and only the support team changes the government links. Run
+`support.test.ts`, `calendar.test.ts` and `menu.test.ts` first (their stub users, schools and workflows).
