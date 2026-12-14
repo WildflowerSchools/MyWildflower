@@ -28,6 +28,7 @@ import * as staff from "../staff/service";
 import * as filings from "../filings/service";
 import * as roles from "../staff/roles";
 import * as board from "../board/service";
+import { fieldGuide, fieldGuideConfigured } from "../fieldguide";
 import * as facilities from "../facilities/service";
 
 export class DemoError extends Error {}
@@ -55,10 +56,12 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   const done: string[] = [];
   const problems: string[] = [];
   let open: any, startup: any;
+  let openBoardId: string | null = null, startupBoardId: string | null = null;
   const OPEN = "Cloudflower Montessori (demo)";
   const STARTUP = "Sprout House (demo)";
   const OLDER_DEMO = "Cloudflower Montessori";
   const BOARD_NAME = `${OPEN} board`;
+  const STARTUP_BOARD_NAME = `${STARTUP} board`;
   const opts = { pool, frontendUrl: "", apiUrl: "", jwtSecret: "demo", sendMail: async () => {} } as any;
   async function part(name: string, fn: () => Promise<string | void>) {
     try { const r = await fn(); done.push(r ? `${name}: ${r}` : name); } catch (e: any) { problems.push(`${name}: ${e?.message ?? e}`); }
@@ -89,9 +92,9 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       }
       // Approved minutes lock a meeting's agenda and votes; reopen them first so the whole board can go.
       // The demo board, and the older made-up "Cloudflower" test board (no school, no Field Guide link).
-      const boards = "SELECT id FROM board_boards WHERE name = $1 OR (name = 'Cloudflower' AND school_name = 'Cloudflower' AND fg_school_id IS NULL)";
-      await q(`UPDATE board_meetings SET minutes_status = 'draft' WHERE minutes_status = 'approved' AND board_id IN (${boards})`, [BOARD_NAME]);
-      await q(`DELETE FROM board_boards WHERE id IN (${boards})`, [BOARD_NAME]);
+      const boards = "SELECT id FROM board_boards WHERE name = ANY($1) OR (name = 'Cloudflower' AND school_name = 'Cloudflower' AND fg_school_id IS NULL)";
+      await q(`UPDATE board_meetings SET minutes_status = 'draft' WHERE minutes_status = 'approved' AND board_id IN (${boards})`, [[BOARD_NAME, STARTUP_BOARD_NAME]]);
+      await q(`DELETE FROM board_boards WHERE id IN (${boards})`, [[BOARD_NAME, STARTUP_BOARD_NAME]]);
       await q("DELETE FROM facilities_projects WHERE name = $1", [`${STARTUP}: space search`]).catch(() => {});
     });
     const ids = old.map((s) => s.id);
@@ -392,6 +395,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id",
       [BOARD_NAME, OPEN, email, who.name, who.userId]));
     const boardId = row.id;
+    openBoardId = boardId;
     await board.updateBoard(actor, boardId, { state: "MN", kind: "independent", stage: "open", firstSchoolYear: thisFall - 2, fiscalYearStartMonth: 7, quorumNumber: 3, termYears: 2, minDirectors: 3, maxDirectors: 9, timeZone: "America/Chicago" });
     const members = [
       ["Rosa Lindqvist", "rosa.lindqvist.demo@example.org", "teacher_leader", null],
@@ -421,9 +425,36 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     await plan.saveExercises(who, START_KEY, { answers, schoolName: STARTUP });
     return `${Object.keys(answers).length} answers (half done)`;
   });
+  await part("board (startup school)", async () => {
+    // MyWildflower finds a school's Field Guide record through its board, so the startup school gets one too (no
+    // members or meetings yet); without it, its Startup Journey milestones and filings never reach Field Guide.
+    const [row] = await asSystem((q) => q<{ id: string }>(
+      "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+      [STARTUP_BOARD_NAME, STARTUP, email, who.name, who.userId]));
+    startupBoardId = row.id;
+    await board.updateBoard(actor, row.id, { state: "MN", kind: "independent", stage: "new", firstSchoolYear: thisFall + 1, fiscalYearStartMonth: 7, timeZone: "America/Chicago" });
+    return "made, with you as manager";
+  });
   await part("facilities project", async () => {
     const p: any = await facilities.createProject(who.userId, { name: `${STARTUP}: space search`, sample: true, schoolName: STARTUP }, "web");
     return p?.id ? "made from the toolkit's sample" : "made";
+  });
+
+  // ---------- Field Guide link ----------
+  // Staging's Field Guide is the Field Guide development workspace (docs/staging.md), which keeps two demo schools of
+  // the same names. Each demo board is linked to the one with its school's exact name. Only reads are sent here.
+  await part("Field Guide link", async () => {
+    if (!fieldGuideConfigured()) return "skipped: staging isn't connected to Field Guide";
+    const linked: string[] = [];
+    for (const [boardId, name] of [[openBoardId, OPEN], [startupBoardId, STARTUP]] as const) {
+      if (!boardId) continue;
+      const found = await fieldGuide<{ schools: Array<{ id: string; name: string }> }>("GET", `/schools?q=${encodeURIComponent(name)}`);
+      const match = (found?.schools ?? []).filter((s) => s.name === name);
+      if (match.length !== 1) { problems.push(`Field Guide link: ${match.length ? "more than one" : "no"} Field Guide school named ${name}`); continue; }
+      await asSystem((q) => q("UPDATE board_boards SET fg_school_id = $1 WHERE id = $2", [match[0].id, boardId]));
+      linked.push(name);
+    }
+    return linked.length ? `linked ${linked.join(" and ")}` : "nothing linked";
   });
 
   return result();
