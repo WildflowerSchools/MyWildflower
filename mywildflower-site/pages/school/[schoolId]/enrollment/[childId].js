@@ -57,7 +57,7 @@ export default function EnrollmentChild() {
     <PageContainer title={c ? c.childName : "Enrollment"}>
       <Grid container spacing={4}>
         <Grid item xs={12}>
-          <Link href={`/school/${schoolId}/enrollment`}><Typography variant="bodySmall" highlight>← Enrollment</Typography></Link>
+          <Link href={`/school/${schoolId}/families?tab=admissions`}><Typography variant="bodySmall" highlight>← Families</Typography></Link>
         </Grid>
         {error ? <Grid item xs={12}><Alert severity="error" onClose={() => setError(null)}>{error}</Alert></Grid> : null}
         {!c ? <Grid item xs={12}><Skeleton height={200} /></Grid> : (

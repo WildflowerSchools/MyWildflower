@@ -31,6 +31,56 @@ export function topAge(program) {
   return /month/i.test(m[4]) ? n / 12 : n;
 }
 
+/** The youngest age a program takes (months count as part of a year; "12/15 months" takes the first). */
+export function bottomAge(program) {
+  const m = /(\d+)(?:\/\d+)?\s*(months?|years?)?\s*(?:to|-|–)\s*(\d+)\s*(months?|years?)/i.exec(program || "");
+  if (!m) return null;
+  const n = Number(m[1]);
+  return /month/i.test(m[2] || m[4]) ? n / 12 : n;
+}
+
+/** Infant and toddler programs (top age 3 or under) enroll month by month, by age, not by class year. */
+export const isInfantToddler = (program) => { const t = topAge(program); return t !== null && t <= 3; };
+
+/** How many class years a program has: 3 for a primary class (3 to 6), 6 for a two-plane elementary (6 to 12). */
+export function classYears(program) {
+  const b = bottomAge(program), t = topAge(program);
+  if (b === null || t === null || isInfantToddler(program)) return null;
+  return Math.max(1, Math.round(t - b));
+}
+
+/** Whole months old on a date. */
+export function monthsOn(birthday, date) {
+  if (!birthday) return null;
+  const [y, m, d] = String(birthday).slice(0, 10).split("-").map(Number);
+  if (!y) return null;
+  return (date.getFullYear() - y) * 12 + (date.getMonth() + 1 - m) - (date.getDate() < d ? 1 : 0);
+}
+
+/**
+ * Where a current child is in their class this school year: year 1, 2 or 3 of a primary class (1 to 6 for a two-plane
+ * school), from their age on September 1. Infants and toddlers get their age in months and the month they move on.
+ */
+export function placeInClass(c, today = new Date()) {
+  const fall = today.getMonth() >= 6 ? today.getFullYear() : today.getFullYear() - 1;
+  if (isInfantToddler(c.program)) {
+    const months = monthsOn(c.birthday, today);
+    const top = topAge(c.program);
+    let moveOn = null;
+    if (c.birthday && top !== null) {
+      const [y, m] = String(c.birthday).slice(0, 10).split("-").map(Number);
+      moveOn = new Date(y, m - 1 + Math.round(top * 12), 1);
+    }
+    return { kind: "monthly", months, moveOn, year: null, years: null, finalYear: moveOn !== null && moveOn < new Date(fall + 1, 8, 1) };
+  }
+  const years = classYears(c.program);
+  const b = bottomAge(c.program);
+  const age = ageOn(c.birthday, new Date(fall, 8, 1));
+  if (years === null || age === null) return { kind: "year", year: null, years, finalYear: false };
+  const year = Math.min(years, Math.max(1, Math.floor(age - Math.floor(b)) + 1));
+  return { kind: "year", year, years, finalYear: year >= years };
+}
+
 /**
  * Current students and next fall: each child's age then, whether they age out of their program, and how likely they
  * are to return (a child with no likelihood set counts as 100%). Cohorts group returning children by age next fall.
@@ -41,9 +91,11 @@ export function reenrollment(kids, today = new Date()) {
   const rows = current.map((c) => {
     const ageNext = ageOn(c.birthday, yrs.nextFall);
     const top = topAge(c.program);
-    const agingOut = ageNext !== null && top !== null && ageNext >= top;
+    const place = placeInClass(c, today);
+    // A child in their class's final year (or an infant or toddler who moves on before next fall) isn't re-enrolling.
+    const agingOut = place.year !== null || place.kind === "monthly" ? place.finalYear : ageNext !== null && top !== null && ageNext >= top;
     const pct = agingOut ? 0 : c.reenrollPct ?? null;
-    return { ...c, ageNow: ageOn(c.birthday, today), ageNext, agingOut, pct, expected: agingOut ? 0 : (pct ?? 100) / 100 };
+    return { ...c, ...place, ageNow: ageOn(c.birthday, today), ageNext, agingOut, pct, expected: agingOut ? 0 : (pct ?? 100) / 100 };
   }).sort((a, b) => Number(a.agingOut) - Number(b.agingOut) || (b.ageNext ?? -1) - (a.ageNext ?? -1) || a.childName.localeCompare(b.childName));
   const groups = new Map();
   for (const r of rows.filter((x) => !x.agingOut)) {

@@ -149,7 +149,7 @@ export default function Family() {
               <Line left="Program and year" sub={[c.program, c.session].filter(Boolean).join(" · ") || "Not set"} />
               {d?.child?.startOn ? <Line left="Start date" sub={when(d.child.startOn)} /> : null}
               {d?.child?.heardFrom ? <Line left="Heard about the school from" sub={d.child.heardFrom} /> : null}
-              {reRow(c.id) ? <Line left={`Coming back in ${yrs.next}`} sub={reRow(c.id).agingOut ? "Ages out" : reRow(c.id).pct == null ? "Not set (counted as likely)" : `${reRow(c.id).pct}% likely`} right={<Link href={`/school/${schoolId}/enrollment?tab=reenrollments`}><Typography variant="bodySmall">Re-enrollments</Typography></Link>} /> : null}
+              {reRow(c.id) ? <Line left={`Coming back in ${yrs.next}`} sub={reRow(c.id).agingOut ? "Ages out" : reRow(c.id).pct == null ? "Not set (counted as likely)" : `${reRow(c.id).pct}% likely`} right={<Link href={`/school/${schoolId}/families?tab=students`}><Typography variant="bodySmall">Students</Typography></Link>} /> : null}
               <Typography variant="bodySmall" bold>Timeline</Typography>
               {!d ? <Skeleton height={60} /> : d.events.slice(0, 12).map((e, i) => (
                 <Line key={i} left={e.detail || e.kind} sub={when(e.at)} />
@@ -166,7 +166,7 @@ export default function Family() {
           const total = rows.reduce((n, r) => n + (r.amount ?? 0), 0);
           const b = billing(year);
           return (
-            <Section key={year} title={`${year}: ${money(total)}`} action={<Link href={`/school/${schoolId}/enrollment?tab=tuition`}><Typography variant="bodySmall">Set tuition</Typography></Link>}>
+            <Section key={year} title={`${year}: ${money(total)}`} action={<Link href={`/school/${schoolId}/finance/tuition?view=families`}><Typography variant="bodySmall">Set tuition</Typography></Link>}>
               {rows.map((r) => (
                 <Line key={r.c.id} left={r.c.childName}
                   sub={r.t ? [r.t.rate, levelLabel(r.level)].filter(Boolean).join(" · ") : r.rate ? `Not set yet; the plan's full rate is ${money(r.full)}` : "Not set yet"}
@@ -219,7 +219,7 @@ export default function Family() {
             </Section>
           );
         })}
-        <Typography variant="bodySmall" lightened>Which forms the school uses, and its document for each, are in <Link href={`/school/${schoolId}/enrollment?tab=setup`}>Enrollment, Set-up</Link>.</Typography>
+        <Typography variant="bodySmall" lightened>Which forms the school uses, and its document for each, are in <Link href={`/school/${schoolId}/settings?tab=forms`}>School settings, Enrollment forms</Link>.</Typography>
       </>
     ),
     messages: (

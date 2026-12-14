@@ -1,4 +1,4 @@
-// Enrollment, third tab: next year's projected class. The children expected back (from Re-enrollments), families
+// Finance, Tuition, Next year's class: the projected class. The children expected back (from Families, Students), families
 // already enrolled for next year, and the admissions pipeline, each stage weighted by how likely it is to end in
 // enrollment. The weights are the school's own and are saved for next time.
 import { Box, InputAdornment, TextField } from "@mui/material";
@@ -30,7 +30,7 @@ export default function ProjectedTab({ schoolId, projection, seats, onWeight, sa
               </tr></thead>
               <tbody>
                 <tr>
-                  <Box component="td" sx={left}>Returning children <Typography variant="bodyMini" lightened>from Re-enrollments</Typography></Box>
+                  <Box component="td" sx={left}>Returning children <Typography variant="bodyMini" lightened><Link href={`/school/${schoolId}/families?tab=students`}>from Families, Students</Link></Typography></Box>
                   <Box component="td" sx={cell}>{p.re.current - p.re.agingOut}</Box>
                   <Box component="td" sx={{ ...cell, color: "#6B6B6B" }}>each family&apos;s likelihood</Box>
                   <Box component="td" sx={{ ...cell, fontWeight: 600 }}>{one(p.re.expected)}</Box>

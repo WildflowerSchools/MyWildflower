@@ -1,9 +1,11 @@
-// Tuition billing and collection (Matt, Dec 13 2026), in three parts:
+// Tuition billing and collection (Matt, Dec 13-14 2026), in five parts:
+//   Family tuition: what each family pays, against the adopted tuition plan (moved here from Enrollment).
+//   Next year's class: returners plus the weighted admissions pipeline, the number tuition is planned on.
 //   Tuition plan: how the year is billed (number of payments, due dates, deposit, late fee, sibling discount), saved
 //     per school year, with the schedule it makes and what it adds up to from each family's tuition.
 //   Collections: billed against collected, month by month, and who is behind (sample numbers until Stripe is connected).
 //   Set-up: the year's tuition scales (from the adopted tuition plan) and the connection to Stripe.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Chip, FormControlLabel, MenuItem, Skeleton, Switch, Tab, Tabs, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
@@ -12,7 +14,9 @@ import FinanceFrame, { Panel, Bar, Row } from "@components/finance/FinanceFrame"
 import { MORE, money } from "@lib/financeSample";
 import { enrollmentApi } from "@lib/enrollment";
 import { planApi } from "@lib/plan";
-import { schoolYears } from "@lib/enrollmentOutlook";
+import { DEFAULT_WEIGHTS, projectedClass, schoolYears, seatsFrom } from "@lib/enrollmentOutlook";
+import TuitionTab from "@components/enrollment/TuitionTab";
+import ProjectedTab from "@components/enrollment/ProjectedTab";
 import { amountFor, payingChildren, rateFor, tuitionPlanFor } from "@lib/families";
 
 const DEFAULT_BILLING = { installments: 10, firstDue: "", dueDay: 1, deposit: 0, lateFee: 0, lateAfterDays: 10, siblingPct: 0, autopay: true };
@@ -100,7 +104,7 @@ function PlanView({ schoolId }) {
         <Panel title="What it adds up to">
           <Typography variant="h2">{total == null ? "…" : money(total)}</Typography>
           <Typography variant="bodySmall" lightened>
-            Tuition from families for {year}, from the <Link href={`/school/${schoolId}/enrollment?tab=tuition`}>Tuition tab</Link> in Enrollment
+            Tuition from families for {year}, from <Link href={`/school/${schoolId}/finance/tuition?view=families`}>Family tuition</Link>
             {which === "next" ? " (returners weighted by how likely they are)" : ""}.
           </Typography>
           <Box sx={{ mt: 1.5 }}>
@@ -110,6 +114,52 @@ function PlanView({ schoolId }) {
           </Box>
         </Panel>
       </Box>
+    </>
+  );
+}
+
+/** The school's enrollment board and adopted plans, for the family tuition and next year's class views. */
+function useBoard(schoolId) {
+  const [board, setBoard] = useState(null);
+  const [adopted, setAdopted] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    enrollmentApi.board(schoolId).then(setBoard, (e) => setError(e.message));
+    planApi.adopted(schoolId).then(setAdopted, () => setAdopted({ years: [] }));
+  }, [schoolId]);
+  return { board, adopted, error };
+}
+
+function FamiliesView({ schoolId }) {
+  const { board, adopted, error } = useBoard(schoolId);
+  if (error) return <Alert severity="error">{error}</Alert>;
+  if (!board || !adopted) return <Skeleton height={240} />;
+  return <TuitionTab schoolId={schoolId} kids={board.children} adopted={adopted} />;
+}
+
+function ProjectedView({ schoolId }) {
+  const { board, adopted, error } = useBoard(schoolId);
+  const [weights, setWeights] = useState(null);
+  const [saving, setSaving] = useState("");
+  const [saveError, setSaveError] = useState(null);
+  const timer = useRef(null);
+  useEffect(() => { if (board) setWeights({ ...DEFAULT_WEIGHTS, ...(board.settings?.stageWeights || {}) }); }, [board]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  if (error) return <Alert severity="error">{error}</Alert>;
+  if (!board || !weights) return <Skeleton height={240} />;
+  const setWeight = (key, value) => {
+    const v = value === "" ? 0 : Math.max(0, Math.min(100, Number(value)));
+    const next = { ...weights, [key]: Number.isFinite(v) ? v : 0 };
+    setWeights(next); setSaving("Not saved yet…");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      try { await enrollmentApi.saveWeights(schoolId, next); setSaving("Saved"); } catch (e) { setSaving(""); setSaveError(e.message); }
+    }, 700);
+  };
+  return (
+    <>
+      {saveError ? <Alert severity="error" onClose={() => setSaveError(null)}>{saveError}</Alert> : null}
+      <ProjectedTab schoolId={schoolId} projection={projectedClass(board.children, weights)} seats={seatsFrom(adopted, schoolYears().nextFallYear)} onWeight={setWeight} saving={saving} />
     </>
   );
 }
@@ -203,17 +253,19 @@ function SetupView({ schoolId }) {
 export default function TuitionBilling() {
   const router = useRouter();
   const { schoolId } = router.query;
-  const VIEWS = ["plan", "collections", "setup"];
-  const view = VIEWS.includes(router.query.view) ? router.query.view : "plan";
+  const VIEWS = ["families", "projected", "plan", "collections", "setup"];
+  const view = VIEWS.includes(router.query.view) ? router.query.view : "families";
   const setView = (v) => router.replace({ pathname: router.pathname, query: { ...router.query, view: v } }, undefined, { shallow: true });
   return (
     <FinanceFrame tab="/tuition" sample={false}>
-      <Tabs value={view} onChange={(_, v) => setView(v)} sx={{ minHeight: 36, "& .MuiTab-root": { minHeight: 36, textTransform: "none" } }}>
-        <Tab value="plan" label="Tuition plan" />
+      <Tabs value={view} onChange={(_, v) => setView(v)} variant="scrollable" scrollButtons="auto" sx={{ minHeight: 36, "& .MuiTab-root": { minHeight: 36, textTransform: "none" } }}>
+        <Tab value="families" label="Family tuition" />
+        <Tab value="projected" label="Next year's class" />
+        <Tab value="plan" label="Billing plan" />
         <Tab value="collections" label="Collections" />
         <Tab value="setup" label="Set-up" />
       </Tabs>
-      {!schoolId ? null : view === "plan" ? <PlanView schoolId={schoolId} /> : view === "collections" ? <Collections /> : <SetupView schoolId={schoolId} />}
+      {!schoolId ? null : view === "families" ? <FamiliesView schoolId={schoolId} /> : view === "projected" ? <ProjectedView schoolId={schoolId} /> : view === "plan" ? <PlanView schoolId={schoolId} /> : view === "collections" ? <Collections /> : <SetupView schoolId={schoolId} />}
     </FinanceFrame>
   );
 }
