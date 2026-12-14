@@ -383,7 +383,7 @@ export function compute(i: Inputs): Computed {
 
 /* ---------- the Budget Planning Exercises ---------- */
 
-export type QuestionType = "text" | "longtext" | "number" | "money" | "percent" | "choice" | "years" | "table";
+export type QuestionType = "text" | "longtext" | "number" | "money" | "percent" | "choice" | "multi" | "years" | "table";
 export interface Question {
   id: string; label: string; help?: string; type: QuestionType; options?: string[]; columns?: string[]; rows?: number; only?: "independent" | "charter";
   /** Kept in MyWildflower only, until Field Guide's list of school facts has it. */
@@ -398,9 +398,10 @@ export const EXERCISES: Section[] = [
     intro: "Most schools don't start at full capacity. Will you start with one age or several? How many students will you add each year, and how many will leave? If a student leaves mid-year, will you fill the seat?",
     questions: [
       { id: "kind", label: "Is your school independent or charter?", type: "choice", options: ["Independent", "Charter"] },
-      { id: "program", label: "Which program will you offer?", type: "choice", options: ["Nido (infant environment): 2 months to 12/15 months", "Toddler community: 12/15 months to 3 years", "Nido and toddler (infant to 3 years)", "Primary class: 3 to 6 years", "Toddler and primary (12/15 months to 6 years)", "Elementary class: 6 to 9 years", "Elementary class: 9 to 12 years", "Elementary class: 6 to 12 years", "Other"] },
+      // Several ages at once are one answer ("Toddler community: ...; Primary class: ..."), so a combination needs no option of its own.
+      { id: "program", label: "Which ages will you serve?", type: "multi", options: ["Nido (infant environment): 2 months to 12/15 months", "Toddler community: 12/15 months to 3 years", "Primary class: 3 to 6 years", "Elementary class: 6 to 9 years", "Elementary class: 9 to 12 years", "Elementary class: 6 to 12 years", "Other"] },
       { id: "capacity", label: "How many students will you have when your school is full?", type: "number" },
-      { id: "firstYear", label: "In what year will you open (the fall your first school year starts)?", type: "number" },
+      { id: "firstYear", label: "Your first school year (the fall it starts)", type: "number" },
       { id: "enrollmentByYear", label: "Your best estimate of students in each year, from opening until you are full", type: "years", help: "Leave later years blank once you are full." },
     ],
   },

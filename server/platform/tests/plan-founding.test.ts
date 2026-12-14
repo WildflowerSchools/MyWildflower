@@ -127,7 +127,7 @@ await check("the sheet is made in the school's folder, set up with two tabs, fil
   assert.deepEqual(tabs.map((t) => t.title).sort(), ["Assumptions", "Five-year plan"]);
   const values = calls.find((c) => c.url.includes("values:batchUpdate"))!.body;
   assert.equal(values.valueInputOption, "USER_ENTERED");
-  assert.equal(values.data[0].values[0][0], "Acorn: founding five-year plan");
+  assert.equal(values.data[0].values[0][0], "Acorn: startup five-year plan");
   assert.ok(values.data[1].values.some((row: string[]) => row[2] === "$15,000"));
   assert.ok(calls.some((c) => c.url.includes("/permissions")));
   const ex = await svc.getExercises(tl.userId, "sup-a");

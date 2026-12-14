@@ -61,8 +61,8 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5): Found
   const charter = String(answers.kind ?? "").toLowerCase() === "charter";
   const capacity = num(answers.capacity);
   const missing: string[] = [];
-  if (!capacity) missing.push("how many students you'll have when full");
-  if (!num(answers.firstYear)) missing.push("the year you open");
+  if (!capacity) missing.push("your students each year (the first row)");
+  if (!num(answers.firstYear)) missing.push("your first school year (the first column)");
   if (!years[0].tuition && !years[0].publicFunding) missing.push(charter ? "charter funding per pupil" : "your tuition");
   if (!num(answers.salaryTL1)) missing.push("teacher leader pay");
   if (!num(answers.rentPerSqft) || !num(answers.sqftIndoor)) missing.push("space and rent");
