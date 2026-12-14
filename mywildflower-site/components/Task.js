@@ -175,6 +175,11 @@ const Task = ({
     task.attributes.completionType
   );
 
+  // The milestones this step's milestone still waits on: it can be planned but not finished until they are done.
+  const waitingOn = Array.isArray(task.attributes.waitingOn)
+    ? task.attributes.waitingOn
+    : [];
+
   // default to a selected option if selected in assignments.
   const isDecision = task.attributes.isDecision;
   const decisionQuestion =
@@ -404,7 +409,15 @@ const Task = ({
         completionType={completionType}
         processName={processName}
         actions={
-          isDecision ? (
+          waitingOn.length && !taskIsComplete ? (
+            <WaitingDrawerActions
+              waitingOn={waitingOn}
+              taskIsAssignedToMe={taskIsAssignedToMe}
+              canAssignTask={canAssignTask}
+              handleAssignUser={handleAssignUser}
+              handleUnassignUser={handleUnassignUser}
+            />
+          ) : isDecision ? (
             <DecisionDrawerActions
               completionType={completionType}
               assignableUsers={assignableUsers}
@@ -617,6 +630,54 @@ const DecisionDrawerActions = ({
         )}
       </Grid>
     </Stack>
+  );
+};
+
+// A step whose milestone waits on others: say what comes first, and let people still put it on their to-do list.
+const WaitingDrawerActions = ({
+  waitingOn,
+  taskIsAssignedToMe,
+  canAssignTask,
+  handleAssignUser,
+  handleUnassignUser,
+}) => {
+  const { t } = useTranslation("common");
+  const { currentUser } = useUserContext();
+  return (
+    <Grid container spacing={4}>
+      <Grid item xs={12}>
+        <Typography variant="bodyRegular" bold>
+          Finish {waitingOn.length === 1 ? "this milestone" : "these milestones"}{" "}
+          first:
+        </Typography>
+        <Typography variant="bodyRegular" lightened>
+          {waitingOn.join(", ")}
+        </Typography>
+      </Grid>
+      <Grid item xs={12}>
+        {taskIsAssignedToMe ? (
+          <Button
+            full
+            variant="danger"
+            onClick={() => handleUnassignUser(currentUser?.id)}
+          >
+            <Typography variant="bodyRegular" bold>
+              {t("ssj_ui_content.remove_from_to_do_list")}
+            </Typography>
+          </Button>
+        ) : (
+          <Button
+            full
+            disabled={!canAssignTask}
+            onClick={() => handleAssignUser(currentUser?.id)}
+          >
+            <Typography light bold variant="bodyRegular">
+              {t("ssj_ui_content.add_to_my_to_do_list")}
+            </Typography>
+          </Button>
+        )}
+      </Grid>
+    </Grid>
   );
 };
 

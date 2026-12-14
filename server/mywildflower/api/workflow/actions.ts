@@ -92,8 +92,36 @@ async function completeProcess(db: Db, opts: MwOptions, process: Row) {
   }
 }
 
+/**
+ * The milestones a process still waits on: its prerequisites that are not finished. A milestone that is "up next" can
+ * be planned (put on someone's to-do list) but not done, so a school can't finish steps out of order (Matt, Dec 14 2026).
+ */
+export async function unmetPrerequisites(db: Db, processId: number): Promise<string[]> {
+  const rows = (
+    await db.query(
+      `SELECT coalesce(nullif(p.title, ''), d.title, 'an earlier milestone') AS title FROM workflow_instance_dependencies dep
+         JOIN workflow_instance_processes p ON p.id = dep.prerequisite_workable_id AND p.deleted_at IS NULL
+         LEFT JOIN workflow_definition_processes d ON d.id = p.definition_id
+        WHERE dep.deleted_at IS NULL AND dep.workable_type = $1 AND dep.prerequisite_workable_type = $1
+          AND dep.workable_id = $2 AND p.completion_status IS DISTINCT FROM $3
+        ORDER BY p.position NULLS LAST, p.id`,
+      [T.process, processId, FINISHED],
+    )
+  ).rows;
+  return rows.map((r) => String(r.title).trim());
+}
+
+/** Refuses to finish a step while its milestone waits on others, naming what to finish first. */
+async function mustBeReady(db: Db, process: Row) {
+  const waiting = await unmetPrerequisites(db, process.id);
+  if (!waiting.length) return;
+  const list = waiting.length === 1 ? `"${waiting[0]}"` : `${waiting.slice(0, -1).map((t) => `"${t}"`).join(", ")} and "${waiting[waiting.length - 1]}"`;
+  throw new NotAllowed(`Finish ${list} first. This milestone waits on ${waiting.length === 1 ? "it" : "them"}.`, 409);
+}
+
 export async function completeStep(db: Db, opts: MwOptions, step: Row, personId: number) {
   const process = await processOf(db, step);
+  if (step.completed !== true) await mustBeReady(db, process);
   const assignment = await findOrCreateAssignment(db, opts, step, personId);
   if (assignment.completed_at == null) {
     await update(db, opts, "workflow_instance_step_assignments", assignment.id, { completed_at: ts(nowOf(opts)) });
@@ -124,6 +152,7 @@ export async function uncompleteStep(db: Db, opts: MwOptions, step: Row, personI
 }
 
 export async function selectOption(db: Db, opts: MwOptions, step: Row, personId: number, option: Row) {
+  await mustBeReady(db, await processOf(db, step));
   const assignment = await findOrCreateAssignment(db, opts, step, personId);
   await update(db, opts, "workflow_instance_step_assignments", assignment.id, { selected_option_id: option.id });
   await completeStep(db, opts, step, personId);
