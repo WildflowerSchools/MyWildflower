@@ -5,6 +5,7 @@ import { getScreenSize } from "@hooks/react-responsive";
 import { useUserContext } from "@lib/useUserContext";
 import useMilestones from "@hooks/useMilestones";
 import { SAMPLE as F, cashOutlook, money } from "@lib/financeSample";
+import { useFinance, cashOutlookFromBooks, shortDay } from "@lib/finance";
 import { planApi } from "@lib/plan";
 import CalendarConnect from "@components/CalendarConnect";
 
@@ -39,6 +40,7 @@ const shortDate = (iso) =>
 const notDone = (m) => m.attributes.status !== "done";
 
 export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, school }) {
+  const fin = useFinance(schoolId);
   const { currentUser } = useUserContext();
   const { screenSize } = getScreenSize();
 
@@ -191,10 +193,10 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
       </Grid>
 
       <Grid item xs={12} md={6}>
-        <ProjectionCard schoolId={schoolId} />
+        <ProjectionCard schoolId={schoolId} fin={fin} />
       </Grid>
       <Grid item xs={12} md={6}>
-        <UnreconciledCard schoolId={schoolId} />
+        <UnreconciledCard schoolId={schoolId} fin={fin} />
       </Grid>
     </Grid>
   );
@@ -225,6 +227,12 @@ const ItemRow = ({ item, href, late = false }) => (
   </Link>
 );
 
+
+const BooksNote = ({ qb }) => (
+  <Typography variant="bodySmall" lightened>
+    From the school's QuickBooks as of {shortDay(qb.asOf)}. Months to come are projected from the adopted budget.
+  </Typography>
+);
 
 const SampleNote = () => (
   <Typography variant="bodySmall" lightened>
@@ -303,26 +311,27 @@ const CashChart = ({ o }) => {
   );
 };
 
-const ProjectionCard = ({ schoolId }) => {
+const ProjectionCard = ({ schoolId, fin }) => {
   const [fyEnd, setFyEnd] = useState(null);
   useEffect(() => {
     if (!schoolId) return;
     planApi.fiscalYear(schoolId).then((r) => setFyEnd(r), () => setFyEnd({ month: 6, source: "default" }));
   }, [schoolId]);
-  if (!fyEnd) return <Card sx={{ height: "100%" }}><Skeleton height={360} /></Card>;
-  const o = cashOutlook(fyEnd.month);
+  if (!fyEnd || fin.loading) return <Card sx={{ height: "100%" }}><Skeleton height={360} /></Card>;
+  const real = !!fin.qb;
+  const o = real ? cashOutlookFromBooks(fin.qb, fin.budget) : cashOutlook(fyEnd.month);
   const net = o.income.projected - o.expenses.projected;
-  const budgetNet = o.income.budget - o.expenses.budget;
+  const budgetNet = o.income.budget == null ? null : o.income.budget - o.expenses.budget;
   const line = (label, v, done) => (
     <Stack spacing={1}>
       <Stack direction="row" justifyContent="space-between">
         <Typography variant="bodyRegular">{label}</Typography>
         <Stack direction="row" spacing={2} alignItems="baseline">
           <Typography variant="bodyRegular" bold>{money(v.projected)}</Typography>
-          <Typography variant="bodySmall" lightened>of {money(v.budget)} budgeted</Typography>
+          {v.budget != null ? <Typography variant="bodySmall" lightened>of {money(v.budget)} budgeted</Typography> : null}
         </Stack>
       </Stack>
-      <SplitBar toDate={v.toDate} projected={v.projected} budget={v.budget} />
+      <SplitBar toDate={v.toDate} projected={v.projected} budget={v.budget ?? v.projected} />
       <Typography variant="bodyMini" lightened>{money(v.toDate)} {done} so far</Typography>
     </Stack>
   );
@@ -332,7 +341,8 @@ const ProjectionCard = ({ schoolId }) => {
       <Stack spacing={4}>
         <CardHead icon="pieChart" title="Financial projections" href={`/school/${schoolId}/finance/budget`} cta="Budget" />
         <Typography variant="bodyRegular" lightened>
-          Fiscal year {o.year}: a year-end {net >= 0 ? "surplus" : "deficit"} of {money(Math.abs(net))} is projected (the budget planned {money(Math.abs(budgetNet))}{budgetNet < 0 ? " deficit" : ""}).
+          Fiscal year {o.year}: a year-end {net >= 0 ? "surplus" : "deficit"} of {money(Math.abs(net))} is projected
+          {budgetNet != null ? <> (the budget planned {money(Math.abs(budgetNet))}{budgetNet < 0 ? " deficit" : ""}).</> : real ? ", at the pace so far: no budget is adopted for this year yet." : "."}
         </Typography>
         {line("Income", o.income, "earned")}
         {line("Expenses", o.expenses, "spent")}
@@ -347,23 +357,28 @@ const ProjectionCard = ({ schoolId }) => {
             {" "}Cash is lowest in {o.low.label} {o.low.year}: {money(o.low.balance)}.
           </Typography>
         </Stack>
-        <SampleNote />
-        {fyEnd.source === "default" ? <Typography variant="bodyMini" lightened>Fiscal year assumed to end in June: Field Guide doesn&apos;t have this school&apos;s fiscal year end yet.</Typography> : null}
+        {real ? <BooksNote qb={fin.qb} /> : <SampleNote />}
+        {!real && fyEnd.source === "default" ? <Typography variant="bodyMini" lightened>Fiscal year assumed to end in June: Field Guide doesn&apos;t have this school&apos;s fiscal year end yet.</Typography> : null}
       </Stack>
     </Card>
   );
 };
 
 // Bank and card transactions that don't have a category yet, with Claude's suggestion for each.
-const UnreconciledCard = ({ schoolId }) => {
-  const rows = F.review;
-  const total = rows.reduce((n, r) => n + Math.abs(r.amount), 0);
+const UnreconciledCard = ({ schoolId, fin }) => {
+  if (fin.loading) return <Card sx={{ height: "100%" }}><Skeleton height={300} /></Card>;
+  const real = !!fin.qb;
+  const rows = real
+    ? fin.qb.uncategorized.slice(0, 5).map((r, i) => ({ id: i, what: r.what, date: shortDay(r.date), amount: r.amount, note: r.account }))
+    : F.review.map((r) => ({ ...r, note: r.suggest ? `Claude suggests ${r.suggest}` : "Claude isn't sure" }));
+  const count = real ? fin.qb.uncategorized.length : rows.length;
+  const total = (real ? fin.qb.uncategorized : rows).reduce((n, r) => n + Math.abs(r.amount), 0);
   return (
     <Card sx={{ height: "100%" }} data-cy="open-school-unreconciled">
       <Stack spacing={4}>
         <CardHead icon="wallet" title="Unreconciled expenses" href={`/school/${schoolId}/finance/review`} cta="Check them" />
         <Typography variant="bodyRegular" lightened>
-          {rows.length} transactions, {money(total, true)}, need a category
+          {count ? `${count} transactions, ${money(total, true)}${real && count > rows.length ? " (latest 5 shown)" : ""}, need a category` : "Nothing is waiting for a category."}
         </Typography>
         <Stack spacing={2}>
           {rows.map((r) => (
@@ -374,7 +389,7 @@ const UnreconciledCard = ({ schoolId }) => {
                     {r.what}
                   </Typography>
                   <Typography variant="bodySmall" lightened>
-                    {r.date} · {r.suggest ? `Claude suggests ${r.suggest}` : "Claude isn't sure"}
+                    {r.date} · {r.note}
                   </Typography>
                 </Stack>
                 <Typography variant="bodyRegular" bold noWrap>
@@ -384,7 +399,7 @@ const UnreconciledCard = ({ schoolId }) => {
             </Link>
           ))}
         </Stack>
-        <SampleNote />
+        {real ? <Typography variant="bodySmall" lightened>Categorize them in your own Claude with QuickBooks connected.</Typography> : <SampleNote />}
       </Stack>
     </Card>
   );

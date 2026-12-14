@@ -29,3 +29,12 @@ reached), an adopted resolution, and a failure that is fixed and tried again.
 
 `staging.test.ts` covers the staging switch (server/staging.ts): staff-only sign-in, the email allowlist, refused outside
 writes and the background jobs. It needs no database: `npx tsx server/platform/tests/staging.test.ts`.
+
+`finance-quickbooks.test.ts` covers reading QuickBooks (finance/quickbooks.ts) against a stand-in company: the reports
+and queries the finance pages use, Intuit's token calls, the sealing of sign-ins, and staging letting only the sign-in
+through. No database: `npx tsx server/platform/tests/finance-quickbooks.test.ts`.
+
+`finance.test.ts` runs after `support.test.ts`, the same way. It covers the finance connections (finance/service.ts):
+only the school's people connect, read and disconnect; the redirect back must carry a fresh state the same person
+started; sign-ins are sealed and no person's query can read them; Intuit's rotating refresh token is kept, once, when two
+reads race; a dead sign-in asks to connect again; disconnecting tells Intuit and leaves nothing behind.
