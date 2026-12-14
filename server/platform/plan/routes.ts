@@ -33,6 +33,7 @@ import * as gifts from "./gifts";
 import { updateFoundingSheet } from "./sheet";
 import * as facts from "./facts";
 import { BoardError } from "../board/service";
+import { sendAdoptions } from "./adopt";
 
 export const planRouter = Router();
 
@@ -75,7 +76,12 @@ planRouter.get("/fundraising", handle((req) => gifts.fundraising(who(req).userId
 planRouter.post("/gifts", handle((req) => gifts.addGift(who(req), school(req), req.body ?? {}), 201));
 planRouter.put("/gifts/:id", handle((req) => gifts.updateGift(who(req).userId, req.params.id, req.body ?? {})));
 planRouter.delete("/gifts/:id", handle((req) => gifts.deleteGift(who(req).userId, req.params.id)));
-planRouter.get("/", handle((req) => svc.listVersions(who(req).userId, school(req))));
+// Opening the plans also sends anything the board adopted that Field Guide doesn't have yet, for this person (./adopt.ts).
+planRouter.get("/", handle(async (req) => {
+  const r = await svc.listVersions(who(req).userId, school(req));
+  void sendAdoptions({ schoolKey: school(req), viewer: who(req) });
+  return r;
+}));
 planRouter.post("/", handle((req) => svc.createVersion(who(req), req.body ?? {}), 201));
 planRouter.get("/:id", handle((req) => svc.getVersion(who(req).userId, req.params.id)));
 planRouter.put("/:id", handle((req) => svc.updateVersion(who(req).userId, req.params.id, req.body ?? {})));

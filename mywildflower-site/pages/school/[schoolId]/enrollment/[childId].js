@@ -70,9 +70,14 @@ export default function EnrollmentChild() {
                     <Chip label={stageLabel(c.stage)} color="primary" />
                   </Stack>
                   <Typography variant="bodyRegular" lightened>
-                    {[ageOn(c.birthday), c.program, c.session, c.cameFrom === "application" ? "Applied online" : null].filter(Boolean).join(" · ")}
+                    {[ageOn(c.birthday), c.program, c.session, c.cameFrom === "application" ? "Applied online" : null, c.fromTc ? "From Transparent Classroom" : null].filter(Boolean).join(" · ")}
                   </Typography>
                 </Stack>
+                {c.fromTc ? (
+                  <Typography variant="bodySmall" lightened sx={{ maxWidth: 320 }}>
+                    The stage and the child's and parents' details come from Transparent Classroom. Change them there; MyWildflower picks them up on the next sync.
+                  </Typography>
+                ) : (
                 <Stack direction="row" spacing={1} alignItems="flex-start" flexWrap="wrap">
                   {next ? (
                     <Button small disabled={busy} onClick={() => run(() => enrollmentApi.updateChild(childId, { stage: next }))}>
@@ -84,6 +89,7 @@ export default function EnrollmentChild() {
                     {[...STAGES, ...CLOSED_STAGES].map((s) => <MenuItem key={s.key} value={s.key}>{s.label}</MenuItem>)}
                   </TextField>
                 </Stack>
+                )}
               </Stack>
             </Grid>
 

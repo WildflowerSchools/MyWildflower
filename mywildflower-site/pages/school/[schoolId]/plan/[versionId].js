@@ -247,7 +247,7 @@ function Staffing({ inputs, c, needs, locked, set, programNames, versionId, scho
                   const g = rules.ageGroups.find((x) => x.key === r.key);
                   return <Typography key={r.key} variant="bodySmall">{g?.name || AGE_GROUPS[r.key]}{g ? ` (${g.fromMonths} to ${g.toMonths} months)` : ""}: {r.childrenPerAdult} children per adult{r.maxGroup ? `, groups of up to ${r.maxGroup}` : ", no group limit"}</Typography>;
                 })}
-                {rules.entry?.researchStatus && rules.entry.researchStatus !== "verified" ? <Typography variant="bodySmall" lightened>Not yet checked against the state's rules. Check before you rely on them.</Typography> : null}
+                {rules.entry && rules.entry.researchStatus !== "verified" ? <Typography variant="bodySmall" lightened>Suggested and not yet checked by Wildflower staff. Check them against the state's rules before you rely on them.</Typography> : null}
                 {locked ? null : <Box sx={{ mt: 1 }}><Button small variant="light" onClick={useStateNumbers}><Typography variant="bodySmall" bold>Use these numbers</Typography></Button></Box>}
               </Box>
             ) : null}

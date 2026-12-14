@@ -110,3 +110,26 @@ export function kindOf(mimeType: string): "document" | "spreadsheets" | "present
   if (mimeType === "application/vnd.google-apps.presentation") return "presentation";
   return "file";
 }
+
+/** A Google Docs API call (the Drive scope covers it). */
+async function docsApi<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = await driveToken(true);
+  if (!token) throw new DriveError(503, "Google Drive isn't connected to MyWildflower yet.");
+  const r = await fetch(`https://docs.googleapis.com/v1/documents/${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+  if (!r.ok) {
+    if (r.status === 404) throw new DriveError(404, "Google Docs can't find that document.");
+    if (r.status === 403) throw new DriveError(403, "MyWildflower isn't allowed to change that document.");
+    throw new DriveError(502, `Google Docs said no (${r.status}): ${(await r.text()).slice(0, 300)}`);
+  }
+  return (await r.json()) as T;
+}
+
+/** A Google Doc with every tab's content. */
+export const getDocument = (id: string) => docsApi(`${encodeURIComponent(id)}?includeTabsContent=true`);
+
+/** Apply Docs API requests to a document, in order. */
+export const updateDocument = (id: string, requests: unknown[]) =>
+  docsApi(`${encodeURIComponent(id)}:batchUpdate`, { method: "POST", body: JSON.stringify({ requests }) });

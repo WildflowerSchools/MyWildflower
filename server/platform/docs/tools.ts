@@ -23,7 +23,7 @@ const brief = (d: any) => ({ id: d.id, title: d.title, kind: d.kind, url: d.url,
 
 export const docsConnectorModule: ConnectorModule = {
   name: "school_docs",
-  instructions: `School documents (a school's own Google Docs, Sheets and Slides): school_docs_templates lists Wildflower's templates; school_docs_make makes the school's own copy of one in its Drive folder, shared with the school's people, and gives its link (then fill it in with the person's Google Docs connector, from the school's profile and what they tell you); school_docs_file adds a Google file the person already has to the list; school_docs_list shows what the school has. Before making a new copy, check school_docs_list for one already started.`,
+  instructions: `School documents (a school's own Google Docs, Sheets and Slides): school_docs_templates lists Wildflower's templates; school_docs_make makes the school's own copy of one in its Drive folder, shared with the school's people, and gives its link (the Visioning and Planning Albums come with the school's facts already written in; fill in the rest with the person's Google Docs connector, from the school's profile and what they tell you); school_docs_file adds a Google file the person already has to the list; school_docs_list shows what the school has. Before making a new copy, check school_docs_list for one already started.`,
   register(server, ctx) {
     const who = (): svc.Person => ({ userId: ctx.user.id, email: ctx.user.email, name: null });
     const page = (k: string) => `${ctx.base}/school/${encodeURIComponent(k)}/documents`;
@@ -57,7 +57,7 @@ export const docsConnectorModule: ConnectorModule = {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     }, (a) => run(async () => {
       const r = await svc.addDoc(who(), { schoolKey: a.schoolId, schoolName: a.schoolName, templateKey: a.templateKey, title: a.title });
-      return ok({ document: brief(r.document), sharedWith: r.shared, notShared: r.notShared, link: page(a.schoolId) });
+      return ok({ document: brief(r.document), sharedWith: r.shared, notShared: r.notShared, prefilled: r.prefilled, link: page(a.schoolId) });
     }));
     server.registerTool("school_docs_file", {
       title: "File a document in School documents",

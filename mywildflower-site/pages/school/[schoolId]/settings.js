@@ -13,6 +13,7 @@ import { enrollmentApi } from "@lib/enrollment";
 import CalendarConnect from "@components/CalendarConnect";
 import SetupTab from "@components/enrollment/SetupTab";
 import PayrollSettings from "@components/staff/PayrollSettings";
+import TcConnect from "@components/tc/TcConnect";
 
 const TABS = [["applications", "Applications"], ["forms", "Enrollment forms"], ["tuition", "Tuition and payments"], ["staff", "Staff and payroll"], ["calendar", "Calendar"]];
 
@@ -22,7 +23,7 @@ const SYSTEMS = [
   {
     value: "transparent_classroom",
     label: "Transparent Classroom",
-    about: "Families apply and enroll in Transparent Classroom. MyWildflower's enrollment board stays optional.",
+    about: "Families apply and enroll in Transparent Classroom. Connect it below and your students, families and applications show in Families.",
   },
   {
     value: "mywildflower",
@@ -65,7 +66,7 @@ export default function SchoolSettings() {
       const r = await enrollmentApi.saveSettings(schoolId, {
         ...s, schoolName, admissions: s.admissions || null, programs: lines(s.programs), sessions: lines(s.sessions),
       });
-      setS({ ...s, slug: r.slug, accepting: !!r.accepting }); setSaved(true);
+      setS({ ...s, slug: r.slug, accepting: !!r.accepting }); setRaw((x) => ({ ...x, ...r })); setSaved(true);
     } catch (e) { setError(e.message); } finally { setSaving(false); }
   };
   const set = (k) => (e) => setS({ ...s, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
@@ -142,6 +143,11 @@ export default function SchoolSettings() {
                 </RadioGroup>
                 {s.admissions === "other" ? (
                   <TextField label="Which system?" value={s.admissionsOther} onChange={set("admissionsOther")} />
+                ) : null}
+
+                {raw?.admissions === "transparent_classroom" ? <TcConnect schoolId={schoolId} /> : null}
+                {s.admissions === "transparent_classroom" && raw?.admissions !== "transparent_classroom" ? (
+                  <Typography variant="bodySmall" lightened>Save, then connect your Transparent Classroom here.</Typography>
                 ) : null}
 
                 {mw ? (

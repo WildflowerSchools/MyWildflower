@@ -29,6 +29,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountCalendar(app);
   const { mountSchoolDocs } = await import("./platform/docs");
   mountSchoolDocs(app);
+  const { mountWorksheets } = await import("./platform/worksheets");
+  mountWorksheets(app);
   const { mountMenu } = await import("./platform/menu");
   mountMenu(app);
   const { mountStateCards } = await import("./platform/statecards");
@@ -39,8 +41,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountStaff(app);
   const { mountFilings } = await import("./platform/filings");
   mountFilings(app);
+  const { mountTc } = await import("./platform/tc");
+  mountTc(app);
   const { mountForms } = await import("./platform/forms");
   mountForms(app);
+  const { mountFinance } = await import("./platform/finance");
+  mountFinance(app);
   const { mountSignatures } = await import("./platform/signatures");
   mountSignatures(app);
   const { mountPlan } = await import("./platform/plan");

@@ -82,7 +82,8 @@ function childFields(b: any, opts: { requireGuardian: boolean }) {
 const CHILD = `id, school_key AS "schoolKey", stage, child_name AS "childName", child_pronouns AS "childPronouns", child_gender AS "childGender",
   birthday::text, session, program, guardian1, guardian2, home_language AS "homeLanguage", race_ethnicity AS "raceEthnicity",
   heard_from AS "heardFrom", visit_on::text AS "visitOn", start_on::text AS "startOn", notes, came_from AS "cameFrom",
-  reenroll_pct AS "reenrollPct", stage_changed_at AS "stageChangedAt", created_at AS "createdAt"`;
+  reenroll_pct AS "reenrollPct", stage_changed_at AS "stageChangedAt", created_at AS "createdAt",
+  (tc_child_id IS NOT NULL OR tc_application_id IS NOT NULL) AS "fromTc", tc_classroom AS "tcClassroom"`;
 const SETTINGS = `school_key AS "schoolKey", school_name AS "schoolName", slug, accepting, sessions, programs, intro,
   notify_email AS "notifyEmail", ask_equity AS "askEquity", charter, admissions, admissions_other AS "admissionsOther",
   after_submit_url AS "afterSubmitUrl", stage_weights AS "stageWeights", billing, form_docs AS "formDocs", updated_at AS "updatedAt"`;
@@ -97,7 +98,7 @@ export async function getBoard(p: Person, schoolKey: string) {
     await mustBeAtSchool(q, schoolKey);
     const settings = (await q(`SELECT ${SETTINGS} FROM enrollment_settings WHERE school_key = $1`, [schoolKey]))[0] ?? null;
     const children = await q(`SELECT c.id, c.stage, c.child_name AS "childName", c.birthday::text, c.program, c.session,
-        c.guardian1->>'name' AS "guardianName", c.guardian1->>'email' AS "guardianEmail", c.guardian2->>'name' AS "guardian2Name", c.came_from AS "cameFrom", c.reenroll_pct AS "reenrollPct", c.visit_on::text AS "visitOn", c.stage_changed_at AS "stageChangedAt",
+        c.guardian1->>'name' AS "guardianName", c.guardian1->>'email' AS "guardianEmail", c.guardian2->>'name' AS "guardian2Name", c.came_from AS "cameFrom", (c.tc_child_id IS NOT NULL OR c.tc_application_id IS NOT NULL) AS "fromTc", c.tc_classroom AS "tcClassroom", c.reenroll_pct AS "reenrollPct", c.visit_on::text AS "visitOn", c.stage_changed_at AS "stageChangedAt",
         (SELECT count(*)::int FROM enrollment_forms f WHERE f.child_id = c.id AND f.status IN ('received', 'not_needed')) AS "formsDone",
         (SELECT count(*)::int FROM enrollment_forms f WHERE f.child_id = c.id) AS "formsTotal"
       FROM enrollment_children c WHERE c.school_key = $1 ORDER BY c.stage_changed_at DESC LIMIT 1000`, [schoolKey]);
@@ -190,11 +191,17 @@ export async function getChild(p: Person, id: string) {
   });
 }
 
+const TC_OWNED = ["stage", "childName", "childGender", "birthday", "session", "program", "guardian1", "guardian2"];
+
 export async function updateChild(p: Person, id: string, b: any) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new EnrollmentError(404, "Not found.");
   return asUser(p.userId, async (q) => {
-    const before = (await q<{ stage: Stage }>("SELECT stage FROM enrollment_children WHERE id = $1", [id]))[0];
+    const before = (await q<{ stage: Stage; tc: boolean }>(
+      "SELECT stage, (tc_child_id IS NOT NULL OR tc_application_id IS NOT NULL) AS tc FROM enrollment_children WHERE id = $1", [id]))[0];
     if (!before) throw new EnrollmentError(404, "Not found.");
+    // Transparent Classroom owns these for its children and applications (tc/service.ts copies them on each sync).
+    if (before.tc && TC_OWNED.some((k) => b[k] !== undefined))
+      throw new EnrollmentError(409, "This child's details come from Transparent Classroom. Change them there, then sync.");
     const sets: string[] = [], vals: unknown[] = [];
     const set = (col: string, v: unknown, cast = "") => { vals.push(v); sets.push(`${col} = $${vals.length}${cast}`); };
     if (b.stage !== undefined) {

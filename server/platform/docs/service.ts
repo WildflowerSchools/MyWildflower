@@ -4,6 +4,7 @@
 
 import { asSystem, asUser, type Q } from "../db";
 import * as g from "./google";
+import { PREFILLS, prefillCopy, type Prefill } from "./prefill";
 
 export class DocsError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -15,7 +16,7 @@ const KINDS = ["document", "spreadsheets", "presentation"] as const;
 const run = <T>(userId: string, fn: (q: Q) => Promise<T>) => asUser(userId, fn);
 
 function shapeTemplate(t: any) {
-  return { key: t.key, title: t.title, about: t.about, kind: t.kind, stages: t.stages, position: t.position, active: t.active, googleFileId: t.google_file_id };
+  return { key: t.key, title: t.title, about: t.about, kind: t.kind, stages: t.stages, position: t.position, active: t.active, googleFileId: t.google_file_id, prefill: t.prefill ?? null };
 }
 function shapeDoc(d: any, file?: g.DriveFile | null) {
   return {
@@ -50,6 +51,8 @@ export async function saveTemplate(userId: string, key: string, b: any) {
   if (!title || title.length > 200) throw new DocsError(400, "The template needs a title (200 characters at most).");
   const kind = KINDS.includes(b.kind) ? b.kind : /spreadsheets/.test(String(b.link ?? "")) ? "spreadsheets" : /presentation/.test(String(b.link ?? "")) ? "presentation" : "document";
   const stages = (Array.isArray(b.stages) ? b.stages : []).filter((s: string) => (STAGES as readonly string[]).includes(s));
+  const prefill = b.prefill === undefined ? undefined : PREFILLS.includes(b.prefill) ? (b.prefill as Prefill) : null;
+  if (prefill && kind !== "document") throw new DocsError(400, "Only a Google Doc can be filled in from the school's facts.");
   return run(userId, async (q) => {
     const [me] = await q<{ admin: boolean }>("SELECT wf_is_feedback_admin() AS admin");
     if (!me?.admin) throw new DocsError(403, "Only MyWildflower administrators change the templates.");
@@ -58,6 +61,8 @@ export async function saveTemplate(userId: string, key: string, b: any) {
              ON CONFLICT (key) DO UPDATE SET title = EXCLUDED.title, about = EXCLUDED.about, google_file_id = EXCLUDED.google_file_id,
                kind = EXCLUDED.kind, stages = EXCLUDED.stages, position = EXCLUDED.position, active = EXCLUDED.active, updated_at = now()`,
       [key, title, String(b.about ?? "").slice(0, 1000), fileId, kind, stages, Number.isFinite(+b.position) ? Math.trunc(+b.position) : 100, b.active !== false]);
+    // Left out of the request: keep what the template had.
+    if (prefill !== undefined) await q("UPDATE school_doc_templates SET prefill = $2 WHERE key = $1", [key, prefill]);
   }).then(() => listTemplates(userId));
 }
 
@@ -138,11 +143,13 @@ export async function addDoc(who: Person, b: { schoolKey?: unknown; schoolName?:
 
   let file: g.DriveFile;
   let madeByApp = false;
+  let prefilled: { filled: number; message: string | null } | null = null;
   if (template) {
     const folder = await schoolFolder(schoolKey, schoolName);
     const title = (typeof b.title === "string" && b.title.trim()) || `${schoolName ? `${schoolName}: ` : ""}${template.title}`;
     file = await g.copyFile(template.google_file_id, title.slice(0, 300), folder);
     madeByApp = true;
+    if (template.prefill) prefilled = await prefillCopy(who, schoolKey, schoolName || null, template.prefill, file.id);
   } else {
     const id = typeof b.link === "string" ? g.fileIdFrom(b.link) : null;
     if (!id) throw new DocsError(400, "Paste a Google Docs, Sheets or Slides link.");
@@ -156,7 +163,7 @@ export async function addDoc(who: Person, b: { schoolKey?: unknown; schoolName?:
      ON CONFLICT (school_key, google_file_id) DO NOTHING RETURNING *`,
     [schoolKey, schoolName || null, template?.key ?? null, title.slice(0, 300), file.id, g.kindOf(file.mimeType), madeByApp]));
   if (!row) throw new DocsError(409, "That file is already in your school's documents.");
-  return { document: shapeDoc(row, file), shared: share.shared, notShared: share.skipped };
+  return { document: shapeDoc(row, file), shared: share.shared, notShared: share.skipped, prefilled };
 }
 
 /** Share a school document again with everyone now at the school (new staff, a new board member). */

@@ -64,6 +64,7 @@ export default function FoundingPlan() {
   const [sheet, setSheet] = useState({ busy: false, url: null, note: "" });
   const [error, setError] = useState(null);
   const timer = useRef(null);
+  const stepFromLink = useRef(false);
   const latest = useRef({});
 
   const load = useCallback(async () => {
@@ -139,6 +140,12 @@ export default function FoundingPlan() {
   const sections = d.sections
     .map((x) => ({ ...x, questions: x.questions.filter((q) => (!q.only || q.only === kind) && !TABLE_IDS.has(q.id)) }))
     .filter((x) => x.questions.length);
+  // ?step=startup (from a Startup Journey milestone) opens that step once.
+  if (router.query.step && !stepFromLink.current) {
+    stepFromLink.current = true;
+    const at = sections.findIndex((x) => x.key === router.query.step);
+    if (at > 0 && at !== step) setTimeout(() => setStep(at), 0);
+  }
   const s = sections[Math.min(step, sections.length - 1)];
   const done = (sec) => sec.questions.length > 0 && sec.questions.every((q) => !blank(answers[q.id]));
 
