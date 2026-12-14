@@ -19,7 +19,7 @@ export default function SchoolSupport() {
   const [show, setShow] = useState("open");
   const [list, setList] = useState(null);
   const [error, setError] = useState(null);
-  const [form, setForm] = useState({ topic: "", title: "", body: "" });
+  const [form, setForm] = useState({ topic: "", title: "", body: "", shareWithNetwork: "" });
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(null);
 
@@ -41,7 +41,7 @@ export default function SchoolSupport() {
     setError(null);
     try {
       const r = await supportApi.ask({ schoolKey: schoolId, schoolName, ...form, pagePath: router.asPath });
-      setForm({ topic: "", title: "", body: "" });
+      setForm({ topic: "", title: "", body: "", shareWithNetwork: "" });
       setSent(r);
       load();
     } catch (err) {
@@ -125,7 +125,24 @@ export default function SchoolSupport() {
                   fullWidth
                   helperText="Say what you've tried and any dates that matter."
                 />
-                <Button type="submit" disabled={busy || !canAsk || !form.topic || !form.title.trim() || !form.body.trim()}>
+                <Stack spacing={1}>
+                  <Typography variant="bodyRegular">
+                    Is this something you think other schools might be interested in too? Can we share your question and answer with the network?
+                  </Typography>
+                  <TextField
+                    select
+                    label="Share with the network"
+                    value={form.shareWithNetwork}
+                    onChange={(e) => setForm({ ...form, shareWithNetwork: e.target.value })}
+                    required
+                    sx={{ maxWidth: 260 }}
+                  >
+                    <MenuItem value="yes">Yes</MenuItem>
+                    <MenuItem value="no">No</MenuItem>
+                    <MenuItem value="not_sure">Not sure</MenuItem>
+                  </TextField>
+                </Stack>
+                <Button type="submit" disabled={busy || !canAsk || !form.topic || !form.title.trim() || !form.body.trim() || !form.shareWithNetwork}>
                   <Typography variant="bodyRegular" bold light>
                     {busy ? "Sending…" : "Send to Wildflower"}
                   </Typography>

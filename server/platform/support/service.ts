@@ -52,13 +52,14 @@ export const requestLink = (r: { schoolKey: string; id: string }) => `${siteBase
 export const queueLink = (id: string) => `${siteBase()}/admin/support?id=${id}`;
 
 const COLUMNS = `r.id, r.number, r.school_key, r.school_name, r.created_by, r.requester_email, r.requester_name, r.topic, r.title,
-  r.body, r.page_path, r.status, r.assigned_email, r.last_activity_at, r.done_at, r.created_at, r.updated_at,
+  r.body, r.page_path, r.share_with_network, r.status, r.assigned_email, r.last_activity_at, r.done_at, r.created_at, r.updated_at,
   (SELECT count(*)::int FROM support_messages m WHERE m.request_id = r.id AND NOT m.internal) AS replies`;
 function shape(r: any) {
   return {
     id: r.id, number: Number(r.number), schoolKey: r.school_key, schoolName: r.school_name,
     requester: { userId: r.created_by, email: r.requester_email, name: r.requester_name },
     topic: r.topic as Topic, topicLabel: TOPIC_LABEL[r.topic as Topic] ?? r.topic, title: r.title, body: r.body, pagePath: r.page_path,
+    shareWithNetwork: (r.share_with_network ?? null) as Share | null, shareLabel: r.share_with_network ? SHARE_LABEL[r.share_with_network as Share] : null,
     status: r.status as Status, assignedEmail: r.assigned_email, replies: r.replies ?? 0,
     lastActivityAt: r.last_activity_at, doneAt: r.done_at, createdAt: r.created_at, updatedAt: r.updated_at,
   };
@@ -95,7 +96,10 @@ async function notify(to: string | null | undefined, subject: string, lines: str
 }
 const excerpt = (s: string) => (s.length > 1200 ? `${s.slice(0, 1200)}…` : s);
 
-export interface NewRequest { schoolKey: unknown; schoolName?: unknown; topic: unknown; title: unknown; body: unknown; pagePath?: unknown }
+export const SHARES = ["yes", "no", "not_sure"] as const;
+export type Share = (typeof SHARES)[number];
+export const SHARE_LABEL: Record<Share, string> = { yes: "Yes, share it", no: "No, keep it private", not_sure: "Not sure" };
+export interface NewRequest { schoolKey: unknown; schoolName?: unknown; topic: unknown; title: unknown; body: unknown; pagePath?: unknown; shareWithNetwork?: unknown }
 
 export async function createRequest(who: Person, n: NewRequest): Promise<SupportRequest> {
   const schoolKey = text(n.schoolKey, "The school", 100)!;
@@ -103,13 +107,15 @@ export async function createRequest(who: Person, n: NewRequest): Promise<Support
   if (!TOPICS.includes(topic as Topic)) throw new SupportError(400, "Choose what the request is about.");
   const title = text(n.title, "A short summary", 300)!;
   const body = text(n.body, "What you need", 20_000)!;
+  const share = n.shareWithNetwork == null || n.shareWithNetwork === "" ? null : String(n.shareWithNetwork);
+  if (share !== null && !SHARES.includes(share as Share)) throw new SupportError(400, "Choose yes, no or not sure for sharing with the network.");
   const req = await run(who.userId, async (q) => {
     const [mine] = await q<{ ok: boolean }>("SELECT $1 IN (SELECT wf_my_school_keys()) OR wf_is_support_team() AS ok", [schoolKey]);
     if (!mine?.ok) throw new SupportError(403, "You can ask for help for your own school only.");
     const [row] = await q(
-      `INSERT INTO support_requests (school_key, school_name, created_by, requester_email, requester_name, topic, title, body, page_path)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-      [schoolKey, text(n.schoolName, "The school's name", 300, false), who.userId, who.email.toLowerCase(), who.name ?? null, topic, title, body, text(n.pagePath, "Page", 2000, false)],
+      `INSERT INTO support_requests (school_key, school_name, created_by, requester_email, requester_name, topic, title, body, page_path, share_with_network)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      [schoolKey, text(n.schoolName, "The school's name", 300, false), who.userId, who.email.toLowerCase(), who.name ?? null, topic, title, body, text(n.pagePath, "Page", 2000, false), share],
     );
     const [full] = await q(`SELECT ${COLUMNS} FROM support_requests r WHERE r.id = $1`, [row.id]);
     return shape(full);
@@ -118,6 +124,7 @@ export async function createRequest(who: Person, n: NewRequest): Promise<Support
   await notify(owner?.email, `Support@ #${req.number}: ${req.title}`, [
     `${req.requester.name || req.requester.email}${req.schoolName ? ` (${req.schoolName})` : ""} asked for help with ${req.topicLabel.toLowerCase()}.`,
     excerpt(req.body),
+    ...(req.shareLabel ? [`Share with the network: ${req.shareLabel}.`] : []),
   ], queueLink(req.id));
   return req;
 }
