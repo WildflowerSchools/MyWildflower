@@ -3,6 +3,10 @@
 //   GET    /api/enrollment/schools/:key                 the school's settings and families by stage   (people at the school)
 //   PUT    /api/enrollment/schools/:key/settings        { schoolName, accepting, programs[], sessions[], intro, notifyEmail, askEquity, charter }
 //   PUT    /api/enrollment/schools/:key/weights         { inquiry, visit, applied, accepted, waitlist } percents toward next year's class
+//   GET    /api/enrollment/schools/:key/tuition?year=   what each child pays that school year
+//   PUT    /api/enrollment/children/:id/tuition         { schoolYear, rate, level: full|moderate|reduced|custom, annual, note }
+//   PUT    /api/enrollment/schools/:key/billing         { schoolYear, installments, firstDue, dueDay, deposit, lateFee, lateAfterDays, siblingPct, autopay }
+//   PUT    /api/enrollment/schools/:key/form-docs       { form_key: { used, docId } } the documents behind the enrollment forms
 //   POST   /api/enrollment/schools/:key/children        add an inquiry (or a family at any stage)
 //   GET    /api/enrollment/children/:id                 one family: details, forms, timeline
 //   PATCH  /api/enrollment/children/:id                 change stage or details
@@ -14,6 +18,7 @@
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
+import * as tuition from "./tuition";
 
 export const enrollmentRouter = Router();
 
@@ -53,6 +58,10 @@ const who = (req: Request): svc.Person => { const u = currentUser(req)!; return 
 enrollmentRouter.get("/schools/:key", handle((req) => svc.getBoard(who(req), req.params.key)));
 enrollmentRouter.put("/schools/:key/settings", handle((req) => svc.saveSettings(who(req), req.params.key, req.body ?? {})));
 enrollmentRouter.put("/schools/:key/weights", handle((req) => svc.saveWeights(who(req), req.params.key, req.body ?? {})));
+enrollmentRouter.get("/schools/:key/tuition", handle((req) => tuition.listTuition(who(req), req.params.key, req.query.year)));
+enrollmentRouter.put("/schools/:key/billing", handle((req) => tuition.saveBilling(who(req), req.params.key, req.body ?? {})));
+enrollmentRouter.put("/schools/:key/form-docs", handle((req) => tuition.saveFormDocs(who(req), req.params.key, req.body ?? {})));
+enrollmentRouter.put("/children/:id/tuition", handle((req) => tuition.saveTuition(who(req), req.params.id, req.body ?? {})));
 enrollmentRouter.post("/schools/:key/children", handle((req) => svc.addChild(who(req), req.params.key, req.body ?? {}), 201));
 enrollmentRouter.get("/children/:id", handle((req) => svc.getChild(who(req), req.params.id)));
 enrollmentRouter.patch("/children/:id", handle((req) => svc.updateChild(who(req), req.params.id, req.body ?? {})));

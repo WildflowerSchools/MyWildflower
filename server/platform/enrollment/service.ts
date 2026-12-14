@@ -30,7 +30,7 @@ export class EnrollmentError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-const text = (v: unknown, max: number): string | null => {
+export const text = (v: unknown, max: number): string | null => {
   if (v == null) return null;
   const s = String(v).trim();
   if (!s) return null;
@@ -85,9 +85,9 @@ const CHILD = `id, school_key AS "schoolKey", stage, child_name AS "childName", 
   reenroll_pct AS "reenrollPct", stage_changed_at AS "stageChangedAt", created_at AS "createdAt"`;
 const SETTINGS = `school_key AS "schoolKey", school_name AS "schoolName", slug, accepting, sessions, programs, intro,
   notify_email AS "notifyEmail", ask_equity AS "askEquity", charter, admissions, admissions_other AS "admissionsOther",
-  after_submit_url AS "afterSubmitUrl", stage_weights AS "stageWeights", updated_at AS "updatedAt"`;
+  after_submit_url AS "afterSubmitUrl", stage_weights AS "stageWeights", billing, form_docs AS "formDocs", updated_at AS "updatedAt"`;
 
-async function mustBeAtSchool(q: Q, schoolKey: string) {
+export async function mustBeAtSchool(q: Q, schoolKey: string) {
   const ok = await q<{ ok: boolean }>("SELECT $1 IN (SELECT wf_my_school_keys()) AS ok", [schoolKey]);
   if (!ok[0]?.ok) throw new EnrollmentError(403, "Only people at this school can see its enrollment.");
 }
@@ -97,7 +97,7 @@ export async function getBoard(p: Person, schoolKey: string) {
     await mustBeAtSchool(q, schoolKey);
     const settings = (await q(`SELECT ${SETTINGS} FROM enrollment_settings WHERE school_key = $1`, [schoolKey]))[0] ?? null;
     const children = await q(`SELECT c.id, c.stage, c.child_name AS "childName", c.birthday::text, c.program, c.session,
-        c.guardian1->>'name' AS "guardianName", c.came_from AS "cameFrom", c.reenroll_pct AS "reenrollPct", c.visit_on::text AS "visitOn", c.stage_changed_at AS "stageChangedAt",
+        c.guardian1->>'name' AS "guardianName", c.guardian1->>'email' AS "guardianEmail", c.guardian2->>'name' AS "guardian2Name", c.came_from AS "cameFrom", c.reenroll_pct AS "reenrollPct", c.visit_on::text AS "visitOn", c.stage_changed_at AS "stageChangedAt",
         (SELECT count(*)::int FROM enrollment_forms f WHERE f.child_id = c.id AND f.status IN ('received', 'not_needed')) AS "formsDone",
         (SELECT count(*)::int FROM enrollment_forms f WHERE f.child_id = c.id) AS "formsTotal"
       FROM enrollment_children c WHERE c.school_key = $1 ORDER BY c.stage_changed_at DESC LIMIT 1000`, [schoolKey]);
@@ -105,7 +105,7 @@ export async function getBoard(p: Person, schoolKey: string) {
   });
 }
 
-const slugFrom = (name: string | null) =>
+export const slugFrom = (name: string | null) =>
   `${(name ?? "school").toLowerCase().replace(/^wildflower\s+/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "school"}-${randomBytes(3).toString("hex")}`;
 
 const ADMISSIONS = ["transparent_classroom", "mywildflower", "other"];

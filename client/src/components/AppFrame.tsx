@@ -62,6 +62,7 @@ const ICONS: Record<string, ReactNode> = {
   calendarCheck: ico("M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"),
   group: ico("M16 19v-1a4 4 0 00-8 0v1M12 11a3 3 0 100-6 3 3 0 000 6M20 19v-1a3 3 0 00-3-3M4 19v-1a3 3 0 013-3"),
   user: ico("M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.6-7 8-7s8 3 8 7"),
+  userCircle: ico("M12 21a9 9 0 100-18 9 9 0 000 18zM12 12a3 3 0 100-6 3 3 0 000 6M6.5 18.5c1.2-2 3.2-3 5.5-3s4.3 1 5.5 3"),
   fileBlank: ico("M6 3h8l4 4v14H6zM14 3v4h4"),
   wallet: ico("M4 7h15v12H4zM4 7l11-3v3M15 13h2"),
   homeHeart: ico("M3 11l9-7 9 7M5 10v10h14V10M12 17s-3-1.8-3-3.6A1.6 1.6 0 0112 13a1.6 1.6 0 013 .4c0 1.8-3 3.6-3 3.6z"),

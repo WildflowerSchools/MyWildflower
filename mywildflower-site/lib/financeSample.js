@@ -114,3 +114,53 @@ export function cashOutlook(fyEndMonth = 6, today = new Date()) {
     expenses: { budget: p.expenses.budget, projected: sum(thisYear, "outflow"), toDate: sum(thisYear.filter((x) => x.actual), "outflow") },
   };
 }
+
+// More sample numbers, for the bills, loans, public funding and tuition collection previews (same made-up school).
+export const MORE = {
+  bills: [
+    { id: "b1", vendor: "Landlord (Maple St LLC)", what: "Rent, January", due: "Dec 28", amount: 4800, status: "approve", from: "Recurring", account: "Rent" },
+    { id: "b2", vendor: "Neighborhood Insurance Co.", what: "General liability, Q1", due: "Dec 20", amount: 1260, status: "approve", from: "Emailed to bills@", account: "Insurance" },
+    { id: "b3", vendor: "Montessori materials supplier", what: "Practical life shelf restock", due: "Jan 5", amount: 640, status: "receipt", from: "Uploaded by a teacher", account: "Classroom materials" },
+    { id: "b4", vendor: "City Water", what: "Water and sewer, November", due: "Dec 18", amount: 138.4, status: "scheduled", from: "Emailed to bills@", account: "Utilities", payOn: "Dec 17" },
+    { id: "b5", vendor: "Wildflower Foundation", what: "Network fee, December", due: "Dec 31", amount: 580, status: "scheduled", from: "Recurring", account: "Wildflower network fee", payOn: "Dec 30" },
+    { id: "b6", vendor: "Bookkeeping service", what: "November bookkeeping", due: "Dec 10", amount: 350, status: "paid", from: "Recurring", account: "Professional services", paidOn: "Dec 9" },
+  ],
+  loans: [
+    { id: "l1", lender: "Wildflower loan fund", kind: "Start-up loan", original: 60000, balance: 41250, rate: 3.0, payment: 1080, next: "Jan 1", ends: "Aug 2030",
+      reporting: [{ what: "Quarterly financials", due: "Jan 31", done: false }, { what: "Annual budget, board-approved", due: "Jul 31", done: true }],
+      covenants: [{ what: "Cash on hand at least one month of expenses", ok: true }, { what: "A third of students qualify as low income", ok: true }] },
+    { id: "l2", lender: "Community development bank", kind: "Equipment and build-out", original: 25000, balance: 18900, rate: 6.25, payment: 486, next: "Dec 20", ends: "Mar 2031",
+      reporting: [{ what: "Annual tax return (Form 990)", due: "May 15", done: false }], covenants: [] },
+  ],
+  publicFunding: [
+    { id: "p1", program: "Child care assistance (CCAP)", agency: "State child care subsidy office", children: 7, monthly: 4185, status: "Active",
+      steps: [
+        { what: "Attendance submitted for November", due: "Dec 5", done: true },
+        { what: "Reimbursement for November", due: "about Dec 20", done: false, amount: 4185 },
+        { what: "Two families' eligibility renews", due: "Jan 31", done: false },
+      ] },
+    { id: "p2", program: "State pre-K slots", agency: "Early learning office", children: 4, monthly: 2600, status: "Applying for next year",
+      steps: [
+        { what: "Provider application for 2027-28", due: "Feb 15", done: false },
+        { what: "Classroom quality rating visit", due: "March", done: false },
+      ] },
+    { id: "p3", program: "Child and adult care food program", agency: "State nutrition program", children: 24, monthly: 610, status: "Active",
+      steps: [
+        { what: "Meal counts for November", due: "Dec 10", done: true },
+        { what: "Annual site renewal", due: "Jun 30", done: false },
+      ] },
+  ],
+  collections: {
+    month: "December", billed: 34800, collected: 31320, autopay: 19, families: 24,
+    byMonth: [
+      { m: "Aug", billed: 34800, collected: 34800 }, { m: "Sep", billed: 34800, collected: 34800 }, { m: "Oct", billed: 34800, collected: 34075 },
+      { m: "Nov", billed: 34800, collected: 34800 }, { m: "Dec", billed: 34800, collected: 31320 },
+    ],
+    late: [
+      { family: "Family A", amount: 1450, days: 9, reminded: "Dec 8", plan: "10 payments" },
+      { family: "Family B", amount: 725, days: 4, reminded: null, plan: "10 payments" },
+      { family: "Family C", amount: 1305, days: 2, reminded: null, plan: "12 payments" },
+    ],
+    upcoming: [{ on: "Jan 1", what: "January tuition", amount: 34800, families: 24 }],
+  },
+};
