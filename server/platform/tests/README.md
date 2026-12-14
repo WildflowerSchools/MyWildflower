@@ -62,3 +62,9 @@ proposal and timeline reflection as screens: one name proposal per school, the o
 profile, only the worksheet's own questions saved, who sees which school's, sending to Support@) and album prefill (the
 Visioning and Planning Album templates seeded once, the Google Docs requests that write the school's facts into a new
 copy without overwriting anything, and a copy still made when Google Docs fails). Google is a stub.
+
+
+`finance-stripe.test.ts` covers reading Stripe (finance/stripe.ts) against a stand-in account: only restricted keys,
+the sign-in calls, tuition by month, failed payments, open invoices, payouts, the connected-account header, and staging.
+No database: `npx tsx server/platform/tests/finance-stripe.test.ts`. `finance.test.ts` also covers connecting Stripe by
+key and by sign-in.

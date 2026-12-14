@@ -133,7 +133,61 @@ await check("disconnect: only the school's people; Intuit told to forget it; not
   assert.match(log[0], /^revoke \{"token":"RT\d+"\}$/);
   const left = await asSystem((q) => q("SELECT (SELECT count(*) FROM finance_tokens)::int AS t, (SELECT count(*) FROM finance_snapshots)::int AS s"));
   assert.deepEqual(left[0], { t: 0, s: 0 });
-  await rejects(s.refresh(tl, "sup-a"), /isn't connected/, 409);
+  await rejects(s.refresh(tl, "sup-a"), /Nothing is connected/, 409);
+});
+
+// A stand-in Stripe, for the key and the sign-in.
+const stripeLog: string[] = [];
+const stripeFake = (async (url: string, init?: RequestInit) => {
+  const u = new URL(url);
+  const h: any = init?.headers ?? {};
+  stripeLog.push(`${init?.method ?? "GET"} ${u.hostname}${u.pathname} ${h.Authorization ?? ""} ${h["Stripe-Account"] ?? ""}`.trim());
+  if (u.hostname === "connect.stripe.com" && u.pathname.endsWith("/token")) return json(200, { stripe_user_id: "acct_school", livemode: false });
+  if (u.hostname === "connect.stripe.com") return json(200, {});
+  const p = u.pathname.replace("/v1/", "");
+  if (p === "balance") return json(200, { available: [{ currency: "usd", amount: 100000 }], pending: [] });
+  if (p === "account") return json(200, { id: "acct_school", settings: { dashboard: { display_name: "Acorn Stripe" } } });
+  return json(200, { data: [], has_more: false });
+}) as unknown as typeof fetch;
+
+await check("Stripe by key: only the school's people, restricted keys only, sealed", async () => {
+  await rejects(s.connectStripeKey(other, "sup-a", "rk_test_abcdefghijklmnop", { fetch: stripeFake }), /people at this school/, 403);
+  await rejects(s.connectStripeKey(tl, "sup-a", "sk_live_abcdefghijklmnop", { fetch: stripeFake }), /secret key/, 400);
+  assert.equal(stripeLog.length, 0);
+  const c = await s.connectStripeKey(tl, "sup-a", "rk_test_abcdefghijklmnop", { fetch: stripeFake });
+  assert.equal(c.stripe.connection.name, "Acorn Stripe");
+  assert.equal(c.stripe.connection.environment, "test");
+  assert.equal(c.stripe.signIn, false);
+  const [t] = await asSystem((q) => q("SELECT sealed FROM finance_tokens WHERE school_key = 'sup-a' AND provider = 'stripe'"));
+  assert.ok(!t.sealed.includes("rk_test"));
+  const sum = await s.summary(tl, "sup-a");
+  assert.equal(sum.stripe.balance.available, 1000);
+  assert.equal(sum.quickbooks, null);
+  assert.ok(stripeLog.every((l) => l.startsWith("GET api.stripe.com") && l.includes("Bearer rk_test_abcdefghijklmnop")));
+});
+
+await check("Stripe sign-in: off until set up; then same-person state, platform key with the school's account", async () => {
+  await rejects(s.startConnect(tl, "sup-a", "stripe"), /isn't set up/, 503);
+  process.env.STRIPE_CONNECT_CLIENT_ID = "ca_test";
+  process.env.STRIPE_SECRET_KEY = "sk_test_platform";
+  assert.equal((await s.connections(tl, "sup-a")).stripe.signIn, true);
+  const { url } = await s.startConnect(tl, "sup-a", "stripe");
+  assert.ok(url.startsWith("https://connect.stripe.com/oauth/authorize?"));
+  const st = new URL(url).searchParams.get("state")!;
+  assert.match(await s.quickbooksCallback(tl.userId, { state: st, code: "x", realmId: "1" }, { fetch: stripeFake }), /expired/); // a Stripe state can't finish QuickBooks
+  const st2 = new URL((await s.startConnect(tl, "sup-a", "stripe")).url).searchParams.get("state")!;
+  assert.match(await s.stripeCallback(other.userId, { state: st2, code: "x" }, { fetch: stripeFake }), /signed_in_as_someone_else/);
+  const st3 = new URL((await s.startConnect(tl, "sup-a", "stripe")).url).searchParams.get("state")!;
+  stripeLog.length = 0;
+  assert.equal(await s.stripeCallback(tl.userId, { state: st3, code: "the-code" }, { fetch: stripeFake }), "/school/sup-a/finance/tuition?view=setup&connected=stripe");
+  assert.equal(stripeLog[0], "POST connect.stripe.com/oauth/token Bearer sk_test_platform");
+  assert.ok(stripeLog.slice(1).every((l) => l.endsWith("Bearer sk_test_platform acct_school")));
+  const [t] = await asSystem((q) => q("SELECT sealed FROM finance_tokens WHERE school_key = 'sup-a' AND provider = 'stripe'"));
+  assert.ok(!t.sealed.includes("acct_school"));
+  stripeLog.length = 0;
+  await s.disconnect(tl, "sup-a", "stripe", { fetch: stripeFake });
+  assert.deepEqual(stripeLog, ["POST connect.stripe.com/oauth/deauthorize Bearer sk_test_platform"]);
+  assert.equal((await s.connections(tl, "sup-a")).stripe.connection, null);
 });
 
 console.log(`\n${n} checks passed`);

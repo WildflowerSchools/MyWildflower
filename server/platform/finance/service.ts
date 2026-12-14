@@ -11,6 +11,7 @@ import { asSystem, asUser, type Q } from "../db";
 import { compute, cleanInputs } from "../plan/model";
 import { fiscalYearEnd } from "../plan/staff";
 import * as qbo from "./quickbooks";
+import * as stripe from "./stripe";
 import { newState, seal, tokenKeyConfigured, unseal } from "./secrets";
 
 export type Person = { userId: string; email: string };
@@ -48,7 +49,8 @@ export function available(env: NodeJS.ProcessEnv = process.env) {
   const q = qbo.qboConfig(env);
   return {
     quickbooks: { ready: sealing && !!q, environment: q?.environment ?? null },
-    stripe: { ready: false, environment: null },
+    // A school's own read-only key needs nothing set up on the server but the token key.
+    stripe: { ready: sealing, environment: null, signIn: sealing && !!stripe.oauthConfig(env) },
     gusto: { ready: false, environment: null },
   };
 }
@@ -78,19 +80,65 @@ export async function startConnect(p: Person, rawKey: unknown, rawProvider: unkn
   const key = schoolKey(rawKey);
   const pr = provider(rawProvider);
   await atSchool(p, key);
-  if (pr !== "quickbooks") throw new FinanceError(501, "Connecting this one isn't built yet.");
+  if (pr === "gusto") throw new FinanceError(501, "Connecting this one isn't built yet.");
   const c = qbo.qboConfig();
-  if (!c || !tokenKeyConfigured()) throw new FinanceError(503, "QuickBooks isn't set up on this server yet. Ask the MyWildflower team.");
+  const sc = stripe.oauthConfig();
+  if (pr === "quickbooks" && (!c || !tokenKeyConfigured())) throw new FinanceError(503, "QuickBooks isn't set up on this server yet. Ask the MyWildflower team.");
+  if (pr === "stripe" && (!sc || !tokenKeyConfigured())) throw new FinanceError(503, "Signing in with Stripe isn't set up yet. Paste a read-only key instead.");
   const state = newState();
   await asSystem(async (q) => {
     await q("DELETE FROM finance_oauth_states WHERE expires_at < now()");
     await q("INSERT INTO finance_oauth_states(state, school_key, provider, user_id, expires_at) VALUES ($1, $2, $3, $4, $5)",
       [state, key, pr, p.userId, new Date(Date.now() + STATE_TTL_MS)]);
   });
-  return { url: qbo.authorizeUrl(c, redirectUri(), state) };
+  return { url: pr === "stripe" ? stripe.authorizeUrl(sc!, `${appBaseUrl()}${stripe.CALLBACK_PATH}`, state) : qbo.authorizeUrl(c!, redirectUri(), state) };
 }
 
-const backTo = (key: string, params: Record<string, string>) => `/school/${encodeURIComponent(key)}/finance?${new URLSearchParams(params)}`;
+/**
+ * Stripe sends the person back here with ?code&state (or ?error). Same checks as QuickBooks: a fresh state this person
+ * started, still at the school. Reads then use Wildflower's platform key with the school's account named.
+ */
+export async function stripeCallback(userId: string | null, query: Record<string, unknown>, deps: { fetch?: typeof fetch } = {}): Promise<string> {
+  const state = String(query.state ?? "");
+  const row = state ? (await asSystem((q) => q("DELETE FROM finance_oauth_states WHERE state = $1 RETURNING *", [state])))[0] : null;
+  if (!row || row.provider !== "stripe" || new Date(row.expires_at).getTime() < Date.now()) return "/?finance=expired";
+  const key = row.school_key as string;
+  const back = (params: Record<string, string>) => backTo(key, { tab: "stripe", ...params });
+  if (!userId || userId !== row.user_id) return back({ connect_error: "signed_in_as_someone_else" });
+  if (query.error) return back({ connect_error: String(query.error) === "access_denied" ? "cancelled" : "refused" });
+  const sc = stripe.oauthConfig();
+  if (!sc) return back({ connect_error: "not_set_up" });
+  try { await asUser(userId, (q) => mustBeAtSchool(q, key)); } catch { return back({ connect_error: "not_at_school" }); }
+  let acct: { accountId: string; livemode: boolean };
+  try { acct = await stripe.exchangeCode(sc, String(query.code ?? ""), deps.fetch); } catch (e: any) {
+    console.error("[finance] Stripe code exchange failed:", e?.message ?? e);
+    return back({ connect_error: "refused" });
+  }
+  let name: string | null = null;
+  try { name = (await stripe.inspectKey(stripe.stripeClient(sc.platformKey, deps.fetch, acct.accountId))).name; } catch { /* named later, or never */ }
+  await asSystem(async (q) => {
+    await q(`INSERT INTO finance_connections(school_key, provider, external_id, external_name, environment, status, connected_by, connected_at, last_read_at, last_error)
+             VALUES ($1, 'stripe', $2, $3, $4, 'connected', $5, now(), NULL, NULL)
+             ON CONFLICT (school_key, provider) DO UPDATE SET external_id = EXCLUDED.external_id, external_name = EXCLUDED.external_name,
+               environment = EXCLUDED.environment, status = 'connected', connected_by = EXCLUDED.connected_by, connected_at = now(),
+               last_read_at = NULL, last_error = NULL`,
+      [key, acct.accountId, name, acct.livemode ? "live" : "test", userId]);
+    await q(`INSERT INTO finance_tokens(school_key, provider, sealed, access_expires_at, refresh_expires_at, updated_at)
+             VALUES ($1, 'stripe', $2, NULL, NULL, now())
+             ON CONFLICT (school_key, provider) DO UPDATE SET sealed = EXCLUDED.sealed, access_expires_at = NULL, refresh_expires_at = NULL, updated_at = now()`,
+      [key, seal({ connected_account: acct.accountId })]);
+    await q("DELETE FROM finance_snapshots WHERE school_key = $1 AND provider = 'stripe'", [key]);
+  });
+  try { await readStripe(userId, key, deps); } catch (e: any) { console.error("[finance] first Stripe read failed:", e?.message ?? e); }
+  return back({ connected: "stripe" });
+}
+
+const backTo = (key: string, params: Record<string, string>) => {
+  const { tab, ...rest } = params;
+  // Stripe is connected from Finance > Tuition > Set-up, so it lands back there.
+  const page = tab === "stripe" ? "/finance/tuition" : "/finance";
+  return `/school/${encodeURIComponent(key)}${page}?${new URLSearchParams(tab === "stripe" ? { view: "setup", ...rest } : rest)}`;
+};
 
 /**
  * Intuit sends the person back here with ?code&state&realmId (or ?error). Returns where to send them next: the
@@ -141,6 +189,40 @@ async function saveTokens(q: Q, key: string, pr: Provider, t: qbo.Tokens) {
     [key, pr, seal({ access_token: t.access_token, refresh_token: t.refresh_token }), t.accessExpiresAt, t.refreshExpiresAt]);
 }
 
+/**
+ * Connect Stripe with the school's own restricted, read-only key. The key is checked against Stripe first (it must be
+ * able to read the balance), then sealed; the first read follows.
+ */
+export async function connectStripeKey(p: Person, rawKey: unknown, apiKey: unknown, deps: { fetch?: typeof fetch; today?: string } = {}) {
+  const key = schoolKey(rawKey);
+  await atSchool(p, key);
+  if (!tokenKeyConfigured()) throw new FinanceError(503, "Connecting Stripe isn't set up on this server yet. Ask the MyWildflower team.");
+  let checked: { key: string; mode: "live" | "test" };
+  try { checked = stripe.checkKey(apiKey); } catch (e: any) { throw new FinanceError(400, e.message); }
+  let who: { accountId: string | null; name: string | null };
+  try { who = await stripe.inspectKey(stripe.stripeClient(checked.key, deps.fetch)); } catch (e: any) {
+    throw new FinanceError(400, e instanceof stripe.StripeError ? e.message : "Stripe didn't answer just now. Try again in a minute.");
+  }
+  const externalId = who.accountId ?? `key ending ${checked.key.slice(-4)}`;
+  await asSystem(async (q) => {
+    await q(`INSERT INTO finance_connections(school_key, provider, external_id, external_name, environment, status, connected_by, connected_at, last_read_at, last_error)
+             VALUES ($1, 'stripe', $2, $3, $4, 'connected', $5, now(), NULL, NULL)
+             ON CONFLICT (school_key, provider) DO UPDATE SET external_id = EXCLUDED.external_id, external_name = EXCLUDED.external_name,
+               environment = EXCLUDED.environment, status = 'connected', connected_by = EXCLUDED.connected_by, connected_at = now(),
+               last_read_at = NULL, last_error = NULL`,
+      [key, externalId, who.name, checked.mode, p.userId]);
+    await q(`INSERT INTO finance_tokens(school_key, provider, sealed, access_expires_at, refresh_expires_at, updated_at)
+             VALUES ($1, 'stripe', $2, NULL, NULL, now())
+             ON CONFLICT (school_key, provider) DO UPDATE SET sealed = EXCLUDED.sealed, access_expires_at = NULL, refresh_expires_at = NULL, updated_at = now()`,
+      [key, seal({ api_key: checked.key })]);
+    await q("DELETE FROM finance_snapshots WHERE school_key = $1 AND provider = 'stripe'", [key]);
+  });
+  try { await readStripe(p.userId, key, deps); } catch (e: any) {
+    console.error("[finance] first Stripe read failed:", e?.message ?? e);
+  }
+  return connections(p, key);
+}
+
 /** Disconnect: tell the provider to forget the sign-in (best effort), then remove it and the numbers read with it. */
 export async function disconnect(p: Person, rawKey: unknown, rawProvider: unknown, deps: { fetch?: typeof fetch } = {}) {
   const key = schoolKey(rawKey);
@@ -148,9 +230,12 @@ export async function disconnect(p: Person, rawKey: unknown, rawProvider: unknow
   await atSchool(p, key);
   const tok = await asSystem((q) => q("SELECT sealed FROM finance_tokens WHERE school_key = $1 AND provider = $2", [key, pr]));
   const c = qbo.qboConfig();
-  if (pr === "quickbooks" && c && tok[0]) {
-    try { await qbo.revoke(c, unseal(tok[0].sealed).refresh_token, deps.fetch); } catch { /* the key changed or the token is gone: removing it here is what matters */ }
-  }
+  const sc = stripe.oauthConfig();
+  try {
+    if (pr === "quickbooks" && c && tok[0]) await qbo.revoke(c, unseal(tok[0].sealed).refresh_token, deps.fetch);
+    const acct = tok[0] ? unseal(tok[0].sealed).connected_account : null;
+    if (pr === "stripe" && sc && acct) await stripe.deauthorize(sc, acct, deps.fetch);
+  } catch { /* the key changed or the token is gone: removing it here is what matters */ }
   await asSystem(async (q) => {
     await q("DELETE FROM finance_connections WHERE school_key = $1 AND provider = $2", [key, pr]);
     await q("DELETE FROM finance_snapshots WHERE school_key = $1 AND provider = $2", [key, pr]);
@@ -231,6 +316,48 @@ export async function readQuickBooks(userId: string, key: string, deps: { fetch?
   } finally { reading.delete(key); }
 }
 
+/** Read the school's Stripe now and keep the result. One read per school at a time. */
+export async function readStripe(userId: string, key: string, deps: { fetch?: typeof fetch; today?: string } = {}): Promise<void> {
+  const lock = `stripe:${key}`;
+  const busy = reading.get(lock);
+  if (busy) return busy;
+  const run = (async () => {
+    const [row] = await asSystem((q) => q(`SELECT t.sealed, c.environment, c.external_name, c.status FROM finance_tokens t JOIN finance_connections c USING (school_key, provider)
+                                           WHERE t.school_key = $1 AND t.provider = 'stripe'`, [key]));
+    if (!row) throw new FinanceError(409, "Stripe isn't connected.");
+    if (row.status === "needs_reconnect") throw new FinanceError(409, "Stripe needs a new key.");
+    const fy = await fiscalYearEnd(userId, key);
+    const day = deps.today ?? today();
+    const since = qbo.fiscalYear(fy.month, day).startDate;
+    let snap: stripe.StripeSnapshot;
+    try {
+      const cred = unseal<{ api_key?: string; connected_account?: string }>(row.sealed);
+      const sc = stripe.oauthConfig();
+      if (cred.connected_account && !sc) throw new FinanceError(503, "Signing in with Stripe isn't set up on this server any more.");
+      const client = cred.connected_account ? stripe.stripeClient(sc!.platformKey, deps.fetch, cred.connected_account) : stripe.stripeClient(cred.api_key!, deps.fetch);
+      snap = await stripe.readSnapshot(client, { since, today: day, mode: row.environment, name: row.external_name });
+    } catch (e: any) {
+      if (e instanceof stripe.StripeError && e.reconnect) {
+        await markReconnect(key, "stripe", e.message);
+        throw new FinanceError(409, "Stripe needs a new key.");
+      }
+      throw e;
+    }
+    await asSystem(async (q) => {
+      await q(`INSERT INTO finance_snapshots(school_key, provider, data, read_at) VALUES ($1, 'stripe', $2, now())
+               ON CONFLICT (school_key, provider) DO UPDATE SET data = EXCLUDED.data, read_at = now()`, [key, snap]);
+      await q("UPDATE finance_connections SET last_read_at = now(), last_error = NULL WHERE school_key = $1 AND provider = 'stripe'", [key]);
+    });
+  })();
+  reading.set(lock, run);
+  try { await run; } catch (e: any) {
+    if (!(e instanceof FinanceError)) {
+      await asSystem((q) => q("UPDATE finance_connections SET last_error = $2 WHERE school_key = $1 AND provider = 'stripe'", [key, String(e?.message ?? e).slice(0, 900)])).catch(() => undefined);
+    }
+    throw e;
+  } finally { reading.delete(lock); }
+}
+
 /** The adopted budget for a fiscal year (the plan's year is the calendar year it starts in), as lines and totals. */
 async function adoptedBudget(q: Q, key: string, planYear: number) {
   const [v] = await q("SELECT name, inputs, approved_on FROM plan_versions WHERE school_key = $1 AND fiscal_year = $2 AND status = 'approved' ORDER BY approved_on DESC NULLS LAST LIMIT 1", [key, planYear]);
@@ -254,13 +381,17 @@ export async function summary(p: Person, rawKey: unknown) {
   });
   const qb = snaps.find((s) => s.provider === "quickbooks");
   const conn = conns.find((c) => c.provider === "quickbooks");
+  const st = snaps.find((s) => s.provider === "stripe");
+  const stConn = conns.find((c) => c.provider === "stripe");
+  const old = (c: any, sn: any) => !!c && c.status === "connected" && (!sn || Date.now() - new Date(sn.read_at).getTime() > STALE_AFTER_MS);
   const budget = qb ? await asUser(p.userId, (q) => adoptedBudget(q, key, qb.data.fiscal.planYear)).catch(() => null) : null;
   const avail = available();
   return {
     connections: Object.fromEntries(PROVIDERS.map((pr) => [pr, { ...avail[pr], connection: connectionOut(conns.find((c) => c.provider === pr)) ?? null }])),
     quickbooks: conn && qb ? { ...qb.data, readAt: qb.read_at } : null,
+    stripe: stConn && st ? { ...st.data, readAt: st.read_at } : null,
     budget,
-    stale: !!conn && conn.status === "connected" && (!qb || Date.now() - new Date(qb.read_at).getTime() > STALE_AFTER_MS),
+    stale: old(conn, qb) || old(stConn, st),
   };
 }
 
@@ -271,12 +402,18 @@ export async function refresh(p: Person, rawKey: unknown) {
     await mustBeAtSchool(q, key);
     return q("SELECT provider, status FROM finance_connections WHERE school_key = $1", [key]);
   });
-  const qb = conns.find((c) => c.provider === "quickbooks");
-  if (!qb) throw new FinanceError(409, "QuickBooks isn't connected.");
-  try { await readQuickBooks(p.userId, key); } catch (e: any) {
-    if (e instanceof FinanceError) throw e;
-    console.error("[finance] QuickBooks read failed:", e?.message ?? e);
-    throw new FinanceError(502, "QuickBooks didn't answer just now. The numbers below are from the last read.");
+  const live = conns.filter((c) => c.status === "connected");
+  if (!conns.length) throw new FinanceError(409, "Nothing is connected yet.");
+  const readers: Record<string, (u: string, k: string) => Promise<void>> = { quickbooks: readQuickBooks, stripe: readStripe };
+  const NAME: Record<string, string> = { quickbooks: "QuickBooks", stripe: "Stripe", gusto: "Gusto" };
+  const results = await Promise.allSettled(live.filter((c) => readers[c.provider]).map((c) => readers[c.provider](p.userId, key)));
+  const failed = live.filter((c) => readers[c.provider]).filter((_, i) => results[i].status === "rejected");
+  results.forEach((r) => { if (r.status === "rejected" && !(r.reason instanceof FinanceError)) console.error("[finance] read failed:", r.reason?.message ?? r.reason); });
+  const out = await summary(p, key);
+  if (failed.length) {
+    const first = (results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason;
+    throw new FinanceError(first instanceof FinanceError ? first.status : 502,
+      first instanceof FinanceError ? first.message : `${failed.map((c) => NAME[c.provider]).join(" and ")} didn't answer just now. The numbers shown are from the last read.`);
   }
-  return summary(p, key);
+  return out;
 }

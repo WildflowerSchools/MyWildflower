@@ -5,8 +5,10 @@
 //   POST   /api/finance/schools/:key/refresh                 read the connected systems again now
 //   GET    /api/finance/schools/:key/connections             what is connected, and what could be
 //   POST   /api/finance/schools/:key/connections/:provider   start connecting: { url } to send the person to
+//                                                             (Stripe: { key } a restricted read-only key; answers the connections)
 //   DELETE /api/finance/schools/:key/connections/:provider   disconnect
 //   GET    /api/finance/quickbooks/callback                  Intuit's redirect back (?code&state&realmId)
+//   GET    /api/finance/stripe/callback                      Stripe's redirect back (?code&state)
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
@@ -32,6 +34,15 @@ financeRouter.get("/quickbooks/callback", async (req: Request, res: Response) =>
   }
 });
 
+financeRouter.get("/stripe/callback", async (req: Request, res: Response) => {
+  try {
+    res.redirect(303, await svc.stripeCallback(currentUser(req)?.dbUserId ?? null, req.query as Record<string, unknown>));
+  } catch (e: any) {
+    console.error("[finance] Stripe callback failed:", e?.message ?? e);
+    res.redirect(303, "/?finance=error");
+  }
+});
+
 financeRouter.use((req, res, next) => {
   if (!currentUser(req)) { res.status(401).json({ message: "Sign in first." }); return; }
   next();
@@ -42,5 +53,6 @@ const k = (req: Request) => req.params.key;
 financeRouter.get("/schools/:key", handle((req) => svc.summary(who(req), k(req))));
 financeRouter.post("/schools/:key/refresh", handle((req) => svc.refresh(who(req), k(req))));
 financeRouter.get("/schools/:key/connections", handle((req) => svc.connections(who(req), k(req))));
-financeRouter.post("/schools/:key/connections/:provider", handle((req) => svc.startConnect(who(req), k(req), req.params.provider)));
+financeRouter.post("/schools/:key/connections/:provider", handle((req) =>
+  req.params.provider === "stripe" && req.body?.key ? svc.connectStripeKey(who(req), k(req), req.body?.key) : svc.startConnect(who(req), k(req), req.params.provider)));
 financeRouter.delete("/schools/:key/connections/:provider", handle((req) => svc.disconnect(who(req), k(req), req.params.provider)));

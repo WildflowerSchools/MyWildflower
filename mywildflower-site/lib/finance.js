@@ -9,6 +9,7 @@ export const financeApi = {
   summary: (school) => hostRequest(s(school)),
   refresh: (school) => hostRequest(`${s(school)}/refresh`, { method: "POST" }),
   connect: (school, provider) => hostRequest(`${s(school)}/connections/${provider}`, { method: "POST" }),
+  connectStripeKey: (school, key) => hostRequest(`${s(school)}/connections/stripe`, { method: "POST", body: JSON.stringify({ key }) }),
   disconnect: (school, provider) => hostRequest(`${s(school)}/connections/${provider}`, { method: "DELETE" }),
 };
 
@@ -59,7 +60,13 @@ export function useFinance(schoolId) {
     try { await financeApi.disconnect(schoolId, provider); setSummary(await financeApi.summary(schoolId)); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }, [schoolId]);
 
-  return { summary, qb: summary?.quickbooks ?? null, budget: summary?.budget ?? null, loading, busy, error, refresh, connect, disconnect };
+  /** Stripe with the school's own read-only key. Throws the server's message (shown next to the key box). */
+  const connectStripeKey = useCallback(async (key) => {
+    setBusy(true);
+    try { await financeApi.connectStripeKey(schoolId, key); setSummary(await financeApi.summary(schoolId)); } finally { setBusy(false); }
+  }, [schoolId]);
+
+  return { summary, qb: summary?.quickbooks ?? null, stripe: summary?.stripe ?? null, budget: summary?.budget ?? null, loading, busy, error, refresh, connect, disconnect, connectStripeKey };
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
