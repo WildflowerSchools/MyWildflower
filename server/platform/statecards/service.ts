@@ -124,7 +124,7 @@ export const TOPICS: Record<string, Topic> = {
     collection: "nonprofit_formation",
     title: "Nonprofit formation",
     description: "How to form the school's nonprofit corporation in the state: what to file, where, the fee, board size, annual reports, charitable registration and state taxes, with Wildflower's templates and a paperwork checklist through the group exemption. Kept current in Field Guide.",
-    subjobKeys: ["nonprofit.formation", "nonprofit.bylaws", "nonprofit.501c3"],
+    subjobKeys: ["nonprofit.501c3", "nonprofit.bylaws"],
     keywords: ["incorporat", "articles of incorporation", "certificate of incorporation", "nonprofit formation", "form a nonprofit", "form the nonprofit", "register a nonprofit", "charitable registration", "registered agent", "secretary of state"],
     shape: {
       facts: NONPROFIT_FACTS,
@@ -132,7 +132,7 @@ export const TOPICS: Record<string, Topic> = {
       websiteField: "Filing office website",
       stepsField: "Steps",
       changesFields: ["Changes since Wisdom guide"],
-      words: { agency: "File with", steps: "How to form your nonprofit", submit: "File it", asOf: "Checked", crumb: { label: "State-by-state nonprofit formation", href: "/library/subjob/nonprofit.formation" }, openGroup: "Form the corporation" },
+      words: { agency: "File with", steps: "How to form your nonprofit", submit: "File it", asOf: "Checked", crumb: { label: "501c3 status and the group exemption", href: "/library/subjob/nonprofit.501c3" }, openGroup: "Form the corporation" },
     },
   },
 };

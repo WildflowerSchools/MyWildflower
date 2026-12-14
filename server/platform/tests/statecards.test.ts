@@ -154,7 +154,7 @@ await check("a nonprofit formation card uses its own facts, filing office, steps
   assert.equal(c.title, "Nonprofit formation");
   assert.deepEqual(c.agency, { name: "Minnesota Secretary of State", website: "https://sos.example" });
   assert.equal(c.words.agency, "File with");
-  assert.equal(c.words.crumb.href, "/library/subjob/nonprofit.formation");
+  assert.equal(c.words.crumb.href, "/library/subjob/nonprofit.501c3");
   assert.deepEqual(c.steps, ["Check the name.", "File the articles.", "Appoint the board."]);
   assert.deepEqual(c.facts.map((f) => f.label), ["What you file", "Fee", "Board", "Annual report"]);
   assert.equal(c.facts[0].group, "Form the corporation");
