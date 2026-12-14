@@ -1,0 +1,74 @@
+// In-app forms: only the school's people fill its forms; drafts save as you go (one per person); answers are kept to
+// the form's own questions; required ones are checked on submit; a request form opens a Support@ request; the support
+// team reads submitted forms. Reuses support.test.ts's stub users and schools (tl1@school.org is at sup-a; staff.member
+// is on the support team). Run: DATABASE_URL=... npx tsx server/platform/tests/forms.test.ts
+
+import assert from "node:assert/strict";
+import { asSystem, migratePlatform } from "../db";
+import { setMailer, type Mail } from "../mail";
+
+const sent: Mail[] = [];
+setMailer(async (m) => { sent.push(m); });
+const s = await import("../forms/service");
+const defs = await import("../forms/defs");
+let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
+const rejects = async (p: Promise<unknown>, re: RegExp, status?: number) => { try { await p; } catch (e: any) { assert.match(e.message, re); if (status) assert.equal(e.status, status); return; } assert.fail("expected rejection " + re); };
+
+await migratePlatform();
+await asSystem(async (q) => { await q("DELETE FROM form_responses"); });
+const U = await asSystem((q) => q<{ id: string; email: string }>("SELECT id, email FROM users"));
+const P = (email: string): s.Person => ({ userId: U.find((u) => u.email === email)!.id, email, name: email.split("@")[0] });
+const tl = P("tl1@school.org"), other = P("other@example.org"), staff = P("staff.member@wildflowerschools.org");
+
+await check("old Typeform and Google Form links open the form here", () => {
+  assert.equal(defs.formForLink("https://wildflowerschools.typeform.com/to/CHgC2L"), "visioning_survey");
+  assert.equal(defs.formForLink("https://forms.gle/6dQt9FkE34BRoWct5"), "membership_request");
+  assert.equal(defs.formForLink("https://connected.wildflowerschools.org/posts/1"), null);
+});
+
+await check("a draft: only the school's people; one per person; only the form's questions kept", async () => {
+  await rejects(s.saveDraft(other, "sup-a", "visioning_survey", { answers: {} }), /people at this school/, 403);
+  await rejects(s.getForm(tl, "sup-a", "nope"), /No such form/, 404);
+  const a = await s.saveDraft(tl, "sup-a", "visioning_survey", { answers: { pronouns: "she/her", hack: "x", adviceDone: "yes" } });
+  const b = await s.saveDraft(tl, "sup-a", "visioning_survey", { answers: { pronouns: "they/them", openOn: "2028-09-01" } });
+  assert.equal(a.id, b.id);
+  assert.deepEqual(b.answers, { pronouns: "they/them", openOn: "2028-09-01" });
+  await rejects(s.saveDraft(tl, "sup-a", "visioning_survey", { answers: { openOn: "soon" } }), /needs a date/, 400);
+  const g = await s.getForm(tl, "sup-a", "visioning_survey");
+  assert.equal(g.draft.id, a.id);
+  assert.equal(g.sent.length, 0);
+});
+
+await check("a survey: submit clears the draft and keeps the answers; no Support@ request", async () => {
+  sent.length = 0;
+  const r = await s.submit(tl, "sup-a", "visioning_survey", { answers: { experience: "Lovely", adviceDone: "yes" }, schoolName: "Acorn" });
+  assert.equal(r.request, null);
+  assert.equal(sent.length, 0);
+  const g = await s.getForm(tl, "sup-a", "visioning_survey");
+  assert.equal(g.draft, null);
+  assert.equal(g.sent.length, 1);
+});
+
+await check("a request: required answers checked, then a Support@ request opens with the answers", async () => {
+  await rejects(s.submit(tl, "sup-a", "membership_request", { answers: {} }), /Please answer/, 400);
+  const ready = Object.fromEntries(defs.formByKey("membership_request")!.fields.find((f) => f.key === "ready")!.options!.map((o) => [o, "Yes"]));
+  await rejects(s.submit(tl, "sup-a", "membership_request", { answers: { signers: [{ name: "Ana", email: "ana@acorn.test" }], ready: { [Object.keys(ready)[0]]: "Yes" }, questions: "No, we are ready to move ahead" } }), /every line/, 400);
+  const r = await s.submit(tl, "sup-a", "membership_request", { schoolName: "Acorn", answers: { signers: [{ name: "Ana", email: "Ana@Acorn.test" }], ready, questions: "No, we are ready to move ahead" } });
+  assert.ok(r.request?.id);
+  assert.equal(r.response.supportRequestId, r.request!.id);
+  const support = await import("../support/service");
+  const req = await support.getRequest(tl.userId, r.request!.id);
+  assert.match(req.body, /ana@acorn.test/);
+  assert.match(req.body, /We have completed our Planning album: Yes/);
+  assert.equal(req.topic, "startup");
+});
+
+await check("the support team reads submitted forms; others can't", async () => {
+  await rejects(s.teamList(tl), /support team/, 403);
+  const l = await s.teamList(staff);
+  assert.equal(l.responses.length, 2);
+  assert.equal((await s.teamList(staff, { form: "membership_request" })).responses.length, 1);
+});
+
+console.log(`forms: ${n} passed`);
+process.exit(0);

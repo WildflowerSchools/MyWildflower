@@ -153,6 +153,16 @@ export default function SchoolSupport() {
         </Grid>
 
         <Grid item xs={12} md={7}>
+          <Stack spacing={3}>
+          <Card>
+            <Stack spacing={1.5}>
+              <Typography variant="h4" bold>Requests with their own form</Typography>
+              <Typography variant="bodySmall" lightened>Each one opens a Support@ request with your answers.</Typography>
+              <Link href={`/school/${schoolId}/forms/membership_request`}><Typography variant="bodyRegular">Network Membership Agreement request</Typography></Link>
+              <Link href={`/school/${schoolId}/forms/tc_setup`}><Typography variant="bodyRegular">Transparent Classroom set-up</Typography></Link>
+              <Link href={`/school/${schoolId}/forms/website_request`}><Typography variant="bodyRegular">School website and domain</Typography></Link>
+            </Stack>
+          </Card>
           <Card>
             <Stack spacing={4}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
@@ -198,6 +208,7 @@ export default function SchoolSupport() {
               )}
             </Stack>
           </Card>
+          </Stack>
         </Grid>
       </Grid>
     </PageContainer>
