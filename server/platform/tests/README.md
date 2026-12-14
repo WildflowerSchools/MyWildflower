@@ -63,7 +63,6 @@ profile, only the worksheet's own questions saved, who sees which school's, send
 Visioning and Planning Album templates seeded once, the Google Docs requests that write the school's facts into a new
 copy without overwriting anything, and a copy still made when Google Docs fails). Google is a stub.
 
->>>>>>> origin/staging
 
 `finance-stripe.test.ts` covers reading Stripe (finance/stripe.ts) against a stand-in account: only restricted keys,
 the sign-in calls, tuition by month, failed payments, open invoices, payouts, the connected-account header, and staging.
