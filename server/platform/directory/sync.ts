@@ -141,7 +141,16 @@ export interface RefreshResult {
   people: { fromFieldGuide: number; linked: number; changed: number; archivedInFieldGuide: number; heldForReview: number };
   schools: { fromFieldGuide: number; linked: number; changed: number; archivedInFieldGuide: number; heldForEdits: number };
   fieldsChanged: Record<string, number>;
+  /**
+   * Pronouns are not copied yet. Matt (Dec 14 2026) wants to see where the two disagree and confirm which wins, so a run
+   * lists them: both set and different (conflicts), and set only in MyWildflower (count). Names go only to admins.
+   */
+  pronouns: { conflicts: Array<{ personId: string; name: string; myWildflower: string; fieldGuide: string }>; onlyInMyWildflower: number };
 }
+
+/** Pronouns written the same way on both sides: lower case, list items sorted, "she/her/hers" and "she/her" kept apart. */
+const pronounWords = (v: unknown) => (Array.isArray(v) ? v : v == null ? [] : String(v).split(/[,;]/))
+  .map((x) => String(x).trim().toLowerCase()).filter(Boolean).sort().join(", ");
 
 const same = (a: unknown, b: unknown) => {
   const norm = (v: unknown) => (v === undefined || v === "" ? null : v instanceof Date ? v.toISOString().slice(0, 10) : v);
@@ -164,12 +173,13 @@ export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean 
     people: { fromFieldGuide: fgPeople.length, linked: 0, changed: 0, archivedInFieldGuide: 0, heldForReview: 0 },
     schools: { fromFieldGuide: fgSchools.length, linked: 0, changed: 0, archivedInFieldGuide: 0, heldForEdits: 0 },
     fieldsChanged: {},
+    pronouns: { conflicts: [], onlyInMyWildflower: 0 },
   };
   await asSystem(async (q) => {
     if (!(await legacyReady(q))) throw new Error("The directory's Field Guide link columns aren't in the database yet (sql/036).");
     const held = new Set((await q<{ fg_id: string }>(`SELECT DISTINCT fg_id FROM directory_fg_writes
       WHERE kind = 'person_profile' AND failed_at IS NULL AND created_at > now() - interval '30 days'`)).map((r) => r.fg_id));
-    const rows = fgPeople.length ? await q<Record<string, any>>(`SELECT id, fg_person_id, first_name, middle_name, last_name, preferred_name, phone
+    const rows = fgPeople.length ? await q<Record<string, any>>(`SELECT id, fg_person_id, first_name, middle_name, last_name, preferred_name, phone, pronouns, pronouns_other
       FROM mywildflower.people WHERE deleted_at IS NULL AND fg_person_id = ANY($1::uuid[])`, [fgPeople.map((p) => p.id)]) : [];
     const byFg = new Map(rows.map((r) => [r.fg_person_id, r]));
     for (const p of fgPeople) {
@@ -178,6 +188,12 @@ export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean 
       result.people.linked++;
       // archived, or no longer in the directory: nothing to copy (the record comes as id and flags only)
       if (p.archived || p.inDirectory === false) { result.people.archivedInFieldGuide++; continue; }
+      const mine = pronounWords([row.pronouns, row.pronouns_other].filter(Boolean).join(", "));
+      const theirs = pronounWords((p as FgPerson & { pronouns?: string[] | null }).pronouns);
+      if (mine && !theirs) result.pronouns.onlyInMyWildflower++;
+      else if (mine && theirs && mine !== theirs && result.pronouns.conflicts.length < 1000) {
+        result.pronouns.conflicts.push({ personId: row.id, name: [row.first_name, row.last_name].filter(Boolean).join(" "), myWildflower: mine, fieldGuide: theirs });
+      }
       if (held.has(p.id)) { result.people.heldForReview++; continue; }
       await apply(q, "people", row, personColumns(p), dryRun, result);
       if (!dryRun) await q(`UPDATE mywildflower.people SET fg_synced_at = now() WHERE id = $1`, [row.id]);
