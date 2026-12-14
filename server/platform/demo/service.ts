@@ -22,6 +22,7 @@ import * as mail from "../mail";
 import * as plan from "../plan/service";
 import * as gifts from "../plan/gifts";
 import * as enrollment from "../enrollment/service";
+import * as tuition from "../enrollment/tuition";
 import * as support from "../support/service";
 import * as board from "../board/service";
 import * as facilities from "../facilities/service";
@@ -252,17 +253,23 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     }
     // This year's enrolled children: 21 of the plan's 24 seats.
     const firsts = ["Ari", "Bea", "Cal", "Dov", "Eli", "Fay", "Gus", "Hal", "Isa", "Jo", "Kai", "Lou", "Mae", "Ned", "Oz", "Pia", "Quin", "Rae", "Sol", "Tia", "Uma"];
+    // Two pairs of siblings share a parent, so the Families pages show a family with two children.
+    const sibling: Record<number, number> = { 10: 1, 17: 4 };
     for (let i = 0; i < firsts.length; i++) {
-      const f = firsts[i];
-      await enrollment.addChild(who, OPEN_KEY, {
+      const f = firsts[i], g = firsts[sibling[i] ?? i];
+      const c = await enrollment.addChild(who, OPEN_KEY, {
         childName: `${f} ${String.fromCharCode(65 + (i % 26))}.`, stage: "enrolled", program: PROGRAM, session: now,
         // Ages 3 to 5 this fall, so the oldest third age out next year; a few families are less sure about coming back.
         birthday: `${thisFall - 3 - (i % 3)}-0${(i % 9) + 1}-10`, startOn: `${thisFall}-09-03`,
         reenrollPct: [100, 75, 100, 100, 50, 100, 25, 100, 75, 100][i % 10],
-        guardian1: { name: `Parent of ${f}`, email: `parent.${f.toLowerCase()}.demo@example.org` },
+        guardian1: { name: `Parent of ${g}`, email: `parent.${g.toLowerCase()}.demo@example.org` },
       });
+      // This year's tuition against the plan: most full, some at the two reduced levels, one set amount.
+      const level = i === 8 ? "custom" : i % 7 === 0 ? "reduced" : i % 4 === 0 ? "moderate" : "full";
+      await tuition.saveTuition(who, c.id, { schoolYear: now, level, annual: level === "custom" ? 9000 : null });
     }
-    return `${kids.length} families for next fall at every stage, and ${firsts.length} enrolled this year`;
+    await tuition.saveBilling(who, OPEN_KEY, { schoolYear: now, installments: 10, firstDue: `${thisFall}-08-01`, dueDay: 1, deposit: 500, lateFee: 25, lateAfterDays: 10, siblingPct: 10 });
+    return `${kids.length} families for next fall at every stage, and ${firsts.length} enrolled this year with tuition set`;
 
   });
 

@@ -35,6 +35,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const documents: MenuItem = { key: "documents", label: "Documents", href: `${base}/documents`, icon: "fileBlank", match: [`${base}/documents`] };
   const support: MenuItem = { key: "support", label: "Support@", href: `${base}/support`, icon: "homeHeart", match: [`${base}/support`, `${base}/open-school/`] };
   const enrollment: MenuItem = { key: "enrollment", label: "Enrollment", href: `${base}/enrollment`, icon: "user", match: [`${base}/enrollment`] };
+  const families: MenuItem = { key: "families", label: "Families", href: `${base}/families`, icon: "userCircle", match: [`${base}/families`] };
   const finance: MenuItem = { key: "finance", label: "Finance", href: `${base}/finance`, icon: "wallet", match: [`${base}/finance`] };
   const plan: MenuItem = { key: "plan", label: "Annual plan", href: `${base}/plan`, icon: "calendarStar", match: [`${base}/plan`] };
   const profile: MenuItem = { key: "profile", label: "Founding plan", href: `${base}/profile`, icon: "palette", match: [`${base}/profile`] };
@@ -63,7 +64,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
         items: [
           { key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`, `=${osc}`] },
           { key: "checklist", label: "Checklist", href: `${osc}/checklist/${now.getFullYear()}/${now.getMonth() + 1}`, icon: "calendarCheck", match: [`${osc}/checklist`] },
-          finance, enrollment, board, documents, support, todos,
+          families, enrollment, finance, board, documents, support, todos,
         ],
       },
       {
@@ -82,7 +83,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   return [
     { label: null, items: [{ key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`] }, todos] },
     ...(journeyParts.length ? [{ label: "Startup Journey", i18n: "ssj_ui_content.school_startup_journey", items: journeyParts.map((i) => ({ ...i, icon: "" })) }] : []),
-    { label: "Also for your school", items: [profile, plan, facilities, board, finance, documents, enrollment, support, settings] },
+    { label: "Also for your school", items: [profile, plan, facilities, board, families, finance, documents, enrollment, support, settings] },
   ];
 }
 

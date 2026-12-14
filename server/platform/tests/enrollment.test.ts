@@ -124,5 +124,31 @@ await check("re-enrollment likelihood and stage weights: allowed values only, pe
   await rejects(s.saveWeights(other, "sup-a", { visit: 10 }), /people at this school/, 403);
 });
 
+await check("tuition per child per year, the billing plan and form documents: checked, school's people only", async () => {
+  const t = await import("../enrollment/tuition");
+  await rejects(t.saveTuition(tl, childId, { schoolYear: "2027", level: "full" }), /school year/, 400);
+  await rejects(t.saveTuition(tl, childId, { schoolYear: "2027-28", level: "custom" }), /yearly amount/, 400);
+  await rejects(t.saveTuition(other, childId, { schoolYear: "2027-28", level: "full" }), /isn't here/, 404);
+  await t.saveTuition(tl, childId, { schoolYear: "2027-28", rate: "Primary · Full day, 5 days", level: "moderate", annual: 9800 });
+  const again = await t.saveTuition(tl, childId, { schoolYear: "2027-28", rate: "Primary · Full day, 5 days", level: "custom", annual: "7500.5" });
+  assert.equal(again.annual, 7500.5);
+  const list = await t.listTuition(tl, "sup-a", "2027-28");
+  assert.equal(list.tuition.length, 1);
+  assert.equal((await t.listTuition(tl, "sup-a", "2026-27")).tuition.length, 0);
+  await rejects(t.listTuition(other, "sup-a", "2027-28"), /people at this school/, 403);
+
+  const b = await t.saveBilling(tl, "sup-a", { schoolYear: "2027-28", installments: 10, firstDue: "2027-08-01", dueDay: 1, deposit: 500, lateFee: 25, siblingPct: 10 });
+  assert.equal(b.billing["2027-28"].installments, 10);
+  await t.saveBilling(tl, "sup-a", { schoolYear: "2028-29", installments: 12 });
+  const b2 = await t.saveBilling(tl, "sup-a", { schoolYear: "2027-28", installments: 2 });
+  assert.deepEqual(Object.keys(b2.billing).sort(), ["2027-28", "2028-29"], "each year kept");
+  await rejects(t.saveBilling(tl, "sup-a", { schoolYear: "2027-28", installments: 7 }), /1, 2, 10 or 12/, 400);
+  await rejects(t.saveBilling(other, "sup-a", { schoolYear: "2027-28" }), /people at this school/, 403);
+
+  const f = await t.saveFormDocs(tl, "sup-a", { media_release: { used: false }, nope: { used: true } });
+  assert.deepEqual(f.formDocs, { media_release: { used: false, docId: null } });
+  await rejects(t.saveFormDocs(tl, "sup-a", { enrollment_agreement: { docId: "00000000-0000-0000-0000-000000000000" } }), /school's documents/, 400);
+});
+
 console.log(`${n} passed`);
 process.exit(0);

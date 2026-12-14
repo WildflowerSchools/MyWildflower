@@ -11,10 +11,14 @@ const TABS = [
   ["/review", "To review"],
   ["/budget", "Budget vs actual"],
   ["/month-end", "Month-end"],
+  ["/tuition", "Tuition"],
+  ["/bills", "Bills to pay"],
+  ["/loans", "Loans"],
+  ["/public-funding", "Public funding"],
   ["/bookkeeper", "Ask a bookkeeper"],
 ];
 
-export default function FinanceFrame({ tab, children, sample = true }) {
+export default function FinanceFrame({ tab, children, sample = true, note }) {
   const router = useRouter();
   const { schoolId } = router.query;
   useAuth("/login");
@@ -52,7 +56,7 @@ export default function FinanceFrame({ tab, children, sample = true }) {
             Preview with sample numbers. This is how finance will work once your school's QuickBooks, Stripe and Gusto are
             connected; nothing here is your school's data yet.
           </Alert>
-        ) : null}
+        ) : note ? <Alert severity="info">{note}</Alert> : null}
         {children}
       </Stack>
     </PageContainer>

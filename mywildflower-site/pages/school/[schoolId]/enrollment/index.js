@@ -1,7 +1,8 @@
-// A school's enrollment, in three tabs (Matt, Dec 13 2026): Re-enrollments (every current child, who ages out, and
+// A school's enrollment, in five tabs (Matt, Dec 13 2026): Re-enrollments (every current child, who ages out, and
 // how likely the rest are to come back), Admissions (families by stage, from first inquiry to enrolled, the same
 // steps as the Transparent Classroom workflow), and next year's projected class (returners plus the pipeline,
-// weighted by stage). Only the school's own people see it.
+// weighted by stage), Tuition (what each family pays against the tuition plan) and Set-up (the documents families fill
+// out to enroll). Only the school's own people see it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -13,6 +14,8 @@ import { planApi } from "@lib/plan";
 import { DEFAULT_WEIGHTS, projectedClass, schoolYears, seatsFrom } from "@lib/enrollmentOutlook";
 import ReenrollTab from "@components/enrollment/ReenrollTab";
 import ProjectedTab from "@components/enrollment/ProjectedTab";
+import TuitionTab from "@components/enrollment/TuitionTab";
+import SetupTab from "@components/enrollment/SetupTab";
 import AddFamilyPanel from "@components/enrollment/AddFamilyPanel";
 
 export default function Enrollment() {
@@ -27,7 +30,7 @@ export default function Enrollment() {
   const [weights, setWeights] = useState(null);
   const [saving, setSaving] = useState("");
   const timer = useRef(null);
-  const TABS = ["reenrollments", "admissions", "projected"];
+  const TABS = ["reenrollments", "admissions", "projected", "tuition", "setup"];
   const tab = TABS.includes(router.query.tab) ? router.query.tab : "reenrollments";
   const setTab = (t) => router.replace({ pathname: router.pathname, query: { ...router.query, tab: t } }, undefined, { shallow: true });
 
@@ -113,14 +116,20 @@ export default function Enrollment() {
         </Grid>
         {error ? <Grid item xs={12}><Alert severity="error" onClose={() => setError(null)}>{error}</Alert></Grid> : null}
         <Grid item xs={12}>
-          <Tabs value={tab} onChange={(_, t) => setTab(t)} sx={{ borderBottom: "1px solid #E5E5E5" }}>
+          <Tabs value={tab} onChange={(_, t) => setTab(t)} variant="scrollable" scrollButtons="auto" sx={{ borderBottom: "1px solid #E5E5E5" }}>
             <Tab value="reenrollments" label="Re-enrollments" />
             <Tab value="admissions" label="Admissions" />
             <Tab value="projected" label={`Next year's projected class`} />
+            <Tab value="tuition" label="Tuition" />
+            <Tab value="setup" label="Set-up" />
           </Tabs>
         </Grid>
         {!board ? <Grid item xs={12}><Skeleton height={200} /></Grid> : tab === "reenrollments" ? (
           <Grid item xs={12}><ReenrollTab schoolId={schoolId} re={projection.re} seats={seats} onPct={setPct} /></Grid>
+        ) : tab === "tuition" ? (
+          <Grid item xs={12}><TuitionTab schoolId={schoolId} kids={kids} adopted={adopted} /></Grid>
+        ) : tab === "setup" ? (
+          <Grid item xs={12}><SetupTab schoolId={schoolId} settings={settings} onSaved={(formDocs) => setBoard((b) => ({ ...b, settings: { ...(b.settings || {}), formDocs } }))} /></Grid>
         ) : tab === "projected" ? (
           <Grid item xs={12}><ProjectedTab schoolId={schoolId} projection={projection} seats={seats} onWeight={setWeight} saving={saving} /></Grid>
         ) : (<>
