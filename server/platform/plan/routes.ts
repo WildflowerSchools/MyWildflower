@@ -5,6 +5,7 @@
 //   POST   /api/plan/exercises/decide?school=KEY { note? } marks the working answers decided in Field Guide
 //   POST   /api/plan/exercises/sheet?school=KEY  { schoolName? } makes or redoes the founding plan's Google Sheet
 //   GET    /api/plan?school=KEY                 the school's versions (drafts are its scenarios)
+//   GET    /api/plan/fiscal-year?school=KEY     the month the school's fiscal year ends (Field Guide, else June)
 //   GET    /api/plan/adopted?school=KEY         adopted tuition schedules and enrollment plans, by year (for Enrollment)
 //   GET    /api/plan/compare?ids=a,b            two to four versions side by side
 //   POST   /api/plan                            { schoolKey, schoolName?, fiscalYear?, name?, from: "blank" | "exercises" | <id>, revise? }
@@ -57,6 +58,7 @@ planRouter.get("/exercises", handle((req) => facts.profile(who(req), school(req)
 planRouter.put("/exercises", handle((req) => facts.saveProfile(who(req), school(req), req.body ?? {})));
 planRouter.post("/exercises/decide", handle((req) => facts.decideProfile(who(req), school(req), req.body ?? {})));
 planRouter.post("/exercises/sheet", handle((req) => updateFoundingSheet(who(req), school(req), typeof req.body?.schoolName === "string" ? req.body.schoolName : null)));
+planRouter.get("/fiscal-year", handle((req) => staff.fiscalYearEnd(who(req).userId, school(req))));
 planRouter.get("/adopted", handle((req) => svc.adopted(who(req).userId, school(req))));
 planRouter.get("/compare", handle((req) => svc.compare(who(req).userId, String(req.query.ids ?? "").split(","))));
 planRouter.get("/staffing/rules", handle((req) => staff.stateRules(req.query.state)));

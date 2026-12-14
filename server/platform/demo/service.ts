@@ -256,7 +256,9 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       const f = firsts[i];
       await enrollment.addChild(who, OPEN_KEY, {
         childName: `${f} ${String.fromCharCode(65 + (i % 26))}.`, stage: "enrolled", program: PROGRAM, session: now,
-        birthday: `${thisFall - 4 - (i % 3)}-0${(i % 9) + 1}-10`, startOn: `${thisFall}-09-03`,
+        // Ages 3 to 5 this fall, so the oldest third age out next year; a few families are less sure about coming back.
+        birthday: `${thisFall - 3 - (i % 3)}-0${(i % 9) + 1}-10`, startOn: `${thisFall}-09-03`,
+        reenrollPct: [100, 75, 100, 100, 50, 100, 25, 100, 75, 100][i % 10],
         guardian1: { name: `Parent of ${f}`, email: `parent.${f.toLowerCase()}.demo@example.org` },
       });
     }

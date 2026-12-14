@@ -8,6 +8,7 @@ const json = (method, body) => ({ method, body: JSON.stringify(body) });
 export const enrollmentApi = {
   board: (school) => req(`/schools/${encodeURIComponent(school)}`),
   saveSettings: (school, s) => req(`/schools/${encodeURIComponent(school)}/settings`, json("PUT", s)),
+  saveWeights: (school, w) => req(`/schools/${encodeURIComponent(school)}/weights`, json("PUT", w)),
   addChild: (school, c) => req(`/schools/${encodeURIComponent(school)}/children`, json("POST", c)),
   child: (id) => req(`/children/${id}`),
   updateChild: (id, c) => req(`/children/${id}`, json("PATCH", c)),

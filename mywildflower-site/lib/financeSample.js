@@ -64,3 +64,53 @@ export const SAMPLE = {
 };
 export const money = (n, cents = false) =>
   (n < 0 ? "-" : "") + "$" + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * The fiscal year around a date, for a year ending in fyEndMonth (1 to 12): its first month, its last, and how many
+ * months of it have started. Months are counted as year * 12 + month index.
+ */
+export function fiscalYearAround(fyEndMonth, today = new Date()) {
+  const now = today.getFullYear() * 12 + today.getMonth();
+  const endIdx = fyEndMonth - 1;
+  let end = today.getFullYear() * 12 + endIdx;
+  if (end < now) end += 12;
+  const start = end - 11;
+  const endYear = Math.floor(end / 12), startYear = Math.floor(start / 12);
+  return { start, end, now, monthOfYear: now - start + 1, label: startYear === endYear ? `${endYear}` : `${startYear}-${String(endYear % 100).padStart(2, "0")}` };
+}
+
+/**
+ * Sample monthly cash flow and balance for the finance preview. The range runs from the start of this fiscal year to
+ * its end, or, in its last three months, to the end of the next one (Matt, Dec 13 2026). Months before this one are
+ * "actual"; the rest are projected. A school year's money comes in mostly September to June and goes out steadily.
+ */
+export function cashOutlook(fyEndMonth = 6, today = new Date()) {
+  const fy = fiscalYearAround(fyEndMonth, today);
+  const last = fy.monthOfYear > 9 ? fy.end + 12 : fy.end;
+  const p = SAMPLE.projection;
+  const inShape = (m) => (m === 6 || m === 7 ? 0.35 : m === 8 ? 1.6 : 1.04); // little tuition in July and August; deposits in September
+  const outShape = (m) => (m === 6 || m === 7 ? 0.82 : 1.03);
+  const inTotal = Array.from({ length: 12 }, (_, i) => inShape(i)).reduce((a, b) => a + b, 0);
+  const outTotal = Array.from({ length: 12 }, (_, i) => outShape(i)).reduce((a, b) => a + b, 0);
+  const months = [];
+  let balance = 52000;
+  for (let i = fy.start; i <= last; i++) {
+    const m = i % 12;
+    const grow = i > fy.end ? 1.03 : 1; // next year: 3% more each way
+    const wobble = 1 + (((i * 7919) % 13) - 6) / 200; // small, steady month-to-month differences
+    const inflow = Math.round((p.income.projected * grow * inShape(m)) / inTotal * wobble);
+    const outflow = Math.round((p.expenses.projected * grow * outShape(m)) / outTotal / wobble);
+    balance += inflow - outflow;
+    months.push({ key: i, label: MONTHS[m], year: Math.floor(i / 12), inflow, outflow, net: inflow - outflow, balance, actual: i < fy.now, nextYear: i > fy.end });
+  }
+  const thisYear = months.filter((x) => !x.nextYear);
+  const sum = (arr, k) => arr.reduce((n, x) => n + x[k], 0);
+  const low = months.reduce((a, b) => (b.balance < a.balance ? b : a), months[0]);
+  return {
+    year: fy.label, endLabel: `${MONTHS[last % 12]} ${Math.floor(last / 12)}`, months, low,
+    income: { budget: p.income.budget, projected: sum(thisYear, "inflow"), toDate: sum(thisYear.filter((x) => x.actual), "inflow") },
+    expenses: { budget: p.expenses.budget, projected: sum(thisYear, "outflow"), toDate: sum(thisYear.filter((x) => x.actual), "outflow") },
+  };
+}

@@ -109,5 +109,20 @@ await check("admissions system: a choice, Transparent Classroom closes the page,
   assert.equal(oth.admissionsOther, "Paper forms");
 });
 
+await check("re-enrollment likelihood and stage weights: allowed values only, people at the school only", async () => {
+  const id = (await s.addChild(tl, "sup-a", { childName: "Returning Ruth", stage: "enrolled", reenrollPct: 75 })).id;
+  let b = await s.getBoard(tl, "sup-a");
+  assert.equal(b.children.find((c: any) => c.id === id)!.reenrollPct, 75);
+  await s.updateChild(tl, id, { reenrollPct: 25 });
+  await rejects(s.updateChild(tl, id, { reenrollPct: 30 }), /0%, 25%/, 400);
+  await s.updateChild(tl, id, { reenrollPct: null });
+  b = await s.getBoard(tl, "sup-a");
+  assert.equal(b.children.find((c: any) => c.id === id)!.reenrollPct, null);
+  const w = await s.saveWeights(tl, "sup-a", { inquiry: 5, applied: "60" });
+  assert.deepEqual(w.stageWeights, { inquiry: 5, visit: 25, applied: 60, accepted: 80, waitlist: 20 });
+  await rejects(s.saveWeights(tl, "sup-a", { visit: 120 }), /0 to 100/, 400);
+  await rejects(s.saveWeights(other, "sup-a", { visit: 10 }), /people at this school/, 403);
+});
+
 console.log(`${n} passed`);
 process.exit(0);
