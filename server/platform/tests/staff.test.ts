@@ -95,5 +95,120 @@ await check("payroll: a known system, or another with a name; address must be ht
   assert.equal(s.payrollHome({ system: "other", other: "Justworks", url: "https://secure.example" })?.label, "Justworks");
 });
 
+
+// ---------- with Field Guide (a stand-in): staff added here become Field Guide people with a school role ----------
+const FG = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const FGP = (k: number) => `dddddddd-dddd-4ddd-8ddd-00000000000${k}`;
+const FGR = (k: number) => `eeeeeeee-eeee-4eee-8eee-00000000000${k}`;
+await asSystem(async (q) => {
+  await q("DELETE FROM staff_members");
+  await q("DELETE FROM board_boards WHERE school_name IN ('Acorn', 'Wildflower Acorn')");
+  const [b] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Staff FG board', 'Acorn', 'tl1@school.org', $1) RETURNING id", [FG]);
+  await q("INSERT INTO board_members (board_id, email, kind, access, status) VALUES ($1, 'tl1@school.org', 'teacher_leader', 'manage', 'active') ON CONFLICT (board_id, email) DO UPDATE SET kind = 'teacher_leader', access = 'manage', status = 'active'", [b.id]);
+});
+const { setFieldGuideFetch } = await import("../fieldguide");
+const { menuFor } = await import("../menu/service");
+const team: any[] = [{ roleId: FGR(1), personId: FGP(1), name: "Tess Leader", firstName: "Tess", lastName: "Leader", email: "tl1@school.org", phone: null, role: "TL", startedOn: "2023-01-01", endedOn: null, current: true }];
+const fgCalls: Array<{ method: string; path: string; body: any; actingFor: string | null; key: string | null }> = [];
+let fgMode: "ok" | "down" | "notTl" = "ok";
+let nextP = 2;
+process.env.FIELD_GUIDE_API_URL = "https://fieldguide.test";
+process.env.WFTLS_MYWILDFLOWER_API_TOKEN = "test-token";
+setFieldGuideFetch((async (url: string, init: any) => {
+  const u = new URL(url);
+  const path = u.pathname.replace("/api/integrations/mywildflower/v1", "");
+  const body = init?.body ? JSON.parse(init.body) : null;
+  fgCalls.push({ method: init.method, path, body, actingFor: init.headers["x-acting-for"] ?? null, key: init.headers["idempotency-key"] ?? null });
+  const json = (status: number, x: unknown) => new Response(JSON.stringify(x), { status, headers: { "content-type": "application/json" } });
+  if (fgMode === "down") return json(503, { error: "Field Guide is restarting", code: "unavailable" });
+  if (init.method === "GET" && path === `/schools/${FG}/team`) return fgMode === "notTl" ? json(403, { error: "Only the school's teacher leaders", code: "forbidden" }) : json(200, { team });
+  if (init.method === "GET" && path === `/schools/${FG}/staff`) return json(200, { staff: team.filter((t) => t.current).map((t) => ({ personId: t.personId, name: t.name, role: t.role })) });
+  if (init.method === "POST" && path === `/schools/${FG}/team`) {
+    const old = body.person?.email && team.find((t) => t.email === body.person.email);
+    if (old && old.current) return json(200, { ...old, added: false });
+    const k = nextP++;
+    const row = { roleId: FGR(k), personId: old?.personId ?? FGP(k), name: `${body.person.firstName} ${body.person.lastName}`.trim(), firstName: body.person.firstName, lastName: body.person.lastName,
+      email: body.person.email ?? null, phone: body.person.phone ?? null, role: body.role, startedOn: body.startedOn ?? null, endedOn: null, current: true };
+    team.push(row);
+    return json(200, { ...row, added: true });
+  }
+  if (init.method === "PATCH" && path.startsWith("/school-roles/")) {
+    const r = team.find((t) => t.roleId === path.split("/")[2]);
+    if (!r) return json(404, { error: "no such role", code: "not_found" });
+    if (r.role === "TL") return json(403, { error: "teacher leader", code: "teacher_leader_role" });
+    if (body.role) r.role = body.role;
+    if (body.startedOn !== undefined) r.startedOn = body.startedOn;
+    if (body.endedOn !== undefined) { r.endedOn = body.endedOn; r.current = body.endedOn === null; }
+    return json(200, r);
+  }
+  if (init.method === "PATCH" && path.startsWith("/people/")) return json(200, { id: path.split("/")[2] });
+  return json(404, { error: "no such route", code: "not_found" });
+}) as any);
+const fgSchoolKey = (await menuFor(tl.userId)).schools.find((x) => x.boardId)?.key;
+
+await check("Field Guide: adding staff creates the person and their school role there", async () => {
+  assert.equal(fgSchoolKey, "sup-a", "the stand-in board links sup-a to Field Guide");
+  const a = await s.addStaff(tl, "sup-a", { name: "Mina Park", email: "mina@example.org", phone: "555-0101", startOn: "2026-08-20", category: "Fellow", hours: "30", role: "Assistant guide" });
+  const post = fgCalls.find((c) => c.method === "POST")!;
+  assert.deepEqual(post.body, { person: { firstName: "Mina", lastName: "Park", email: "mina@example.org", phone: "555-0101" }, role: "Fellow", startedOn: "2026-08-20" });
+  assert.equal(post.actingFor, "tl1@school.org");
+  assert.equal(post.key, `staff-member:${a.id}`);
+  assert.equal(a.fgPersonId, FGP(2));
+  assert.equal(a.fgRoleId, FGR(2));
+  const l = await s.listStaff(tl, "sup-a");
+  assert.deepEqual(l.fieldGuide, { connected: true, linked: true, error: false, full: true });
+  const mina = l.staff.find((x) => x.name === "Mina Park")!;
+  assert.equal(mina.inFieldGuide, true); assert.equal(mina.category, "Fellow"); assert.equal(mina.role, "Assistant guide"); assert.equal(mina.hours, "30");
+  assert.ok(l.staff.some((x) => x.name === "Tess Leader" && x.teacherLeader));
+  await rejects(s.addStaff(tl, "sup-a", { name: "X", category: "TL" }), /Classroom staff, Fellow or Other/, 400);
+});
+
+await check("Field Guide: someone who left is kept here only; an unsent row goes on a teacher leader's next visit", async () => {
+  const old = await s.addStaff(tl, "sup-a", { name: "Ola Gone", status: "former", endOn: "2024-06-01" });
+  assert.equal(old.fgPersonId, null);
+  fgMode = "down";
+  const later = await s.addStaff(tl, "sup-a", { name: "Lee Later" });
+  assert.equal(later.fgPersonId, null);
+  assert.match(later.fgError, /restarting/);
+  fgMode = "ok";
+  const l = await s.listStaff(tl, "sup-a");
+  const lee = l.staff.find((x) => x.name === "Lee Later")!;
+  assert.equal(lee.inFieldGuide, true);
+  assert.equal(lee.fgError, null);
+  assert.equal(l.staff.find((x) => x.name === "Ola Gone")!.inFieldGuide, false);
+  assert.equal(fgCalls.filter((c) => c.method === "POST" && c.body.person.firstName === "Ola").length, 0, "no stint without its dates");
+});
+
+await check("Field Guide: changes go there; former ends the role; teacher leaders' roles are Wildflower's", async () => {
+  const l = await s.listStaff(tl, "sup-a");
+  const mina = l.staff.find((x) => x.name === "Mina Park")!;
+  fgCalls.length = 0;
+  await s.saveStaff(tl, "sup-a", mina.id, { name: "Mina Park", category: "Other", status: "former", endOn: "2026-12-01", hours: "30" });
+  const patch = fgCalls.find((c) => c.path === `/school-roles/${FGR(2)}`)!;
+  assert.deepEqual(patch.body, { role: "Other", endedOn: "2026-12-01" });
+  assert.equal(fgCalls.filter((c) => c.path.startsWith("/people/")).length, 0, "same name: no correction sent");
+  const after = (await s.listStaff(tl, "sup-a")).staff.find((x) => x.name === "Mina Park")!;
+  assert.equal(after.status, "former"); assert.equal(after.endOn, "2026-12-01");
+  await s.saveStaff(tl, "sup-a", after.id, { name: "Mina Park-Lee", status: "former", endOn: "2026-12-01" });
+  assert.deepEqual(fgCalls.find((c) => c.path === `/people/${FGP(2)}`)!.body, { firstName: "Mina", lastName: "Park-Lee" });
+  await rejects(s.saveStaff(tl, "sup-a", `fg:${FGP(1)}`, { name: "Tess Leader", status: "former" }), /Support@/, 403);
+});
+
+await check("Field Guide: Hired adds the person there too", async () => {
+  const c = await s.addCandidate(tl, "sup-a", { name: "Hal Hire", email: "hal@example.org", role: "Assistant" });
+  const h = await s.saveCandidate(tl, "sup-a", c.id, { stage: "hired" });
+  assert.ok((h.hired as any).fgPersonId, "the hire is in Field Guide");
+  assert.ok(team.some((t) => t.email === "hal@example.org" && t.role === "Classroom Staff"));
+});
+
+await check("Field Guide: someone who isn't a teacher leader sees names only and can't change Field Guide", async () => {
+  fgMode = "notTl";
+  const l = await s.listStaff(tl, "sup-a");
+  assert.equal(l.fieldGuide.full, false);
+  const lee = l.staff.find((x) => x.name === "Lee Later")!;
+  await rejects(s.saveStaff(tl, "sup-a", lee.id, { name: "Lee Later", status: "former" }), /teacher leaders/, 403);
+  fgMode = "ok";
+});
+
 console.log(`staff: ${n} passed`);
 process.exit(0);

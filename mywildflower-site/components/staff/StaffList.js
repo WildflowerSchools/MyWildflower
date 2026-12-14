@@ -1,11 +1,13 @@
-// Staff, Staff tab: current and former staff. Field Guide's list of the school's staff shows as is; the school adds
-// details (dates, hours, payroll link) and people Field Guide doesn't list yet. Each person opens to their own page.
+// Staff, Staff tab: current and former staff. Field Guide is the record of who works at the school: someone added here
+// becomes a Field Guide person with a school role (classroom staff, fellow or other), and the school keeps its own
+// details (job title, hours, payroll link) beside them. Each person opens to their own page.
 import { useState } from "react";
 import { Alert, Box, Chip, Drawer, IconButton, MenuItem, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import { Card, Stack, Typography, Button, Link, Icon } from "@ui";
 import { staffApi, fmtDate } from "@lib/staff";
 
-const blank = { name: "", role: "", email: "", phone: "", status: "current", startOn: "", endOn: "" };
+const blank = { name: "", role: "", category: "Classroom Staff", email: "", phone: "", status: "current", startOn: "", endOn: "" };
+export const CATEGORY_LABEL = { "Classroom Staff": "Classroom staff", Fellow: "Fellow", Other: "Other staff" };
 
 export default function StaffList({ schoolId, data, onChanged }) {
   const [show, setShow] = useState("current");
@@ -20,7 +22,12 @@ export default function StaffList({ schoolId, data, onChanged }) {
 
   const add = async () => {
     setSaving(true); setError(null);
-    try { await staffApi.add(schoolId, form); setAdding(false); setForm(blank); onChanged(); }
+    try {
+      const r = await staffApi.add(schoolId, { ...form, startOn: form.startOn || null, endOn: form.endOn || null });
+      if (r?.fgError) setError(`Added here. Field Guide didn't take them yet (${r.fgError}); they'll be sent on a teacher leader's next visit.`);
+      else setAdding(false);
+      setForm(blank); onChanged();
+    }
     catch (e) { setError(e.message); } finally { setSaving(false); }
   };
 
@@ -31,6 +38,8 @@ export default function StaffList({ schoolId, data, onChanged }) {
         <Alert severity="info">This school isn't linked to Field Guide yet, so only people added here show. Ask support@ to link it.</Alert>
       ) : fg.error ? (
         <Alert severity="warning">Field Guide isn't answering right now, so only people added here show.</Alert>
+      ) : !fg.full ? (
+        <Alert severity="info">Field Guide keeps who works here. Your school's teacher leaders can add people and change roles; you see names only.</Alert>
       ) : null}
       <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
         <ToggleButtonGroup size="small" exclusive value={show} onChange={(_, v) => v && setShow(v)}>
@@ -49,7 +58,8 @@ export default function StaffList({ schoolId, data, onChanged }) {
                 <Stack spacing={0.5}>
                   <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                     <Typography variant="bodyRegular" bold highlight>{p.name}</Typography>
-                    {p.inFieldGuide ? <Chip size="small" variant="outlined" label="Field Guide" /> : null}
+                    {p.inFieldGuide ? <Chip size="small" variant="outlined" label="Field Guide" />
+                      : p.status === "current" && fg.linked ? <Chip size="small" color="warning" variant="outlined" label="Not in Field Guide yet" /> : null}
                   </Stack>
                   <Typography variant="bodySmall" lightened>{p.role || "Role not set"}</Typography>
                   {p.status === "current" && p.startOn ? <Typography variant="bodySmall">Since {fmtDate(p.startOn)}</Typography> : null}
@@ -68,10 +78,15 @@ export default function StaffList({ schoolId, data, onChanged }) {
               <Typography variant="h4" bold>Add someone</Typography>
               <IconButton aria-label="Close" onClick={() => setAdding(false)}><Icon type="x" /></IconButton>
             </Stack>
-            <Typography variant="bodySmall" lightened>For someone Field Guide doesn't list at your school, such as a new hire or someone who worked here before. Field Guide's staff show here already.</Typography>
+            <Typography variant="bodySmall" lightened>{fg.linked
+              ? "A current staff member is added to Field Guide, Wildflower's record of who works at each school. Someone who worked here before stays on your school's list only."
+              : "For a new hire or someone who worked here before."}</Typography>
             {error ? <Alert severity="error">{error}</Alert> : null}
             <TextField label="Name" value={form.name} onChange={set("name")} required />
-            <TextField label="Role" value={form.role} onChange={set("role")} placeholder="Lead guide, assistant, operations…" />
+            <TextField select label="Kind of role" value={form.category} onChange={set("category")} helperText="How Field Guide records them. Teacher leaders are added by Wildflower.">
+              {Object.entries(CATEGORY_LABEL).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+            </TextField>
+            <TextField label="Job title" value={form.role} onChange={set("role")} placeholder="Lead guide, assistant, operations…" />
             <TextField label="Email" value={form.email} onChange={set("email")} />
             <TextField label="Phone" value={form.phone} onChange={set("phone")} />
             <TextField select label="Current or former" value={form.status} onChange={set("status")}>
