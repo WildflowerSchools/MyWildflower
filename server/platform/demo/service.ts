@@ -224,11 +224,14 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
 
   // ---------- enrollment ----------
   await part("enrollment", async () => {
+    const label = (y: number) => `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+    const now = label(thisFall), next = label(thisFall + 1);
+    const PROGRAM = "Primary class: 3 to 6 years"; // the same name as the annual plan's program
     await enrollment.saveSettings(who, OPEN_KEY, {
-      schoolName: OPEN, accepting: true,
-      sessions: [`${thisFall + 1}-${String((thisFall + 2) % 100).padStart(2, "0")}`], programs: ["Primary, full day", "Primary, mornings"],
+      schoolName: OPEN, accepting: true, sessions: [now, next], programs: [PROGRAM],
       intro: "Thanks for your interest in Cloudflower! Tell us about your child and we'll be in touch about a visit.",
     });
+    // Next fall's families, at every stage.
     const kids = [
       ["Juniper A.", "inquiry", "Lena Ahmed"], ["Theo B.", "inquiry", "Marcus Brown"], ["Ivy C.", "visit", "Dana Chen"],
       ["Milo D.", "applied", "Grace Diaz"], ["Nora E.", "accepted", "Femi Eze"], ["Otis F.", "waitlist", "Hannah Fox"],
@@ -237,13 +240,25 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     for (const [child, stage, parent] of kids) {
       const first = parent.split(" ")[0].toLowerCase();
       await enrollment.addChild(who, OPEN_KEY, {
-        childName: child, stage, program: "Primary, full day", session: `${thisFall + 1}-${String((thisFall + 2) % 100).padStart(2, "0")}`,
-        birthday: `${thisFall - 3}-0${(child.length % 9) + 1}-15`, heardFrom: "A friend",
+        childName: child, stage, program: PROGRAM, session: next,
+        birthday: `${thisFall - 2}-0${(child.length % 9) + 1}-15`, heardFrom: "A friend",
         guardian1: { name: parent, email: `${first}.demo@example.org`, phone: "612-555-0100" },
         ...(stage === "visit" ? { visitOn: daysFromNow(5) } : {}),
+        ...(stage === "enrolled" ? { startOn: `${thisFall + 1}-09-02` } : {}),
       });
     }
-    return `${kids.length} children at every stage`;
+    // This year's enrolled children: 21 of the plan's 24 seats.
+    const firsts = ["Ari", "Bea", "Cal", "Dov", "Eli", "Fay", "Gus", "Hal", "Isa", "Jo", "Kai", "Lou", "Mae", "Ned", "Oz", "Pia", "Quin", "Rae", "Sol", "Tia", "Uma"];
+    for (let i = 0; i < firsts.length; i++) {
+      const f = firsts[i];
+      await enrollment.addChild(who, OPEN_KEY, {
+        childName: `${f} ${String.fromCharCode(65 + (i % 26))}.`, stage: "enrolled", program: PROGRAM, session: now,
+        birthday: `${thisFall - 4 - (i % 3)}-0${(i % 9) + 1}-10`, startOn: `${thisFall}-09-03`,
+        guardian1: { name: `Parent of ${f}`, email: `parent.${f.toLowerCase()}.demo@example.org` },
+      });
+    }
+    return `${kids.length} families for next fall at every stage, and ${firsts.length} enrolled this year`;
+
   });
 
   // ---------- Support@ ----------
