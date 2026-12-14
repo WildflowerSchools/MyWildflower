@@ -39,6 +39,16 @@ setFieldGuideFetch((async (url: string) => {
     { id: "33333333-3333-4333-8333-333333333333", title: "All states: Wildflower know-how", data: { Kind: "Wildflower know-how", Tips: "- Read the whole card first." } },
     { id: "44444444-4444-4444-8444-444444444444", title: "All states: licensing glossary", data: { Kind: "Glossary", Glossary: "Ratio: How many children one adult may care for.\nGroup size: The most children in one group." } },
   ] });
+  if (url.endsWith("/quality_rating_systems/US")) return json({ entries: [] });
+  if (url.endsWith("/quality_rating_systems/PA")) return json({ entries: [
+    { id: "66666666-6666-4666-8666-666666666666", title: "Pennsylvania", data: {
+      Summary: "Keystone STARS rates programs from STAR 1 to STAR 4.", "System name": "Keystone STARS",
+      "Administering agency": "Office of Child Development and Early Learning (OCDEL)", Website: "https://example.org/stars",
+      "Rating levels": "STAR 1 to STAR 4.", "Accreditation and Montessori": "AMS or AMI/USA accreditation can lead to STAR 4.",
+      "Steps to join": "1) Get licensed. 2) Register in the registry. 3) Ask for a designation.",
+      "Recent changes": "Grants changed in 2025.", "Changes since Wisdom guide": "No Wildflower guide for this state.",
+      Verification: "Suggested, awaiting staff review." }, researchStatus: "partial", confidence: "medium" },
+  ] });
   assert.equal(url, "https://fieldguide.test/api/integrations/mywildflower/v1/state-policy/child_care_licensing/MN");
   return json({ entries: [
     { id: "11111111-1111-4111-8111-111111111111", title: "Minnesota", data: {
@@ -95,6 +105,20 @@ await check("teacher leaders' notes stand in where the research found nothing; e
   assert.equal(fees.note, "Fingerprinting costs extra.");
   assert.deepEqual(c.everyStateTips, ["Read the whole card first."]);
   assert.deepEqual(c.glossary.map((g) => g.term), ["Group size", "Ratio", "Rule 3"]);
+});
+
+await check("a quality rating card reads its own fields and words", async () => {
+  const c = await getCard("qris", "PA");
+  assert.equal(c.found, true);
+  assert.equal(c.title, "Quality rating (QRIS)");
+  assert.equal(c.agency.name, "Office of Child Development and Early Learning (OCDEL)");
+  assert.equal(c.agency.website, "https://example.org/stars");
+  assert.deepEqual(c.steps, ["Get licensed.", "Register in the registry.", "Ask for a designation."]);
+  assert.deepEqual(c.changes, ["Grants changed in 2025.", "No Wildflower guide for this state."]);
+  assert.deepEqual(c.facts.map((f) => f.label), ["System", "Rating levels", "Accreditation and Montessori"]);
+  assert.equal(c.words.steps, "How to join");
+  assert.equal(c.words.crumb.href, "/library/subjob/license.quality");
+  assert.equal(c.research?.status, "partial");
 });
 
 await check("a second read within hours uses the kept copy", async () => {
