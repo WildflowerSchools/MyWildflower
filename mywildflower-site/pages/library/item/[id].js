@@ -9,6 +9,7 @@ import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
 import { ItemGrid } from "@components/library/ItemCard";
 import { useIsStaff } from "@components/library/StaffPage";
 import { StaffItemBar } from "@components/library/StaffKit";
+import { resolutionsApi } from "@lib/resolutions";
 import { libraryApi, fullDate, kindLabel } from "@lib/library";
 
 const mb = (b) => (b ? ` · ${(b / 1024 / 1024).toFixed(1)} MB` : "");
@@ -351,6 +352,8 @@ const Item = () => {
             <Alert severity="info">{nativeStatus === "pending" ? "Waiting for staff review" : "Not published"}</Alert>
           ) : null}
 
+          <MovedToBoardCatalog item={it} />
+
           {staff ? <StaffItemBar item={it} /> : null}
 
           {nav ? <SeriesTop nav={nav} idx={navIdx} /> : null}
@@ -535,6 +538,23 @@ const Item = () => {
     </LibraryPage>
   );
 };
+
+// A sample resolution that moved to the board tool's catalog points to its card there.
+function MovedToBoardCatalog({ item }) {
+  const [card, setCard] = useState(null);
+  const post = item?.kind === "post" ? (String(item.url || "").match(/\/posts\/(\d+)/) || [])[1] : null;
+  useEffect(() => {
+    setCard(null);
+    if (post) resolutionsApi.forPost(post).then((r) => setCard(r.templates?.[0] ?? null)).catch(() => setCard(null));
+  }, [post]);
+  if (!card) return null;
+  return (
+    <Alert severity="info">
+      This sample now lives in the board tool's catalog, where it is kept up to date:{" "}
+      <Link href={card.cardPath}>{card.title}</Link>. You can draft it for your board from there.
+    </Alert>
+  );
+}
 
 export async function getServerSideProps({ locale }) {
   return { props: { ...(await serverSideTranslations(locale, ["common"])) } };
