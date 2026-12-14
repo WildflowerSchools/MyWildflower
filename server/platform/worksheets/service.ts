@@ -1,6 +1,6 @@
 // A school's Startup Journey worksheets (./model.ts): start one, save answers as you type, mark it done, send it to
 // Wildflower through Support@, remove it. Who may see or change which school's worksheets is decided in Postgres
-// (sql/029_worksheets_and_album_prefill.sql).
+// (sql/032_worksheets_and_album_prefill.sql).
 
 import { asUser, type Q } from "../db";
 import { profile } from "../plan/facts";
