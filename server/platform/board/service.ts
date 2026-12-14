@@ -11,7 +11,7 @@ import {
 import { asSystem, asUser, type Q } from "../db";
 import { fieldGuideConfigured } from "../fieldguide";
 import { mailInvites, type InviteMeeting, type Invitee } from "./invites";
-import { APP_BASE, documentType, enqueue, importFromFieldGuide, sendSoon, servesOnBoard, syncStatus } from "./fieldguide";
+import { APP_BASE, FROM_FIELD_GUIDE, documentType, enqueue, importFromFieldGuide, schoolSettings, sendSoon, servesOnBoard, syncStatus, type FgColumn } from "./fieldguide";
 import { sendConfirmation } from "./signin";
 
 export class BoardError extends Error {
@@ -299,12 +299,31 @@ async function fromFieldGuide(a: Actor, boardId: string) {
   try { await importFromFieldGuide(a, boardId); } catch (e: any) { console.error("board field guide import failed:", e?.message ?? e); }
 }
 
+/**
+ * For a board linked to its school in Field Guide: what Field Guide decides (school name, state, stage, first year,
+ * fiscal year), with the board's row brought in line. Null when the board isn't linked or Field Guide can't be reached.
+ */
+async function fieldGuideSettings(userId: string, boardId: string): Promise<Partial<Record<FgColumn, string | number>> | null> {
+  if (!fieldGuideConfigured() || !isId(boardId)) return null;
+  const [row] = await asUser(userId, (q) => q("SELECT * FROM board_boards WHERE id = $1", [boardId]));
+  if (!row?.fg_school_id) return null;
+  const cols = await schoolSettings(row.fg_school_id);
+  if (!cols) return null;
+  const stale = (Object.keys(cols) as FgColumn[]).filter((c) => row[c] !== cols[c]);
+  if (stale.length) {
+    await asSystem((q) => q(`UPDATE board_boards SET ${stale.map((c, i) => `${c} = $${i + 2}`).join(", ")} WHERE id = $1`, [boardId, ...stale.map((c) => cols[c])]));
+  }
+  return cols;
+}
+
 /** A board's home: settings, people, checks, the next meetings, open follow-ups and what is due soon. */
 export async function getBoard(userId: string, boardId: string) {
+  const fg = await fieldGuideSettings(userId, boardId);
+  const fromFieldGuide = fg ? (Object.keys(fg) as FgColumn[]).map((c) => FROM_FIELD_GUIDE[c]) : [];
   return run(userId, async (q) => {
     const role = await need(q, boardId, "view");
     const [row] = await q("SELECT * FROM board_boards WHERE id = $1", [boardId]);
-    const board = shapeBoard(row, role);
+    const board = { ...shapeBoard(row, role), fromFieldGuide };
     const members = (await q("SELECT * FROM board_members WHERE board_id = $1 ORDER BY status = 'former', kind = 'advisor', coalesce(name, email)", [boardId])).map(shapeMember);
     const t = today();
     const meetings = (await q("SELECT * FROM board_meetings WHERE board_id = $1 AND archived_at IS NULL ORDER BY meets_on", [boardId])).map(shapeMeeting);
@@ -333,11 +352,19 @@ export async function getBoard(userId: string, boardId: string) {
   });
 }
 
+const LABEL: Record<FgColumn, string> = { school_name: "The school's name", state: "The state", stage: "The school's stage", first_school_year: "The first school year", fiscal_year_start_month: "The fiscal year" };
 export async function updateBoard(a: Actor, boardId: string, input: BoardInput) {
   const cols = boardColumns(input) as Record<string, unknown>;
   const archived = bool(input.archived, "Archived");
   if (archived !== undefined) cols.archived_at = archived ? new Date() : null;
   if (cols.name === "") throw new BoardError(400, "The board needs a name.");
+  // A linked board's school settings are Field Guide's: the same value again is fine, a different one is refused.
+  const fg = await fieldGuideSettings(a.userId, boardId);
+  for (const c of Object.keys(fg ?? {}) as FgColumn[]) {
+    if (cols[c] === undefined) continue;
+    if (cols[c] !== fg![c]) throw new BoardError(400, `${LABEL[c]} comes from Field Guide. Ask Wildflower (Support@) to change it there.`);
+    cols[c] = undefined;
+  }
   await run(a.userId, async (q) => {
     await need(q, boardId, "manage");
     if (cols.acting_treasurer_id) {

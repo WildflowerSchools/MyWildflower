@@ -21,6 +21,8 @@ export interface Board {
   actingTreasurerId: string | null; planMonths: number; agendaTemplate: TemplateItem[] | null; timeZone: string; videoLink: string | null; autoInvites: boolean;
   publicSlug: string | null; publicPage: boolean; publicCalendar: boolean; publicMinutes: boolean; role: Role | null;
   fgSchoolId: string | null;
+  /** Settings Field Guide keeps for a linked board (shown read-only). */
+  fromFieldGuide?: string[];
 }
 export interface TemplateItem { section: string; title: string; minutes: number | null }
 export interface Member {

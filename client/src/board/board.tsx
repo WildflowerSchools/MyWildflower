@@ -623,6 +623,9 @@ function Settings({ h, id, reload }: P) {
   const setTemplate = (t: TemplateItem[] | null) => save({ agendaTemplate: t });
   const current = h.members.filter((m) => m.status === "active" || m.status === "invited");
   const publicUrl = b.publicSlug ? `${window.location.origin}/board/public/${b.publicSlug}` : null;
+  // Field Guide keeps these for a linked board; change them there (through Wildflower), not here.
+  const fg = (k: string) => (b.fromFieldGuide ?? []).includes(k);
+  const fgHelp = (k: string) => (fg(k) ? "From Field Guide. Ask Wildflower (Support@) to change it." : undefined);
   return (
     <>
       <Err msg={error} onClose={clear} />
@@ -630,12 +633,12 @@ function Settings({ h, id, reload }: P) {
       <Card title="The school">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Board name"><Text value={b.name} onSave={(v) => save({ name: v })} /></Field>
-          <Field label="School name"><Text value={b.schoolName} onSave={(v) => save({ schoolName: v })} /></Field>
-          <Field label="State"><Text value={b.state} onSave={(v) => save({ state: v || null })} placeholder="MN" /></Field>
-          <Field label="Stage"><Select value={b.stage} options={[["new", "Starting a new school"], ["open", "Open"]] as const} onChange={(v) => v && save({ stage: v })} /></Field>
+          <Field label="School name" help={fgHelp("schoolName")}>{fg("schoolName") ? <Fixed v={b.schoolName} /> : <Text value={b.schoolName} onSave={(v) => save({ schoolName: v })} />}</Field>
+          <Field label="State" help={fgHelp("state")}>{fg("state") ? <Fixed v={b.state} /> : <Text value={b.state} onSave={(v) => save({ state: v || null })} placeholder="MN" />}</Field>
+          <Field label="Stage" help={fgHelp("stage")}>{fg("stage") ? <Fixed v={b.stage === "open" ? "Open" : "Starting a new school"} /> : <Select value={b.stage} options={[["new", "Starting a new school"], ["open", "Open"]] as const} onChange={(v) => v && save({ stage: v })} />}</Field>
           <Field label="Kind"><Select value={b.kind} options={[["independent", "Independent"], ["charter", "Charter"]] as const} onChange={(v) => v && save({ kind: v })} /></Field>
-          <Field label="First school year open" help="The year it started, e.g. 2026 for 2026-27"><Num value={b.firstSchoolYear} min={2000} max={2100} onSave={(v) => save({ firstSchoolYear: v })} /></Field>
-          <Field label="Fiscal year starts in month"><Num value={b.fiscalYearStartMonth} min={1} max={12} onSave={(v) => v && save({ fiscalYearStartMonth: v })} /></Field>
+          <Field label="First school year open" help={fgHelp("firstSchoolYear") ?? "The year it started, e.g. 2026 for 2026-27"}>{fg("firstSchoolYear") ? <Fixed v={b.firstSchoolYear} /> : <Num value={b.firstSchoolYear} min={2000} max={2100} onSave={(v) => save({ firstSchoolYear: v })} />}</Field>
+          <Field label="Fiscal year starts in month" help={fgHelp("fiscalYearStartMonth")}>{fg("fiscalYearStartMonth") ? <Fixed v={b.fiscalYearStartMonth} /> : <Num value={b.fiscalYearStartMonth} min={1} max={12} onSave={(v) => v && save({ fiscalYearStartMonth: v })} />}</Field>
           <Field label="Insurance renews in month"><Num value={b.insuranceRenewalMonth} min={1} max={12} onSave={(v) => save({ insuranceRenewalMonth: v })} /></Field>
           <div className="flex flex-col gap-2 pt-5 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" checked={b.hasAudit} onChange={(e) => save({ hasAudit: e.target.checked })} /> Has an audit</label>
@@ -703,4 +706,9 @@ function Settings({ h, id, reload }: P) {
       </Card>
     </>
   );
+}
+
+/** A setting shown, not edited: it comes from Field Guide. */
+function Fixed({ v }: { v: string | number | null }) {
+  return <div className="py-1.5 text-sm">{v ?? "Not set in Field Guide"}</div>;
 }
