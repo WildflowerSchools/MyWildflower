@@ -18,6 +18,7 @@ import StaffList from "@components/staff/StaffList";
 import ScheduleTab from "@components/staff/ScheduleTab";
 import HiringBoard from "@components/staff/HiringBoard";
 import RolesTab from "@components/staff/RolesTab";
+import WaitNotice from "@components/WaitNotice";
 
 const TABS = [["staff", "Staff"], ["roles", "Roles"], ["schedule", "Schedule"], ["hiring", "Hiring"], ["settings", "Settings"]];
 
@@ -46,6 +47,7 @@ export default function Staff() {
       onTab={setTab}
     >
       {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
+      {tab === "hiring" ? <WaitNotice schoolId={schoolId} area="hiring" /> : null}
       {tab === "settings" ? <AreaSettings area="staff" schoolId={schoolId} />
         : tab === "roles" ? <RolesTab schoolId={schoolId} />
         : tab === "schedule" ? <ScheduleTab schoolId={schoolId} />

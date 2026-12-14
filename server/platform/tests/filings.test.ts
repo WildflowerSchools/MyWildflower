@@ -284,5 +284,30 @@ await check("no incorporation until Wildflower confirms the name and the board i
   entity = { id: "e1", name: "Acorn Montessori Inc.", ein: null, fiscalYearEndMonth: 6 }; stage = "year_1";
 });
 
+await check("a startup school can't accept families before its license; other areas get a notice; open schools never wait", async () => {
+  const e = await import("../enrollment/service");
+  mode = "ok"; stage = "startup";
+  await asSystem((q) => q("DELETE FROM school_filings WHERE school_key = 'sup-a' AND handoff IN ('license', 'exemption')"));
+  store.delete("childCareLicense"); store.delete("taxExemption");
+  const w = await f.waitingOn(tl, "sup-a", "enrollment");
+  assert.match(w.wait!.text, /child care license isn't approved/);
+  assert.equal(w.wait!.link, "/school/sup-a/filings/license");
+  assert.match((await f.waitingOn(tl, "sup-a", "fundraising")).wait!.text, /501\(c\)\(3\)/);
+  await rejects(f.waitingOn(tl, "sup-a", "nope"), /No such area/, 404);
+  // inquiries, visits and applications go on; accepting waits
+  const kid = await e.addChild(tl, "sup-a", { childName: "Wren Waiting", stage: "applied" });
+  await rejects(e.addChild(tl, "sup-a", { childName: "Ada Accepted", stage: "accepted" }), /Not yet: Your child care license/, 409);
+  await rejects(e.updateChild(tl, kid.id, { stage: "enrolled" }), /Not yet/, 409);
+  await e.updateChild(tl, kid.id, { stage: "waitlist" });
+  // a license-exempt program marks it not needed
+  await f.recordFiling(tl, "sup-a", "license", { status: "not_needed" });
+  assert.equal((await f.waitingOn(tl, "sup-a", "enrollment")).wait, null);
+  await e.updateChild(tl, kid.id, { stage: "accepted" });
+  // an open school is never held up
+  stage = "year_1";
+  assert.equal((await f.waitingOn(tl, "sup-a", "fundraising")).wait, null);
+  await asSystem((q) => q("DELETE FROM enrollment_children WHERE id = $1", [kid.id]));
+});
+
 console.log(`\nfilings: ${n} passed`);
 process.exit(0);
