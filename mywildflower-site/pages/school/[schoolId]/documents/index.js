@@ -10,6 +10,7 @@ import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { docsApi, DOC_STAGES, kindLabel, when } from "@lib/schoolDocs";
 import SchoolAgreements from "@components/school/SchoolAgreements";
+import SchoolWorksheets from "@components/school/SchoolWorksheets";
 
 export default function SchoolDocuments() {
   const router = useRouter();
@@ -45,9 +46,11 @@ export default function SchoolDocuments() {
     try {
       const r = await docsApi.add({ schoolKey: schoolId, schoolName, ...body });
       setNotice(
-        r.shared
+        (r.shared
           ? `Made "${r.document.title}" and shared it with ${r.shared} ${r.shared === 1 ? "person" : "people"} at the school.`
-          : `Added "${r.document.title}".`
+          : `Added "${r.document.title}".`) +
+          (r.prefilled?.filled ? " Your school's facts from your School profile are already filled in." : "") +
+          (r.prefilled?.message ? ` ${r.prefilled.message}` : "")
       );
       setLink("");
       router.push(`/school/${schoolId}/documents/${r.document.id}`);
@@ -147,6 +150,10 @@ export default function SchoolDocuments() {
               )}
             </Stack>
           </Card>
+        </Grid>
+
+        <Grid item xs={12}>
+          <SchoolWorksheets schoolId={schoolId} schoolName={schoolName} />
         </Grid>
 
         <Grid item xs={12}>

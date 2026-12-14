@@ -29,3 +29,9 @@ reached), an adopted resolution, and a failure that is fixed and tried again.
 
 `staging.test.ts` covers the staging switch (server/staging.ts): staff-only sign-in, the email allowlist, refused outside
 writes and the background jobs. It needs no database: `npx tsx server/platform/tests/staging.test.ts`.
+
+`worksheets.test.ts` runs after `support.test.ts`, the same way. It covers Startup Journey worksheets (the school name
+proposal and timeline reflection as screens: one name proposal per school, the opening year carried in from the School
+profile, only the worksheet's own questions saved, who sees which school's, sending to Support@) and album prefill (the
+Visioning and Planning Album templates seeded once, the Google Docs requests that write the school's facts into a new
+copy without overwriting anything, and a copy still made when Google Docs fails). Google is a stub.
