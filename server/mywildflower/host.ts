@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { MailService } from "@sendgrid/mail";
 import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
+import { STATES as STATE_NAMES, TOPICS as STATE_CARD_TOPICS } from "../platform/statecards/service";
 import { z } from "zod";
 import { connector, createMyWildflowerRouter, createPool, featuresFor, startSchoolYearRollOver, userFromCookie, type Mail, type MwOptions } from "./api";
 
@@ -444,6 +445,11 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
       // The network's active people for the Experts page: who they are (teacher leader, Foundation staff or
       // other, from their roles and address), their current school and place, and their photo when it is a
       // plain address.
+      // Knowledge kept as data (the state cards), so Wisdom's search, Questions and map point to it.
+      cards: {
+        topics: Object.entries(STATE_CARD_TOPICS).map(([key, t]) => ({ key, title: t.title, description: t.description, subjobKeys: t.subjobKeys, keywords: t.keywords })),
+        states: STATE_NAMES,
+      },
       listPeople: async () => {
         const tags = (type: string, id: string) =>
           `(SELECT coalesce(array_agg(t.name ORDER BY tg.id), '{}') FROM taggings tg JOIN tags t ON t.id = tg.tag_id

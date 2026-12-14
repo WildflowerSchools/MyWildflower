@@ -28,6 +28,8 @@ export interface ItemSummary {
   regions: string[];
   /** For a series card on the map: the items inside it, in order. */
   children?: { id: string; title: string }[];
+  /** A module of a course (a series inside a series): its lessons, in order. Only on a course page's contents. */
+  lessons?: { id: string; title: string }[];
   /** The series this resource is part of: its place in it and how many parts it has. */
   partOf?: { id: string; title: string; index: number; count: number };
   isSeries?: boolean;

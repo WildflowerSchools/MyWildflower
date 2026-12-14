@@ -137,7 +137,8 @@ export async function detachToHeld(id: string, by: string): Promise<{ formerGoog
   const markdown = htmlToMarkdown(html);
   if (!markdown.trim()) throw new Error("The document came back empty, so it was left linked.");
   const formerGoogleUrl = it.url;
-  await db.update(items).set({ nativeKind: "text", bodyMarkdown: markdown, googleFileId: null, googleKind: null, driveMime: null, nativeModifiedAt: null, inlineImages, url: `/item/${id}`, contentType: sql`case when ${items.contentType} = 'Google Doc' then 'Note' else ${items.contentType} end` }).where(eq(items.id, id));
+  const snapshotOf = { googleFileId: it.googleFileId, url: it.url, copiedAt: new Date().toISOString(), sourceModifiedAt: read.modifiedAt ? read.modifiedAt.toISOString() : null };
+  await db.update(items).set({ snapshotOf, nativeKind: "text", bodyMarkdown: markdown, googleFileId: null, googleKind: null, driveMime: null, nativeModifiedAt: null, inlineImages, url: `/item/${id}`, contentType: sql`case when ${items.contentType} = 'Google Doc' then 'Note' else ${items.contentType} end` }).where(eq(items.id, id));
   await refreshNativeItem(id, `${by} (held in Wisdom)`);
   if (it.status === "published") await publishNative(id);
   await db.insert(auditLog).values({ actor: by, action: "native.detach", target: id, detail: { fileId: it.googleFileId, formerGoogleUrl } }).catch(() => undefined);

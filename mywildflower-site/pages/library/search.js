@@ -8,6 +8,7 @@ import { Typography, Link } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
 import LibraryFilters from "@components/library/LibraryFilters";
 import { ItemGrid } from "@components/library/ItemCard";
+import KnowledgeCards from "@components/library/KnowledgeCards";
 import { useLibraryFilters, filterKey } from "@lib/libraryFilters";
 import { libraryApi, NOT_RUNNING } from "@lib/library";
 
@@ -58,6 +59,7 @@ const Search = () => {
             ) : null}
             {data.mode === "keyword" ? " (Keyword search: the meaning search is not available just now.)" : null}
           </Typography>
+          <KnowledgeCards cards={data.cards} />
           {data.results.length ? (
             <ItemGrid items={data.results} context={{ from: "search", q }} />
           ) : (
@@ -66,7 +68,7 @@ const Search = () => {
               try different words.
             </Typography>
           )}
-          {data.results.length ? (
+          {data.results.length || data.cards?.length ? (
             <Typography variant="bodySmall" lightened>
               Not what you needed? <Link href={askHref}>Ask it as a question</Link>.
             </Typography>

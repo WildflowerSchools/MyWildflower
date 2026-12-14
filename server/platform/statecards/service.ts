@@ -15,8 +15,16 @@
 import { asSystem } from "../db";
 import { fieldGuide, fieldGuideConfigured } from "../fieldguide";
 
-export const TOPICS: Record<string, { collection: string; title: string }> = {
-  licensing: { collection: "child_care_licensing", title: "Child care licensing" },
+// Each topic also says where its cards sit in Wisdom (sub-jobs of the map) and which words lead a search or a
+// question to them. A thread adding a topic (QRIS, nonprofit formation, ...) adds it here.
+export const TOPICS: Record<string, { collection: string; title: string; description: string; subjobKeys: string[]; keywords: string[] }> = {
+  licensing: {
+    collection: "child_care_licensing",
+    title: "Child care licensing",
+    description: "The state's licensing rules in plain words (ratios, group sizes, space, staff qualifications, inspections, fees), with what Wildflower teacher leaders learned and a paperwork checklist. Kept current in Field Guide.",
+    subjobKeys: ["license.state"],
+    keywords: ["licens", "ratio", "group size", "child care center", "childcare center", "child care rules", "inspection", "square feet", "square footage", "staff qualification", "lead teacher qualification", "background check"],
+  },
 };
 
 export const STATES: Record<string, string> = {
