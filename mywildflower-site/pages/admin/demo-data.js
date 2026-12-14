@@ -17,7 +17,14 @@ export default function DemoData() {
     if (remove && !window.confirm("Take away the demo schools and everything in them?")) return;
     setBusy(true); setError(null); setResult(null);
     try {
-      setResult(await hostRequest("/api/staging/demo-data", { method: "POST", body: JSON.stringify({ remove }) }));
+      // The server works in the background (a run takes over a minute); ask how it is going every few seconds.
+      let job = await hostRequest("/api/staging/demo-data", { method: "POST", body: JSON.stringify({ remove }) });
+      while (job.state === "working") {
+        await new Promise((r) => setTimeout(r, 3000));
+        job = await hostRequest("/api/staging/demo-data");
+      }
+      if (job.state === "failed") throw new Error(job.message);
+      setResult(job.result);
     } catch (e) {
       setError(e.status === 404 ? "Demo data is only in the staging copy of MyWildflower." : e.message);
     } finally {
@@ -35,7 +42,7 @@ export default function DemoData() {
           Everyone else in them is made up. Making them again replaces the earlier ones. No email is sent.
         </Typography>
         <Stack direction="row" spacing={2}>
-          <Button variant="contained" disabled={busy} onClick={() => go(false)}>{busy ? "Working..." : "Make the demo schools"}</Button>
+          <Button variant="contained" disabled={busy} onClick={() => go(false)}>{busy ? "Working (about a minute)..." : "Make the demo schools"}</Button>
           <Button variant="outlined" disabled={busy} onClick={() => go(true)}>Take them away</Button>
         </Stack>
         {error && <Alert severity="error">{error}</Alert>}
