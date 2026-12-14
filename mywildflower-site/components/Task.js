@@ -96,8 +96,8 @@ const Task = ({
     // Get the person IDs from the active relationships and map their roles
     const activePersonRoles = schoolRelationships.reduce(
       (acc, relationship) => {
-        const personId = relationship.relationships.person.data.id;
-        acc[personId] = relationship.attributes.roleList;
+        const personId = relationship.relationships?.person?.data?.id;
+        if (personId) acc[personId] = relationship.attributes?.roleList || [];
         return acc;
       },
       {}
@@ -140,7 +140,7 @@ const Task = ({
     task?.attributes.description;
   const worktime = task.attributes.maxWorktime;
 
-  const resources = task.relationships.documents.data;
+  const resources = task.relationships?.documents?.data || [];
 
   const [taskIsAssigned, setTaskIsAssigned] = useState(
     task?.relationships?.assignees?.data
@@ -156,7 +156,7 @@ const Task = ({
     task.attributes.canUnassign
   );
   const [taskAssignees, setTaskAssignees] = useState(
-    task.relationships.assignees.data || []
+    task.relationships?.assignees?.data || []
   );
 
   const [taskIsComplete, setTaskIsComplete] = useState(
@@ -169,7 +169,7 @@ const Task = ({
     task.attributes.canUncomplete
   );
   const [taskCompleters, setTaskCompleters] = useState(
-    task.relationships.completers.data || []
+    task.relationships?.completers?.data || []
   );
   const [completionType, setCompletionType] = useState(
     task.attributes.completionType
@@ -196,11 +196,11 @@ const Task = ({
     setTaskIsAssignedToMe(task.attributes.isAssignedToMe);
     setCanAssignTask(task.attributes.canAssign);
     setCanUnassignTask(task.attributes.canUnassign);
-    setTaskAssignees(task.relationships.assignees.data || []);
+    setTaskAssignees(task.relationships?.assignees?.data || []);
     setTaskIsComplete(task.attributes.isComplete);
     setCanCompleteTask(task.attributes.canComplete);
     setCanUncompleteTask(task.attributes.canUncomplete);
-    setTaskCompleters(task.relationships.completers.data || []);
+    setTaskCompleters(task.relationships?.completers?.data || []);
     setCompletionType(task.attributes.completionType);
     setIsDecided(task.attributes.isComplete);
   }, [task]);

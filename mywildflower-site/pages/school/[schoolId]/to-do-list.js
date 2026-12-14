@@ -77,10 +77,13 @@ const ToDoListPage = ({}) => {
   const groupedSteps =
     assignedSteps?.reduce((acc, step) => {
       // Get the completers for this step
-      const completers = step.relationships.completers.data.map((c) => c.id);
+      const completers = (step.relationships?.completers?.data || []).map(
+        (c) => c.id
+      );
 
       // For each assignee of this step
-      step.relationships.assignees.data.forEach((assignee) => {
+      (step.relationships?.assignees?.data || []).forEach((assignee) => {
+        if (!assignee?.id) return;
         // Skip if this assignee has already completed the step
         if (completers.includes(assignee.id)) {
           return;
@@ -109,7 +112,7 @@ const ToDoListPage = ({}) => {
   const groupedStepsArray = Object.values(groupedSteps);
   if (groupedStepsArray.length > 0) {
     const currentUserIndex = groupedStepsArray.findIndex(
-      (group) => group.assignee.id === currentUser.id
+      (group) => group.assignee.id === currentUser?.id
     );
 
     if (currentUserIndex > -1) {
@@ -137,7 +140,7 @@ const ToDoListPage = ({}) => {
   // console.log({ groupedSteps });
 
   return (
-    <PageContainer title={school?.data.attributes.name}>
+    <PageContainer title={school?.data?.attributes?.name}>
       <Stack spacing={6}>
         <Grid container spacing={4} alignItems="center">
           <Grid item>
@@ -214,7 +217,7 @@ const ToDoListPage = ({}) => {
                         <ListItem disableGutters>
                           <ListItemAvatar sx={{ minWidth: "48px" }}>
                             <Avatar
-                              src={assignee.attributes.imageUrl}
+                              src={assignee.attributes?.imageUrl}
                               size="sm"
                             />
                           </ListItemAvatar>
@@ -224,7 +227,7 @@ const ToDoListPage = ({}) => {
                                 <Typography variant="bodyRegular" bold>
                                   {assignee.id === currentUser?.id
                                     ? "Assigned to you"
-                                    : `Assigned to ${assignee.attributes.firstName} ${assignee.attributes.lastName}`}
+                                    : `Assigned to ${assignee.attributes?.firstName ?? ""} ${assignee.attributes?.lastName ?? ""}`}
                                 </Typography>
                                 <Typography variant="bodyRegular" lightened>
                                   {steps.length}
@@ -241,9 +244,11 @@ const ToDoListPage = ({}) => {
                         key={step.id}
                         task={step}
                         processName={
-                          step.relationships.process.data.attributes[
+                          step.relationships?.process?.data?.attributes?.[
                             getTranslatedAttr(router.locale, "title")
-                          ] || step.relationships.process.data.attributes.title
+                          ] ||
+                          step.relationships?.process?.data?.attributes?.title ||
+                          ""
                         }
                         isNext={index === 0}
                         removeStep={removeStep}

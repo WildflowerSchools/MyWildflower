@@ -9,48 +9,34 @@ function getAuthHeader() {
 }
 
 // augment steps with assignees and completers which is a convenient short-hand for looking at assignments since the UI cares about the information this way.
-function augmentStep(step, included) {
-  let assignments = wildflowerApi.loadRelationshipsFromIncluded(
-    step.relationships.assignments.data,
-    included
-  );
+function augmentStep(step, included = []) {
+  let assignments =
+    wildflowerApi.loadRelationshipsFromIncluded(
+      step.relationships?.assignments?.data || [],
+      included || []
+    ) || [];
 
-  let assignees = assignments.map((e) => {
-    // load assignee from included
-    let relationshipAssignee = e.relationships.assignee.data;
-    let assignee = wildflowerApi.lookupIncluded(
-      included,
-      relationshipAssignee.id,
-      relationshipAssignee.type
-    );
-
+  // An assignment whose person was removed has no assignee: leave it out
+  // instead of failing the whole list.
+  const assigneeOf = (e) => {
+    const ref = e?.relationships?.assignee?.data;
+    if (!ref) return null;
+    const assignee = wildflowerApi.lookupIncluded(included || [], ref.id, ref.type);
+    if (!assignee?.attributes) return null;
     // augment the assignee with completedAt/assignedAt from assignment
-    assignee.attributes.assignedAt = e.attributes.assignedAt;
-    assignee.attributes.completedAt = e.attributes.completedAt;
-
+    assignee.attributes.assignedAt = e.attributes?.assignedAt;
+    assignee.attributes.completedAt = e.attributes?.completedAt;
     return assignee;
-  });
+  };
 
+  let assignees = assignments.map(assigneeOf).filter(Boolean);
   let completers = assignments
-    .filter((e) => e.attributes.completedAt)
-    .map((e) => {
-      // load assignee from included
+    .filter((e) => e?.attributes?.completedAt)
+    .map(assigneeOf)
+    .filter(Boolean);
 
-      let relationshipAssignee = e.relationships.assignee.data;
-      let assignee = wildflowerApi.lookupIncluded(
-        included,
-        relationshipAssignee.id,
-        relationshipAssignee.type
-      );
-
-      // augment the assignee with completedAt/assignedAt
-      assignee.attributes.assignedAt = e.attributes.assignedAt;
-      assignee.attributes.completedAt = e.attributes.completedAt;
-
-      return assignee;
-    });
-
-  step.relationships["assignees"] = { data: assignees }; // this should be { data: assignees } to match.
+  step.relationships = step.relationships || {};
+  step.relationships["assignees"] = { data: assignees };
   step.relationships["completers"] = { data: completers };
 
   return step;
