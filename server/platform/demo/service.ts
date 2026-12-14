@@ -340,7 +340,10 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     const { suggestions } = await roles.suggestHolders(who, OPEN_KEY, {});
     // Leave two roles open, so "Suggest holders" has something to do.
     const leaveOpen = new Set(["Food", "Student support"]);
-    await roles.assign(who, OPEN_KEY, { assignments: suggestions.filter((x) => !leaveOpen.has(x.role)).map((x) => ({ roleId: x.roleId, personKey: x.person.key })) });
+    const chosen = suggestions.filter((x) => !leaveOpen.has(x.role));
+    await roles.assign(who, OPEN_KEY, { assignments: chosen.map((x) => ({ roleId: x.roleId, personKey: x.person.key })) });
+    // Held since the August retreat, not since the moment the demo was made.
+    for (const x of chosen) await roles.saveRole(who, OPEN_KEY, x.roleId, { heldSince: `${thisFall}-08-12` });
     const by = new Map(added.map((r) => [r.name, r.id]));
     await roles.saveRole(who, OPEN_KEY, by.get("Admissions and enrollment")!, { supporters: [rosa.id], involve: "Copies Rosa on every family email; we decide admissions together at Tuesday's meeting." });
     await roles.saveRole(who, OPEN_KEY, by.get("Finance")!, { supporters: [rosa.id], involve: "Monthly cash flow check-in with Rosa; asks her advice before any spending over $1,000.", heldSince: `${thisFall - 2}-08-15` });

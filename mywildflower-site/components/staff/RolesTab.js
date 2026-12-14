@@ -228,7 +228,7 @@ function ByPerson({ d, onOpen }) {
 
 const SideDrawer = ({ open, onClose, title, children, wide }) => (
   <Drawer anchor="right" open={open} onClose={onClose}>
-    <Box sx={{ width: { xs: "100vw", sm: wide ? 560 : 440 }, p: 3 }}>
+    <Box sx={{ width: { xs: "100vw", sm: wide ? 560 : 440 }, maxWidth: "100vw", boxSizing: "border-box", p: 3 }}>
       <Stack spacing={2}>
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Typography variant="h4" bold>{title}</Typography>
@@ -299,7 +299,7 @@ function RoleDrawer({ role, d, schoolId, onClose, onSaved }) {
       <Typography variant="bodyRegular" bold>Accountabilities</Typography>
       {f.accountabilities.map((a, i) => (
         <Stack key={i} direction="row" spacing={1} alignItems="center">
-          <TextField size="small" fullWidth value={a.text} placeholder="What this role takes care of" onChange={(e) => setAcc(i, "text", e.target.value)} />
+          <TextField size="small" fullWidth sx={{ minWidth: 0 }} value={a.text} placeholder="What this role takes care of" onChange={(e) => setAcc(i, "text", e.target.value)} />
           <TextField select size="small" value={a.frequency} onChange={(e) => setAcc(i, "frequency", e.target.value)} sx={{ width: 130, flexShrink: 0 }}>
             {d.frequencies.map((x) => <MenuItem key={x} value={x}>{FREQ_LABEL[x]}</MenuItem>)}
           </TextField>
