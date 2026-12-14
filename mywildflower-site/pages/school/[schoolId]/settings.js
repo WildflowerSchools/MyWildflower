@@ -1,7 +1,7 @@
 // School settings: how the school has set up its own MyWildflower, in tabs so every setting has a place (Matt, Dec 14
 // 2026): Applications (which admissions system the school uses and, for MyWildflower, the application page itself),
 // Enrollment forms (the forms families fill out and the school's document for each), Tuition and payments (where the
-// tuition plan, scales and Stripe are set) and Calendar (the calendar feed). More settings join here as the app grows.
+// tuition plan, scales and Stripe are set), Staff and payroll (the payroll system) and Calendar (the calendar feed). More settings join here as the app grows.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -12,8 +12,9 @@ import useAuth from "@lib/utils/useAuth";
 import { enrollmentApi } from "@lib/enrollment";
 import CalendarConnect from "@components/CalendarConnect";
 import SetupTab from "@components/enrollment/SetupTab";
+import PayrollSettings from "@components/staff/PayrollSettings";
 
-const TABS = [["applications", "Applications"], ["forms", "Enrollment forms"], ["tuition", "Tuition and payments"], ["calendar", "Calendar"]];
+const TABS = [["applications", "Applications"], ["forms", "Enrollment forms"], ["tuition", "Tuition and payments"], ["staff", "Staff and payroll"], ["calendar", "Calendar"]];
 
 const lines = (s) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
@@ -107,6 +108,10 @@ export default function SchoolSettings() {
               </Stack>
             </Card>
           </Grid>
+        ) : null}
+
+        {tab === "staff" ? (
+          <Grid item xs={12} md={8}><PayrollSettings schoolId={schoolId} /></Grid>
         ) : null}
 
         {tab === "applications" ? (

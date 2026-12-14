@@ -74,6 +74,7 @@ export default function SupportRequest() {
                     <Typography variant="bodySmall" lightened>
                       {r.topicLabel} · opened {when(r.createdAt)}
                       {r.assignedEmail ? ` · with ${r.assignedEmail}` : ""}
+                      {r.shareWithNetwork ? ` · share with the network: ${r.shareWithNetwork === "yes" ? "yes" : r.shareWithNetwork === "no" ? "no" : "not sure"}` : ""}
                     </Typography>
                   </Stack>
                   <Chip label={statusLabel(r.status)} color={statusColor(r.status)} />

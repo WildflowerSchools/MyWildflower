@@ -66,13 +66,16 @@ await check("a school member asks for help; the topic owner is emailed", async (
   sent.length = 0;
   await rejects(s.createRequest(tl, { schoolKey: "sup-b", topic: "finance", title: "x", body: "y" }), /own school/, 403);
   await rejects(s.createRequest(tl, { schoolKey: "sup-a", topic: "taxes", title: "x", body: "y" }), /what the request is about/, 400);
-  const r = await s.createRequest(tl, { schoolKey: "sup-a", schoolName: "Acorn", topic: "finance", title: "Payroll question", body: "How do we set up payroll for a new hire?" });
+  const r = await s.createRequest(tl, { schoolKey: "sup-a", schoolName: "Acorn", topic: "finance", title: "Payroll question", body: "How do we set up payroll for a new hire?", shareWithNetwork: "yes" });
   reqId = r.id;
   assert.equal(r.status, "new");
+  assert.equal(r.shareWithNetwork, "yes");
+  await rejects(s.createRequest(tl, { schoolKey: "sup-a", topic: "finance", title: "x", body: "y", shareWithNetwork: "maybe" }), /yes, no or not sure/, 400);
   assert.ok(r.number > 0);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, "fin@example.org");
   assert.match(sent[0].subject, /Payroll question/);
+  assert.match(sent[0].text, /Share with the network: Yes/);
   sent.length = 0;
   await s.createRequest(tl, { schoolKey: "sup-a", topic: "board", title: "Board term", body: "When do terms end?" });
   assert.equal(sent[0].to, "help@example.org", "no owner for the topic: the default owner");
