@@ -17,6 +17,7 @@ await asSystem(async (q) => {
   await q(`CREATE TABLE IF NOT EXISTS mywildflower.schools (id serial PRIMARY KEY, name text, short_name text, website text, phone text, email text,
     facebook text, instagram text, about text, about_es text, opened_on date, closed_on date, num_classrooms integer, status text,
     affiliated boolean DEFAULT true, airtable_id text, deleted_at timestamptz, updated_at timestamptz)`);
+  await q(`ALTER TABLE mywildflower.people ADD COLUMN IF NOT EXISTS pronouns text, ADD COLUMN IF NOT EXISTS pronouns_other text`);
 });
 await migratePlatform();
 const d = await import("../directory/sync");
@@ -28,8 +29,8 @@ await asSystem(async (q) => {
   await q("DELETE FROM directory_fg_writes"); await q("DELETE FROM directory_sync_state");
   await q("DELETE FROM mywildflower.people WHERE email LIKE '%@dir.test'"); await q("DELETE FROM mywildflower.schools WHERE name LIKE 'Dir %'");
   for (const [k, sql, args] of [
-    ["ana", "INSERT INTO mywildflower.people(email, first_name, last_name, airtable_id) VALUES('ana@dir.test', 'Ana', 'Old', 'recANA') RETURNING id", []],
-    ["ben", "INSERT INTO mywildflower.people(email, first_name, last_name) VALUES('Ben@dir.test', 'Ben', 'B') RETURNING id", []],
+    ["ana", "INSERT INTO mywildflower.people(email, first_name, last_name, airtable_id, pronouns) VALUES('ana@dir.test', 'Ana', 'Old', 'recANA', 'she/her') RETURNING id", []],
+    ["ben", "INSERT INTO mywildflower.people(email, first_name, last_name, pronouns) VALUES('Ben@dir.test', 'Ben', 'B', 'he/him') RETURNING id", []],
     ["cy", "INSERT INTO mywildflower.people(email, first_name, last_name) VALUES('cy@dir.test', 'Cy', 'C') RETURNING id", []],
     ["s1", "INSERT INTO mywildflower.schools(name, status, airtable_id) VALUES('Dir Old Name', 'Emerging', 'recS1') RETURNING id", []],
     ["s2", "INSERT INTO mywildflower.schools(name, status, airtable_id) VALUES('Dir Left', 'Open', 'recS2') RETURNING id", []],
@@ -39,8 +40,8 @@ await asSystem(async (q) => {
 const T0 = "2026-12-14T10:00:00.000Z", T1 = "2026-12-14T11:00:00.000Z";
 const person = (id: string, legacy: string | null, email: string | null, extra: object = {}) => ({ id, legacyAirtableId: legacy, firstName: "First",
   middleName: null, lastName: "Last", preferredName: null, email, phone: null, archived: false, changedAt: T0, ...extra });
-const fgPeople = [person(P1, "recANA", "ana.new@dir.test", { firstName: "Ana", lastName: "New", phone: "555-0101" }), person(P2, null, "ben@dir.test", { firstName: "Ben", lastName: "B" }),
-  person(P3, null, "cy@dir.test", { firstName: "Cy", lastName: "C" })];
+const fgPeople = [person(P1, "recANA", "ana.new@dir.test", { firstName: "Ana", lastName: "New", phone: "555-0101", pronouns: ["they/them"] }), person(P2, null, "ben@dir.test", { firstName: "Ben", lastName: "B" }),
+  person(P3, null, "cy@dir.test", { firstName: "Cy", lastName: "C", pronouns: ["she/her"] })];
 const school = (id: string, legacy: string, extra: object) => ({ id, legacyAirtableId: legacy, name: null, shortName: null, status: "emerging", overallStatus: null,
   participation: null, website: null, phone: null, email: null, facebook: null, instagram: null, about: null, aboutSpanish: null, openedOn: null,
   closedOn: null, classroomCount: null, archived: false, changedAt: T0, ...extra });
@@ -62,7 +63,9 @@ setFieldGuideFetch((async (url: string, init: any) => {
   if (u.pathname === "/directory/schools") return json({ schools: fresh(fgSchools), next: null });
   if (refuse) return json({ error: "no", code: "not_at_school" }, 403);
   if (u.pathname.startsWith("/directory/schools/")) return json({ id: S1, changed: Object.keys(body) });
-  if (u.pathname.startsWith("/people/")) return json({ id: P1, nameCorrection: { reviewItemId: "r1", status: "sent_for_review" } });
+  if (u.pathname.startsWith("/people/")) return json(body.phone !== undefined
+    ? { id: P1, nameCorrection: null, contactChange: { reviewItemId: "r2", status: "sent_for_review" } }
+    : { id: P1, nameCorrection: { reviewItemId: "r1", status: "sent_for_review" }, contactChange: null });
   return json({ error: "unexpected", code: "unexpected" }, 500);
 }) as any);
 
@@ -95,6 +98,9 @@ await check("a dry run of the copy counts the changes and writes nothing", async
   const r = await d.refreshDirectory({ dryRun: true });
   assert.ok(r.fieldsChanged["people.last_name"]! >= 1 && r.fieldsChanged["schools.status"]! >= 2, JSON.stringify(r.fieldsChanged));
   assert.equal((await row("schools", ids.s1!)).name, "Dir Old Name");
+  // pronouns are not copied: the run lists where the two disagree (Ana) and counts MyWildflower-only ones (Ben)
+  assert.deepEqual(r.pronouns.conflicts.map((c) => [c.name, c.myWildflower, c.fieldGuide]), [["Ana Old", "she/her", "they/them"]]);
+  assert.equal(r.pronouns.onlyInMyWildflower, 1);
 });
 
 await check("copies Field Guide's facts, leaves email alone, and marks a school that left", async () => {
