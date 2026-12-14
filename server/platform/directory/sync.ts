@@ -22,6 +22,8 @@ import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide
 type FgPerson = {
   id: string; legacyAirtableId: string | null; firstName: string | null; middleName: string | null; lastName: string | null;
   preferredName: string | null; email: string | null; phone: string | null; archived: boolean; changedAt: string;
+  /** false: no longer in Field Guide's directory (no live school role or support); comes back as id and flags only */
+  inDirectory?: boolean;
 };
 type FgSchool = {
   id: string; legacyAirtableId: string | null; name: string | null; shortName: string | null; status: string | null;
@@ -174,7 +176,8 @@ export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean 
       const row = byFg.get(p.id);
       if (!row) continue;
       result.people.linked++;
-      if (p.archived) { result.people.archivedInFieldGuide++; continue; }
+      // archived, or no longer in the directory: nothing to copy (the record comes as id and flags only)
+      if (p.archived || p.inDirectory === false) { result.people.archivedInFieldGuide++; continue; }
       if (held.has(p.id)) { result.people.heldForReview++; continue; }
       await apply(q, "people", row, personColumns(p), dryRun, result);
       if (!dryRun) await q(`UPDATE mywildflower.people SET fg_synced_at = now() WHERE id = $1`, [row.id]);
@@ -269,6 +272,7 @@ export async function sendDirectoryEdits(): Promise<number> {
         const out = await fieldGuide<{ nameCorrection?: { status: string } | null; contactChange?: { status: string } | null }>("PATCH", `/people/${w.fg_id}`,
           { body: w.changes, actingFor: w.acting_for, idempotencyKey: `mw-directory:${w.id}` });
         // names, and middle name or phone, are separate review items in Field Guide
+        // a person's own phone or middle name is saved in Field Guide straight away (contactChange "saved"); others wait for staff
         inReview = out?.nameCorrection?.status === "sent_for_review" || out?.contactChange?.status === "sent_for_review";
       }
       await asSystem((q) => q(`UPDATE directory_fg_writes SET attempts = attempts + 1, written_at = now(), in_review_at = CASE WHEN $2 THEN now() END,
