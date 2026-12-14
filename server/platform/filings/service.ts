@@ -291,6 +291,28 @@ export async function saveAnswers(who: Person, schoolKey: string, handoff: strin
 }
 
 /** Sends a hand-off's record to Field Guide: saved as a working value and settled as decided at once. */
+/**
+ * Field Guide also keeps a few Startup Journey facts that a filing settles (the license path, agency and dates, the
+ * state tax exemption and the charity registration dates). A filing record fills them in so milestones and filings
+ * agree; it only adds what it knows and never clears a value the school entered another way.
+ */
+export function milestoneFacts(h: Handoff, r: FilingRecord | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!r) return out;
+  if (h.key === "license") {
+    if (r.status === "not_needed") out.licensingPath = "License-exempt";
+    else if (r.status === "filed" || r.status === "approved") out.licensingPath = "Licensed";
+    if (r.agency) out.licensingAgency = r.agency;
+    if (r.filedOn) out.licenseAppliedOn = r.filedOn;
+    if (r.status === "approved" && r.approvedOn) out.licenseGrantedOn = r.approvedOn;
+  } else if (h.key === "state_tax") {
+    if (r.status === "approved" && r.approvedOn) out.stateTaxExemptionOn = r.approvedOn;
+  } else if (h.key === "charity") {
+    if (r.filedOn) out.charitableRegistrationOn = r.filedOn;
+  }
+  return out;
+}
+
 async function sendToFieldGuide(who: Person, schoolKey: string, h: Handoff): Promise<{ saved: boolean; message: string | null }> {
   if (!fieldGuideConfigured()) return { saved: false, message: null };
   const fgId = await fieldGuideSchool(who.userId, schoolKey);
@@ -309,8 +331,9 @@ async function sendToFieldGuide(who: Person, schoolKey: string, h: Handoff): Pro
     const r = record(rows.find((row) => row.handoff === h.key));
     value = r ? factRecord(h, r) : null;
   }
-  await fieldGuide("PUT", `/schools/${fgId}/facts`, { body: { facts: { [h.fact]: value }, source: SOURCE }, actingFor: who.email });
-  await fieldGuide("POST", `/schools/${fgId}/facts/settle`, { body: { status: "decided", keys: [h.fact], source: SOURCE }, actingFor: who.email });
+  const facts: Record<string, unknown> = { [h.fact]: value, ...milestoneFacts(h, record(rows.find((row) => row.handoff === h.key))) };
+  await fieldGuide("PUT", `/schools/${fgId}/facts`, { body: { facts, source: SOURCE }, actingFor: who.email });
+  await fieldGuide("POST", `/schools/${fgId}/facts/settle`, { body: { status: "decided", keys: Object.keys(facts), source: SOURCE }, actingFor: who.email });
   await asUser(who.userId, (q) => q("UPDATE school_filings SET fg_saved_at = now() WHERE school_key = $1 AND handoff = $2", [schoolKey, h.key]));
   return { saved: true, message: null };
 }
