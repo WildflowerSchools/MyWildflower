@@ -78,3 +78,8 @@ toolkit: the letter of intent filled in from the toolkit (blanks kept and highli
 with facilities support (email captured), the Google Doc (a stand-in), the "facilities_ai" switch, uploaded documents and
 their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
 model is a stand-in: nothing reaches the network.
+
+`directory.test.ts` runs the same way. It covers the directory's link to Field Guide with a stand-in Field Guide (no
+network): linking people and schools (dry run first), copying Field Guide's facts in and then only what changed, a school
+that left the network, and directory edits sent to Field Guide (names to staff review, held from the copy meanwhile;
+refusals marked failed). It adds stub `mywildflower.people` and `mywildflower.schools` tables if the database has none.
