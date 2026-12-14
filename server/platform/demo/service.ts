@@ -24,6 +24,7 @@ import * as gifts from "../plan/gifts";
 import * as enrollment from "../enrollment/service";
 import * as tuition from "../enrollment/tuition";
 import * as support from "../support/service";
+import * as staff from "../staff/service";
 import * as board from "../board/service";
 import * as facilities from "../facilities/service";
 
@@ -81,7 +82,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     const old = (await pool.query("SELECT id, external_identifier FROM schools WHERE name IN ($1, $2, $3) AND deleted_at IS NULL", [OPEN, STARTUP, OLDER_DEMO])).rows;
     const keys = old.map((s) => String(s.external_identifier));
     await asSystem(async (q) => {
-      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests"]) {
+      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests", "staff_members", "staff_candidates", "staff_settings"]) {
         await q(`DELETE FROM ${t} WHERE school_key = ANY($1)`, [keys]);
       }
       // Approved minutes lock a meeting's agenda and votes; reopen them first so the whole board can go.
@@ -273,6 +274,45 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     await tuition.saveBilling(who, OPEN_KEY, { schoolYear: now, installments: 10, firstDue: `${thisFall}-08-01`, dueDay: 1, deposit: 500, lateFee: 25, lateAfterDays: 10, siblingPct: 10 });
     return `${kids.length} families for next fall at every stage, and ${firsts.length} enrolled this year with tuition set`;
 
+  });
+
+  // ---------- staff ----------
+  await part("staff", async () => {
+    const people = [
+      ["Rosa Lindqvist", "Teacher leader, lead guide", "current", `${thisFall - 3}-08-15`, "40"],
+      ["Malik Osei", "Assistant guide", "current", `${thisFall - 1}-08-20`, "35"],
+      ["June Park", "Assistant guide", "current", `${thisFall}-08-18`, "25"],
+      ["Tess Moreau", "Aftercare", "current", `${thisFall}-09-02`, "15"],
+      ["Owen Hart", "Assistant guide", "former", `${thisFall - 3}-08-15`, null],
+    ] as const;
+    const ids: string[] = [];
+    for (const [name, role, status, startOn, hours] of people) {
+      const r = await staff.addStaff(who, OPEN_KEY, { name, role, status, startOn, hours, endOn: status === "former" ? `${thisFall}-06-10` : null });
+      ids.push(r.id);
+    }
+    await staff.savePayroll(who, OPEN_KEY, { system: "gusto" });
+    const room = "Primary class: 3 to 6 years";
+    const cells: Record<string, string[]> = {};
+    for (const d of staff.DAYS) {
+      cells[`${room}|morning|${d}`] = [ids[0], ids[1]];
+      cells[`${room}|afternoon|${d}`] = d === "fri" ? [ids[2], ids[3]] : [ids[1], ids[2], ids[3]];
+    }
+    await staff.saveSchedule(who, OPEN_KEY, {
+      classrooms: [room],
+      shifts: [{ key: "morning", label: "Morning", start: "07:30", end: "12:30" }, { key: "afternoon", label: "Afternoon", start: "12:30", end: "17:30" }],
+      cells,
+    });
+    const applicants = [
+      ["Ines Duarte", "Assistant guide", "applied", "Job board"], ["Ben Ko", "Assistant guide", "screening", "Referral"],
+      ["Sasha Ruiz", "Lead guide (next fall)", "interview", "Montessori training center"], ["Lee Adams", "Aftercare", "references", "A parent"],
+    ] as const;
+    for (const [name, role, stage, source] of applicants) {
+      await staff.addCandidate(who, OPEN_KEY, {
+        name, role, stage, source, ...(stage === "interview" ? { interviewOn: daysFromNow(3) } : {}),
+        ...(stage === "references" ? { refs: [{ name: "Former director", relationship: "Supervisor", done: true }, { name: "Co-teacher", relationship: "Colleague", done: false }] } : {}),
+      });
+    }
+    return `${people.length} staff, a weekly schedule, Gusto for payroll, and ${applicants.length} applicants`;
   });
 
   // ---------- Support@ ----------

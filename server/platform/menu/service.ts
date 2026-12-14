@@ -36,6 +36,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const support: MenuItem = { key: "support", label: "Support@", href: `${base}/support`, icon: "homeHeart", match: [`${base}/support`, `${base}/open-school/`] };
   // Families holds students, re-enrollment and admissions (the old Enrollment pages, whose links lead here).
   const families: MenuItem = { key: "families", label: "Families", href: `${base}/families`, icon: "userCircle", match: [`${base}/families`, `${base}/enrollment`] };
+  const staff: MenuItem = { key: "staff", label: "Staff", href: `${base}/staff`, icon: "user", match: [`${base}/staff`] };
   const finance: MenuItem = { key: "finance", label: "Finance", href: `${base}/finance`, icon: "wallet", match: [`${base}/finance`] };
   const plan: MenuItem = { key: "plan", label: "Annual plan", href: `${base}/plan`, icon: "calendarStar", match: [`${base}/plan`] };
   const profile: MenuItem = { key: "profile", label: "Founding plan", href: `${base}/profile`, icon: "palette", match: [`${base}/profile`] };
@@ -63,7 +64,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
         label: null,
         items: [
           { key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`, `=${osc}`] },
-          families, finance, board, documents, support, todos,
+          families, finance, staff, board, documents, support, todos,
         ],
       },
       {
@@ -84,7 +85,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   return [
     { label: null, items: [{ key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`] }, todos] },
     ...(journeyParts.length ? [{ label: "Startup Journey", i18n: "ssj_ui_content.school_startup_journey", items: journeyParts.map((i) => ({ ...i, icon: "" })) }] : []),
-    { label: "Also for your school", items: [profile, plan, facilities, board, families, finance, documents, support, settings] },
+    { label: "Also for your school", items: [profile, plan, facilities, board, families, staff, finance, documents, support, settings] },
   ];
 }
 

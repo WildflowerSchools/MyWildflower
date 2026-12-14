@@ -287,6 +287,7 @@ const RequestDrawer = ({ id, myEmail, onClose, onSaved }) => {
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
                 <Chip size="small" color={statusColor(r.status)} label={statusLabel(r.status)} />
                 <Chip size="small" variant="outlined" label={r.topicLabel} />
+                {r.shareWithNetwork ? <Chip size="small" variant="outlined" color={r.shareWithNetwork === "yes" ? "success" : "default"} label={`Share with network: ${r.shareWithNetwork === "yes" ? "yes" : r.shareWithNetwork === "no" ? "no" : "not sure"}`} /> : null}
                 <Typography variant="bodySmall" lightened>
                   {r.schoolName || r.schoolKey}
                   {r.schoolKey ? (
