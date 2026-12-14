@@ -1,10 +1,10 @@
 // A school's annual plans: each school year's versions (drafts are scenarios), what the board approved, and
-// where to start a new one: from the school profile, from scratch, or as a copy of another.
+// where to start a new one: from the startup plan, from an adopted plan, or from scratch.
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Checkbox, Chip, MenuItem, Skeleton, TextField } from "@mui/material";
-import { Typography, Button, Link } from "@ui";
+import { Stack, Typography, Button, Link } from "@ui";
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { planApi, STATUS, fiscalLabel, money, ratioColor, ratioLabel } from "@lib/plan";
@@ -21,6 +21,7 @@ export default function Plans() {
   const [year, setYear] = useState(null);
   const [picked, setPicked] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [fromAdopted, setFromAdopted] = useState(null);
 
   const load = useCallback(async () => {
     if (!schoolId) return;
@@ -42,28 +43,43 @@ export default function Plans() {
 
   const years = data ? Array.from(new Set(data.versions.map((v) => v.fiscalYear))).sort((a, b) => b - a) : [];
   const yearChoices = data ? Array.from(new Set([data.currentFiscalYear - 1, data.currentFiscalYear, data.currentFiscalYear + 1, data.currentFiscalYear + 2, ...years])).sort() : [];
-  // after the first year, a plan starts from the one adopted most recently (Matt, Dec 13 2026)
-  const lastAdopted = data ? [...data.versions].filter((v) => v.status === "approved").sort((a, b) => b.fiscalYear - a.fiscalYear)[0] : null;
+  // A new plan starts from the startup plan, an adopted plan (the latest first) or scratch (Matt, Dec 14 2026).
+  const adoptedPlans = data ? [...data.versions].filter((v) => v.status === "approved").sort((a, b) => b.fiscalYear - a.fiscalYear) : [];
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 4 ? p : [...p, id]));
 
   return (
-    <PlanFrame schoolId={schoolId} tab="/">
+    <PlanFrame schoolId={schoolId} tab="plans">
       {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
-      <Panel title="Start a plan" intro="Your first plan starts from your school profile, the founding decisions from the Startup Journey. After that, copy last year’s adopted plan and change what is different this year.">
-        <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", alignItems: "center" }}>
+      <Panel title="Start a new annual plan" intro="Pick the school year, then where the plan starts from: your startup plan, a plan your board adopted, or a blank plan.">
+        <Stack spacing={2}>
           <TextField select size="small" label="School year" value={year ?? ""} onChange={(e) => setYear(Number(e.target.value))} sx={{ width: 160 }}>
             {yearChoices.map((y) => <MenuItem key={y} value={y}>{fiscalLabel(y)}</MenuItem>)}
           </TextField>
-          {lastAdopted ? (
-            <Button small disabled={busy} onClick={() => create(lastAdopted.id)}><Typography variant="bodySmall" bold light>Start from the {fiscalLabel(lastAdopted.fiscalYear)} adopted plan</Typography></Button>
-          ) : null}
-          {lastAdopted ? null : data?.exercisesStarted ? (
-            <Button small disabled={busy} onClick={() => create("exercises")}><Typography variant="bodySmall" bold light>Draft from my school profile</Typography></Button>
-          ) : (
-            <Link href={`/school/${schoolId}/profile`}><Button small><Typography variant="bodySmall" bold light>Fill in the school profile</Typography></Button></Link>
-          )}
-          <Button small variant="light" disabled={busy} onClick={() => create("blank")}><Typography variant="bodySmall" bold>Start from scratch</Typography></Button>
-        </Box>
+          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 1.5 }}>
+            <Start title="From the startup plan" text="Takes the year's numbers from your startup plan's five years.">
+              {data?.exercisesStarted ? (
+                <Button small disabled={busy} onClick={() => create("exercises")}><Typography variant="bodySmall" bold light>Start from the startup plan</Typography></Button>
+              ) : (
+                <Link href={`/school/${schoolId}/profile`}><Button small variant="light"><Typography variant="bodySmall" bold>Fill in the startup plan first</Typography></Button></Link>
+              )}
+            </Start>
+            <Start title="From an adopted plan" text="Copies a plan your board adopted; change what is different this year.">
+              {adoptedPlans.length ? (
+                <Stack spacing={1}>
+                  <TextField select size="small" label="Adopted plan" value={fromAdopted ?? adoptedPlans[0].id} onChange={(e) => setFromAdopted(e.target.value)}>
+                    {adoptedPlans.map((v) => <MenuItem key={v.id} value={v.id}>{fiscalLabel(v.fiscalYear)}: {v.name}</MenuItem>)}
+                  </TextField>
+                  <Button small disabled={busy} onClick={() => create(fromAdopted ?? adoptedPlans[0].id)}><Typography variant="bodySmall" bold light>Start from this plan</Typography></Button>
+                </Stack>
+              ) : (
+                <Typography variant="bodySmall" lightened>No adopted plans yet.</Typography>
+              )}
+            </Start>
+            <Start title="From scratch" text="A blank plan, for a year that is very different.">
+              <Button small variant="light" disabled={busy} onClick={() => create("blank")}><Typography variant="bodySmall" bold>Start from scratch</Typography></Button>
+            </Start>
+          </Box>
+        </Stack>
       </Panel>
 
       {!data ? <Skeleton height={160} /> : !data.versions.length ? (
@@ -96,3 +112,11 @@ export default function Plans() {
 export async function getServerSideProps({ locale }) {
   return { props: { ...(await serverSideTranslations(locale, ["common"])) } };
 }
+
+const Start = ({ title, text, children }) => (
+  <Box sx={{ border: "1px solid #E5E5E5", borderRadius: 2, p: 2, display: "flex", flexDirection: "column", gap: 1 }}>
+    <Typography variant="bodyRegular" bold>{title}</Typography>
+    <Typography variant="bodySmall" lightened>{text}</Typography>
+    <Box sx={{ mt: "auto", pt: 0.5 }}>{children}</Box>
+  </Box>
+);
