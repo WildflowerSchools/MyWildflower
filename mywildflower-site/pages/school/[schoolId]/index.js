@@ -297,7 +297,7 @@ const SchoolPage = () => {
       href: "/library",
     },
     {
-      name: "Founding plan",
+      name: "Startup plan",
       about: "Your school's first five years: program and size, hours, staff and pay, tuition and space, and what they add up to each year.",
       icon: "palette",
       href: `/school/${schoolId}/profile`,

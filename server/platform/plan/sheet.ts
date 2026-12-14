@@ -36,7 +36,7 @@ export function planRows(schoolName: string, answers: Record<string, unknown>, t
     return rows.length;
   };
 
-  rows.push([`${schoolName}: founding five-year plan`]);
+  rows.push([`${schoolName}: startup five-year plan`]);
   rows.push([`Worked out by MyWildflower on ${today} from the school's answers to the Budget Planning Exercises, in today's dollars. Change the answers in MyWildflower, then update this sheet there; changes made here are replaced.`]);
   rows.push([]);
   const header = at();
@@ -104,7 +104,7 @@ export async function updateFoundingSheet(who: Person, schoolKey: string, school
     let made = false;
     if (!id) {
       const folder = await schoolFolder(schoolKey, name);
-      id = (await g.createFile(`${name}: founding five-year plan`, SPREADSHEET, folder)).id;
+      id = (await g.createFile(`${name}: startup five-year plan`, SPREADSHEET, folder)).id;
       made = true;
     }
 
