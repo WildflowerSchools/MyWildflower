@@ -6,6 +6,7 @@ import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Checkbox, FormControlLabel, MenuItem, Skeleton, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@mui/material";
 import { PageContainer, Stack, Typography, Button, Link } from "@ui";
+import { AreaHeader } from "@components/AreaPage";
 import useAuth from "@lib/utils/useAuth";
 import { planApi, STATUS, FUNDER_STATUS, fiscalLabel, money } from "@lib/plan";
 import { Panel } from "@components/plan/PlanParts";
@@ -60,11 +61,8 @@ export default function Fundraising() {
 
   return (
     <PageContainer title="Fundraising">
-      <Stack spacing={2}>
-        <Stack spacing={1}>
-          <Typography variant="h2">Fundraising</Typography>
-          <Typography variant="bodyRegular" lightened>Gifts your school receives in a year, against the fundraising part of that year&apos;s annual plan: in total, by campaign, and ask by ask.</Typography>
-        </Stack>
+      <Stack spacing={3}>
+        <AreaHeader title="Fundraising" intro="Gifts your school receives in a year, against the fundraising part of that year's annual plan: in total, by campaign, and ask by ask." />
         <Box sx={{ display: "flex", gap: 1.5, alignItems: "center", flexWrap: "wrap" }}>
           <TextField select size="small" label="Year" value={year || ""} sx={{ width: 160 }} onChange={(e) => router.replace({ query: { schoolId, year: e.target.value } })}>
             {[thisYear() - 1, thisYear(), thisYear() + 1].map((y) => <MenuItem key={y} value={y}>{fiscalLabel(y)}</MenuItem>)}

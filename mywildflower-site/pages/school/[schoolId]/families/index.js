@@ -9,8 +9,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
-import { Alert, Box, Chip, Skeleton, Tab, Tabs, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
-import { PageContainer, Card, Stack, Typography, Link, Button } from "@ui";
+import { Alert, Box, Chip, Skeleton, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
+import { Card, Stack, Typography, Link, Button } from "@ui";
+import AreaPage from "@components/AreaPage";
+import { AreaSettings } from "@components/settings";
 import useAuth from "@lib/utils/useAuth";
 import { enrollmentApi, stageLabel } from "@lib/enrollment";
 import { planApi } from "@lib/plan";
@@ -20,7 +22,7 @@ import StudentsTab from "@components/families/StudentsTab";
 import AdmissionsBoard from "@components/families/AdmissionsBoard";
 import TcSyncBar from "@components/tc/TcSyncBar";
 
-const TABS = [["students", "Students"], ["admissions", "Admissions"], ["families", "Families"]];
+const TABS = [["students", "Students"], ["admissions", "Admissions"], ["families", "Families"], ["settings", "Settings"]];
 
 function FamilyList({ schoolId, all }) {
   const [show, setShow] = useState("current");
@@ -95,33 +97,27 @@ export default function Families() {
   };
 
   return (
-    <PageContainer title="Families">
-      <Stack spacing={3}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2} flexWrap="wrap">
-          <Typography variant="h3" bold>Families</Typography>
-          <Stack direction="row" spacing={1}>
-            <Link href={`/school/${schoolId}/finance/tuition?view=families`}>
-              <Button small variant="light"><Typography variant="bodySmall" bold>Tuition and next year's class</Typography></Button>
-            </Link>
-            <Link href={`/school/${schoolId}/settings`}>
-              <Button small variant="light"><Typography variant="bodySmall" bold>Application settings</Typography></Button>
-            </Link>
-          </Stack>
-        </Stack>
-        {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
-        {board?.settings?.admissions === "transparent_classroom" ? <TcSyncBar schoolId={schoolId} onSynced={load} /> : null}
-        <Tabs value={tab} onChange={(_, t) => setTab(t)} variant="scrollable" scrollButtons="auto" sx={{ borderBottom: "1px solid #E5E5E5" }}>
-          {TABS.map(([k, l]) => <Tab key={k} value={k} label={l} />)}
-        </Tabs>
-        {!board ? <Skeleton height={300} /> : tab === "students" ? (
-          <StudentsTab schoolId={schoolId} re={re} seats={seats} onPct={setPct} familyOf={familyOf} />
-        ) : tab === "admissions" ? (
-          <AdmissionsBoard schoolId={schoolId} board={board} />
-        ) : (
-          <FamilyList schoolId={schoolId} all={all} />
-        )}
-      </Stack>
-    </PageContainer>
+    <AreaPage
+      title="Families"
+      actions={
+        <Link href={`/school/${schoolId}/finance/tuition?view=families`}>
+          <Button small variant="light"><Typography variant="bodySmall" bold>Tuition and next year's class</Typography></Button>
+        </Link>
+      }
+      tabs={TABS}
+      tab={tab}
+      onTab={setTab}
+    >
+      {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
+      {board?.settings?.admissions === "transparent_classroom" && tab !== "settings" ? <TcSyncBar schoolId={schoolId} onSynced={load} /> : null}
+      {tab === "settings" ? <AreaSettings area="families" schoolId={schoolId} /> : !board ? <Skeleton height={300} /> : tab === "students" ? (
+        <StudentsTab schoolId={schoolId} re={re} seats={seats} onPct={setPct} familyOf={familyOf} />
+      ) : tab === "admissions" ? (
+        <AdmissionsBoard schoolId={schoolId} board={board} />
+      ) : (
+        <FamilyList schoolId={schoolId} all={all} />
+      )}
+    </AreaPage>
   );
 }
 

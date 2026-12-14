@@ -139,9 +139,10 @@ export async function stripeCallback(userId: string | null, query: Record<string
 
 const backTo = (key: string, params: Record<string, string>) => {
   const { tab, ...rest } = params;
-  // Stripe is connected from Finance > Tuition > Set-up and Gusto from School settings > Staff, so they land back there.
-  const page = tab === "stripe" ? "/finance/tuition" : tab === "gusto" ? "/settings" : "/finance";
-  const first: Record<string, string> = tab === "stripe" ? { view: "setup" } : tab === "gusto" ? { tab: "staff" } : {};
+  // Stripe is connected from Finance > Settings and Gusto from Staff > Settings (both also in School settings), so they
+  // land back there.
+  const page = tab === "stripe" ? "/finance/settings" : tab === "gusto" ? "/staff" : "/finance";
+  const first: Record<string, string> = tab === "gusto" ? { tab: "settings" } : {};
   return `/school/${encodeURIComponent(key)}${page}?${new URLSearchParams({ ...first, ...rest })}`;
 };
 

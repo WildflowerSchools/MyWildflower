@@ -10,7 +10,7 @@ const WHERE = {
   admissions: (s) => `/school/${s}/families?tab=admissions`,
   projected: (s) => `/school/${s}/finance/tuition?view=projected`,
   tuition: (s) => `/school/${s}/finance/tuition?view=families`,
-  setup: (s) => `/school/${s}/settings?tab=forms`,
+  setup: (s) => `/school/${s}/families?tab=settings`,
 };
 
 export async function getServerSideProps({ params, query }) {

@@ -1,7 +1,8 @@
 // Building blocks for the board pages: the page frame, loading, inputs that save on blur, checks.
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { AppFrame, frameShell, plainShell } from "@/components/AppFrame";
+import { AppFrame, frameShell, plainShell, pageBody, pageTitle, tabClass, tabRow } from "@/components/AppFrame";
+export { pageBody, pageTitle, tabClass, tabRow };
 import { Badge, Note } from "@/facilities/ui";
 import { api, type Check, type Guidance } from "./api";
 
@@ -13,10 +14,10 @@ export const link = "text-[#007E77] hover:underline";
 export const input = "w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#007E77]/40 disabled:bg-[#F7F7F7]";
 export const muted = "text-sm text-[#6B6B6B]";
 
-export function TopBar({ children }: { children?: ReactNode }) {
+export function TopBar(_: { children?: ReactNode } = {}) {
   const [me, setMe] = useState<{ email: string; isStaff: boolean } | null>(null);
   useEffect(() => { api.me().then(setMe).catch(() => {}); }, []);
-  return <AppFrame area="board" email={me ? `${me.email}${me.isStaff ? " · staff" : ""}` : null}>{children}</AppFrame>;
+  return <AppFrame area="board" email={me ? `${me.email}${me.isStaff ? " · staff" : ""}` : null} />;
 }
 
 /** Load data, with a reload function; errors are shown by the caller. */

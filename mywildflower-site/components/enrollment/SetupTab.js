@@ -58,7 +58,7 @@ export default function SetupTab({ schoolId, settings, onSaved, inSettings = fal
     return (docs || []).find((d) => f.match.test(d.title || "")) || null;
   };
   const templateFor = (f) => templates.find((t) => t.active !== false && (t.key === f.key || f.match.test(t.title || "")));
-  const settingsLink = `/school/${schoolId}/settings`;
+  const settingsLink = `/school/${schoolId}/families?tab=settings`;
 
   return (
     <Stack spacing={3}>

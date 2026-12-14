@@ -132,6 +132,8 @@ export const theme = createTheme({
       bold: "500",
     },
     family: "Inter, Helvetica Neue, Helvetica, Arial, sans-serif",
+    // The same type for MUI's own parts (tabs, fields, chips, alerts), so the whole page is one typeface.
+    fontFamily: "Inter, Helvetica Neue, Helvetica, Arial, sans-serif",
   },
 
   palette: {
@@ -210,6 +212,9 @@ export const theme = createTheme({
         disableRipple: true,
       },
     },
+    // Sentence case everywhere: MUI's own buttons, tabs and toggles otherwise shout in capitals.
+    MuiToggleButton: { styleOverrides: { root: { textTransform: "none" } } },
+    MuiTab: { styleOverrides: { root: { textTransform: "none", fontWeight: 600, fontSize: "15px" } } },
     MuiButtonBase: {
       defaultProps: {
         disableRipple: true,

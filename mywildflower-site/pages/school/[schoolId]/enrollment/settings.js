@@ -4,5 +4,5 @@ export default function EnrollmentSettingsMoved() {
 }
 
 export async function getServerSideProps({ params }) {
-  return { redirect: { destination: `/school/${encodeURIComponent(params.schoolId)}/settings`, permanent: false } };
+  return { redirect: { destination: `/school/${encodeURIComponent(params.schoolId)}/families?tab=settings`, permanent: false } };
 }

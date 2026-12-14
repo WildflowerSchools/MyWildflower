@@ -220,7 +220,7 @@ export default function Family() {
             </Section>
           );
         })}
-        <Typography variant="bodySmall" lightened>Which forms the school uses, and its document for each, are in <Link href={`/school/${schoolId}/settings?tab=forms`}>School settings, Enrollment forms</Link>.</Typography>
+        <Typography variant="bodySmall" lightened>Which forms the school uses, and its document for each, are in <Link href={`/school/${schoolId}/families?tab=settings`}>Families settings, Enrollment forms</Link>.</Typography>
       </>
     ),
     messages: (
@@ -253,7 +253,7 @@ export default function Family() {
           <Section title="Lessons, observations and progress reports">
             <Typography variant="bodySmall">
               {tc
-                ? <>Connect your Transparent Classroom in <Link href={`/school/${schoolId}/settings`}>School settings</Link> and each child's observations, lessons and conference reports show here.</>
+                ? <>Connect your Transparent Classroom in <Link href={`/school/${schoolId}/families?tab=settings`}>Families settings</Link> and each child's observations, lessons and conference reports show here.</>
                 : "Most Wildflower schools keep these in Transparent Classroom. If yours does, choose it in School settings and connect it, and they show here."}
             </Typography>
           </Section>

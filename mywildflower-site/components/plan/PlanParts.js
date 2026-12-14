@@ -1,9 +1,9 @@
 // Pieces shared by the annual plan pages: the frame with its tabs, a small table editor for lists of lines,
 // and the summary strip (students, money, ratios) that stays in view while a plan is edited.
-import NextLink from "next/link";
 import { Box, Chip, IconButton, MenuItem, TextField } from "@mui/material";
-import { PageContainer, Stack, Typography, Button } from "@ui";
+import { Stack, Typography, Button } from "@ui";
 import { money, ratioColor, ratioLabel } from "@lib/plan";
+import AreaPage from "@components/AreaPage";
 
 /**
  * Planning (Matt, Dec 14 2026): the startup plan and the annual plans, one menu item with two tabs. `tab` is "profile"
@@ -17,24 +17,15 @@ export function PlanFrame({ schoolId, tab, title, children }) {
   const which = tab === "profile" ? "profile" : "plans";
   const tabs = [["profile", "Startup plan", `/school/${schoolId}/profile`], ["plans", "Annual plans and scenarios", `/school/${schoolId}/plan`]];
   return (
-    <PageContainer title={title || (which === "profile" ? "Startup plan" : "Annual plans")}>
-      <Stack spacing={3}>
-        <Stack spacing={1}>
-          <Typography variant="h2">Planning</Typography>
-          <Typography variant="bodyRegular" lightened>{INTRO[which]}</Typography>
-        </Stack>
-        <Box sx={{ display: "flex", gap: 3, borderBottom: "1px solid #E5E5E5", overflowX: "auto" }}>
-          {tabs.map(([k, label, href]) => (
-            <Box key={k} component={NextLink} href={href}
-              sx={{ pb: 1.25, whiteSpace: "nowrap", fontWeight: 600, fontSize: 15, textDecoration: "none", borderBottom: "2px solid",
-                borderColor: which === k ? "#00A69C" : "transparent", color: which === k ? "#007E77" : "#6B6B6B" }}>
-              {label}
-            </Box>
-          ))}
-        </Box>
-        {children}
-      </Stack>
-    </PageContainer>
+    <AreaPage
+      pageTitle={title || (which === "profile" ? "Startup plan" : "Annual plans")}
+      title="Planning"
+      intro={INTRO[which]}
+      tabs={tabs}
+      tab={which}
+    >
+      {children}
+    </AreaPage>
   );
 }
 

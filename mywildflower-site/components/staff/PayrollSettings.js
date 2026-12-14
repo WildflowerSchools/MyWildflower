@@ -17,7 +17,7 @@ const GUSTO_ERRORS = {
 };
 
 /** Connect Gusto (read only), or show what is connected. */
-function GustoConnect({ schoolId }) {
+export function GustoConnect({ schoolId, notices = true }) {
   const fin = useFinance(schoolId);
   const { query } = useRouter();
   const g = fin.summary?.connections?.gusto;
@@ -25,8 +25,8 @@ function GustoConnect({ schoolId }) {
   if (fin.loading || (!g?.ready && !conn)) return null;
   return (
     <Stack spacing={1}>
-      {query.connected === "gusto" ? <Alert severity="success">Gusto is connected.</Alert> : null}
-      {query.connect_error ? <Alert severity="warning">{GUSTO_ERRORS[query.connect_error] || GUSTO_ERRORS.refused}</Alert> : null}
+      {notices && query.connected === "gusto" ? <Alert severity="success">Gusto is connected.</Alert> : null}
+      {notices && query.connect_error ? <Alert severity="warning">{GUSTO_ERRORS[query.connect_error] || GUSTO_ERRORS.refused}</Alert> : null}
       {fin.error ? <Alert severity="error">{fin.error}</Alert> : null}
       {conn ? (
         <>

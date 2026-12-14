@@ -26,7 +26,7 @@ export default function TcSyncBar({ schoolId, onSynced }) {
   if (!st.connected) {
     return (
       <Alert severity="info">
-        Your school uses Transparent Classroom. <Link href={`/school/${schoolId}/settings`}>Connect it in School settings</Link> and your students, families
+        Your school uses Transparent Classroom. <Link href={`/school/${schoolId}/families?tab=settings`}>Connect it in Families settings</Link> and your students, families
         and applications show here.
       </Alert>
     );

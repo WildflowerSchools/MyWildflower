@@ -5,8 +5,8 @@ import { Link, useLocation, useRoute } from "wouter";
 import { Card, Grid, Stat } from "@/facilities/ui";
 import { api, type BoardHome, type CalendarItem, type Member, type Resolution, type TemplateItem } from "./api";
 import {
-  ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pct,
-  RSVP_LABEL, SECTION_LABEL, Select, shell, Source, Text, todayIso, TopBar, useAct, useGuidance, useLoad,
+  ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pageBody, pageTitle, pct,
+  RSVP_LABEL, SECTION_LABEL, Select, shell, Source, tabClass, tabRow, Text, todayIso, TopBar, useAct, useGuidance, useLoad,
 } from "./shared";
 import { FieldGuideCard } from "./fieldguide";
 import { VoteBox } from "./votes";
@@ -23,27 +23,44 @@ export function BoardPage() {
   const { data: g } = useLoad(() => api.guidance(), []);
   const home = useLoad(() => api.get(id), [id]);
   const asked = new URLSearchParams(window.location.search).get("tab");
+  const embedded = new URLSearchParams(window.location.search).get("embed") === "1";
   const initial = (asked === "attendance" ? "meetings" : asked) as Tab | null;
   const [tab, setTab] = useState<Tab>(initial && TABS.some(([k]) => k === initial) ? initial : "overview");
   useEffect(() => { const u = new URL(window.location.href); u.searchParams.set("tab", tab); window.history.replaceState(null, "", u); }, [tab]);
   const h = home.data;
+  if (embedded && !h) return <p className={muted}>{home.error ?? "Loading…"}</p>;
   if (home.error && !h) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Err msg={home.error} /><p className="mt-4"><Link href="/board?all=1" className={link}>Back to your boards</Link></p></main></div>;
   if (!h) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Loading…</main></div>;
   const canEdit = h.board.role === "manage" || h.board.role === "edit";
   const canManage = h.board.role === "manage";
   const props = { h, id, reload: home.reload, canEdit, canManage };
+  // School settings shows this board's Settings tab in a frame (?embed=1): only the settings, no menu, heading or tabs.
+  if (embedded) {
+    return (
+      <GuidanceCtx.Provider value={g}>
+        <EmbedHeight />
+        <div className="font-[Inter,'Helvetica_Neue',Helvetica,Arial,sans-serif] text-[#1A1A1A]">
+          <main className="min-w-0 space-y-5">
+            {canManage ? <Settings {...props} /> : <Note>Only the board's managers can change its settings.</Note>}
+          </main>
+        </div>
+      </GuidanceCtx.Provider>
+    );
+  }
   return (
     <GuidanceCtx.Provider value={g}>
       <div className={shell}>
-        <TopBar>{h.board.role === "staff" ? <span className="text-xs text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-xs text-[#6B6B6B]">View only</span> : null}</TopBar>
-        <div className="mx-auto max-w-6xl px-4 py-6">
-          <div className="mb-5 border-b border-[#EAEAEA]">
+        <TopBar />
+        <div className={pageBody}>
+          <div className="mb-5 border-b border-[#E5E5E5]">
             {/* the school and the board are already named in the left menu, which also switches school (Matt, Dec 13 2026) */}
-            <h1 className="mb-3 text-2xl font-semibold text-[#1A1A1A]">{h.board.name}</h1>
-            <nav aria-label="Board sections" className="-mb-px flex gap-1 overflow-x-auto">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h1 className={pageTitle}>{h.board.name}</h1>
+              {h.board.role === "staff" ? <span className="text-sm text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-sm text-[#6B6B6B]">View only</span> : null}
+            </div>
+            <nav aria-label="Board sections" className={tabRow}>
               {TABS.filter(([k]) => k !== "settings" || canManage).map(([k, l]) => (
-                <button key={k} onClick={() => setTab(k)} aria-current={k === tab ? "page" : undefined}
-                  className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${k === tab ? "border-[#00A69C] font-semibold text-[#007E77]" : "border-transparent text-[#4A4A4A] hover:border-[#DADADA] hover:text-[#1A1A1A]"}`}>{l}</button>
+                <button key={k} onClick={() => setTab(k)} aria-current={k === tab ? "page" : undefined} className={tabClass(k === tab)}>{l}</button>
               ))}
             </nav>
           </div>
@@ -60,6 +77,20 @@ export function BoardPage() {
       </div>
     </GuidanceCtx.Provider>
   );
+}
+
+/** In a frame, tell the page around it how tall the content is, so the frame needs no scroll bar of its own. */
+function EmbedHeight() {
+  useEffect(() => {
+    if (window.parent === window) return;
+    document.body.style.background = "transparent";
+    const send = () => window.parent.postMessage({ type: "mw-embed-height", height: document.documentElement.scrollHeight }, window.location.origin);
+    const ro = new ResizeObserver(send);
+    ro.observe(document.body);
+    send();
+    return () => ro.disconnect();
+  }, []);
+  return null;
 }
 
 interface P { h: BoardHome; id: string; reload: () => void; canEdit: boolean; canManage: boolean }
@@ -381,9 +412,9 @@ export function MemberPage() {
     <GuidanceCtx.Provider value={g}>
       <div className={shell}>
         <TopBar />
-        <main className="mx-auto max-w-4xl space-y-5 px-4 py-6">
+        <main className={`max-w-4xl space-y-5 ${pageBody}`}>
           <Link href={`/board/${id}?tab=people`} className="text-xs text-[#6B6B6B] hover:underline">← {h.board.name}</Link>
-          <h1 className="font-semibold text-2xl text-[#007E77]">{m.name || m.email}</h1>
+          <h1 className={pageTitle}>{m.name || m.email}</h1>
           <Err msg={error} onClose={clear} />
           <Card title="On the board">
             <div className="grid gap-3 sm:grid-cols-3">
