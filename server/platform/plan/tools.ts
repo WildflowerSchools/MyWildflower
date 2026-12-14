@@ -15,7 +15,7 @@ async function run(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try { return await fn(); } catch (e: any) {
     if (e instanceof BudgetError) return fail(e.message);
     console.error("school profile tool failed:", e?.message ?? e);
-    return fail("MyWildflower could not do that. Try again, or open the School profile in MyWildflower.");
+    return fail("MyWildflower could not do that. Try again, or open the Startup plan in MyWildflower.");
   }
 }
 
@@ -42,19 +42,19 @@ function shape(r: Awaited<ReturnType<typeof facts.profile>>, link: string) {
 
 export const profileConnectorModule: ConnectorModule = {
   name: "school_profile",
-  instructions: `School profile (a school's founding answers, kept as school facts in Field Guide): school_profile_get reads every question with its answer and status (working = still being worked out, decided, ratified by the board). school_profile_save saves the answers you give as working values, leaving the others as they are; pass null to clear one. Save only answers the person gave or agreed to. Marking answers decided happens in MyWildflower (the link), usually after the Planning Advice Process: say so rather than treating a working answer as settled.`,
+  instructions: `Startup plan (a school's founding answers, the first five years, kept as school facts in Field Guide): school_profile_get reads every question with its answer and status (working = still being worked out, decided, ratified by the board). school_profile_save saves the answers you give as working values, leaving the others as they are; pass null to clear one. A "multi" question (the ages served) takes its chosen options joined with "; ". Save only answers the person gave or agreed to. Marking answers decided happens in MyWildflower (the link), usually after the Planning Advice Process: say so rather than treating a working answer as settled.`,
   register(server, ctx) {
     const who = (): Person => ({ userId: ctx.user.id, email: ctx.user.email, name: null });
     const link = (school: string) => `${ctx.base}/school/${encodeURIComponent(school)}/profile`;
     server.registerTool("school_profile_get", {
       title: "Read a school's profile",
-      description: "Every School profile question for one of the person's schools, with its answer and whether it is working, decided or ratified.",
+      description: "Every Startup plan question for one of the person's schools, with its answer and whether it is working, decided or ratified.",
       inputSchema: { schoolId: z.string().min(1).max(100).describe("The school's id, as mywildflower_my_schools gives it") },
       annotations: { readOnlyHint: true },
     }, (a) => run(async () => ok(shape(await facts.profile(who(), a.schoolId), link(a.schoolId)))));
     server.registerTool("school_profile_save", {
-      title: "Save school profile answers",
-      description: "Save some School profile answers as working values (in MyWildflower and in Field Guide). Only the questions given change; null clears one. Returns the whole profile.",
+      title: "Save startup plan answers",
+      description: "Save some Startup plan answers as working values (in MyWildflower and in Field Guide). Only the questions given change; null clears one. Returns the whole profile.",
       inputSchema: {
         schoolId: z.string().min(1).max(100),
         answers: z.record(z.string(), z.unknown()).describe("Question id to answer, using the ids and types school_profile_get gives"),
@@ -62,7 +62,7 @@ export const profileConnectorModule: ConnectorModule = {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     }, (a) => run(async () => {
       const unknown = Object.keys(a.answers).filter((k) => !QUESTIONS.has(k));
-      if (unknown.length) return fail(`Not a School profile question: ${unknown.join(", ")}. Use the ids school_profile_get gives.`);
+      if (unknown.length) return fail(`Not a Startup plan question: ${unknown.join(", ")}. Use the ids school_profile_get gives.`);
       const current = await facts.profile(who(), a.schoolId);
       const answers: Record<string, unknown> = { ...current.answers };
       for (const [k, v] of Object.entries(a.answers)) { if (v === null) delete answers[k]; else answers[k] = v; }

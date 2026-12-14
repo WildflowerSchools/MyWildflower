@@ -328,6 +328,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                 <NavItem icon="userCircle" label="People" href="/admin/people" selected={path === "/admin/people"} />
                 <NavItem icon="inbox" label="Feedback" href="/admin/feedback" selected={path === "/admin/feedback"} />
                 <NavItem icon="homeHeart" label="Support@ queue" href="/admin/support" selected={path === "/admin/support"} />
+                <NavItem icon="listUl" label="Forms from schools" href="/admin/forms" selected={path === "/admin/forms"} />
                 <NavItem icon="fileBlank" label="Document templates" href="/admin/document-templates" selected={path === "/admin/document-templates"} />
                 <NavItem icon="pencil" label="Signing templates" href="/admin/signing-templates" selected={path === "/admin/signing-templates"} />
                 <NavItem icon="checkDouble" label="Filing links" href="/admin/filing-links" selected={path === "/admin/filing-links"} />

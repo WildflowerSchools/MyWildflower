@@ -436,6 +436,44 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
         );
         return rows.length === 1 ? rows[0].id : null;
       },
+      // The network's active people for the Experts page: who they are (teacher leader, Foundation staff or
+      // other, from their roles and address), their current school and place, and their photo when it is a
+      // plain address.
+      listPeople: async () => {
+        const tags = (type: string, id: string) =>
+          `(SELECT coalesce(array_agg(t.name ORDER BY tg.id), '{}') FROM taggings tg JOIN tags t ON t.id = tg.tag_id
+             WHERE tg.taggable_type = '${type}' AND tg.taggable_id = ${id} AND tg.context = 'roles')`;
+        const { rows } = await pool.query<{ id: number; first_name: string | null; last_name: string | null; email: string | null; image_url: string | null; roles: string[]; school: string | null; school_roles: string[] | null; city: string | null; state: string | null }>(
+          `SELECT p.id, p.first_name, p.last_name, p.email, p.image_url, ${tags("Person", "p.id")} AS roles,
+                  sc.name AS school, sc.roles AS school_roles, a.city, a.state
+             FROM people p
+             LEFT JOIN LATERAL (
+               SELECT s.name, ${tags("SchoolRelationship", "sr.id")} AS roles FROM school_relationships sr
+                 JOIN schools s ON s.id = sr.school_id AND s.deleted_at IS NULL
+                WHERE sr.person_id = p.id AND sr.deleted_at IS NULL AND (sr.end_date IS NULL OR sr.end_date >= CURRENT_DATE)
+                ORDER BY sr.id DESC LIMIT 1
+             ) sc ON true
+             LEFT JOIN LATERAL (SELECT city, state FROM addresses WHERE addressable_type = 'Person' AND addressable_id = p.id AND deleted_at IS NULL ORDER BY id LIMIT 1) a ON true
+            WHERE p.deleted_at IS NULL AND p.active IS TRUE`,
+        );
+        return rows.map((r) => {
+          const roles = [...new Set([...(r.roles ?? []), ...(r.school_roles ?? [])])];
+          const all = roles.join(" ").toLowerCase();
+          const kind = /teacher leader/.test(all) ? "tl" as const
+            : /partner|guide|growth lead|foundation|staff/.test(all) || /@wildflowerschools\.org$/i.test(r.email ?? "") ? "staff" as const
+            : "other" as const;
+          return {
+            id: r.id,
+            name: [r.first_name, r.last_name].filter(Boolean).join(" ").replace(/\s+/g, " ").trim() || "Someone",
+            email: r.email,
+            kind,
+            roles,
+            school: r.school,
+            place: [r.city, r.state].filter(Boolean).join(", ") || null,
+            image: r.image_url && /^https:\/\//.test(r.image_url) ? r.image_url : null,
+          };
+        });
+      },
       connector: connectorHook ? {
         register: connectorHook,
         base,

@@ -36,3 +36,8 @@ School settings; answers and records are checked; a record is saved here and as 
 keeping Field Guide's other entries of a list fact; it is saved here only when Field Guide refuses or can't be reached;
 a school Field Guide doesn't place picks its own state; and only the support team changes the government links. Run
 `support.test.ts`, `calendar.test.ts` and `menu.test.ts` first (their stub users, schools and workflows).
+
+`roles.test.ts` runs after `support.test.ts`, the same way. It covers the Roles tab under Staff: only the school's people,
+Wildflower's list of roles (added once; startup tasks on request), holders and supporters from the current staff list,
+"held since" restarting with a new holder, wishes saved one cell at a time, suggested holders that follow wishes and
+spread the load, who divides the roles, and when the yearly review falls due.

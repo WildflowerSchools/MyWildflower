@@ -11,7 +11,7 @@ import { asSystem, asUser, type Q } from "../db";
 import * as board from "../board/service";
 import { menuFor } from "../menu/service";
 import {
-  EXERCISES, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
+  EXERCISES, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
 } from "./model";
 import { foundingPlan } from "./founding";
 
@@ -138,6 +138,7 @@ export async function getExercises(userId: string, schoolKey: string) {
   return {
     sections: EXERCISES, answers, updatedAt: row?.updated_at ?? null,
     indoorSquareFeet: indoorSquareFeet(answers),
+    outdoorSquareFeet: outdoorSquareFeet(answers),
     preview: compute(fromExercises(answers, 0)),
     fiveYear: foundingPlan(answers),
     sheet: row?.sheet_id ? { url: `https://docs.google.com/spreadsheets/d/${row.sheet_id}/edit`, updatedAt: row.sheet_updated_at ?? null } : null,

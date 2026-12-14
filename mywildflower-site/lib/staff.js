@@ -18,7 +18,17 @@ export const staffApi = {
   removeCandidate: (school, id) => hostRequest(`${s(school)}/candidates/${id}`, { method: "DELETE" }),
   settings: (school) => hostRequest(`${s(school)}/settings`),
   savePayroll: (school, p) => hostRequest(`${s(school)}/settings/payroll`, json("PUT", p)),
+  roles: (school) => hostRequest(`${s(school)}/roles`),
+  addRoles: (school, b) => hostRequest(`${s(school)}/roles`, json("POST", b)),
+  saveRole: (school, id, b) => hostRequest(`${s(school)}/roles/${id}`, json("PUT", b)),
+  removeRole: (school, id) => hostRequest(`${s(school)}/roles/${id}`, { method: "DELETE" }),
+  setPref: (school, id, personKey, rating) => hostRequest(`${s(school)}/roles/${id}/pref`, json("PUT", { personKey, rating })),
+  suggestRoles: (school, all) => hostRequest(`${s(school)}/roles-suggest`, json("POST", { all })),
+  assignRoles: (school, assignments) => hostRequest(`${s(school)}/roles-assign`, json("POST", { assignments })),
+  saveRolesSettings: (school, b) => hostRequest(`${s(school)}/roles-settings`, json("PUT", b)),
 };
+
+export const FREQ_LABEL = { weekly: "Weekly", monthly: "Monthly", quarterly: "Quarterly", annual: "Yearly", ongoing: "All year" };
 
 export const DAY_LABEL = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri" };
 

@@ -18,6 +18,8 @@ import { mapRouter } from "./api/routes/map.js";
 import { meRouter } from "./api/routes/me.js";
 import { mineRouter } from "./api/routes/mine.js";
 import { setPersonLookup } from "./api/services/people.js";
+import { setPeopleDirectory, type DirectoryPerson } from "./api/services/experts.js";
+import { expertsRouter } from "./api/routes/experts.js";
 import { flagRouter, reviewRouter } from "./api/routes/stewardship.js";
 import { materialsRouter } from "./api/routes/materials.js";
 import { myItemsRouter } from "./api/routes/my-items.js";
@@ -48,6 +50,8 @@ export interface MountLibraryOptions {
   identify: (req: Req4) => Promise<Who | null>;
   /** The network profile id of the one person with this (lower-case) name, or null. Left out, authors are not linked. */
   findPersonByName?: (name: string) => Promise<number | null>;
+  /** The network's active people (teacher leaders and Foundation staff), for the Experts page. Left out, only Library users show. */
+  listPeople?: () => Promise<DirectoryPerson[]>;
   /** Puts the Library's tools on the app's Claude connector. Left out, there are none. */
   connector?: {
     /** The app's registerConnectorModule. */
@@ -75,6 +79,7 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
 
   // Wisdom's own user lookup reads the person the switch check found (kept on the request).
   setPersonLookup(opts.findPersonByName ?? null);
+  setPeopleDirectory(opts.listPeople ?? null);
   setIdentify(async (req) => (req as unknown as { [WHO]?: MwIdentity })[WHO] ?? null);
 
   const lib = express();
@@ -108,6 +113,7 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
   });
   lib.use("/flags", flagRouter);
   lib.use("/mine", mineRouter);
+  lib.use("/experts", expertsRouter);
   // Before "/me", which would otherwise answer these first.
   lib.use("/me/materials", materialsRouter);
   lib.use("/me/items", myItemsRouter);
@@ -146,12 +152,13 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
  */
 export const LIBRARY_TOOLS = [
   "search_wisdom", "get_resource", "browse_map", "whats_new", "my_profile", "set_my_stage",
-  "rate_resource", "log_question", "list_review_types", "get_review_guide",
+  "rate_resource", "log_question", "list_review_types", "get_review_guide", "find_experts",
 ] as const;
 
 const LIBRARY_INSTRUCTIONS = `The Library (Wildflower Wisdom, inside MyWildflower): guides, templates, examples and policies for teacher leaders starting or running a school. It is in beta, so only people it has been turned on for can use these tools.
 - To answer a question, call search_wisdom first with the person's question in their own words as "question". Answer only from what the Library returns, read a resource with get_resource before relying on details the passages do not show, and link each resource you relied on. Never state a Wildflower policy, number or requirement the Library did not give you. If it does not cover the question, say so plainly.
 - When you have answered, or found you cannot, call log_question once, with whether the Library answered it and which resources you cited.
+- To find a person who knows a topic (who has done it, written about it or answered questions on it), call find_experts with the topic in plain words. Link their Experts page.
 - Also: browse_map (the jobs a school does, and what the Library has for each), whats_new, list_review_types and get_review_guide (to review a draft against Wildflower's guidance), rate_resource, my_profile and set_my_stage.
 - Adding resources and the staff tools are not available here yet.`;
 

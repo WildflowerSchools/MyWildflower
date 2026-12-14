@@ -230,7 +230,7 @@ ok(s === 200, "staff: questions");
 const tools = new Map<string, any>();
 const asWho = (subject: string | null) => ({ subjectFor: async () => subject });
 mod.register({ registerTool: (n: string, cfg: any, h: any) => tools.set(n, { cfg, h }) }, asWho("2"));
-ok(mod.name === "library" && tools.size === 10 && tools.has("search_wisdom") && !tools.has("staff_people") && !tools.has("create_resource"), `connector: reader tools only (${[...tools.keys()].join(", ")})`);
+ok(mod.name === "library" && tools.size === 11 && tools.has("search_wisdom") && tools.has("find_experts") && !tools.has("staff_people") && !tools.has("create_resource"), `connector: reader tools only (${[...tools.keys()].join(", ")})`);
 const call = async (subject: string | null, name: string, args: unknown) => {
   const t = new Map<string, any>();
   mod.register({ registerTool: (n: string, _c: any, h: any) => t.set(n, h) }, asWho(subject));

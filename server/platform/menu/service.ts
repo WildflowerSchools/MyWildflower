@@ -39,7 +39,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const staff: MenuItem = { key: "staff", label: "Staff", href: `${base}/staff`, icon: "user", match: [`${base}/staff`] };
   const finance: MenuItem = { key: "finance", label: "Finance", href: `${base}/finance`, icon: "wallet", match: [`${base}/finance`] };
   const plan: MenuItem = { key: "plan", label: "Annual plan", href: `${base}/plan`, icon: "calendarStar", match: [`${base}/plan`] };
-  const profile: MenuItem = { key: "profile", label: "Founding plan", href: `${base}/profile`, icon: "palette", match: [`${base}/profile`] };
+  const profile: MenuItem = { key: "profile", label: "Startup plan", href: `${base}/profile`, icon: "palette", match: [`${base}/profile`] };
   const filings: MenuItem = { key: "filings", label: "Filings", href: `${base}/filings`, icon: "checkDouble", match: [`${base}/filings`] };
   const settings: MenuItem = { key: "settings", label: "School settings", href: `${base}/settings`, icon: "cog", match: [`${base}/settings`, `${base}/enrollment/settings`] };
   const todos: MenuItem = { key: "todos", label: "Your to-dos", href: `${base}/to-do-list`, icon: "inbox", match: [`${base}/to-do-list`] };
@@ -140,7 +140,7 @@ export async function menuFor(userId: string) {
       .map((s) => ({ ...s, home: s.relation === "board" && !s.checklistKey && !s.journeyKey ? `/board/${s.boardId}` : `/school/${encodeURIComponent(s.key)}`, sections: schoolSections(s) }));
 
     const wildflower: MenuItem[] = [
-      ...(flags?.library ? [{ key: "library", label: "Library", href: "/library", icon: "bookOpen", match: ["/library"] }] : []),
+      ...(flags?.library ? [{ key: "library", label: "Wisdom", href: "/library", icon: "bookOpen", match: ["/library"] }] : []),
       { key: "network", label: "Network", href: "/network", icon: "bookReader", match: ["/network"] },
       ...(rows.some((r) => r.relation === "guide") ? [{ key: "your-schools", label: "Your Schools", href: "/your-schools", icon: "buildingHouse", match: ["/your-schools"] }] : []),
       ...(flags?.team ? [{ key: "support-queue", label: "Support@ queue", href: "/admin/support", icon: "homeHeart", match: ["=/admin/support"] }] : []),
