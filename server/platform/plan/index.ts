@@ -5,6 +5,8 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { platformReady, registerConnectorModule } from "../index";
 import { planRouter } from "./routes";
 import { profileConnectorModule } from "./tools";
+import { startAdoptionSync } from "./adopt";
+import { startJourneySync } from "./journey";
 
 export function mountPlan(app: Express): void {
   const gate = (_req: Request, res: Response, next: NextFunction) => {
@@ -13,4 +15,6 @@ export function mountPlan(app: Express): void {
   };
   app.use("/api/plan", gate, express.json({ limit: "300kb" }), planRouter);
   registerConnectorModule(profileConnectorModule);
+  startAdoptionSync();
+  startJourneySync();
 }

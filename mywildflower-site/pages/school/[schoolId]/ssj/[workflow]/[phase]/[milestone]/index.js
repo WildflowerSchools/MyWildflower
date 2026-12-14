@@ -28,6 +28,7 @@ import Task from "@components/Task";
 
 import MilestonePageHead from "@components/MilestonePageHead";
 import BoardToolCallout, { isBoardWork } from "@components/school/BoardToolCallout";
+import SchoolFactsCallout from "@components/school/SchoolFactsCallout";
 import Milestone from "@components/Milestone";
 import useMilestone from "@hooks/useMilestone";
 import { getTranslatedAttr } from "@lib/utils/getTranslatedAttr";
@@ -175,6 +176,7 @@ const MilestonePage = ({ FakeMilestoneTasks }) => {
         </Stack>
 
         {!isLoading && isBoardWork(milestone) ? <BoardToolCallout compact /> : null}
+        {!isLoading ? <SchoolFactsCallout milestone={milestone} schoolId={router.query.schoolId} /> : null}
 
         {isLoading ? (
           <Stack spacing={3}>

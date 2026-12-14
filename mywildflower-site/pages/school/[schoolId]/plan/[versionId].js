@@ -147,11 +147,12 @@ export default function PlanVersion() {
                 blank={{ program: inputs.enrollment.programs[0]?.name || "", option: "Full day, 5 days", annual: 0 }}
                 columns={[{ key: "program", label: "Program", type: programNames.length ? "select" : "text", options: programNames }, { key: "option", label: "Option", type: "text" }, { key: "annual", label: "A year", type: "money", width: 140 }]} />
             </Panel>
-            <Panel title="Flexible tuition and aid" intro="The share of students at each level, and how much less the two lower levels pay than full tuition.">
+            <Panel title="Flexible tuition and aid" intro="The share of students at each level, and how much less the two lower levels pay than full tuition. Students on subsidies or vouchers pay no tuition here: list their funding under Public funding.">
               <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
                 <Num label="Full" suffix="%" value={inputs.tuition.mix.full} disabled={tuitionLocked} onChange={(x) => set("tuition.mix.full", x)} />
                 <Num label="Moderate" suffix="%" value={inputs.tuition.mix.moderate} disabled={tuitionLocked} onChange={(x) => set("tuition.mix.moderate", x)} />
                 <Num label="Reduced" suffix="%" value={inputs.tuition.mix.reduced} disabled={tuitionLocked} onChange={(x) => set("tuition.mix.reduced", x)} />
+                <Num label="Vouchers" suffix="%" value={inputs.tuition.mix.voucher ?? 0} disabled={tuitionLocked} onChange={(x) => set("tuition.mix.voucher", x)} />
                 <Num label="Moderate pays less by" suffix="%" width={170} value={inputs.tuition.moderateDiscount} disabled={tuitionLocked} onChange={(x) => set("tuition.moderateDiscount", x)} />
                 <Num label="Reduced pays less by" suffix="%" width={170} value={inputs.tuition.reducedDiscount} disabled={tuitionLocked} onChange={(x) => set("tuition.reducedDiscount", x)} />
               </Box>
@@ -246,7 +247,7 @@ function Staffing({ inputs, c, needs, locked, set, programNames, versionId, scho
                   const g = rules.ageGroups.find((x) => x.key === r.key);
                   return <Typography key={r.key} variant="bodySmall">{g?.name || AGE_GROUPS[r.key]}{g ? ` (${g.fromMonths} to ${g.toMonths} months)` : ""}: {r.childrenPerAdult} children per adult{r.maxGroup ? `, groups of up to ${r.maxGroup}` : ", no group limit"}</Typography>;
                 })}
-                {rules.entry?.researchStatus && rules.entry.researchStatus !== "verified" ? <Typography variant="bodySmall" lightened>Not yet checked against the state's rules. Check before you rely on them.</Typography> : null}
+                {rules.entry && rules.entry.researchStatus !== "verified" ? <Typography variant="bodySmall" lightened>Suggested and not yet checked by Wildflower staff. Check them against the state's rules before you rely on them.</Typography> : null}
                 {locked ? null : <Box sx={{ mt: 1 }}><Button small variant="light" onClick={useStateNumbers}><Typography variant="bodySmall" bold>Use these numbers</Typography></Button></Box>}
               </Box>
             ) : null}

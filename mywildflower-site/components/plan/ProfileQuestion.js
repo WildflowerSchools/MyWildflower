@@ -49,6 +49,10 @@ export default function Question({ q, value, onChange, fact }) {
     );
   } else if (q.type === "longtext") {
     field = <TextField multiline minRows={2} size="small" fullWidth value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;
+  } else if (q.type === "date") {
+    field = <TextField size="small" type="date" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} sx={{ width: 200 }} InputLabelProps={{ shrink: true }} />;
+  } else if (q.type === "link") {
+    field = <TextField size="small" type="url" placeholder="https://" value={value ?? ""} onChange={(e) => onChange(e.target.value)} sx={{ maxWidth: 480 }} fullWidth />;
   } else if (q.type === "text") {
     field = <TextField size="small" value={value ?? ""} onChange={(e) => onChange(e.target.value)} sx={{ maxWidth: 480 }} fullWidth />;
   } else {

@@ -33,8 +33,9 @@ export interface Inputs {
   enrollment: { programs: Program[] };
   tuition: {
     rates: TuitionRate[];
-    // Flexible tuition: the share of students at each level, and how much less the two lower levels pay.
-    mix: { full: number; moderate: number; reduced: number };
+    // Flexible tuition: the share of students at each level, and how much less the two lower levels pay. Students on a
+    // state subsidy or voucher (voucher) pay no tuition here: their funding is a public funding line.
+    mix: { full: number; moderate: number; reduced: number; voucher?: number };
     moderateDiscount: number;
     reducedDiscount: number;
     fees: PerStudentLine[]; // before care, after care, summer: yearly price per child and how many children
@@ -188,7 +189,7 @@ export function cleanInputs(raw: any): Inputs {
     }), 20) },
     tuition: {
       rates: list(r.tuition?.rates, (t) => ({ program: text(t?.program), option: text(t?.option) || "Full day, 5 days", annual: num(t?.annual) }), 60),
-      mix: { full: pct(r.tuition?.mix?.full), moderate: pct(r.tuition?.mix?.moderate), reduced: pct(r.tuition?.mix?.reduced) },
+      mix: { full: pct(r.tuition?.mix?.full), moderate: pct(r.tuition?.mix?.moderate), reduced: pct(r.tuition?.mix?.reduced), voucher: pct(r.tuition?.mix?.voucher) },
       moderateDiscount: pct(r.tuition?.moderateDiscount),
       reducedDiscount: pct(r.tuition?.reducedDiscount),
       fees: list(r.tuition?.fees, per, 20),
@@ -330,14 +331,16 @@ export function compute(i: Inputs): Computed {
   }
   if (unpriced.length && i.kind === "independent") warnings.push(`No tuition rate for ${unpriced.join(", ")}.`);
   const m = i.tuition.mix;
-  const mixTotal = m.full + m.moderate + m.reduced;
+  const voucher = m.voucher ?? 0;
+  const mixTotal = m.full + m.moderate + m.reduced + voucher;
   if (mixTotal && Math.abs(mixTotal - 100) > 0.5) warnings.push(`The flexible tuition levels add up to ${mixTotal}%, not 100%.`);
-  const share = mixTotal ? (m.moderate * i.tuition.moderateDiscount + m.reduced * i.tuition.reducedDiscount) / (mixTotal * 100) : 0;
+  // Voucher students pay no tuition: their whole tuition is off, and the subsidy comes in as public funding.
+  const share = mixTotal ? (m.moderate * i.tuition.moderateDiscount + m.reduced * i.tuition.reducedDiscount + voucher * 100) / (mixTotal * 100) : 0;
   const aid = gross * share;
 
   const income = [
     { name: "Tuition (full rates)", amount: round(gross) },
-    ...(aid ? [{ name: "Flexible tuition and aid", amount: -round(aid), note: `${round(share * 100)}% of full tuition` }] : []),
+    ...(aid ? [{ name: "Flexible tuition and aid", amount: -round(aid), note: `${round(share * 100)}% of full tuition${voucher ? `, counting ${voucher}% of students on subsidies or vouchers` : ""}` }] : []),
     ...i.publicFunding.map((f) => ({ name: f.name, amount: round(f.perStudent * f.students), note: `${f.students} × $${f.perStudent.toLocaleString("en-US")}` })),
     ...i.tuition.fees.map((f) => ({ name: f.name, amount: round(f.perStudent * f.students), note: `${f.students} × $${f.perStudent.toLocaleString("en-US")}` })),
     ...fundraisingIncome(i),
@@ -383,7 +386,7 @@ export function compute(i: Inputs): Computed {
 
 /* ---------- the Budget Planning Exercises ---------- */
 
-export type QuestionType = "text" | "longtext" | "number" | "money" | "percent" | "choice" | "years" | "table";
+export type QuestionType = "text" | "longtext" | "number" | "money" | "percent" | "choice" | "multi" | "years" | "table" | "date" | "link";
 export interface Question {
   id: string; label: string; help?: string; type: QuestionType; options?: string[]; columns?: string[]; rows?: number; only?: "independent" | "charter";
   /** Kept in MyWildflower only, until Field Guide's list of school facts has it. */
@@ -398,10 +401,16 @@ export const EXERCISES: Section[] = [
     intro: "Most schools don't start at full capacity. Will you start with one age or several? How many students will you add each year, and how many will leave? If a student leaves mid-year, will you fill the seat?",
     questions: [
       { id: "kind", label: "Is your school independent or charter?", type: "choice", options: ["Independent", "Charter"] },
-      { id: "program", label: "Which program will you offer?", type: "choice", options: ["Nido (infant environment): 2 months to 12/15 months", "Toddler community: 12/15 months to 3 years", "Nido and toddler (infant to 3 years)", "Primary class: 3 to 6 years", "Toddler and primary (12/15 months to 6 years)", "Elementary class: 6 to 9 years", "Elementary class: 9 to 12 years", "Elementary class: 6 to 12 years", "Other"] },
+      // Several ages at once are one answer ("Toddler community: ...; Primary class: ..."), so a combination needs no option of its own.
+      { id: "program", label: "Which ages will you serve?", type: "multi", options: ["Nido (infant environment): 2 months to 12/15 months", "Toddler community: 12/15 months to 3 years", "Primary class: 3 to 6 years", "Elementary class: 6 to 9 years", "Elementary class: 9 to 12 years", "Elementary class: 6 to 12 years", "Other"] },
       { id: "capacity", label: "How many students will you have when your school is full?", type: "number" },
-      { id: "firstYear", label: "In what year will you open (the fall your first school year starts)?", type: "number" },
+      { id: "firstYear", label: "Your first school year (the fall it starts)", type: "number" },
       { id: "enrollmentByYear", label: "Your best estimate of students in each year, from opening until you are full", type: "years", help: "Leave later years blank once you are full." },
+      {
+        id: "programDetails", label: "More than one program? Each program's seats, tuition and students by year", type: "table",
+        columns: ["Program", "Seats when full", "Yearly full tuition", "Year 1", "Year 2", "Year 3", "Year 4", "Year 5", "Year 6", "Year 7"], rows: 3, local: true,
+        help: "One row per program, for example Toddler or Primary. Leave tuition blank to use your full tuition, and years blank to share your school's total by seats.",
+      },
     ],
   },
   {
@@ -414,6 +423,7 @@ export const EXERCISES: Section[] = [
       { id: "programOptions", label: "Will every student enroll five full days a week? If not, describe your options and how many students you expect in each.", type: "longtext" },
       { id: "vacationCare", label: "Will you offer vacation or summer care? If yes, describe the options and expected enrollment.", type: "longtext" },
       { id: "ratios", label: "What adult to student ratios will your school keep?", type: "text", help: "Check your state's licensing rules (Library > state licensing cards)." },
+      { id: "ratiosMontessori", label: "And the Montessori best practice ratio you'd like to keep, if different", type: "text", help: "AMI's guidance on ratios is a good place to look. Staffing to it costs more than the licensing minimum.", local: true },
       { id: "staffTeacherLeaders", label: "At full enrollment: how many teacher leaders?", type: "number" },
       { id: "staffAssistants", label: "At full enrollment: how many assistants?", type: "number" },
       { id: "staffBeforeAfter", label: "At full enrollment: how many before and after school staff?", type: "number" },
@@ -432,6 +442,10 @@ export const EXERCISES: Section[] = [
       { id: "hourlyRate", label: "If you have hourly staff (before and after school), what is the rate per hour?", type: "money" },
       { id: "contractors", label: "Will you have other paid contractors in your regular program? What will they cost?", type: "longtext" },
       { id: "payrollStart", label: "There is a lot of work before the doors open. When would you start payroll for teacher leaders and assistants? (Weeks or months, and percent time per person.)", type: "longtext" },
+      {
+        id: "prePayroll", label: "Pay before opening, person by person", type: "table", columns: ["Person or role", "Months paid before opening", "Percent time", "Yearly pay (blank: from above)"], rows: 3, local: true,
+        help: "For example: Teacher leader 1, 6 months, 50%. This is added to your one-time costs before opening, with payroll taxes.",
+      },
     ],
   },
   {
@@ -440,17 +454,21 @@ export const EXERCISES: Section[] = [
     questions: [
       { id: "mixFull", label: "At full enrollment, the share of students paying full tuition", type: "percent", only: "independent" },
       { id: "mixModerate", label: "The share paying moderately reduced tuition", type: "percent", only: "independent" },
-      { id: "mixReduced", label: "The share paying significantly reduced tuition (low income) or using subsidies or vouchers", type: "percent", only: "independent", help: "To be eligible for the Wildflower loan, a third of enrolled students must qualify as low income." },
+      { id: "mixReduced", label: "The share paying significantly reduced tuition (low income)", type: "percent", only: "independent" },
+      { id: "mixVoucher", label: "The share using state subsidies or vouchers", type: "percent", only: "independent", local: true, help: "These students pay no tuition: their subsidy or voucher is their funding. For the Wildflower loan, at least a third of students must be low income (significantly reduced plus vouchers), and at least two thirds low to middle income (adding moderately reduced)." },
       { id: "hudLowIncome", label: "Your county's HUD low income limit for a family of 4", type: "money", help: "From the HUD Income Limits summary for your county. Wildflower uses the HUD definition of low income." },
       { id: "subsidies", label: "What do you know about state subsidies and vouchers? Rates, how families apply, rules, and when payments arrive?", type: "longtext", only: "independent" },
       { id: "subsidyPerStudent", label: "Your estimate of yearly subsidy or voucher funding per student who uses one", type: "money", only: "independent" },
-      { id: "localTuition", label: "Tuition at 3 to 5 nearby programs", type: "table", columns: ["School", "Ages", "Tuition per month", "Montessori?", "Flexible tuition or aid?"], rows: 5 },
+      { id: "localTuition", label: "Tuition at 3 to 5 nearby programs", type: "table", columns: ["School", "Ages", "Yearly tuition", "Montessori? (yes or no)", "Flexible tuition or aid?"], rows: 5 },
       { id: "tuitionFull", label: "Your yearly tuition: full", type: "money", only: "independent" },
       { id: "tuitionModerate", label: "Your yearly tuition: moderately reduced", type: "money", only: "independent" },
       { id: "tuitionReduced", label: "Your yearly tuition: significantly reduced", type: "money", only: "independent" },
       { id: "feeBefore", label: "Before care: yearly price per child", type: "money" },
+      { id: "careBefore", label: "Before care: how many children, once you are full", type: "number", local: true },
       { id: "feeAfter", label: "After care: yearly price per child", type: "money" },
+      { id: "careAfter", label: "After care: how many children, once you are full", type: "number", local: true },
       { id: "feeSummer", label: "Summer school or care: price per child", type: "money" },
+      { id: "careSummer", label: "Summer: how many children, once you are full", type: "number", local: true },
       { id: "frlShare", label: "The share of students eligible for free and reduced lunch", type: "percent", only: "charter" },
       { id: "charterRates", label: "Charter funding per pupil (with your Operations Guide or charter leader)", type: "table", columns: ["Revenue source", "Yearly rate per pupil", "Notes"], rows: 11, only: "charter", help: "Per pupil (general education), compensatory or FRL related, ELL, other categorical, lease aid, state and federal special education, federal CSP, Title, transportation, other." },
       { id: "charterEligibility", label: "Are all your ages or grades eligible for charter funding? If not, how will you fund the others?", type: "longtext", only: "charter" },
@@ -463,6 +481,7 @@ export const EXERCISES: Section[] = [
     questions: [
       { id: "sqftIndoor", label: "Square feet you need indoors per student, under your state's licensing rules", type: "number", help: "Often 35." },
       { id: "sqftOutdoor", label: "Square feet you need outdoors per student", type: "number", help: "Often 75." },
+      { id: "sqftRent", label: "How much space do you plan to rent, in square feet?", type: "number", local: true, help: "It can differ from the minimum: room to grow, extra program space, or a tighter budget. Rent is worked out from this when you fill it in." },
       { id: "rentPerSqft", label: "Average yearly rent per square foot in your neighborhood", type: "money", help: "LoopNet is a good source." },
       { id: "rentMonthsBefore", label: "How many months before opening would you start paying rent?", type: "number" },
       { id: "facilityOther", label: "Anything else to budget for your space?", type: "longtext" },
@@ -477,39 +496,132 @@ export const EXERCISES: Section[] = [
     questions: [
       { id: "payrollTaxPct", label: "Payroll taxes and benefits, as a share of pay", type: "percent", help: "Employer payroll taxes plus any health or retirement benefits you plan to offer.", local: true },
       { id: "otherCostPerStudent", label: "Other running costs per student, per year", type: "money", help: "Classroom materials, food, insurance, technology, bookkeeping and the like.", local: true },
-      { id: "startupCosts", label: "One-time costs before you open", type: "money", help: "Early payroll, rent before opening, furniture and materials, licensing and legal fees.", local: true },
+      { id: "startupCosts", label: "Other one-time costs before you open", type: "money", help: "Furniture and materials, licensing and legal fees, and the like. Pay and rent before opening are added from your answers above.", local: true },
+    ],
+  },
+  {
+    // Facts that Startup Journey milestones establish and Field Guide had no place for until Dec 14 2026 (the
+    // milestone alignment sheet's "new fact needed" rows). Answered here as the school gets to them; each milestone
+    // page points here. The advice process dates and the stage are written by the milestones themselves.
+    key: "startup", title: "Startup Journey",
+    intro: "Record these as you reach the matching Startup Journey milestones. They are kept in Field Guide with the rest of your school's facts, so Wildflower staff can see where your school stands without asking.",
+    questions: [
+      { id: "opsHandbookUrl", label: "Your Startup Operations Handbook (link)", type: "link", help: "Startup Journey milestone: Begin your Startup Operations Handbook" },
+      { id: "licensingPath", label: "Does your school need a child care license?", type: "choice", options: ["Licensed", "License-exempt", "Not known yet"], help: "Startup Journey milestone: Research licensing process" },
+      { id: "licensingAgency", label: "The licensing agency", type: "text" },
+      { id: "licenseAppliedOn", label: "License application submitted on", type: "date", help: "Startup Journey milestone: Prepare licensing applications" },
+      { id: "licenseGrantedOn", label: "License granted on", type: "date", help: "Startup Journey milestone: Complete licensing application" },
+      { id: "stateTaxExemptionOn", label: "State tax exemption granted on", type: "date", help: "Startup Journey milestone: Complete state specific tax-exemptions & filings" },
+      { id: "charitableRegistrationOn", label: "State charitable solicitation registration filed on", type: "date" },
+      { id: "bankName", label: "Your school's bank (the bank's name only, never account numbers)", type: "text", help: "Startup Journey milestone: Open a bank account" },
+      { id: "bankOpenedOn", label: "Bank account opened on", type: "date" },
+      { id: "calendarType", label: "School calendar", type: "choice", options: ["School year", "Year-round"], help: "Startup Journey milestone: Prepare school calendar" },
+      { id: "firstDayOfSchool", label: "First day with students", type: "date" },
+      { id: "benefitsProvider", label: "Employee benefits provider", type: "text", help: "Startup Journey milestone: Purchase employee benefits" },
+      { id: "loanApplicationStage", label: "Wildflower loan application", type: "choice", options: ["Not applying", "Started", "Submitted", "Approved", "Declined"], help: "Startup Journey milestone: Begin or apply for a Sunlight loan" },
     ],
   },
 ];
 
 const a = (answers: Record<string, unknown>, id: string) => answers[id];
 
+const tableRows = (answers: Record<string, unknown>, id: string) =>
+  (Array.isArray(a(answers, id)) ? (a(answers, id) as unknown[]) : []).filter((r): r is unknown[] => Array.isArray(r) && r.some((c) => String(c ?? "").trim() !== ""));
+const blankCell = (c: unknown) => c === undefined || c === null || String(c).trim() === "";
+
+/** Students when full: the capacity answer, or the programs' seats added up when that is more. */
+export function totalCapacity(answers: Record<string, unknown>): number {
+  const seats = tableRows(answers, "programDetails").reduce((n, r) => n + num(r[1], 0, 10000), 0);
+  return Math.max(num(a(answers, "capacity"), 0, 10000), seats);
+}
+
 /** The minimum indoor space for a school this size, as the exercises work it out (plus 25% not counted for licensing). */
 export function indoorSquareFeet(answers: Record<string, unknown>): number {
-  return Math.round(num(a(answers, "capacity")) * num(a(answers, "sqftIndoor")) * 1.25);
+  return Math.round(totalCapacity(answers) * num(a(answers, "sqftIndoor")) * 1.25);
+}
+
+/** The minimum outdoor space for a school this size. */
+export function outdoorSquareFeet(answers: Record<string, unknown>): number {
+  return Math.round(totalCapacity(answers) * num(a(answers, "sqftOutdoor")));
+}
+
+/**
+ * Each program's seats, students in the given year and full tuition. From the per-program table when it has rows (a
+ * blank year carries the program's last year forward, or shares the school's total by seats); otherwise from the
+ * program answer (one program, or several joined with "; ", sharing the school's numbers evenly).
+ */
+export function programsFor(answers: Record<string, unknown>, yearIndex: number, totalStudents: number, capacity: number) {
+  const full = num(a(answers, "tuitionFull"));
+  const share = (total: number, parts: number[]) => {
+    const sum = parts.reduce((n, x) => n + x, 0);
+    const out = parts.map((x) => Math.floor(sum ? (total * x) / sum : total / parts.length));
+    let left = total - out.reduce((n, x) => n + x, 0);
+    for (let k = 0; left > 0 && out.length; k = (k + 1) % out.length, left--) out[k]++;
+    return out;
+  };
+  const rows = tableRows(answers, "programDetails").filter((r) => text(r[0]));
+  if (rows.length) {
+    const seats = rows.map((r) => num(r[1], 0, 10000));
+    const shared = share(totalStudents, seats.some((x) => x) ? seats : rows.map(() => 1));
+    return rows.map((r, k) => {
+      let students = NaN;
+      for (let y = Math.min(yearIndex, 6); y >= 0 && Number.isNaN(students); y--) if (!blankCell(r[3 + y])) students = num(r[3 + y], 0, 10000);
+      return { name: text(r[0]), seats: seats[k] || (Number.isNaN(students) ? shared[k] : students), students: Number.isNaN(students) ? shared[k] : students, tuition: num(r[2]) || full };
+    });
+  }
+  const names = (text(a(answers, "program"), 500) || "Program").split(/\s*;\s*/).filter(Boolean);
+  const seats = share(capacity, names.map(() => 1)), students = share(totalStudents, names.map(() => 1));
+  return names.map((name, k) => ({ name, seats: seats[k], students: students[k], tuition: full }));
+}
+
+/** The answers' pay before opening, with payroll taxes and benefits: each person's yearly pay × months / 12 × percent time. */
+export function prePayrollCost(answers: Record<string, unknown>): number {
+  let leaders = 0;
+  const tl1 = num(a(answers, "salaryTL1")), tl2 = num(a(answers, "salaryTL2")) || tl1;
+  const total = tableRows(answers, "prePayroll").reduce((n, r) => {
+    const who = text(r[0]);
+    const pay = num(r[3]) || (/assist/i.test(who) ? num(a(answers, "salaryAssistant")) : /teacher|leader|\btl/i.test(who) ? (leaders++ === 0 ? tl1 : tl2) : 0);
+    const months = num(r[1], 0, 24);
+    let share = blankCell(r[2]) ? 100 : num(r[2], 0, 100);
+    if (share > 0 && share <= 1 && !/%/.test(String(r[2]))) share *= 100;
+    return n + (pay * months * share) / 1200;
+  }, 0);
+  return Math.round(total * (1 + pct(a(answers, "payrollTaxPct")) / 100));
+}
+
+/** What the Wildflower loan asks of a school's families: at least a third low income, at least two thirds low to middle. */
+export function loanCheck(answers: Record<string, unknown>) {
+  const low = pct(a(answers, "mixReduced")) + pct(a(answers, "mixVoucher"));
+  const lowToMiddle = low + pct(a(answers, "mixModerate"));
+  const answered = ["mixFull", "mixModerate", "mixReduced", "mixVoucher"].some((id) => !blankCell(a(answers, id)));
+  return { answered, lowIncome: low, lowToMiddle, meets: low >= 33 && lowToMiddle >= 66 };
 }
 
 /** A first draft budget for the opening year (or a later year) from the exercises' answers. */
 export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): Inputs {
   const kind = String(a(answers, "kind") ?? "").toLowerCase() === "charter" ? "charter" : "independent";
   const i = blankInputs(kind);
-  const capacity = num(a(answers, "capacity"), 0, 10000);
+  const capacity = totalCapacity(answers);
   const byYear = Array.isArray(a(answers, "enrollmentByYear")) ? (a(answers, "enrollmentByYear") as unknown[]).map((v) => num(v, 0, 10000)) : [];
-  const students = byYear[yearIndex] || capacity;
-  const program = text(a(answers, "program")) || "Program";
-  i.enrollment.programs = [{ name: program, seats: capacity, students, ageGroup: ageGroup(undefined, program), rooms: 1 }];
-  i.ratios = [{ ageGroup: i.enrollment.programs[0].ageGroup, childrenPerAdult: 0, maxGroup: 0 }];
+  const programs = programsFor(answers, yearIndex, byYear[yearIndex] || capacity, capacity);
+  const students = programs.reduce((n, p) => n + p.students, 0);
+  const program = programs[0].name;
+  i.enrollment.programs = programs.map((p) => ({ name: p.name, seats: p.seats, students: p.students, ageGroup: ageGroup(undefined, p.name), rooms: 1 }));
+  i.ratios = i.enrollment.programs.map((p) => p.ageGroup).filter((g, k, all) => all.indexOf(g) === k).map((g) => ({ ageGroup: g, childrenPerAdult: 0, maxGroup: 0 }));
 
   if (kind === "independent") {
     const full = num(a(answers, "tuitionFull"));
-    i.tuition.rates = full ? [{ program, option: "Full day, 5 days", annual: full }] : [];
-    i.tuition.mix = { full: pct(a(answers, "mixFull")), moderate: pct(a(answers, "mixModerate")), reduced: pct(a(answers, "mixReduced")) };
-    if (!i.tuition.mix.full && !i.tuition.mix.moderate && !i.tuition.mix.reduced) i.tuition.mix.full = 100;
+    i.tuition.rates = programs.filter((p) => p.tuition).map((p) => ({ program: p.name, option: "Full day, 5 days", annual: p.tuition }));
+    // Before the vouchers question, the reduced share counted students on subsidies too; those answers keep that meaning.
+    const legacy = blankCell(a(answers, "mixVoucher"));
+    i.tuition.mix = { full: pct(a(answers, "mixFull")), moderate: pct(a(answers, "mixModerate")), reduced: pct(a(answers, "mixReduced")), voucher: legacy ? 0 : pct(a(answers, "mixVoucher")) };
+    if (!i.tuition.mix.full && !i.tuition.mix.moderate && !i.tuition.mix.reduced && !i.tuition.mix.voucher) i.tuition.mix.full = 100;
     const off = (v: number) => (full && v && v < full ? Math.round((1 - v / full) * 100) : 0);
     i.tuition.moderateDiscount = off(num(a(answers, "tuitionModerate")));
     i.tuition.reducedDiscount = off(num(a(answers, "tuitionReduced")));
     const subsidy = num(a(answers, "subsidyPerStudent"));
-    if (subsidy) i.publicFunding.push({ name: "Subsidies and vouchers", perStudent: subsidy, students: Math.round(students * (i.tuition.mix.reduced / 100)) });
+    const onSubsidy = legacy ? i.tuition.mix.reduced : i.tuition.mix.voucher ?? 0;
+    if (subsidy && onSubsidy) i.publicFunding.push({ name: "Subsidies and vouchers", perStudent: subsidy, students: Math.round(students * (onSubsidy / 100)) });
   } else {
     const rows = Array.isArray(a(answers, "charterRates")) ? (a(answers, "charterRates") as unknown[][]) : [];
     for (const r of rows) {
@@ -517,9 +629,11 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): 
       if (name && rate) i.publicFunding.push({ name, perStudent: rate, students });
     }
   }
-  for (const [id, name] of [["feeBefore", "Before care"], ["feeAfter", "After care"], ["feeSummer", "Summer program"]] as const) {
+  // Before, after and summer care: the children expected once full, fewer while the school fills.
+  const filled = capacity ? Math.min(1, students / capacity) : 1;
+  for (const [id, count, name] of [["feeBefore", "careBefore", "Before care"], ["feeAfter", "careAfter", "After care"], ["feeSummer", "careSummer", "Summer program"]] as const) {
     const fee = num(a(answers, id));
-    if (fee) i.tuition.fees.push({ name, perStudent: fee, students: 0 });
+    if (fee) i.tuition.fees.push({ name, perStudent: fee, students: Math.round(num(a(answers, count), 0, 10000) * filled) });
   }
 
   // Staffing: the startup-years table when it has this year, else the full-enrollment plan.
@@ -556,7 +670,8 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): 
   // "1:10" or "1 to 10" in the ratios answer is the children per adult.
   const ratio = /1\s*(?::|to)\s*(\d{1,2})/.exec(String(a(answers, "ratios") ?? ""));
   if (ratio) i.ratios[0].childrenPerAdult = +ratio[1];
-  const room = { room: program, start: dayStart, end: dayEnd };
+  // With several programs the staff float between rooms until the annual plan places them.
+  const room = { room: programs.length > 1 ? "" : program, start: dayStart, end: dayEnd };
   i.staffing.positions = [
     { role: "Teacher leader 1", count: Math.min(1, tls), fte: 1, salary: tl1, ...room },
     ...(tls > 1 ? [{ role: "Teacher leader 2", count: 1, fte: Math.min(1, tls - 1), salary: tl2, ...room }] : []),
@@ -568,7 +683,7 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): 
   const perStudent = num(a(answers, "otherCostPerStudent"));
   if (perStudent) i.otherExpenses.push({ name: "Other running costs", amount: Math.round(perStudent * students), group: "other" });
 
-  const sqft = indoorSquareFeet(answers);
+  const sqft = num(a(answers, "sqftRent"), 0, 1e6) || indoorSquareFeet(answers);
   const perSqft = num(a(answers, "rentPerSqft"));
   i.facilities.squareFeet = sqft;
   i.facilities.rentMonthly = Math.round((sqft * perSqft) / 12);
@@ -586,6 +701,11 @@ export function cleanAnswers(raw: any): Record<string, unknown> {
     if (q.type === "years") out[id] = list(v, (x) => (x === "" || x == null ? null : num(x, 0, 10000)), 7);
     else if (q.type === "table") out[id] = list(v, (row) => list(row, (c) => text(c, 500), 8), 20);
     else if (q.type === "number" || q.type === "money" || q.type === "percent") out[id] = q.type === "percent" ? pct(v) : num(v);
+    // Several of the listed options (a single one, as older answers have it, becomes a list of one).
+    else if (q.type === "multi") { const l = (Array.isArray(v) ? v : [v]).map((x) => text(x, 300)).filter((x) => x && (!q.options || q.options.includes(x))); if (l.length) out[id] = Array.from(new Set(l)).slice(0, 10); }
+    // A date as YYYY-MM-DD and a link as a web address, or nothing: Field Guide takes no other shape.
+    else if (q.type === "date") { const d = text(v, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`))) out[id] = d; }
+    else if (q.type === "link") { const l = text(v, 1000).trim(); if (/^https?:\/\/\S+$/i.test(l)) out[id] = l; }
     else out[id] = text(v, q.type === "longtext" ? 5000 : 300);
   }
   return out;
