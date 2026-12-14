@@ -1,9 +1,8 @@
 // Wisdom's Experts tab: who in the network knows what. Teacher leaders and Foundation staff are placed on
 // the jobs of the map by what they have written, answered and look after, and by the topics they put their
 // own name to. Each person shows as a chip with a level (Seedling to Wildflower) and small ability badges
-// (resources written, questions answered, resources looked after, topics offered). Two views: the expertise
-// map (one card per job) and everyone in a ranked list. A search box narrows both by person, school or
-// topic, and "Add your expertise" lets the reader name the topics they know.
+// (resources written, questions answered, resources looked after, topics offered). The page is the expertise
+// map (one card per job). A search box narrows it by person, school or topic, and "Add your expertise" lets the reader name the topics they know.
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import {
@@ -132,7 +131,12 @@ function Abilities({ counts, big = false }) {
 /** One person on a topic: avatar ringed by their level there, name, level, and the counts behind it. */
 function ExpertChip({ person, signal, onOpen, me }) {
   const look = LEVEL_LOOK[signal.level] || LEVEL_LOOK[0];
-  const counts = { docs: signal.docs, answers: signal.answers, stewarded: signal.stewarded, claims: signal.claim ? 1 : 0 };
+  const counts = {
+    docs: signal.docs,
+    answers: signal.answers,
+    stewarded: signal.stewarded,
+    claims: signal.claim ? 1 : 0,
+  };
   return (
     <ButtonBase
       onClick={() => onOpen(person.key)}
@@ -154,7 +158,11 @@ function ExpertChip({ person, signal, onOpen, me }) {
       <PersonAvatar person={person} level={signal.level} size={32} />
       <Stack spacing={0.25} sx={{ minWidth: 0 }}>
         <Stack direction="row" spacing={0.5} alignItems="center">
-          <Typography variant="bodySmall" bold sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          <Typography
+            variant="bodySmall"
+            bold
+            sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+          >
             {person.name}
           </Typography>
           <Tooltip title={`${look.name}: level ${signal.level} of 4 here`} arrow>
@@ -203,7 +211,9 @@ function JobCard({ job, people, onOpen, meKey, subFilter, onAdd }) {
               {job.name}
             </Typography>
             <Typography variant="bodySmall" lightened>
-              {ranked.length ? `${ranked.length} ${ranked.length === 1 ? "person" : "people"} ${top ? `· up to ${LEVEL_LOOK[top].emoji} ${LEVEL_LOOK[top].name}` : ""}` : "No one yet"}
+              {ranked.length
+                ? `${ranked.length} ${ranked.length === 1 ? "person" : "people"} ${top ? `· up to ${LEVEL_LOOK[top].emoji} ${LEVEL_LOOK[top].name}` : ""}`
+                : "No one yet"}
             </Typography>
           </Stack>
           <Tooltip title={`Add yourself to ${job.name}`} arrow>
@@ -278,91 +288,6 @@ function JobCard({ job, people, onOpen, meKey, subFilter, onAdd }) {
   );
 }
 
-// ---- everyone, ranked ---------------------------------------------------------------------------
-
-function PeopleList({ people, jobsByKey, onOpen, meKey }) {
-  const [n, setN] = useState(30);
-  if (!people.length)
-    return (
-      <Typography variant="bodyRegular" lightened>
-        No one matches.
-      </Typography>
-    );
-  return (
-    <Stack spacing={1}>
-      {people.slice(0, n).map((p, i) => {
-        const best = p.topics.filter((t) => jobsByKey[t.key]).slice(0, 3);
-        return (
-          <ButtonBase
-            key={p.key}
-            onClick={() => onOpen(p.key)}
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "32px 44px 1fr", md: "32px 44px minmax(180px, 1.2fr) 1.5fr 1.5fr" },
-              alignItems: "center",
-              gap: 1.5,
-              textAlign: "left",
-              p: 1.25,
-              borderRadius: 2,
-              border: 1,
-              borderColor: p.key === meKey ? "primary.main" : "divider",
-              "&:hover": { bgcolor: "action.hover" },
-            }}
-          >
-            <Typography variant="bodySmall" lightened sx={{ textAlign: "right" }}>
-              {i + 1}
-            </Typography>
-            <PersonAvatar person={p} level={p.topics[0]?.level || 0} size={44} />
-            <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-              <Typography variant="bodyRegular" bold>
-                {p.name}
-                {p.key === meKey ? " (you)" : ""}
-              </Typography>
-              <Typography variant="bodySmall" lightened>
-                {[KIND[p.kind], p.school].filter(Boolean).join(" · ")}
-              </Typography>
-            </Stack>
-            <Box sx={{ display: { xs: "none", md: "block" } }}>
-              <Stack spacing={0.5}>
-                <Abilities counts={p.totals} />
-                {p.badges.length ? (
-                  <Stack direction="row" spacing={0.5}>
-                    {p.badges.map((b) => {
-                      const a = ACHIEVEMENTS.find((x) => x.key === b.key);
-                      return (
-                        <Tooltip key={b.key} title={`${b.label}: ${b.detail}`} arrow>
-                          <span style={{ fontSize: 16 }}>{a?.emoji || "⭐"}</span>
-                        </Tooltip>
-                      );
-                    })}
-                  </Stack>
-                ) : null}
-              </Stack>
-            </Box>
-            <Box sx={{ display: { xs: "none", md: "block" } }}>
-              <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-                {best.map((t) => (
-                  <Chip
-                    key={t.key}
-                    size="small"
-                    variant="outlined"
-                    label={`${LEVEL_LOOK[t.level]?.emoji || ""} ${jobsByKey[t.key].name}`}
-                  />
-                ))}
-              </Stack>
-            </Box>
-          </ButtonBase>
-        );
-      })}
-      {people.length > n ? (
-        <Button onClick={() => setN(n + 30)} sx={{ alignSelf: "flex-start" }}>
-          Show more ({people.length - n} left)
-        </Button>
-      ) : null}
-    </Stack>
-  );
-}
-
 // ---- one person -------------------------------------------------------------------------------
 
 function nextLevel(score, levels) {
@@ -398,7 +323,12 @@ function PersonDrawer({ personKey, data, onClose, onEdit }) {
   const jobTopics = (p?.topics || []).filter((t) => names[t.key] && !names[t.key].job);
   const subTopics = (p?.topics || []).filter((t) => names[t.key]?.job);
   return (
-    <Drawer anchor="right" open={!!personKey} onClose={onClose} PaperProps={{ sx: { width: { xs: "100%", sm: 460 }, p: 3 } }}>
+    <Drawer
+      anchor="right"
+      open={!!personKey}
+      onClose={onClose}
+      PaperProps={{ sx: { width: { xs: "100%", sm: 460 }, p: 3 } }}
+    >
       <Stack spacing={3}>
         <Stack direction="row" justifyContent="flex-end">
           <IconButton aria-label="Close" onClick={onClose}>
@@ -487,7 +417,11 @@ function PersonDrawer({ personKey, data, onClose, onEdit }) {
                         {look.name || "Getting started"} · {nl.text}
                       </Typography>
                     </Stack>
-                    <LinearProgress variant="determinate" value={nl.pct} sx={{ height: 6, borderRadius: 3, "& .MuiLinearProgress-bar": { bgcolor: look.color } }} />
+                    <LinearProgress
+                      variant="determinate"
+                      value={nl.pct}
+                      sx={{ height: 6, borderRadius: 3, "& .MuiLinearProgress-bar": { bgcolor: look.color } }}
+                    />
                     {subs.length ? (
                       <Typography variant="bodySmall" lightened>
                         {subs.map((s) => `${names[s.key].name}${s.claim === "teach" ? " 🎓" : ""}`).join(" · ")}
@@ -523,7 +457,7 @@ function PersonDrawer({ personKey, data, onClose, onEdit }) {
                       <Typography key={`q${i}`} variant="bodySmall" lightened>
                         {r.title}
                       </Typography>
-                    )
+                    ),
                   )}
                   {detail[k].length > 25 ? (
                     <Typography variant="bodyMini" lightened>
@@ -531,7 +465,7 @@ function PersonDrawer({ personKey, data, onClose, onEdit }) {
                     </Typography>
                   ) : null}
                 </Stack>
-              ) : null
+              ) : null,
             )}
           </>
         ) : null}
@@ -604,7 +538,8 @@ function ExpertiseDialog({ open, onClose, data, startTopic, onSaved }) {
       <DialogContent>
         <Stack spacing={2.5} sx={{ pt: 1 }}>
           <Typography variant="bodySmall" lightened>
-            Name the parts of running a school you know, so teacher leaders and staff can find you. You can change or take these away any time.
+            Name the parts of running a school you know, so teacher leaders and staff can find you. You can change or
+            take these away any time.
           </Typography>
           {error ? <Alert severity="error">{error}</Alert> : null}
           <Autocomplete
@@ -614,7 +549,9 @@ function ExpertiseDialog({ open, onClose, data, startTopic, onSaved }) {
             isOptionEqualToValue={(a, b) => a.key === b.key}
             value={topic}
             onChange={(_e, v) => setTopic(v)}
-            renderInput={(params) => <MuiTextField {...params} label="Topic" placeholder="Search topics, e.g. budget, licensing, enrollment" />}
+            renderInput={(params) => (
+              <MuiTextField {...params} label="Topic" placeholder="Search topics, e.g. budget, licensing, enrollment" />
+            )}
           />
           <RadioGroup value={level} onChange={(e) => setLevel(e.target.value)}>
             <FormControlLabel value="done" control={<Radio />} label="🙋 I've done this and can share how it went" />
@@ -668,7 +605,6 @@ const ExpertsPage = () => {
   const [error, setError] = useState(null);
   const [q, setQ] = useState("");
   const [who, setWho] = useState("all");
-  const [view, setView] = useState("map");
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState(null); // null | { topic }
 
@@ -694,22 +630,29 @@ const ExpertsPage = () => {
   const term = q.trim().toLowerCase();
   const jobsByKey = useMemo(() => Object.fromEntries((data?.jobs || []).map((j) => [j.key, j])), [data]);
   const people = (data?.people || []).filter((p) => who === "all" || p.kind === who);
-  const personHit = (p) => !term || [p.name, p.school, p.place, ...(p.roles || [])].filter(Boolean).join(" ").toLowerCase().includes(term);
+  const personHit = (p) =>
+    !term || [p.name, p.school, p.place, ...(p.roles || [])].filter(Boolean).join(" ").toLowerCase().includes(term);
   const topicHit = (name) => term && name.toLowerCase().includes(term);
   const jobsHit = (data?.jobs || []).filter((j) => topicHit(j.name) || j.subjobs.some((s) => topicHit(s.name)));
   // A topic search shows those jobs with everyone in them; otherwise the search narrows the people.
   const topicSearch = term && jobsHit.length > 0;
   const shownPeople = topicSearch ? people : people.filter(personHit);
-  const shownJobs = (topicSearch ? jobsHit : data?.jobs || []).filter((j) => !term || topicSearch || shownPeople.some((p) => p.topics.some((t) => t.key === j.key)));
-  const ranked = [...shownPeople]
-    .filter((p) => !topicSearch || p.topics.some((t) => jobsHit.some((j) => j.key === t.key)))
-    .sort((a, b) => jobScore(b, jobsByKey) - jobScore(a, jobsByKey) || a.name.localeCompare(b.name));
-  const counts = { all: data?.people?.length || 0, tl: (data?.people || []).filter((p) => p.kind === "tl").length, staff: (data?.people || []).filter((p) => p.kind === "staff").length };
+  const shownJobs = (topicSearch ? jobsHit : data?.jobs || []).filter(
+    (j) => !term || topicSearch || shownPeople.some((p) => p.topics.some((t) => t.key === j.key)),
+  );
+  const counts = {
+    all: data?.people?.length || 0,
+    tl: (data?.people || []).filter((p) => p.kind === "tl").length,
+    staff: (data?.people || []).filter((p) => p.kind === "staff").length,
+  };
   const iAmOn = !!data?.me?.key;
 
   const openPerson = (key) => {
     setOpen(key);
-    router.replace({ pathname: router.pathname, query: { ...router.query, person: key } }, undefined, { shallow: true, scroll: false });
+    router.replace({ pathname: router.pathname, query: { ...router.query, person: key } }, undefined, {
+      shallow: true,
+      scroll: false,
+    });
   };
   const closePerson = () => {
     setOpen(null);
@@ -745,7 +688,13 @@ const ExpertsPage = () => {
                 inputProps={{ "aria-label": "Search experts" }}
               />
             </Box>
-            <ToggleButtonGroup size="small" exclusive value={who} onChange={(_e, v) => v && setWho(v)} aria-label="Whose expertise">
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={who}
+              onChange={(_e, v) => v && setWho(v)}
+              aria-label="Whose expertise"
+            >
               <ToggleButton value="all" sx={{ textTransform: "none" }}>
                 Everyone ({counts.all})
               </ToggleButton>
@@ -756,23 +705,21 @@ const ExpertsPage = () => {
                 Foundation staff ({counts.staff})
               </ToggleButton>
             </ToggleButtonGroup>
-            <ToggleButtonGroup size="small" exclusive value={view} onChange={(_e, v) => v && setView(v)} aria-label="View">
-              <ToggleButton value="map" sx={{ textTransform: "none" }}>
-                Map
-              </ToggleButton>
-              <ToggleButton value="people" sx={{ textTransform: "none" }}>
-                Leaderboard
-              </ToggleButton>
-            </ToggleButtonGroup>
           </Stack>
 
           <Legend levels={data.levels} />
 
           {!iAmOn ? (
             <Card variant="lightened" sx={{ p: 2 }}>
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }} justifyContent="space-between">
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={2}
+                alignItems={{ sm: "center" }}
+                justifyContent="space-between"
+              >
                 <Typography variant="bodyRegular">
-                  You're not on the map yet. Know something about running a school? Add your name to a topic so others can find you.
+                  You're not on the map yet. Know something about running a school? Add your name to a topic so others
+                  can find you.
                 </Typography>
                 <Button variant="outlined" onClick={() => setAdding({ topic: null })} sx={{ flexShrink: 0 }}>
                   Add your expertise
@@ -781,39 +728,45 @@ const ExpertsPage = () => {
             </Card>
           ) : null}
 
-          {view === "map" ? (
-            shownJobs.length ? (
-              <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr", xl: "1fr 1fr 1fr" }, alignItems: "start" }}>
-                {shownJobs.map((j) => (
-                  <JobCard
-                    key={`${j.key}-${term}-${who}`}
-                    job={j}
-                    people={shownPeople}
-                    onOpen={openPerson}
-                    meKey={data.me?.key}
-                    subFilter={topicSearch && !topicHit(j.name) ? (sj) => topicHit(sj.name) : null}
-                    onAdd={(topic) => setAdding({ topic })}
-                  />
-                ))}
-              </Box>
-            ) : (
-              <Typography variant="bodyRegular" lightened>
-                No one matches “{q}”.
-              </Typography>
-            )
+          {shownJobs.length ? (
+            <Box
+              sx={{
+                display: "grid",
+                gap: 2,
+                gridTemplateColumns: { xs: "1fr", md: "1fr 1fr", xl: "1fr 1fr 1fr" },
+                alignItems: "start",
+              }}
+            >
+              {shownJobs.map((j) => (
+                <JobCard
+                  key={`${j.key}-${term}-${who}`}
+                  job={j}
+                  people={shownPeople}
+                  onOpen={openPerson}
+                  meKey={data.me?.key}
+                  subFilter={topicSearch && !topicHit(j.name) ? (sj) => topicHit(sj.name) : null}
+                  onAdd={(topic) => setAdding({ topic })}
+                />
+              ))}
+            </Box>
           ) : (
-            <PeopleList people={ranked} jobsByKey={jobsByKey} onOpen={openPerson} meKey={data.me?.key} />
+            <Typography variant="bodyRegular" lightened>
+              No one matches “{q}”.
+            </Typography>
           )}
         </Stack>
       ) : null}
       <PersonDrawer personKey={open} data={data} onClose={closePerson} onEdit={() => setAdding({ topic: null })} />
-      <ExpertiseDialog open={!!adding} startTopic={adding?.topic} data={data} onClose={() => setAdding(null)} onSaved={load} />
+      <ExpertiseDialog
+        open={!!adding}
+        startTopic={adding?.topic}
+        data={data}
+        onClose={() => setAdding(null)}
+        onSaved={load}
+      />
     </LibraryPage>
   );
 };
-
-/** A person's standing overall: their scores across the jobs (sub-jobs are already counted in their job). */
-const jobScore = (p, jobsByKey) => p.topics.filter((t) => jobsByKey[t.key]).reduce((a, t) => a + t.score, 0);
 
 function Legend({ levels }) {
   return (

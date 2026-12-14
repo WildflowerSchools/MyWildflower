@@ -2,9 +2,10 @@ import { chatTurns, getDb } from "../../db/index.js";
 import type { AskOptions } from "../../shared/index.js";
 import { costUsd, respondJson } from "../lib/openai.js";
 import { getSettings } from "../settings.js";
+import { expertsForItems } from "./experts.js";
 import { retrievePassages } from "./search.js";
 
-const SYSTEM = `You answer a Wildflower teacher leader's question using ONLY the Connected passages provided. Rules: cite every item you rely on by its number in square brackets like [1]; never invent facts, policies, names, or numbers; if the passages do not cover the question, set covered=false and say plainly that Connected does not cover it and suggest asking their Operations Guide or support@wildflowerschools.org; keep answers under 180 words, plain and warm; write in the language of the question. Return JSON {"answer": string, "covered": boolean, "used": number[]}.`;
+const SYSTEM = `You answer a Wildflower teacher leader's question using ONLY the Wisdom passages provided (Wisdom is Wildflower's library of guides, templates, examples and policies). Rules: cite every item you rely on by its number in square brackets like [1]; never invent facts, policies, names, or numbers; if the passages do not cover the question, set covered=false and say plainly that Wisdom does not cover it and suggest asking their Operations Guide, one of the people listed beside the answer, or support@wildflowerschools.org; keep answers under 180 words, plain and warm; write in the language of the question. Return JSON {"answer": string, "covered": boolean, "used": number[]}.`;
 const SCHEMA = { name: "chat", schema: { type: "object", additionalProperties: false, required: ["answer", "covered", "used"], properties: { answer: { type: "string" }, covered: { type: "boolean" }, used: { type: "array", items: { type: "integer" } } } } };
 
 export async function answer(userId: string, conversationId: string, question: string, history: { role: "user" | "assistant"; content: string }[], staff: boolean, options: AskOptions = { staffReview: false, share: false, shareAttribution: "anonymous" }) {
@@ -12,7 +13,7 @@ export async function answer(userId: string, conversationId: string, question: s
   const passages = await retrievePassages(question, staff, 8);
   const ctx = passages.map((p, i) => `[${i + 1}] ${p.title}\n${p.text}`).join("\n\n");
   const hist = history.slice(-6).map((h) => `${h.role === "user" ? "Teacher leader" : "Assistant"}: ${h.content}`).join("\n");
-  const user = `${hist ? `Earlier in this conversation:\n${hist}\n\n` : ""}Question: ${question}\n\nConnected passages:\n${ctx || "(none found)"}`;
+  const user = `${hist ? `Earlier in this conversation:\n${hist}\n\n` : ""}Question: ${question}\n\nWisdom passages:\n${ctx || "(none found)"}`;
   const r = await respondJson<{ answer: string; covered: boolean; used: number[] }>({ model: s.chatModel, system: SYSTEM, user, schema: SCHEMA, effort: "low", maxOutput: 600, timeoutMs: 60_000 });
   const cited = [...new Set(r.data.used)].map((n) => passages[n - 1]).filter((p): p is NonNullable<typeof p> => !!p).map((p) => ({ itemId: p.itemId, title: p.title, url: p.url }));
   const uniq = cited.filter((c, i, a) => a.findIndex((x) => x.itemId === c.itemId) === i);
@@ -24,5 +25,11 @@ export async function answer(userId: string, conversationId: string, question: s
   // Map [n] references to the citation list order
   const numberMap = new Map<number, number>(); uniq.forEach((c, i) => { r.data.used.forEach((n) => { if (passages[n - 1]?.itemId === c.itemId) numberMap.set(n, i + 1); }); });
   const text = r.data.answer.replace(/\[(\d+)\]/g, (m, n) => { const k = numberMap.get(Number(n)); return k ? `[${k}]` : ""; });
-  return { answer: text, covered: r.data.covered, citations: uniq };
+  // Beside the answer: other resources the search found that the answer did not cite, and the people who
+  // know the topics those resources sit in (their Experts profiles).
+  const seen = new Set(uniq.map((c) => c.itemId));
+  const related: { itemId: string; title: string; url: string }[] = [];
+  for (const p of passages) if (!seen.has(p.itemId)) { seen.add(p.itemId); related.push({ itemId: p.itemId, title: p.title, url: p.url }); }
+  const experts = await expertsForItems([...seen], 4).catch((e) => { console.error("[wisdom] experts for an answer failed:", (e as Error).message); return []; });
+  return { answer: text, covered: r.data.covered, citations: uniq, related: related.slice(0, 4), experts };
 }
