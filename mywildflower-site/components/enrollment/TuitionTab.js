@@ -1,4 +1,4 @@
-// Enrollment, fourth tab: what each family pays, set against the school's adopted tuition plan (Matt, Dec 13 2026).
+// Finance, Tuition, Family tuition: what each family pays, set against the school's adopted tuition plan (Matt, Dec 13 2026).
 // For each child: the plan's rate (program and schedule) and the flexible tuition level, or a set amount. Totals
 // show what the families will pay, the aid that adds up to, and the share at each level next to the plan's.
 import { useCallback, useEffect, useMemo, useState } from "react";

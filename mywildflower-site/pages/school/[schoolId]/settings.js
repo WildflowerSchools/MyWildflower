@@ -1,15 +1,19 @@
-// School settings: how the school has set up its own MyWildflower. For now: which admissions system it uses
-// (Transparent Classroom, MyWildflower's own application page, or something else) and, for MyWildflower, the
-// application page itself; and the calendar feed. More settings join here as the app grows.
+// School settings: how the school has set up its own MyWildflower, in tabs so every setting has a place (Matt, Dec 14
+// 2026): Applications (which admissions system the school uses and, for MyWildflower, the application page itself),
+// Enrollment forms (the forms families fill out and the school's document for each), Tuition and payments (where the
+// tuition plan, scales and Stripe are set) and Calendar (the calendar feed). More settings join here as the app grows.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
-import { Alert, FormControlLabel, Radio, RadioGroup, Skeleton, Switch, TextField } from "@mui/material";
+import { Alert, FormControlLabel, Radio, RadioGroup, Skeleton, Switch, Tab, Tabs, TextField } from "@mui/material";
 import { PageContainer, Card, Grid, Stack, Typography, Button, Link, Icon } from "@ui";
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { enrollmentApi } from "@lib/enrollment";
 import CalendarConnect from "@components/CalendarConnect";
+import SetupTab from "@components/enrollment/SetupTab";
+
+const TABS = [["applications", "Applications"], ["forms", "Enrollment forms"], ["tuition", "Tuition and payments"], ["calendar", "Calendar"]];
 
 const lines = (s) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
@@ -33,7 +37,10 @@ export default function SchoolSettings() {
   useAuth("/login");
   const { data: school } = useSchool(schoolId);
   const schoolName = school?.data?.attributes?.name;
+  const tab = TABS.some(([k]) => k === router.query.tab) ? router.query.tab : "applications";
+  const setTab = (t) => router.replace({ pathname: router.pathname, query: { schoolId, tab: t } }, undefined, { shallow: true });
   const [s, setS] = useState(null);
+  const [raw, setRaw] = useState(null);
   const [error, setError] = useState(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -42,6 +49,7 @@ export default function SchoolSettings() {
     if (!schoolId) return;
     enrollmentApi.board(schoolId).then((b) => {
       const x = b.settings || {};
+      setRaw(x);
       setS({
         admissions: x.admissions || "", admissionsOther: x.admissionsOther || "", afterSubmitUrl: x.afterSubmitUrl || "",
         slug: x.slug, accepting: !!x.accepting, programs: (x.programs || []).join("\n"), sessions: (x.sessions || []).join("\n"),
@@ -74,7 +82,34 @@ export default function SchoolSettings() {
         </Grid>
         {error ? <Grid item xs={12}><Alert severity="error" onClose={() => setError(null)}>{error}</Alert></Grid> : null}
         {saved ? <Grid item xs={12}><Alert severity="success" onClose={() => setSaved(false)}>Saved.</Alert></Grid> : null}
+        <Grid item xs={12}>
+          <Tabs value={tab} onChange={(_, t) => setTab(t)} variant="scrollable" scrollButtons="auto" sx={{ borderBottom: "1px solid #E5E5E5" }}>
+            {TABS.map(([k, l]) => <Tab key={k} value={k} label={l} />)}
+          </Tabs>
+        </Grid>
 
+        {tab === "forms" ? (
+          <Grid item xs={12}>
+            {!raw ? <Skeleton height={300} /> : <SetupTab inSettings schoolId={schoolId} settings={raw} onSaved={(formDocs) => setRaw((r) => ({ ...r, formDocs }))} />}
+          </Grid>
+        ) : null}
+
+        {tab === "tuition" ? (
+          <Grid item xs={12} md={8}>
+            <Card>
+              <Stack spacing={2}>
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <Icon type="wallet" variant="primary" />
+                  <Typography variant="h4" bold>Tuition and payments</Typography>
+                </Stack>
+                <Typography variant="bodyRegular"><Link href={`/school/${schoolId}/finance/tuition?view=plan`}>The year's billing plan</Link>: number of payments, due dates, deposit, late fee and sibling discount.</Typography>
+                <Typography variant="bodyRegular"><Link href={`/school/${schoolId}/finance/tuition?view=setup`}>Tuition scales and the Stripe connection</Link>. The scales come from the tuition plan the board adopts in the <Link href={`/school/${schoolId}/plan`}>annual plan</Link>.</Typography>
+              </Stack>
+            </Card>
+          </Grid>
+        ) : null}
+
+        {tab === "applications" ? (
         <Grid item xs={12} md={8}>
           {!s ? <Skeleton height={300} /> : (
             <Card>
@@ -144,7 +179,9 @@ export default function SchoolSettings() {
             </Card>
           )}
         </Grid>
+        ) : null}
 
+        {tab === "calendar" ? (
         <Grid item xs={12} md={8}>
           <Card>
             <Stack spacing={2}>
@@ -159,6 +196,7 @@ export default function SchoolSettings() {
             </Stack>
           </Card>
         </Grid>
+        ) : null}
       </Grid>
     </PageContainer>
   );

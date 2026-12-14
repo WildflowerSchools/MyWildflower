@@ -1,4 +1,4 @@
-// Enrollment, fifth tab: set-up (Matt, Dec 13 2026). Every document a family fills out to enroll, whether the school
+// School settings, Enrollment forms (Matt, Dec 13-14 2026). Every document a family fills out to enroll, whether the school
 // uses it, and the school's own version of each: made from Wildflower's template in one click when the school has
 // none yet, or picked from the school's documents. The forms checklist on each family follows this list.
 import { useCallback, useEffect, useState } from "react";
@@ -18,7 +18,7 @@ export const ENROLLMENT_FORMS = [
   { key: "before_after_care", label: "Before and aftercare agreement", about: "For families using extended day.", match: /before|after.?care|extended day/i },
 ];
 
-export default function SetupTab({ schoolId, settings, onSaved }) {
+export default function SetupTab({ schoolId, settings, onSaved, inSettings = false }) {
   const { data: school } = useSchool(schoolId);
   const schoolName = school?.data?.attributes?.name;
   const [docs, setDocs] = useState(null);
@@ -63,7 +63,7 @@ export default function SetupTab({ schoolId, settings, onSaved }) {
   return (
     <Stack spacing={3}>
       {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
-      <Card>
+      {inSettings ? null : <Card>
         <Stack spacing={1}>
           <Typography variant="h4" bold>How families apply</Typography>
           <Typography variant="bodySmall">
@@ -71,7 +71,7 @@ export default function SetupTab({ schoolId, settings, onSaved }) {
             {" "}Change it, and the programs and start years families pick from, in <Link href={settingsLink}>School settings</Link>.
           </Typography>
         </Stack>
-      </Card>
+      </Card>}
 
       <Card>
         <Stack spacing={1.5}>
