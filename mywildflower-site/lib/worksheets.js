@@ -9,6 +9,7 @@ export const worksheetsApi = {
   get: (id) => req(`/${id}`),
   start: (d) => req("", { method: "POST", body: JSON.stringify(d) }),
   save: (id, d) => req(`/${id}`, { method: "PUT", body: JSON.stringify(d) }),
+  confirmName: (id, d = {}) => req(`/${id}/confirm-name`, { method: "POST", body: JSON.stringify(d) }),
   send: (id, d = {}) => req(`/${id}/send`, { method: "POST", body: JSON.stringify(d) }),
   remove: (id) => req(`/${id}`, { method: "DELETE" }),
 };

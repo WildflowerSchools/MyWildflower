@@ -2,7 +2,9 @@
 // Wildflower through Support@, remove it. Who may see or change which school's worksheets is decided in Postgres
 // (sql/032_worksheets_and_album_prefill.sql).
 
-import { asUser, type Q } from "../db";
+import { asSystem, asUser, type Q } from "../db";
+import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
+import { fieldGuideSchool } from "../plan/staff";
 import { profile } from "../plan/facts";
 import { createRequest } from "../support/service";
 import { WORKSHEETS, asText, cleanAnswers, fieldsOf, worksheet, type Worksheet } from "./model";
@@ -12,6 +14,7 @@ export class WorksheetError extends Error {
 }
 export interface Person { userId: string; email: string; name?: string | null }
 
+const dayOf = (d: unknown): string | null => d instanceof Date ? d.toISOString().slice(0, 10) : d == null ? null : String(d).slice(0, 10);
 const run = <T>(userId: string, fn: (q: Q) => Promise<T>) => asUser(userId, fn);
 const isId = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
 
@@ -20,6 +23,7 @@ function shape(r: any) {
   return {
     id: r.id, schoolKey: r.school_key, schoolName: r.school_name, kind: r.kind, title: r.title,
     answers: r.answers ?? {}, status: r.status as "working" | "done", sentRequestId: r.sent_request_id ?? null,
+    confirmation: r.confirmed_name ? { name: r.confirmed_name, on: dayOf(r.confirmed_on), by: r.confirmed_by ?? null, inFieldGuide: !!r.fg_saved_at } : null,
     createdAt: r.created_at, updatedAt: r.updated_at,
     answered: w ? fieldsOf(w).filter((f) => (r.answers ?? {})[f.id] !== undefined).length : 0,
     questions: w ? fieldsOf(w).length : 0,
@@ -54,9 +58,13 @@ export async function list(userId: string, schoolKey: string) {
 
 export async function get(userId: string, id: string) {
   if (!isId(id)) throw new WorksheetError(404, "No such worksheet.");
-  const [r] = await run(userId, (q) => q("SELECT * FROM school_worksheets WHERE id = $1", [id]));
+  const [r, team] = await run(userId, async (q) => [
+    (await q("SELECT * FROM school_worksheets WHERE id = $1", [id]))[0],
+    !!(await q<{ ok: boolean }>("SELECT wf_is_support_team() AS ok"))[0]?.ok,
+  ] as const);
   if (!r) throw new WorksheetError(404, "No such worksheet, or it isn't one of your school's.");
-  return { worksheet: shape(r), definition: worksheet(r.kind) };
+  // Wildflower's support team confirms the name on the school's name proposal (Filings waits on it).
+  return { worksheet: shape(r), definition: worksheet(r.kind), canConfirmName: team && r.kind === "name-proposal" };
 }
 
 /** Answers that start from the school's profile (Field Guide's values when linked). Empty when it can't be read. */
@@ -136,4 +144,62 @@ export async function remove(userId: string, id: string) {
   const gone = await run(userId, (q) => q("DELETE FROM school_worksheets WHERE id = $1 RETURNING id", [id]));
   if (!gone.length) throw new WorksheetError(404, "No such worksheet, or it isn't one of your school's.");
   return { removed: true };
+}
+
+/* ---------- Wildflower confirms the school's name ---------- */
+
+const NAME_SOURCE = "MyWildflower name proposal (confirmed by Wildflower)";
+
+/** Sends a confirmation to Field Guide as the staff member who made it. Never throws; says whether it got there. */
+async function confirmationToFieldGuide(id: string, schoolKey: string, userId: string, c: { name: string; on: string; by: string }): Promise<string | null> {
+  if (!fieldGuideConfigured()) return null;
+  const fg = await fieldGuideSchool(userId, schoolKey).catch(() => null);
+  // The school's Field Guide record is found through its people's menu, so from a staff member's account it often
+  // isn't: then it goes the next time someone at the school opens Filings (resendConfirmation).
+  if (!fg) return "Confirmed. It goes to Field Guide the next time someone at the school opens Filings.";
+  try {
+    await fieldGuide("POST", `/schools/${fg}/name-confirmation`, { body: { name: c.name, confirmedOn: c.on, source: NAME_SOURCE }, actingFor: c.by });
+    await asSystem((q) => q("UPDATE platform.school_worksheets SET fg_saved_at = now() WHERE id = $1", [id]));
+    return null;
+  } catch (e) {
+    if (e instanceof FieldGuideError && e.status === 403) return "Confirmed in MyWildflower. Field Guide takes a confirmed name only from Wildflower staff with a Field Guide account, so it wasn't recorded there.";
+    if (e instanceof FieldGuideError && e.status === 404) return "Confirmed in MyWildflower. Field Guide doesn't take confirmed names yet; it will be sent once it does.";
+    return "Confirmed in MyWildflower. Field Guide couldn't be reached; it will be sent again later.";
+  }
+}
+
+/**
+ * The support team confirms the school's name (the final name on the proposal, or the one they give). Filings won't
+ * let the school file incorporation until this is done.
+ */
+export async function confirmName(who: Person, id: string, b: { name?: unknown; on?: unknown } = {}) {
+  const cur = await get(who.userId, id);
+  if (cur.worksheet.kind !== "name-proposal") throw new WorksheetError(400, "Only a school name proposal confirms a name.");
+  if (!cur.canConfirmName) throw new WorksheetError(403, "Only Wildflower's support team confirms a school's name.");
+  const answers = cur.worksheet.answers as Record<string, unknown>;
+  const given = typeof b.name === "string" ? b.name.trim() : "";
+  const name = (given || String(answers.finalName ?? "").trim()).slice(0, 200);
+  if (!name) throw new WorksheetError(400, "The proposal has no final name yet. Type the name you're confirming.");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  const on = typeof b.on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.on) ? b.on : today;
+  await run(who.userId, (q) => q(
+    "UPDATE school_worksheets SET confirmed_name = $2, confirmed_on = $3, confirmed_by = $4, fg_saved_at = NULL, updated_by = wf_me(), updated_at = now() WHERE id = $1",
+    [id, name, on, who.email]));
+  const message = await confirmationToFieldGuide(id, cur.worksheet.schoolKey, who.userId, { name, on, by: who.email });
+  return { ...(await get(who.userId, id)), fieldGuideMessage: message };
+}
+
+/** The confirmed name for a school, as MyWildflower recorded it (Filings reads Field Guide first). */
+export async function confirmedName(userId: string, schoolKey: string): Promise<{ id: string; name: string; on: string | null; by: string | null; fgSaved: boolean } | null> {
+  const [r] = await run(userId, (q) => q(
+    `SELECT id, confirmed_name, confirmed_on, confirmed_by, fg_saved_at FROM school_worksheets
+      WHERE school_key = $1 AND kind = 'name-proposal' AND confirmed_name IS NOT NULL ORDER BY confirmed_on DESC NULLS LAST LIMIT 1`, [schoolKey]));
+  return r ? { id: r.id, name: r.confirmed_name, on: dayOf(r.confirmed_on), by: r.confirmed_by, fgSaved: !!r.fg_saved_at } : null;
+}
+
+/** A confirmation Field Guide doesn't have yet is sent again (as the staff member who made it), when Filings is opened. */
+export async function resendConfirmation(userId: string, schoolKey: string) {
+  const c = await confirmedName(userId, schoolKey);
+  if (!c || c.fgSaved || !c.by || !c.on) return;
+  await confirmationToFieldGuide(c.id, schoolKey, userId, { name: c.name, on: c.on, by: c.by });
 }

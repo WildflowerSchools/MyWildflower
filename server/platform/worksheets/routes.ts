@@ -6,6 +6,7 @@
 //   GET    /api/worksheets/:id                  one worksheet, with its questions
 //   PUT    /api/worksheets/:id                  { answers, title?, status? }  (answers left out are cleared)
 //   POST   /api/worksheets/:id/send             { note? } send it to Wildflower as a Support@ request
+//   POST   /api/worksheets/:id/confirm-name     { name?, on? } support team: Wildflower confirms the school's name
 //   DELETE /api/worksheets/:id
 
 import { Router, type Request, type Response } from "express";
@@ -37,4 +38,5 @@ worksheetsRouter.post("/", handle((req) => svc.start(who(req), req.body ?? {}), 
 worksheetsRouter.get("/:id", handle((req) => svc.get(who(req).userId, req.params.id)));
 worksheetsRouter.put("/:id", handle((req) => svc.save(who(req).userId, req.params.id, req.body ?? {})));
 worksheetsRouter.post("/:id/send", handle((req) => svc.send(who(req), req.params.id, req.body ?? {})));
+worksheetsRouter.post("/:id/confirm-name", handle((req) => svc.confirmName(who(req), req.params.id, req.body ?? {})));
 worksheetsRouter.delete("/:id", handle((req) => svc.remove(who(req).userId, req.params.id)));

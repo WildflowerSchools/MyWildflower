@@ -15,6 +15,7 @@ import { fieldGuide, fieldGuideConfigured, FieldGuideError } from "../fieldguide
 import { fieldGuideSchool } from "../plan/staff";
 import { STATES } from "../statecards/service";
 import { payrollHome, type Payroll } from "../staff/service";
+import { confirmedName, resendConfirmation } from "../worksheets/service";
 import { GROUPS, HANDOFFS, HANDOFF_BY_KEY, STATUSES, STATUS_LABEL, type FilingStatus, type Handoff, type Question, type Source } from "./catalog";
 
 export type Person = { userId: string; email: string };
@@ -100,7 +101,11 @@ function fromFact(v: any): FilingRecord | null {
 
 type Fact = { key: string; inForce: { value: unknown } | null; working: { value: unknown } | null };
 interface FgSchool {
-  school: { name: string; state: string | null; legalEntity: { name: string; ein?: string | null; fiscalYearEndMonth: number | null } | null };
+  school: {
+    name: string; state: string | null; status?: string | null; stage?: string | null;
+    legalEntity: { name: string; ein?: string | null; fiscalYearEndMonth: number | null } | null;
+    addresses?: { physical: string | null; mailing: string | null };
+  };
   teacherLeaders: Array<{ name: string }>;
   board: Array<{ name: string; role: string | null; current: boolean }>;
   documents: Array<{ type: string | null; link: string | null; date: string | null }>;
@@ -135,7 +140,7 @@ function fgFiling(ctx: Context, h: Handoff): FilingRecord | null {
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** What MyWildflower already knows for a question, and where it came from. */
-function known(src: Source, ctx: Context, rows: Map<string, Row>, payroll: Payroll | null): { value: string; from: string } | null {
+function known(src: Source, ctx: Context, rows: Map<string, Row>, payroll: Payroll | null, name: NameStatus): { value: string; from: string } | null {
   const fg = ctx.school;
   const filing = (k: string) => rows.get(k) ?? null;
   const v = (value: unknown, from: string) => {
@@ -144,7 +149,9 @@ function known(src: Source, ctx: Context, rows: Map<string, Row>, payroll: Payro
     return s ? { value: s, from } : null;
   };
   switch (src) {
-    case "fg.legalName": return v(fg?.school.legalEntity?.name ?? null, "Field Guide (legal entity)");
+    case "fg.legalName": return v(fg?.school.legalEntity?.name ?? null, "Field Guide (legal entity)") ?? (name.confirmed && name.name ? { value: name.name, from: name.from } : null);
+    case "fg.mailingAddress": return v(fg?.school.addresses?.mailing ?? null, "Field Guide (school locations)");
+    case "fg.physicalAddress": return v(fg?.school.addresses?.physical ?? null, "Field Guide (school locations)");
     case "fg.state": return v(fg?.school.state ? STATES[fg.school.state] ?? fg.school.state : null, "Field Guide");
     case "fg.teacherLeaders": return v(fg?.teacherLeaders.map((t) => t.name), "Field Guide (teacher leaders)");
     case "fg.board": return v(fg?.board.filter((b) => b.current).map((b) => (b.role ? `${b.name} (${b.role})` : b.name)), "Field Guide (board)");
@@ -194,24 +201,88 @@ function stateOf(ctx: Context, savedState: string | null): string | null {
 /** The record to show: this school's own, else what Field Guide has (staff may have recorded it there). */
 const current = (h: Handoff, rows: Map<string, Row>, ctx: Context) => record(rows.get(h.key)) ?? fgFiling(ctx, h);
 
+/* ---------- what must come first (Matt, Dec 14 2026: enforce, don't just say) ---------- */
+
+/**
+ * The school's name as Wildflower confirmed it. Field Guide's fact comes first, then a confirmation recorded on the
+ * name proposal here. A school Field Guide already shows with a legal entity, or past Planning, named itself before
+ * this was tracked, so it counts as confirmed.
+ */
+export interface NameStatus { confirmed: boolean; name: string | null; on: string | null; from: string }
+function nameStatus(ctx: Context, local: Awaited<ReturnType<typeof confirmedName>>): NameStatus {
+  const f = ctx.facts.find((x) => x.key === "confirmedSchoolName")?.inForce?.value;
+  const on = ctx.facts.find((x) => x.key === "schoolNameConfirmedOn")?.inForce?.value;
+  if (typeof f === "string" && f.trim()) return { confirmed: true, name: f.trim(), on: typeof on === "string" ? on : null, from: "Confirmed by Wildflower (Field Guide)" };
+  if (local) return { confirmed: true, name: local.name, on: local.on, from: "Confirmed by Wildflower" };
+  const s = ctx.school?.school;
+  if (s?.legalEntity?.name) return { confirmed: true, name: s.legalEntity.name, on: null, from: "Field Guide (legal entity)" };
+  if (s && (s.status === "open" || s.stage === "startup" || /^year/i.test(s.stage ?? ""))) return { confirmed: true, name: s.name, on: null, from: "Field Guide (school record)" };
+  return { confirmed: false, name: null, on: null, from: "" };
+}
+
+export interface Blocker { short: string; text: string; link: string }
+const done = (r: FilingRecord | null) => r?.status === "approved" || r?.status === "not_needed";
+
+/** What has to happen before this hand-off can be recorded as filed or approved. Preparing is always allowed. */
+function blockersFor(h: Handoff, schoolKey: string, rows: Map<string, Row>, ctx: Context, name: NameStatus): Blocker[] {
+  const out: Blocker[] = [];
+  for (const k of h.after ?? []) {
+    const a = HANDOFF_BY_KEY.get(k)!;
+    if (!done(current(a, rows, ctx))) out.push({ short: a.title, text: `${a.title}: record it as approved (or not needed) first.`, link: page(schoolKey, k) });
+  }
+  if (h.key === "incorporation") {
+    const legacy = !!ctx.school?.school.legalEntity?.name;
+    if (!name.confirmed) {
+      out.push({ short: "your school name, confirmed by Wildflower", text: "Wildflower hasn't confirmed your school's name yet. Finish your name proposal and send it to Wildflower; incorporation opens once they confirm it.",
+        link: `/school/${encodeURIComponent(schoolKey)}/documents/worksheets/new?kind=name-proposal` });
+    }
+    // The articles name the initial directors (SSJ: Incorporate the business waits on Form the board).
+    if (ctx.school && !legacy && !ctx.school.board.some((b) => b.current)) {
+      out.push({ short: "your board", text: "Form your board first: the articles name your initial directors, and Field Guide doesn't show anyone on your board yet.", link: "/board" });
+    }
+  }
+  return out;
+}
+
+/** Where to change an answer MyWildflower takes from somewhere else. */
+function changeAt(src: Source, schoolKey: string, name: NameStatus): { label: string; link: string } {
+  const school = `/school/${encodeURIComponent(schoolKey)}`;
+  if (src === "fg.legalName" && !name.confirmed) return { label: "your name proposal", link: `${school}/documents/worksheets/new?kind=name-proposal` };
+  if (src === "fg.board" || src === "fg.bylaws") return { label: "your Board", link: "/board" };
+  if (src === "fg.state") return { label: "Filings", link: `${school}/filings` };
+  if (src.startsWith("fg.")) return { label: "Wildflower (Support@), who keep it in Field Guide", link: `${school}/support` };
+  if (src.startsWith("fact.")) return { label: "your School profile", link: `${school}/profile` };
+  if (src === "staff.payroll") return { label: "School settings", link: `${school}/settings?tab=staff` };
+  const h = src.split(".")[1];
+  return { label: `your ${HANDOFF_BY_KEY.get(h)?.title ?? "earlier"} filing`, link: page(schoolKey, h) };
+}
+/** Answers that always come from their source, even before it has one: nobody types the board or the legal name. */
+const ALWAYS_FROM_SOURCE = new Set<Source>(["fg.legalName", "fg.teacherLeaders", "fg.board"]);
+
+async function nameFor(who: Person, schoolKey: string, ctx: Context) {
+  await resendConfirmation(who.userId, schoolKey).catch(() => {});
+  return nameStatus(ctx, await confirmedName(who.userId, schoolKey).catch(() => null));
+}
+
 /** Every hand-off for the school, grouped, with where each stands. */
 export async function listFilings(who: Person, schoolKey: string) {
   const { rows, savedState } = await load(who, schoolKey);
   const ctx = await fgContext(who, schoolKey);
   const state = stateOf(ctx, savedState);
-  const done = (k: string) => { const r = current(HANDOFF_BY_KEY.get(k)!, rows, ctx); return r?.status === "approved" || r?.status === "not_needed"; };
+  const name = await nameFor(who, schoolKey, ctx);
   const items = HANDOFFS.map((h) => {
     const r = current(h, rows, ctx);
-    const waitingOn = (h.after ?? []).filter((k) => !done(k)).map((k) => HANDOFF_BY_KEY.get(k)!.title);
+    const waitingOn = (h.after ?? []).filter((k) => !done(current(HANDOFF_BY_KEY.get(k)!, rows, ctx))).map((k) => HANDOFF_BY_KEY.get(k)!.title);
+    const blockedBy = done(r) || r?.status === "filed" ? [] : blockersFor(h, schoolKey, rows, ctx, name);
     return {
       key: h.key, group: h.group, title: h.title, about: h.about, when: h.when, link: page(schoolKey, h.key),
       status: r?.status ?? null, statusLabel: r ? STATUS_LABEL[r.status] : "Not started",
       filedOn: r?.filedOn ?? null, approvedOn: r?.approvedOn ?? null, number: r?.number ?? null, expiresOn: r?.expiresOn ?? null,
-      waitingOn, inFieldGuide: !!fgFiling(ctx, h),
+      waitingOn, blockedBy, inFieldGuide: !!fgFiling(ctx, h),
     };
   });
   return {
-    schoolKey, state, stateName: state ? STATES[state] : null, stateFromFieldGuide: !!ctx.school?.school.state,
+    schoolKey, state, name, stateName: state ? STATES[state] : null, stateFromFieldGuide: !!ctx.school?.school.state,
     fieldGuide: { connected: ctx.connected, linked: ctx.linked, message: ctx.message },
     groups: (Object.keys(GROUPS) as Array<keyof typeof GROUPS>).map((g) => ({ key: g, label: GROUPS[g], items: items.filter((i) => i.group === g) })),
     states: Object.entries(STATES).map(([code, name]) => ({ code, name })),
@@ -234,17 +305,21 @@ export async function getFiling(who: Person, schoolKey: string, handoff: string)
   const { rows, savedState, payroll } = await load(who, schoolKey);
   const ctx = await fgContext(who, schoolKey);
   const state = stateOf(ctx, savedState);
+  const name = await nameFor(who, schoolKey, ctx);
   const saved = rows.get(h.key)?.answers ?? {};
   const questions = h.questions.map((qn: Question) => {
-    const k = qn.from ? known(qn.from, ctx, rows, payroll) : null;
-    const own = typeof saved[qn.id] === "string" && saved[qn.id].trim() ? saved[qn.id] : null;
-    return { ...qn, value: own ?? k?.value ?? null, from: own ? "You" : k?.from ?? null, suggested: own && k && k.value !== own ? k.value : null };
+    const k = qn.from ? known(qn.from, ctx, rows, payroll, name) : null;
+    // What another part of MyWildflower or Field Guide already holds is shown, not typed again: change it where it lives.
+    const locked = !!qn.from && (!!k || ALWAYS_FROM_SOURCE.has(qn.from));
+    const own = !locked && typeof saved[qn.id] === "string" && saved[qn.id].trim() ? saved[qn.id] : null;
+    return { ...qn, value: own ?? k?.value ?? null, from: own ? "You" : k?.from ?? null, locked, changeAt: qn.from && locked ? changeAt(qn.from, schoolKey, name) : null };
   });
   const r = current(h, rows, ctx);
   const links = await linksFor(who.userId, h.key, state);
   return {
     schoolKey, key: h.key, group: h.group, groupLabel: GROUPS[h.group], title: h.title, about: h.about, who: h.who, when: h.when,
     routes: h.routes ?? [], steps: h.steps, numberLabel: h.numberLabel, linkLabel: h.linkLabel,
+    name, blockedBy: done(r) || r?.status === "filed" ? [] : blockersFor(h, schoolKey, rows, ctx, name),
     after: (h.after ?? []).map((k) => { const a = HANDOFF_BY_KEY.get(k)!; const ar = current(a, rows, ctx); return { key: k, title: a.title, status: ar?.status ?? null, link: page(schoolKey, k) }; }),
     state, stateName: state ? STATES[state] : null, stateFromFieldGuide: !!ctx.school?.school.state,
     questions, missing: questions.filter((x) => !x.optional && !x.value).map((x) => x.label),
@@ -275,6 +350,12 @@ export async function saveAnswers(who: Person, schoolKey: string, handoff: strin
   const input = body?.answers;
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new FilingError(400, "Send the answers.");
   const ids = new Set(h.questions.map((x) => x.id));
+  const view = await getFiling(who, schoolKey, handoff);
+  const locked = new Map(view.questions.filter((x) => x.locked).map((x) => [x.id, x]));
+  for (const k of Object.keys(input)) {
+    const l = locked.get(k);
+    if (l && typeof input[k] === "string" && input[k].trim()) throw new FilingError(400, `${l.label} comes from ${l.from ?? "elsewhere in MyWildflower"}. Change it in ${l.changeAt?.label ?? "the place it comes from"}.`);
+  }
   await asUser(who.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const [row] = await q<{ answers: Record<string, string> }>("SELECT answers FROM school_filings WHERE school_key = $1 AND handoff = $2", [schoolKey, h.key]);
@@ -363,6 +444,16 @@ export async function recordFiling(who: Person, schoolKey: string, handoff: stri
     const digits = set.number.replace(/\D/g, "");
     if (digits.length !== 9) throw new FilingError(400, "An EIN has nine digits, like 12-3456789.");
     set.number = `${digits.slice(0, 2)}-${digits.slice(2)}`;
+  }
+  if (status === "filed" || status === "approved") {
+    // A filing already recorded as filed or approved can be corrected; a new one waits on what comes first.
+    const { rows } = await load(who, schoolKey);
+    const ctx = await fgContext(who, schoolKey);
+    const was = current(h, rows, ctx);
+    if (!(was?.status === "filed" || was?.status === "approved")) {
+      const blocked = blockersFor(h, schoolKey, rows, ctx, await nameFor(who, schoolKey, ctx));
+      if (blocked.length) throw new FilingError(409, `Not yet: ${blocked.map((b) => b.text).join(" ")}`);
+    }
   }
   await asUser(who.userId, async (q) => { await mustBeAtSchool(q, schoolKey); await upsert(q, schoolKey, h, { ...set, fg_saved_at: null }, who); });
   let fg: { saved: boolean; message: string | null };

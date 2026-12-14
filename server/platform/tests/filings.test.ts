@@ -35,6 +35,9 @@ store.set("dayHours", { inForce: null, working: { value: "8:30 to 3:00" } });
 store.set("publicFunding", { inForce: { value: [{ status: "approved", name: "City scholarship", number: "S-9" }], status: "decided" }, working: null });
 let mode: "ok" | "down" | "refuse" | "unlinked" = "ok";
 let state: string | null = "MN";
+let entity: any = { id: "e1", name: "Acorn Montessori Inc.", ein: null, fiscalYearEndMonth: 6 };
+let boardNow: any[] = [{ name: "Bo Ard", role: "Chair", current: true }, { name: "Old Member", role: null, current: false }];
+let stage = "year_1";
 const sent: Array<{ method: string; path: string; body: any; actingFor: string | null }> = [];
 const list = () => [...store.entries()].map(([key, v]) => ({ key, inForce: v.inForce, working: v.working }));
 process.env.FIELD_GUIDE_API_URL = "https://fieldguide.test";
@@ -47,8 +50,8 @@ setFieldGuideFetch((async (url: string, init: any) => {
   if (mode === "down") throw new TypeError("fetch failed");
   if (mode === "refuse" && init?.method !== "GET") return json({ error: "not a teacher leader", code: "not_at_school" }, 403);
   if (path === `/schools/${FG_SCHOOL}`) {
-    return json({ school: { id: FG_SCHOOL, name: "Acorn", state, legalEntity: { id: "e1", name: "Acorn Montessori Inc.", ein: null, fiscalYearEndMonth: 6 } },
-      teacherLeaders: [{ name: "Tess Leader" }], board: [{ name: "Bo Ard", role: "Chair", current: true }, { name: "Old Member", role: null, current: false }],
+    return json({ school: { id: FG_SCHOOL, name: "Acorn", state, status: stage === "year_1" ? "open" : "emerging", stage, legalEntity: entity },
+      teacherLeaders: [{ name: "Tess Leader" }], board: boardNow,
       documents: [{ type: "Bylaws", link: "https://docs.example/bylaws", date: "2026-11-01" }] });
   }
   if (path === `/schools/${FG_SCHOOL}/facts` && init?.method === "GET") return json({ facts: list() });
@@ -63,6 +66,12 @@ setFieldGuideFetch((async (url: string, init: any) => {
   if (path === `/schools/${FG_SCHOOL}/facts/settle`) {
     for (const key of body.keys) { const v = store.get(key); if (v?.working) { v.inForce = { value: v.working.value, status: "decided" }; v.working = null; } }
     return json({ settled: body.keys, unchanged: [], facts: list() });
+  }
+  if (path === `/schools/${FG_SCHOOL}/name-confirmation`) {
+    if (init?.headers?.["x-acting-for"] !== "staff.member@wildflowerschools.org") return json({ error: "staff only", code: "not_staff" }, 403);
+    store.set("confirmedSchoolName", { inForce: { value: body.name, status: "decided" }, working: null });
+    store.set("schoolNameConfirmedOn", { inForce: { value: body.confirmedOn, status: "decided" }, working: null });
+    return json({ facts: list() });
   }
   return json({ error: `unexpected ${path}`, code: "unexpected" }, 500);
 }) as any);
@@ -104,14 +113,30 @@ await check("questions start from Field Guide, the school's facts and settings; 
   assert.ok((await f.getFiling(tl, "sup-a", "ein")).links.federal.some((l) => /irs\.gov/.test(l.url)));
 });
 
-await check("answers: saved, unknown ones refused, an empty one goes back to what's known", async () => {
+await check("answers: saved, unknown ones refused, and what Field Guide or the profile holds isn't typed again", async () => {
   await rejects(f.saveAnswers(tl, "sup-a", "incorporation", { answers: { nope: "x" } }), /isn't one of/, 400);
-  let g = await f.saveAnswers(tl, "sup-a", "incorporation", { answers: { registeredAgent: "Tess Leader, 1 Main St", legalName: "Acorn School Inc." } });
+  const g = await f.saveAnswers(tl, "sup-a", "incorporation", { answers: { registeredAgent: "Tess Leader, 1 Main St" } });
   assert.equal(g.questions.find((x) => x.id === "registeredAgent")!.value, "Tess Leader, 1 Main St");
+  await rejects(f.saveAnswers(tl, "sup-a", "incorporation", { answers: { legalName: "Acorn School Inc." } }), /comes from Field Guide.*Support@/, 400);
+  await rejects(f.saveAnswers(tl, "sup-a", "incorporation", { answers: { directors: "Someone Else" } }), /your Board/, 400);
+  await rejects(f.saveAnswers(tl, "sup-a", "license", { answers: { capacity: "30" } }), /School profile/, 400);
   const name = g.questions.find((x) => x.id === "legalName")!;
-  assert.deepEqual([name.value, name.from, name.suggested], ["Acorn School Inc.", "You", "Acorn Montessori Inc."]);
-  g = await f.saveAnswers(tl, "sup-a", "incorporation", { answers: { legalName: "" } });
-  assert.equal(g.questions.find((x) => x.id === "legalName")!.value, "Acorn Montessori Inc.");
+  assert.deepEqual([name.value, name.locked, name.changeAt?.link], ["Acorn Montessori Inc.", true, "/school/sup-a/support"]);
+  // An answer typed before is ignored once it's locked; an empty answer is always fine.
+  await asSystem((q) => q(`UPDATE school_filings SET answers = answers || '{"legalName":"Old typed name"}'::jsonb WHERE school_key = 'sup-a' AND handoff = 'incorporation'`));
+  const again = await f.saveAnswers(tl, "sup-a", "incorporation", { answers: { legalName: "" } });
+  assert.equal(again.questions.find((x) => x.id === "legalName")!.value, "Acorn Montessori Inc.");
+  // An address Field Guide doesn't have can still be typed.
+  const typed = await f.saveAnswers(tl, "sup-a", "incorporation", { answers: { address: "1 Main St, Minneapolis" } });
+  assert.deepEqual([typed.questions.find((x) => x.id === "address")!.value, typed.questions.find((x) => x.id === "address")!.locked], ["1 Main St, Minneapolis", false]);
+});
+
+await check("filed or approved waits on the filings before it; preparing doesn't", async () => {
+  await rejects(f.recordFiling(tl, "sup-a", "ein", { status: "filed", filedOn: "2027-01-20" }), /Not yet: Incorporate as a nonprofit corporation/, 409);
+  const prep = await f.recordFiling(tl, "sup-a", "ein", { status: "preparing" });
+  assert.equal(prep.record!.status, "preparing");
+  assert.equal(prep.blockedBy.length, 1);
+  assert.equal(prep.blockedBy[0].link, "/school/sup-a/filings/incorporation");
 });
 
 await check("recording: checked, saved here and as a decided fact in Field Guide, acting for the person", async () => {
@@ -154,6 +179,8 @@ await check("a license, state tax or charity filing also fills Field Guide's Sta
 });
 
 await check("a list fact keeps Field Guide's other entries and holds one entry per hand-off", async () => {
+  await rejects(f.recordFiling(tl, "sup-a", "subsidy", { status: "filed", filedOn: "2027-05-01" }), /license/, 409);
+  await f.recordFiling(tl, "sup-a", "license", { status: "approved", agency: "MN DHS", filedOn: "2027-03-01", approvedOn: "2027-04-20" });
   await f.recordFiling(tl, "sup-a", "subsidy", { status: "filed", filedOn: "2027-05-01" });
   await f.recordFiling(tl, "sup-a", "cacfp", { status: "approved", filedOn: "2027-05-02", number: "C-1" });
   await f.recordFiling(tl, "sup-a", "subsidy", { status: "approved", filedOn: "2027-05-01", number: "P-42" });
@@ -208,6 +235,53 @@ await check("the support team keeps the government links; others only read them"
   await rejects(f.deleteLink(tl, id), /support team/, 403);
   s = await f.deleteLink(staff, id);
   assert.ok(!s.links.some((x) => x.id === id));
+});
+
+await check("no incorporation until Wildflower confirms the name and the board is formed", async () => {
+  const w = await import("../worksheets/service");
+  const { asUser } = await import("../db");
+  // A school still in Planning: no legal entity, nobody on the board yet, nothing filed.
+  entity = null; boardNow = []; stage = "planning";
+  store.delete("incorporation"); store.delete("confirmedSchoolName"); store.delete("schoolNameConfirmedOn");
+  await asSystem(async (q) => {
+    await q("DELETE FROM school_filings WHERE school_key = 'sup-a' AND handoff = 'incorporation'");
+    await q("DELETE FROM school_worksheets WHERE school_key = 'sup-a'");
+  });
+  let g = await f.getFiling(tl, "sup-a", "incorporation");
+  assert.deepEqual(g.blockedBy.map((b) => b.short), ["your school name, confirmed by Wildflower", "your board"]);
+  assert.equal(g.questions.find((x) => x.id === "legalName")!.value, null);
+  assert.equal(g.questions.find((x) => x.id === "legalName")!.changeAt!.label, "your name proposal");
+  await rejects(f.saveAnswers(tl, "sup-a", "incorporation", { answers: { legalName: "Acorn Inc." } }), /name proposal/, 400);
+  await rejects(f.recordFiling(tl, "sup-a", "incorporation", { status: "filed", filedOn: "2027-01-10" }), /hasn't confirmed your school's name.*Form your board/, 409);
+  assert.equal((await f.recordFiling(tl, "sup-a", "incorporation", { status: "preparing" })).record!.status, "preparing");
+  assert.ok((await f.listFilings(tl, "sup-a")).groups[0].items[0].blockedBy.length === 2);
+
+  // The school sends its proposal; only Wildflower's support team can confirm it, by the service or in the database.
+  const sheet = await w.start({ userId: tl.userId, email: tl.email }, { schoolKey: "sup-a", schoolName: "Acorn", kind: "name-proposal" });
+  await w.save(tl.userId, sheet.worksheet.id, { answers: { finalName: "Acorn Montessori" } });
+  await rejects(w.confirmName({ userId: tl.userId, email: tl.email }, sheet.worksheet.id), /support team/, 403);
+  await rejects(asUser(tl.userId, (q) => q("UPDATE school_worksheets SET confirmed_name = 'Mine' WHERE id = $1", [sheet.worksheet.id])), /support team confirms/);
+  sent.length = 0;
+  const c = await w.confirmName({ userId: staff.userId, email: staff.email }, sheet.worksheet.id);
+  assert.deepEqual([c.worksheet.confirmation!.name, c.worksheet.confirmation!.by], ["Acorn Montessori", staff.email]);
+  assert.match(c.fieldGuideMessage!, /next time someone at the school opens Filings/);
+
+  // Opening Filings at the school sends the confirmation to Field Guide, as the staff member who made it.
+  g = await f.getFiling(tl, "sup-a", "incorporation");
+  const confirm = sent.find((x) => x.path.endsWith("/name-confirmation"))!;
+  assert.deepEqual([confirm.actingFor, confirm.body.name], [staff.email, "Acorn Montessori"]);
+  assert.equal(store.get("confirmedSchoolName")!.inForce.value, "Acorn Montessori");
+  assert.deepEqual(g.blockedBy.map((b) => b.short), ["your board"]);
+  assert.deepEqual([g.name.name, g.questions.find((x) => x.id === "legalName")!.value], ["Acorn Montessori", "Acorn Montessori"]);
+  sent.length = 0;
+  await f.getFiling(tl, "sup-a", "incorporation");
+  assert.ok(!sent.some((x) => x.path.endsWith("/name-confirmation")), "sent once");
+
+  // With a board in Field Guide, it can be filed.
+  boardNow = [{ name: "Bo Ard", role: "Chair", current: true }];
+  const r = await f.recordFiling(tl, "sup-a", "incorporation", { status: "filed", filedOn: "2027-01-10" });
+  assert.deepEqual([r.record!.status, r.blockedBy.length], ["filed", 0]);
+  entity = { id: "e1", name: "Acorn Montessori Inc.", ein: null, fiscalYearEndMonth: 6 }; stage = "year_1";
 });
 
 console.log(`\nfilings: ${n} passed`);

@@ -18,15 +18,18 @@ function Item({ item }) {
         <Stack spacing={0.75}>
           <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" flexWrap="wrap">
             <Typography variant="bodyRegular" bold>{item.title}</Typography>
-            <Chip size="small" label={item.statusLabel} color={item.status ? STATUS_COLOR[item.status] : "default"} variant={item.status ? "filled" : "outlined"} />
+            <Stack direction="row" spacing={1} alignItems="center">
+              {item.blockedBy?.length ? <Chip size="small" label="Waiting" variant="outlined" /> : null}
+              <Chip size="small" label={item.statusLabel} color={item.status ? STATUS_COLOR[item.status] : "default"} variant={item.status ? "filled" : "outlined"} />
+            </Stack>
           </Stack>
           <Typography variant="bodySmall" lightened>{item.about}</Typography>
           <Typography variant="bodySmall">
             {item.number ? <>Number: <b>{item.number}</b>. </> : null}
             {when ? <>{item.status === "approved" ? "Done" : "Filed"} {fmtDate(when)}. </> : null}
             {item.expiresOn ? <>Expires {fmtDate(item.expiresOn)}. </> : null}
-            {!item.status && item.waitingOn.length ? <>Comes after: {item.waitingOn.join("; ")}.</> : null}
-            {!item.status && !item.waitingOn.length ? <>When: {item.when}</> : null}
+            {item.blockedBy?.length ? <>Waiting on {item.blockedBy.map((b) => b.short).join("; ")}.</> : null}
+            {!item.status && !item.blockedBy?.length ? <>When: {item.when}</> : null}
           </Typography>
         </Stack>
       </Card>
