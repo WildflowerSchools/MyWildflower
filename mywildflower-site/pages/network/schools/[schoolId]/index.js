@@ -193,9 +193,13 @@ const School = ({}) => {
     sisterSchools = allSisterSchools.filter((s) => s.id !== school.id);
   }
 
+  // A board member can have no start date; date-fns throws on an invalid
+  // date, so show "Unknown" instead.
   const formatHumanDate = (date) => {
-    const parsedDate = parseISO(date);
-    return format(parsedDate, "MMMM d, yyyy");
+    const parsedDate = typeof date === "string" ? parseISO(date) : null;
+    return parsedDate && isValid(parsedDate)
+      ? format(parsedDate, "MMMM d, yyyy")
+      : "Unknown";
   };
 
   const isMySchool =
