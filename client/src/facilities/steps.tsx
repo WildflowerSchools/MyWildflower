@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
 import { MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
+import { DocReviews, LoiLetter, QuestionBox } from "./deal";
 import { Badge, Card, Grid, Label, Linkify, Note, NumField, SelectField, Stat, TextField, money, num, pct, toneOf } from "./ui";
 
 export interface StepProps { s: FacilitiesState; c: Computed; canEdit: boolean; set: (c: any) => void; removeRow: (list: string, i: number) => void }
@@ -494,6 +495,7 @@ export function Loi({ s, c }: StepProps) {
         <div className="mt-3 flex flex-wrap gap-4 text-sm"><a className="font-semibold text-[#007E77] underline" href={T.sampleLoiUrl} target="_blank" rel="noreferrer">Open the sample letter of intent</a></div>
         <p className="mt-3 text-sm text-[#6B6B6B]">{T.involveNote}</p>
       </Card>
+      <LoiLetter s={s} c={c} />
       <Card title="Your offer" intro="The toolkit fills in each term from your numbers. Type over any of them to use your own wording.">
         <Table head={["Term", "Your offer", "Why"]}>
           {T.terms.map((t: any) => {
@@ -517,6 +519,8 @@ export function Loi({ s, c }: StepProps) {
           ))}
         </Card>
       </div>
+      <DocReviews kind="landlord_loi" s={s} c={c} />
+      <QuestionBox step="loi" />
       <Card title="Negotiation tracker">
         <Table head={["Term", "What we asked", "Landlord's response", "Agreed"]}>
           {s.loi.tracker.map((x, k) => (
@@ -544,6 +548,8 @@ export function Lease({ s, c }: StepProps) {
           <Stat label="Not checked yet" value={r.notChecked} />
         </div>
       </Card>
+      <DocReviews kind="draft_lease" s={s} c={c} />
+      <QuestionBox step="lease" />
       {L.items.map((it: any, k: number) => (
         <Card key={k} title={`${it.n}. ${it.term}`} right={<Badge tone={it.priority === "Deal-breaker" ? "bad" : it.priority === "Must negotiate" ? "warn" : "plain"}>{it.priority}</Badge>}>
           <div className="grid gap-4 text-sm lg:grid-cols-[1fr_16rem]">
@@ -563,6 +569,7 @@ export function After({ s, c }: StepProps) {
   const computedField: Record<string, string> = { "Lease end": r.leaseEnd || "–", "Renewal notice deadline": r.renewalDeadline || "–", "Days until the renewal deadline": r.daysToRenewal === null ? "–" : String(r.daysToRenewal) };
   return (
     <div className="space-y-5">
+      <DocReviews kind="signed_lease" s={s} c={c} />
       <Card title="Key lease dates and numbers" intro={<Intro sec={A} />}>
         {r.renewalSoon ? <div className="mb-4"><Note tone="bad">The renewal notice deadline is {r.renewalDeadline}, {r.daysToRenewal} days away. Decide now whether to renew, and check in with Wildflower.</Note></div> : null}
         <Grid cols={3}>
