@@ -69,6 +69,7 @@ export function planRows(schoolName: string, answers: Record<string, unknown>, t
     p.breaksEvenIn ? `First year with a surplus: ${p.breaksEvenIn}.` : "No year shows a surplus yet.",
     p.lowestCumulative < 0 ? `At its lowest, the running total is ${p.lowestCumulative.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })}: plan startup fundraising or a loan to cover it.` : "",
     p.missing.length ? `Still to answer: ${p.missing.join("; ")}.` : "",
+    p.loan?.answered ? `Wildflower loan income mix: ${p.loan.lowIncome}% low income (needs a third), ${p.loan.lowToMiddle}% low to middle income (needs two thirds)${p.loan.meets ? "." : ": not there yet."}` : "",
   ].filter(Boolean);
   for (const n of notes) rows.push([n]);
   return { rows, header, money, bold: [header, income, expenses, net], lastCol: last, plan: p };

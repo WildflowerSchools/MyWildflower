@@ -3,14 +3,15 @@
 // draft budget those answers make for that year (enrollment from the year-by-year estimate, staff from the
 // startup-years table), in today's dollars. Pure functions, no database.
 
-import { compute, fiscalLabel, fromExercises, type Question } from "./model";
+import { compute, fiscalLabel, fromExercises, loanCheck, prePayrollCost, totalCapacity, type Question } from "./model";
 
 export interface FoundingYear {
   index: number; label: string; fiscalYear: number | null;
   students: number; seats: number; fte: number;
   tuition: number; publicFunding: number; fees: number; otherIncome: number; totalIncome: number;
-  // startup: the one-time costs before opening, counted in the first year.
-  personnel: number; facility: number; otherExpenses: number; startup: number; totalExpenses: number;
+  // startup: the one-time costs before opening, counted in the first year: pay before opening (prePayroll), rent
+  // before opening (preRent) and the other one-time costs.
+  personnel: number; facility: number; otherExpenses: number; startup: number; prePayroll: number; preRent: number; totalExpenses: number;
   net: number; cumulative: number; incomePerStudent: number; costPerStudent: number;
 }
 export interface FoundingPlan {
@@ -25,6 +26,8 @@ export interface FoundingPlan {
   ready: boolean;
   /** The answers the numbers still need, in plain words. */
   missing: string[];
+  /** The Wildflower loan's income mix: at least a third low income and two thirds low to middle (independent schools). */
+  loan: ReturnType<typeof loanCheck> | null;
 }
 
 const num = (v: unknown): number => {
@@ -45,7 +48,9 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5): Found
     const fees = sum(c.income, new Set(i.tuition.fees.map((f) => f.name)));
     const personnel = sum(c.expenses, new Set(["Salaries", "Payroll taxes and benefits"]));
     const facility = sum(c.expenses, new Set(["Rent", "Utilities and other facility costs"]));
-    const startup = y === 0 ? Math.round(num(answers.startupCosts)) : 0;
+    const prePayroll = y === 0 ? prePayrollCost(answers) : 0;
+    const preRent = y === 0 ? Math.round(i.facilities.rentMonthly * Math.min(24, num(answers.rentMonthsBefore))) : 0;
+    const startup = y === 0 ? Math.round(num(answers.startupCosts)) + prePayroll + preRent : 0;
     const totalExpenses = c.totalExpenses + startup;
     const net = c.totalIncome - totalExpenses;
     cumulative += net;
@@ -54,12 +59,12 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5): Found
       index: y, label: fy ? fiscalLabel(fy) : `Year ${y + 1}`, fiscalYear: fy,
       students: c.students, seats: c.seats, fte: c.fte,
       tuition, publicFunding, fees, otherIncome: c.totalIncome - tuition - publicFunding - fees, totalIncome: c.totalIncome,
-      personnel, facility, otherExpenses: c.totalExpenses - personnel - facility, startup, totalExpenses,
+      personnel, facility, otherExpenses: c.totalExpenses - personnel - facility, startup, prePayroll, preRent, totalExpenses,
       net, cumulative, incomePerStudent: c.perStudent.income, costPerStudent: c.students ? Math.round(totalExpenses / c.students) : 0,
     });
   }
   const charter = String(answers.kind ?? "").toLowerCase() === "charter";
-  const capacity = num(answers.capacity);
+  const capacity = totalCapacity(answers);
   const missing: string[] = [];
   if (!capacity) missing.push("your students each year (the first row)");
   if (!num(answers.firstYear)) missing.push("your first school year (the first column)");
@@ -75,6 +80,7 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5): Found
     lowestCumulative: Math.min(0, ...years.map((y) => y.cumulative)),
     ready: !!capacity && (years[0].tuition > 0 || years[0].publicFunding > 0),
     missing,
+    loan: charter ? null : loanCheck(answers),
   };
 }
 
