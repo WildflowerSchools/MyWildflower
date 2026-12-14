@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { newCtx, pageParams, paginationMeta, serialize, type SerializeOptions } from "../jsonapi";
+import { newCtx, pageParams, paginationMeta, serialize, snake, type SerializeOptions } from "../jsonapi";
 import { SchoolRelationshipSerializer, SchoolSerializer } from "../serializers";
 import { lower, personByExt, schoolByExt, taggedWith } from "../store";
 import type { MwOptions } from "../types";
@@ -16,7 +16,7 @@ export function schoolRoutes(opts: MwOptions): Router {
       const ctx = newCtx(opts);
       const options: SerializeOptions = {};
       if (present(req.query.serialization_fields)) {
-        options.fields = { school: String(req.query.serialization_fields).split(",") };
+        options.fields = { school: String(req.query.serialization_fields).split(",").map(snake) };
       }
       if (present(req.query.name_only)) options.fields = { school: ["name"] };
 
@@ -25,7 +25,9 @@ export function schoolRoutes(opts: MwOptions): Router {
       const person = present(req.query.person_id) ? await personByExt(ctx, String(req.query.person_id)) : null;
       if (person) {
         args.push(person.id);
-        let sub = `SELECT sr.school_id FROM school_relationships sr WHERE sr.person_id = $${args.length} AND sr.deleted_at IS NULL`;
+        // Current relationships only: an ended one (end_date set) is a past assignment.
+        let sub = `SELECT sr.school_id FROM school_relationships sr
+                    WHERE sr.person_id = $${args.length} AND sr.deleted_at IS NULL AND sr.end_date IS NULL`;
         if (present(req.query.role)) {
           args.push(lower([String(req.query.role)]));
           sub += ` AND ${taggedWith("SchoolRelationship", "sr.id", `$${args.length}`)}`;
@@ -55,7 +57,7 @@ export function schoolRoutes(opts: MwOptions): Router {
       if (!school) return res.status(404).json(NOT_FOUND);
       let options: SerializeOptions = { include: SCHOOL_INCLUDE };
       if (present(req.query.serialization_fields)) {
-        const fields = String(req.query.serialization_fields).split(",");
+        const fields = String(req.query.serialization_fields).split(",").map(snake);
         options = {
           fields: { school: fields },
           include: ["school_relationships", "address", "sister_schools"].filter((f) => fields.includes(f)),

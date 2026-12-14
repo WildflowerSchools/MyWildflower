@@ -154,6 +154,15 @@ const YourSchools = () => {
                     </Stack>
                   </Stack>
                 ) : null}
+                {!isLoading &&
+                !visioningTeams?.length &&
+                !planningTeams?.length &&
+                !startupTeams?.length ? (
+                  <Typography variant="bodyRegular" lightened>
+                    You aren't guiding any schools in the startup journey right
+                    now.
+                  </Typography>
+                ) : null}
               </Stack>
             </Grid>
           </Grid>
