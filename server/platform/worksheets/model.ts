@@ -1,6 +1,6 @@
 // Startup Journey worksheets: the fixed-structure templates teams used to copy as Google Docs, as screens with their own
 // data. Each worksheet is a list of sections of questions; a school keeps its answers in school_worksheets
-// (sql/028_worksheets_and_album_prefill.sql). The wording follows Wildflower's templates, in plainer words.
+// (sql/029_worksheets_and_album_prefill.sql). The wording follows Wildflower's templates, in plainer words.
 //
 // "send" says what the worksheet's last step hands to Wildflower: a Support@ request with the answers, so the right
 // person sees it without anyone emailing a document around.
