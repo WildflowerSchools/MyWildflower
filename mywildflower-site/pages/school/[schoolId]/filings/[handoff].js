@@ -194,7 +194,7 @@ export default function Filing() {
                       {l.note ? <Typography variant="bodyMini" lightened>{l.note}</Typography> : null}
                     </Stack>
                   ))}
-                  {d.stateCard ? <Link href={d.stateCard}><Typography variant="bodySmall" bold>{d.stateName} licensing card in the Library (rules, paperwork checklist, contacts)</Typography></Link> : null}
+                  {d.stateCard ? <Link href={d.stateCard}><Typography variant="bodySmall" bold>{d.stateName} {d.stateCardTopic === "nonprofit" ? "nonprofit formation" : "licensing"} card in the Library (rules, paperwork checklist, {d.stateCardTopic === "nonprofit" ? "templates" : "contacts"})</Typography></Link> : null}
                   {!d.links.state.length && !d.stateCard ? (
                     <Typography variant="bodySmall" lightened>
                       {d.state ? <>We haven't added {d.stateName}'s page for this yet. <Link href={d.search} target="_blank" rel="noopener noreferrer">Search {d.stateName}'s government sites</Link>, or ask Wildflower through <Link href={`/school/${schoolId}/support`}>Support@</Link>.</> : <>Choose your state on the <Link href={`/school/${schoolId}/filings`}>Filings page</Link> to see its government pages.</>}

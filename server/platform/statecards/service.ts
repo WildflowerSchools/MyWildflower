@@ -26,7 +26,7 @@ export type CardShape = {
   websiteField: string;
   stepsField: string;
   changesFields: string[];
-  words: { agency: string; steps: string; submit: string; asOf: string; crumb: { label: string; href: string } };
+  words: { agency: string; steps: string; submit: string; asOf: string; crumb: { label: string; href: string }; openGroup?: string };
 };
 export type Topic = { collection: string; title: string; description: string; subjobKeys: string[]; keywords: string[]; shape: CardShape };
 
@@ -71,6 +71,22 @@ const QRIS_FACTS: CardFact[] = [
   { group: "Time and money", label: "Rating term and renewal", field: "Rating term and renewal" },
 ];
 
+/** The facts shown on a nonprofit formation card (Field Guide's nonprofit_formation collection). */
+const NONPROFIT_FACTS: CardFact[] = [
+  { group: "Form the corporation", label: "What you file", field: "Formation document" },
+  { group: "Form the corporation", label: "How to file", field: "How to file" },
+  { group: "Form the corporation", label: "Fee", field: "Filing fee" },
+  { group: "Form the corporation", label: "Name", field: "Name rules" },
+  { group: "Form the corporation", label: "Registered agent", field: "Registered agent" },
+  { group: "Form the corporation", label: "Board", field: "Board" },
+  { group: "Form the corporation", label: "Right after you file", field: "Other filings at formation" },
+  { group: "Every year", label: "Annual report", field: "Annual report" },
+  { group: "Every year", label: "Charitable registration", field: "Charitable registration" },
+  { group: "Taxes and payroll", label: "State tax exemption", field: "State tax exemption" },
+  { group: "Taxes and payroll", label: "Sales tax", field: "Sales tax exemption" },
+  { group: "Taxes and payroll", label: "Employer accounts", field: "Employer accounts" },
+];
+
 // Each topic also says where its cards sit in Wisdom (sub-jobs of the map) and which words lead a search or a
 // question to them. A thread adding a topic (QRIS, nonprofit formation, ...) adds it here.
 export const TOPICS: Record<string, Topic> = {
@@ -102,6 +118,21 @@ export const TOPICS: Record<string, Topic> = {
       stepsField: "Steps to join",
       changesFields: ["Recent changes", "Changes since Wisdom guide"],
       words: { agency: "Run by", steps: "How to join", submit: "Send to the rating office", asOf: "Rules as of", crumb: { label: "Quality ratings by state", href: "/library/subjob/license.quality" } },
+    },
+  },
+  nonprofit: {
+    collection: "nonprofit_formation",
+    title: "Nonprofit formation",
+    description: "How to form the school's nonprofit corporation in the state: what to file, where, the fee, board size, annual reports, charitable registration and state taxes, with Wildflower's templates and a paperwork checklist through the group exemption. Kept current in Field Guide.",
+    subjobKeys: ["nonprofit.501c3", "nonprofit.bylaws"],
+    keywords: ["incorporat", "articles of incorporation", "certificate of incorporation", "nonprofit formation", "form a nonprofit", "form the nonprofit", "register a nonprofit", "charitable registration", "registered agent", "secretary of state"],
+    shape: {
+      facts: NONPROFIT_FACTS,
+      agencyField: "Filing office",
+      websiteField: "Filing office website",
+      stepsField: "Steps",
+      changesFields: ["Changes since Wisdom guide"],
+      words: { agency: "File with", steps: "How to form your nonprofit", submit: "File it", asOf: "Checked", crumb: { label: "501c3 status and the group exemption", href: "/library/subjob/nonprofit.501c3" }, openGroup: "Form the corporation" },
     },
   },
 };

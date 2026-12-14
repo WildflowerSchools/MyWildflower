@@ -60,8 +60,8 @@ export interface Handoff {
   /** The Field Guide school fact that keeps the result; list facts hold one entry per hand-off, named listName. */
   fact: "incorporation" | "ein" | "taxExemption" | "childCareLicense" | "stateRegistrations" | "publicFunding";
   listName?: string;
-  /** Show the Library's state licensing card beside the links. */
-  stateCard?: boolean;
+  /** Show the Library's state card for this topic (licensing or nonprofit formation) beside the links. */
+  stateCard?: "licensing" | "nonprofit";
   /** Wildflower can do this one with the school: offer a Support@ request. */
   support?: { topic: "compliance" | "startup"; title: string };
 }
@@ -74,7 +74,7 @@ const fiscalYear: Question = { id: "fiscalYearEnd", label: "Fiscal year end mont
 
 export const HANDOFFS: Handoff[] = [
   {
-    key: "incorporation", group: "forming", fact: "incorporation",
+    key: "incorporation", group: "forming", fact: "incorporation", stateCard: "nonprofit",
     title: "Incorporate as a nonprofit corporation",
     about: "Filing articles of incorporation with your state creates the school's own nonprofit corporation, which will hold its EIN, bank account, leases and license.",
     who: "A teacher leader files it with the state's business filings office (Secretary of State in most states).",
@@ -154,7 +154,7 @@ export const HANDOFFS: Handoff[] = [
     ],
   },
   {
-    key: "charity", group: "state", fact: "stateRegistrations", listName: "Charity registration", after: ["incorporation"],
+    key: "charity", group: "state", fact: "stateRegistrations", listName: "Charity registration", stateCard: "nonprofit", after: ["incorporation"],
     title: "Register as a charity with the state",
     about: "Most states ask a nonprofit to register before it asks for donations (often with the Attorney General), and to renew every year.",
     who: "A teacher leader or the board treasurer.",
@@ -169,7 +169,7 @@ export const HANDOFFS: Handoff[] = [
     ],
   },
   {
-    key: "state_tax", group: "state", fact: "stateRegistrations", listName: "State tax exemption", after: ["exemption"],
+    key: "state_tax", group: "state", fact: "stateRegistrations", listName: "State tax exemption", stateCard: "nonprofit", after: ["exemption"],
     title: "Apply for state tax exemptions",
     about: "Many states exempt 501(c)(3) schools from sales tax on purchases (and some from property or state income tax), but only after the school applies.",
     who: "A teacher leader, with the state's revenue department.",
@@ -184,7 +184,7 @@ export const HANDOFFS: Handoff[] = [
     ],
   },
   {
-    key: "employer", group: "state", fact: "stateRegistrations", listName: "Employer accounts (withholding and unemployment)", after: ["ein"],
+    key: "employer", group: "state", fact: "stateRegistrations", listName: "Employer accounts (withholding and unemployment)", stateCard: "nonprofit", after: ["ein"],
     title: "Open state employer accounts",
     about: "Before the first paycheck the school needs a state withholding account and an unemployment insurance account. Payroll systems such as Gusto ask for both numbers.",
     who: "A teacher leader, or the payroll system on the school's behalf.",
@@ -201,7 +201,7 @@ export const HANDOFFS: Handoff[] = [
     ],
   },
   {
-    key: "license", group: "licensing", fact: "childCareLicense", stateCard: true, after: ["incorporation"],
+    key: "license", group: "licensing", fact: "childCareLicense", stateCard: "licensing", after: ["incorporation"],
     title: "Apply for the child care license",
     about: "Most programs for children under school age need a state child care license before they open. Your state's licensing card in the Library has the rules and the paperwork list.",
     who: "A teacher leader applies with the state licensing office, usually listed as the program's director.",
