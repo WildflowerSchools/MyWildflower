@@ -28,6 +28,8 @@ export interface FoundingPlan {
   missing: string[];
   /** The Wildflower loan's income mix: at least a third low income and two thirds low to middle (independent schools). */
   loan: ReturnType<typeof loanCheck> | null;
+  /** Things in the answers that don't agree, in plain words (the programs' students against the school's total). */
+  checks: string[];
 }
 
 const num = (v: unknown): number => {
@@ -66,6 +68,15 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5): Found
   const charter = String(answers.kind ?? "").toLowerCase() === "charter";
   const capacity = totalCapacity(answers);
   const missing: string[] = [];
+  const checks: string[] = [];
+  const totals = Array.isArray(answers.enrollmentByYear) ? (answers.enrollmentByYear as unknown[]) : [];
+  for (const y of years) {
+    const said = totals[y.index];
+    if (said !== null && said !== undefined && String(said).trim() !== "" && num(said) !== y.students) {
+      checks.push(`Your programs add up to ${y.students} students in ${y.label}, not the ${num(said)} on the Students row.`);
+      break;
+    }
+  }
   if (!capacity) missing.push("your students each year (the first row)");
   if (!num(answers.firstYear)) missing.push("your first school year (the first column)");
   if (!years[0].tuition && !years[0].publicFunding) missing.push(charter ? "charter funding per pupil" : "your tuition");
@@ -81,6 +92,7 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5): Found
     ready: !!capacity && (years[0].tuition > 0 || years[0].publicFunding > 0),
     missing,
     loan: charter ? null : loanCheck(answers),
+    checks,
   };
 }
 

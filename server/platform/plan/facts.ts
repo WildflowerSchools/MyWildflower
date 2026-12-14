@@ -8,7 +8,7 @@
 // anyone else the answers are saved here only, and the page says so.
 
 import { fieldGuide, fieldGuideConfigured, FieldGuideError } from "../fieldguide";
-import { EXERCISES, compute, fromExercises, indoorSquareFeet } from "./model";
+import { EXERCISES, compute, fromExercises, indoorSquareFeet, outdoorSquareFeet } from "./model";
 import { foundingPlan } from "./founding";
 import { BudgetError, getExercises, saveExercises, type Person } from "./service";
 import { fieldGuideSchool } from "./staff";
@@ -37,7 +37,7 @@ function overlay(base: Base, facts: Fact[], saved: boolean, message: string | nu
     states[f.key] = { status: f.working ? "working" : f.inForce!.status, changed: !!(f.working && f.inForce), decidedOn: f.inForce?.effectiveFrom ?? null };
   }
   const fg: FieldGuideProfile = { connected: true, linked: true, saved, facts: states, toDecide, message };
-  return { ...base, answers, indoorSquareFeet: indoorSquareFeet(answers), preview: compute(fromExercises(answers, 0)), fiveYear: foundingPlan(answers), fieldGuide: fg };
+  return { ...base, answers, indoorSquareFeet: indoorSquareFeet(answers), outdoorSquareFeet: outdoorSquareFeet(answers), preview: compute(fromExercises(answers, 0)), fiveYear: foundingPlan(answers), fieldGuide: fg };
 }
 
 const alone = (base: Base, connected: boolean, linked: boolean, message: string | null = null) =>
