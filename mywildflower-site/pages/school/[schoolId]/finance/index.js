@@ -14,7 +14,7 @@ const NotYet = ({ what, where }) => (
   <Typography variant="bodySmall" lightened>{what} will show here once {where} is connected. Until then, nothing here is made up.</Typography>
 );
 
-function FromBooks({ qb, budget, base }) {
+function FromBooks({ qb, st, budget, base }) {
   const monthBudget = (annual) => (annual == null ? null : Math.round(annual / 12));
   const late = qb.unpaidInvoices.filter((i) => i.daysLate > 0);
   const overdueBills = qb.bills.filter((b) => b.overdue);
@@ -51,8 +51,14 @@ function FromBooks({ qb, budget, base }) {
         </Panel>
       </Box>
       <Box sx={grid(2)}>
-        <Panel title="Tuition this month" action={<Typography variant="bodySmall" lightened>Stripe</Typography>}>
-          <NotYet what="Tuition charged and collected" where="Stripe" />
+        <Panel title="Tuition this month" action={<Link href={`${base}/tuition?view=collections`}><Typography variant="bodySmall">From Stripe</Typography></Link>}>
+          {st ? (
+            <>
+              <Typography variant="bodyRegular">{money(st.month.collected)} collected in {st.month.payments} payments</Typography>
+              {st.failed.length ? <Row left="Failed payments, last 45 days" sub={st.failed.slice(0, 3).map((f) => f.who).join(", ")} right={money(st.failed.reduce((n, f) => n + f.amount, 0))} /> : null}
+              {st.payouts[0] ? <Row left="Latest payout to the bank" sub={shortDay(st.payouts[0].arrives)} right={money(st.payouts[0].amount)} /> : null}
+            </>
+          ) : <NotYet what="Tuition charged and collected" where="Stripe (Tuition, Set-up)" />}
           {late.length ? (
             <Box sx={{ mt: 1.5 }}>
               <Typography variant="bodySmall" bold>Unpaid invoices in QuickBooks</Typography>
@@ -82,7 +88,7 @@ export default function FinanceHome() {
   const fin = useFinance(schoolId);
   const lateTotal = S.tuition.late.reduce((n, l) => n + l.amount, 0);
   if (fin.loading) return <FinanceFrame tab="/" fin={fin}><Loading /></FinanceFrame>;
-  if (fin.qb) return <FinanceFrame tab="/" fin={fin}><FromBooks qb={fin.qb} budget={fin.budget} base={base} /></FinanceFrame>;
+  if (fin.qb) return <FinanceFrame tab="/" fin={fin}><FromBooks qb={fin.qb} st={fin.stripe} budget={fin.budget} base={base} /></FinanceFrame>;
   return (
     <FinanceFrame tab="/" fin={fin}>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0,1fr))" }, gap: 2 }}>

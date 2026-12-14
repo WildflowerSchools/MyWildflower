@@ -3,8 +3,10 @@
 //   Next year's class: returners plus the weighted admissions pipeline, the number tuition is planned on.
 //   Tuition plan: how the year is billed (number of payments, due dates, deposit, late fee, sibling discount), saved
 //     per school year, with the schedule it makes and what it adds up to from each family's tuition.
-//   Collections: billed against collected, month by month, and who is behind (sample numbers until Stripe is connected).
-//   Set-up: the year's tuition scales (from the adopted tuition plan) and the connection to Stripe.
+//   Collections: what Stripe collected month by month, failed payments, open invoices, payouts (sample numbers until the
+//     school's Stripe is connected).
+//   Set-up: the year's tuition scales (from the adopted tuition plan) and the connection to Stripe (a read-only key the
+//     school makes, or "Sign in with Stripe" once Wildflower's Stripe extension is set up).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -12,6 +14,7 @@ import { Alert, Box, Chip, FormControlLabel, MenuItem, Skeleton, Switch, Tab, Ta
 import { Typography, Button, Link } from "@ui";
 import FinanceFrame, { Panel, Bar, Row } from "@components/finance/FinanceFrame";
 import { MORE, money } from "@lib/financeSample";
+import { useFinance, shortDay, ago } from "@lib/finance";
 import { enrollmentApi } from "@lib/enrollment";
 import { planApi } from "@lib/plan";
 import { DEFAULT_WEIGHTS, projectedClass, schoolYears, seatsFrom } from "@lib/enrollmentOutlook";
@@ -164,13 +167,71 @@ function ProjectedView({ schoolId }) {
   );
 }
 
-function Collections() {
+function StripeCollections({ st }) {
+  const max = Math.max(1, ...st.months.map((m) => m.collected + m.failed));
+  const behind = st.openInvoices.filter((i) => i.daysLate > 0);
+  return (
+    <>
+      <Typography variant="bodySmall" lightened>
+        From Stripe{st.account.name ? ` (${st.account.name})` : ""}{st.account.mode === "test" ? ", test mode" : ""}, read {ago(st.readAt)}.
+      </Typography>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0,1fr))" }, gap: 2 }}>
+        <Panel title={`${st.month.label}, collected`}>
+          <Typography variant="h2">{money(st.month.collected)}</Typography>
+          <Typography variant="bodySmall" lightened>{st.month.payments} payments{st.month.failed ? ` · ${money(st.month.failed)} failed` : ""}</Typography>
+        </Panel>
+        <Panel title="Behind">
+          <Typography variant="h2">{money(behind.reduce((n, i) => n + i.amount, 0))}</Typography>
+          <Typography variant="bodySmall" lightened>{behind.length} open invoices past due</Typography>
+        </Panel>
+        <Panel title="On autopay">
+          <Typography variant="h2">{st.autopay.subscriptions}</Typography>
+          <Typography variant="bodySmall" lightened>active subscriptions in Stripe</Typography>
+        </Panel>
+      </Box>
+      <Panel title="Collected, month by month">
+        {st.months.map((m) => (
+          <Box key={m.key} sx={{ display: "grid", gridTemplateColumns: "48px 1fr 190px", gap: 2, alignItems: "center", py: 0.75 }}>
+            <Typography variant="bodySmall">{m.label}</Typography>
+            <Box sx={{ position: "relative", height: 12, bgcolor: "#EEF2F1", borderRadius: 6, width: `${((m.collected + m.failed) / max) * 100}%`, minWidth: 4 }}>
+              <Box sx={{ position: "absolute", inset: 0, width: `${(m.collected / Math.max(1, m.collected + m.failed)) * 100}%`, bgcolor: "#F2A93B", borderRadius: 6 }} />
+            </Box>
+            <Typography variant="bodySmall" lightened>{money(m.collected)}{m.failed ? ` · ${money(m.failed)} failed` : ""}</Typography>
+          </Box>
+        ))}
+      </Panel>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 2 }}>
+        <Panel title="Failed payments, last 45 days">
+          {st.failed.length ? st.failed.map((f, i) => <Row key={i} left={f.who} sub={`${shortDay(f.date)}${f.reason ? ` · ${f.reason}` : ""}`} right={money(f.amount)} />)
+            : <Typography variant="bodySmall" lightened>None.</Typography>}
+          {behind.length ? (
+            <Box sx={{ mt: 1.5 }}>
+              <Typography variant="bodySmall" bold>Open invoices past due</Typography>
+              {behind.map((i) => <Row key={i.id} left={i.who} sub={`${i.daysLate} days late`} right={money(i.amount)} />)}
+            </Box>
+          ) : null}
+        </Panel>
+        <Panel title="Payouts to the bank">
+          <Typography variant="bodySmall" lightened>Available {money(st.balance.available)} · on its way {money(st.balance.pending)}</Typography>
+          {st.payouts.map((p) => <Row key={p.id} left={p.status === "paid" ? "Paid out" : p.status === "in_transit" ? "On its way" : p.status} sub={`Arrives ${shortDay(p.arrives)}`} right={money(p.amount)} />)}
+        </Panel>
+      </Box>
+      <Typography variant="bodySmall" lightened>
+        Read only: charge families, change plans and send receipts in Stripe (or Transparent Classroom, if it bills for you).
+      </Typography>
+    </>
+  );
+}
+
+function Collections({ fin }) {
+  if (fin.loading) return <Skeleton height={300} />;
+  if (fin.stripe) return <StripeCollections st={fin.stripe} />;
   const C = MORE.collections;
   const late = C.late.reduce((n, l) => n + l.amount, 0);
   const max = Math.max(...C.byMonth.map((m) => m.billed));
   return (
     <>
-      <Alert severity="info">Preview with sample numbers. Once Stripe is connected, payments and who is behind come from it.</Alert>
+      <Alert severity="info">Preview with sample numbers. Once Stripe is connected in Set-up, payments and who is behind come from it.</Alert>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0,1fr))" }, gap: 2 }}>
         <Panel title={`${C.month} collected`}>
           <Typography variant="h2">{money(C.collected)}</Typography>
@@ -206,7 +267,80 @@ function Collections() {
   );
 }
 
-function SetupView({ schoolId }) {
+const STRIPE_ERRORS = {
+  cancelled: "Stripe wasn't connected: the sign-in was cancelled.",
+  signed_in_as_someone_else: "Stripe wasn't connected: you came back signed in to MyWildflower as someone else. Try again.",
+  not_at_school: "Stripe wasn't connected: only people at this school can connect it.",
+  not_set_up: "Signing in with Stripe isn't set up yet. Use a read-only key instead.",
+  refused: "Stripe didn't accept the connection. Try again, or use a read-only key.",
+};
+
+/** The school's Stripe: connected (and to what), or the two ways to connect it. */
+function StripePanel({ fin }) {
+  const { query } = useRouter();
+  const [key, setKey] = useState("");
+  const [err, setErr] = useState(null);
+  const st = fin.summary?.connections?.stripe;
+  const conn = st?.connection;
+  const save = async () => {
+    setErr(null);
+    try { await fin.connectStripeKey(key); setKey(""); } catch (e) { setErr(e.message); }
+  };
+  const notice = query.connected === "stripe" ? <Alert severity="success">Stripe is connected.</Alert>
+    : query.connect_error ? <Alert severity="warning">{STRIPE_ERRORS[query.connect_error] || STRIPE_ERRORS.refused}</Alert> : null;
+  if (fin.loading) return <Skeleton height={160} />;
+  if (conn) {
+    return (
+      <Panel title="Stripe" action={<Chip size="small" color={conn.status === "connected" ? "success" : "warning"} label={conn.status === "connected" ? "Connected" : "Needs a new key"} />}>
+        {notice}
+        <Typography variant="bodySmall">
+          {conn.name || conn.provider}{conn.environment === "test" ? " (test mode)" : ""}, connected {ago(conn.connectedAt)}
+          {conn.lastReadAt ? `, read ${ago(conn.lastReadAt)}` : ""}. MyWildflower only reads from it.
+        </Typography>
+        {conn.status !== "connected" ? <Typography variant="bodySmall" style={{ marginTop: 8 }}>Stripe no longer accepts the connection. Disconnect, then connect again with a new key.</Typography> : null}
+        <Box sx={{ mt: 1.5, display: "flex", gap: 1.5 }}>
+          <Button small variant="light" disabled={fin.busy} onClick={fin.refresh}>Read again</Button>
+          <Button small variant="text" disabled={fin.busy} onClick={() => { if (window.confirm("Disconnect Stripe? If you used a key, also delete it in Stripe (Developers > API keys).")) fin.disconnect("stripe"); }}>Disconnect</Button>
+        </Box>
+      </Panel>
+    );
+  }
+  return (
+    <Panel title="Stripe" action={<Chip size="small" label="Not connected" />}>
+      {notice}
+      <Typography variant="bodySmall">
+        Stripe takes tuition by bank transfer or card, runs autopay and sends receipts. Connecting the school's Stripe
+        account lets MyWildflower show what has been paid, who is behind and what is on its way to the bank. It only reads.
+      </Typography>
+      {!st?.ready ? (
+        <Typography variant="bodyMini" lightened style={{ marginTop: 8 }}>Connecting Stripe is coming soon.</Typography>
+      ) : (
+        <>
+          {st.signIn ? (
+            <Box sx={{ mt: 1.5 }}><Button small variant="contained" onClick={() => fin.connect("stripe")}>Sign in with Stripe</Button></Box>
+          ) : null}
+          <Typography variant="bodySmall" bold style={{ marginTop: 16 }}>{st.signIn ? "Or use a read-only key" : "Connect with a read-only key"}</Typography>
+          <Box component="ol" sx={{ pl: 2.5, my: 1, "& li": { fontSize: 14, mb: 0.5 } }}>
+            <li>In your Stripe dashboard, go to Developers, then API keys, and choose <b>Create restricted key</b>.</li>
+            <li>Name it "MyWildflower". Set <b>Read</b> for Balance, Charges, Customers, Invoices, Payouts and Subscriptions. Leave everything else at None.</li>
+            <li>Create the key, copy it (it starts with rk_live_) and paste it here.</li>
+          </Box>
+          <Box sx={{ display: "flex", gap: 1.5, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <TextField size="small" value={key} onChange={(e) => setKey(e.target.value)} placeholder="rk_live_..." sx={{ minWidth: 320, bgcolor: "white" }}
+              inputProps={{ autoComplete: "off", spellCheck: false }} error={!!err} helperText={err || " "} />
+            <Button small variant="contained" disabled={!key.trim() || fin.busy} onClick={save}>{fin.busy ? "Checking…" : "Connect"}</Button>
+          </Box>
+          <Typography variant="bodyMini" lightened>
+            The key is checked with Stripe, then stored encrypted; nobody can see it again, here or in Claude. Never paste the
+            secret key (sk_live_): it can move money. No Stripe account yet? Ask Support@.
+          </Typography>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function SetupView({ schoolId, fin }) {
   const yrs = schoolYears();
   const [adopted, setAdopted] = useState(null);
   useEffect(() => { planApi.adopted(schoolId).then(setAdopted, () => setAdopted({ years: [] })); }, [schoolId]);
@@ -235,17 +369,7 @@ function SetupView({ schoolId }) {
         ))}
         <Typography variant="bodyMini" lightened>Scales are set in the annual plan so the board adopts them with the budget. The {yrs.next} scale goes to families with re-enrollment.</Typography>
       </Panel>
-      <Panel title="Stripe" action={<Chip size="small" label="Not connected" />}>
-        <Typography variant="bodySmall">
-          Stripe takes tuition by bank transfer or card, runs autopay and sends receipts. Connecting the school's Stripe
-          account lets MyWildflower set up each family's payment plan from their tuition, show what's been paid, and match
-          payouts to bank deposits in QuickBooks.
-        </Typography>
-        <Box sx={{ mt: 1.5, display: "flex", gap: 1.5, alignItems: "center", flexWrap: "wrap" }}>
-          <Button small variant="contained" disabled>Connect Stripe</Button>
-          <Typography variant="bodyMini" lightened>Coming soon. Ask Support@ if your school needs a Stripe account set up.</Typography>
-        </Box>
-      </Panel>
+      <StripePanel fin={fin} />
     </>
   );
 }
@@ -255,6 +379,7 @@ export default function TuitionBilling() {
   const { schoolId } = router.query;
   const VIEWS = ["families", "projected", "plan", "collections", "setup"];
   const view = VIEWS.includes(router.query.view) ? router.query.view : "families";
+  const fin = useFinance(schoolId);
   const setView = (v) => router.replace({ pathname: router.pathname, query: { ...router.query, view: v } }, undefined, { shallow: true });
   return (
     <FinanceFrame tab="/tuition" sample={false}>
@@ -265,7 +390,7 @@ export default function TuitionBilling() {
         <Tab value="collections" label="Collections" />
         <Tab value="setup" label="Set-up" />
       </Tabs>
-      {!schoolId ? null : view === "families" ? <FamiliesView schoolId={schoolId} /> : view === "projected" ? <ProjectedView schoolId={schoolId} /> : view === "plan" ? <PlanView schoolId={schoolId} /> : view === "collections" ? <Collections /> : <SetupView schoolId={schoolId} />}
+      {!schoolId ? null : view === "families" ? <FamiliesView schoolId={schoolId} /> : view === "projected" ? <ProjectedView schoolId={schoolId} /> : view === "plan" ? <PlanView schoolId={schoolId} /> : view === "collections" ? <Collections fin={fin} /> : <SetupView schoolId={schoolId} fin={fin} />}
     </FinanceFrame>
   );
 }
