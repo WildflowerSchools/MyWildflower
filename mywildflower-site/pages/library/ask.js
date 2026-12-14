@@ -24,6 +24,7 @@ import {
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link, Icon } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
+import KnowledgeCards from "@components/library/KnowledgeCards";
 import { libraryApi, fullDate } from "@lib/library";
 
 const newId = () =>
@@ -51,10 +52,11 @@ function Cites({ citations, from }) {
 const KIND = { tl: "Teacher leader", staff: "Foundation staff", other: "Network" };
 
 /** Below an answer: more documents on the topic, and people to talk to (their Experts profiles). */
-function Related({ related, experts }) {
-  if (!related?.length && !experts?.length) return null;
+function Related({ related, experts, cards }) {
+  if (!related?.length && !experts?.length && !cards?.length) return null;
   return (
     <Stack spacing={1.5} sx={{ mt: 2 }}>
+      {cards?.length ? <KnowledgeCards cards={cards} compact /> : null}
       {related?.length ? (
         <Stack spacing={0.5}>
           <Typography variant="bodySmall" bold>
@@ -223,6 +225,7 @@ const Ask = () => {
           covered: r.covered,
           related: r.related,
           experts: r.experts,
+          cards: r.cards,
         },
       ]);
       loadMine();
@@ -264,7 +267,7 @@ const Ask = () => {
                 {m.content}
               </Typography>
               <Cites citations={m.citations} from="chat" />
-              <Related related={m.related} experts={m.experts} />
+              <Related related={m.related} experts={m.experts} cards={m.cards} />
             </Box>
           ))}
           {pending ? <Skeleton variant="rounded" height={64} /> : null}

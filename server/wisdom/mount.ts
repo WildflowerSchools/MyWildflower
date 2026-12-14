@@ -19,6 +19,8 @@ import { meRouter } from "./api/routes/me.js";
 import { mineRouter } from "./api/routes/mine.js";
 import { setPersonLookup } from "./api/services/people.js";
 import { setPeopleDirectory, type DirectoryPerson } from "./api/services/experts.js";
+import { setCards, type CardTopic, type CardSource } from "./api/services/cards.js";
+export type { CardTopic, CardSource, CardHit, CardContext } from "./api/services/cards.js";
 import { expertsRouter } from "./api/routes/experts.js";
 import { flagRouter, reviewRouter } from "./api/routes/stewardship.js";
 import { materialsRouter } from "./api/routes/materials.js";
@@ -52,6 +54,8 @@ export interface MountLibraryOptions {
   findPersonByName?: (name: string) => Promise<number | null>;
   /** The network's active people (teacher leaders and Foundation staff), for the Experts page. Left out, only Library users show. */
   listPeople?: () => Promise<DirectoryPerson[]>;
+  /** Knowledge kept as data by the host (state cards and the like), so search, Questions and the map can point to it. */
+  cards?: { topics?: CardTopic[]; sources?: CardSource[]; states?: Record<string, string> };
   /** Puts the Library's tools on the app's Claude connector. Left out, there are none. */
   connector?: {
     /** The app's registerConnectorModule. */
@@ -80,6 +84,7 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
   // Wisdom's own user lookup reads the person the switch check found (kept on the request).
   setPersonLookup(opts.findPersonByName ?? null);
   setPeopleDirectory(opts.listPeople ?? null);
+  setCards(opts.cards ?? null);
   setIdentify(async (req) => (req as unknown as { [WHO]?: MwIdentity })[WHO] ?? null);
 
   const lib = express();

@@ -69,6 +69,8 @@ export const taxonomyRetirements = pgTable("taxonomy_retirements", {
   reason: text("reason"),
 }, (t) => [primaryKey({ columns: [t.kind, t.key] }), check("taxonomy_retirements_kind", sql`${t.kind} in ('job','subjob')`)]);
 
+export interface SnapshotSource { googleFileId: string | null; url: string; copiedAt: string; sourceModifiedAt: string | null; sourceChangedAt?: string | null; checkedAt?: string | null }
+
 export const items = pgTable("items", {
   id: uuid("id").primaryKey().defaultRandom(),
   sourceKind: text("source_kind").notNull(), // post | series | question
@@ -114,6 +116,8 @@ export const items = pgTable("items", {
   /** Set when this item was moved here from Connected: where it came from, so old links still resolve. */
   importedFrom: jsonb("imported_from").$type<{ kind: string; sourceId: number; url: string; folderId?: string | null }>(),
   importedAt: timestamp("imported_at", { withTimezone: true }),
+  /** Set when this is a copy held in Wisdom of a Google Doc it was detached from: the source, when it was copied, and when the source last changed after that. */
+  snapshotOf: jsonb("snapshot_of").$type<SnapshotSource>(),
   importError: text("import_error"),
   /** Files that live in the Wisdom Drive folder alongside the item (imported attachments). */
   nativeAttachments: jsonb("native_attachments").$type<{ driveId: string; name: string; mime: string | null; bytes: number; kind: string; chars?: number; sourceContentId?: number | null }[]>().notNull().default(sql`'[]'::jsonb`),

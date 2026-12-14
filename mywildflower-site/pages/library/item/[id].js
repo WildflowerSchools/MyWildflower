@@ -52,17 +52,51 @@ function Credit({ author, personId, steward }) {
   );
 }
 
-/** Where this part sits in its series: "Part 3 of 6 in <series>", with the previous part (or the series) and the next. */
+/** Live or snapshot, in a few words for the line under the title. */
+function provenanceLabel(p) {
+  if (!p) return null;
+  const when = p.at ? fullDate(p.at) : null;
+  if (p.mode === "live") return `Live from ${p.app}${when ? `, updated ${when}` : ""}`;
+  if (p.mode === "snapshot")
+    return `Snapshot${p.from ? ` copied from ${p.from}` : ""}${when ? ` on ${when}` : ""}, kept in Wisdom`;
+  if (p.mode === "held") return "Written in Wisdom";
+  if (p.mode === "file") return when ? `File, added ${when}` : "File";
+  return null;
+}
+
+/** Where a series sits in its course (a series of series): its module number and the modules either side. */
+function courseSpot(nav) {
+  const c = nav?.course;
+  if (!c) return null;
+  const m = c.modules.findIndex((x) => x.id === nav.seriesId);
+  if (m < 0) return null;
+  // The next module that has lessons, and the last lesson of the module before.
+  const nextModule = c.modules.slice(m + 1).find((x) => x.parts.length) || null;
+  const prevModule = [...c.modules.slice(0, m)].reverse().find((x) => x.parts.length) || null;
+  return { course: c, m, count: c.modules.length, nextModule, prevModule };
+}
+
+/** Where this part sits in its series: "Part 3 of 6 in <series>", with the previous part (or the series) and the next.
+ * In a course the next link runs on into the next module, and the line names the module and the course. */
 function SeriesTop({ nav, idx }) {
+  const spot = courseSpot(nav);
   const prev = idx > 0 ? nav.posts[idx - 1] : null;
   const next = nav.posts[idx + 1] || null;
+  const prevLesson = !prev && spot?.prevModule ? spot.prevModule.parts[spot.prevModule.parts.length - 1] : null;
+  const nextLesson = !next && spot?.nextModule ? spot.nextModule.parts[0] : null;
   return (
     <Stack spacing={0.75}>
+      {spot ? (
+        <Typography variant="bodySmall" lightened>
+          Module {spot.m + 1} of {spot.count} in{" "}
+          <Link href={`/library/item/${spot.course.id}`}>{spot.course.title}</Link>
+        </Typography>
+      ) : null}
       <Typography variant="bodyRegular">
         <Box component="span" sx={{ color: "primary.main", fontWeight: 700 }}>
           Part {idx + 1} of {nav.posts.length}
         </Box>{" "}
-        in the series <Link href={`/library/item/${nav.seriesId}`}>{nav.seriesTitle}</Link>
+        in {spot ? "the module" : "the series"} <Link href={`/library/item/${nav.seriesId}`}>{nav.seriesTitle}</Link>
       </Typography>
       <Stack direction="row" spacing={2} justifyContent="space-between" flexWrap="wrap" useFlexGap>
         {prev ? (
@@ -71,9 +105,13 @@ function SeriesTop({ nav, idx }) {
               ← Part {idx}: {prev.title}
             </Typography>
           </Link>
+        ) : prevLesson ? (
+          <Link href={`/library/item/${prevLesson.id}`}>
+            <Typography variant="bodySmall">← Previous module: {prevLesson.title}</Typography>
+          </Link>
         ) : (
           <Link href={`/library/item/${nav.seriesId}`}>
-            <Typography variant="bodySmall">← Series overview</Typography>
+            <Typography variant="bodySmall">← {spot ? "Module overview" : "Series overview"}</Typography>
           </Link>
         )}
         {next ? (
@@ -82,33 +120,103 @@ function SeriesTop({ nav, idx }) {
               Part {idx + 2}: {next.title} →
             </Typography>
           </Link>
+        ) : nextLesson ? (
+          <Link href={`/library/item/${nextLesson.id}`}>
+            <Typography variant="bodySmall">
+              Next module, {spot.nextModule.title}: {nextLesson.title} →
+            </Typography>
+          </Link>
         ) : null}
       </Stack>
     </Stack>
   );
 }
 
+/** A course's contents: each module with its lessons, numbered, so the whole course reads as one outline. */
+function CourseContents({ modules }) {
+  return (
+    <Stack spacing={2} component="ol" sx={{ pl: 0, m: 0, listStyle: "none" }}>
+      {modules.map((mod, i) => (
+        <Box component="li" key={mod.id} sx={{ border: 1, borderColor: "grey.200", borderRadius: 2, p: 2 }}>
+          <Typography variant="bodyRegular" bold>
+            {mod.lessons?.length ? `Module ${modules.slice(0, i + 1).filter((x) => x.lessons?.length).length}: ` : ""}
+            <Link href={`/library/item/${mod.id}`}>{mod.title}</Link>
+          </Typography>
+          {mod.description && mod.description !== mod.title ? (
+            <Typography variant="bodySmall" lightened>
+              {mod.description}
+            </Typography>
+          ) : null}
+          {mod.lessons?.length ? (
+            <Box component="ol" sx={{ mt: 1, mb: 0, pl: 3 }}>
+              {mod.lessons.map((l) => (
+                <li key={l.id}>
+                  <Link href={`/library/item/${l.id}`}>
+                    <Typography variant="bodySmall" component="span">
+                      {l.title}
+                    </Typography>
+                  </Link>
+                </li>
+              ))}
+            </Box>
+          ) : null}
+        </Box>
+      ))}
+    </Stack>
+  );
+}
+
 /** A numbered link for every part of the series; the part on screen is highlighted and not a link. */
 function SeriesPager({ nav, idx }) {
-  const box = { minWidth: 36, height: 36, px: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 1, border: 1, fontSize: 14 };
+  const spot = courseSpot(nav);
+  const box = {
+    minWidth: 36,
+    height: 36,
+    px: 1,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 1,
+    border: 1,
+    fontSize: 14,
+  };
   return (
     <Card>
       <Stack spacing={1.5}>
         <Typography variant="bodyRegular">
-          <b>Parts in this series</b> ·{" "}
+          <b>{spot ? `Parts in module ${spot.m + 1}` : "Parts in this series"}</b> ·{" "}
           <Link href={`/library/item/${nav.seriesId}`}>{nav.seriesTitle}</Link>
         </Typography>
         <Stack component="nav" aria-label="Parts in this series" direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {nav.posts.map((p, i) =>
             i === idx ? (
-              <Box key={p.id} aria-current="page" title={p.title} sx={{ ...box, borderColor: "primary.main", bgcolor: "primary.main", color: "#fff", fontWeight: 700 }}>
+              <Box
+                key={p.id}
+                aria-current="page"
+                title={p.title}
+                sx={{ ...box, borderColor: "primary.main", bgcolor: "primary.main", color: "#fff", fontWeight: 700 }}
+              >
                 {i + 1}
               </Box>
             ) : (
-              <Link key={p.id} href={`/library/item/${p.id}`} title={`Part ${i + 1}: ${p.title}`} style={{ textDecoration: "none" }}>
-                <Box sx={{ ...box, borderColor: "grey.300", color: "text.primary", "&:hover": { borderColor: "primary.main", color: "primary.main" } }}>{i + 1}</Box>
+              <Link
+                key={p.id}
+                href={`/library/item/${p.id}`}
+                title={`Part ${i + 1}: ${p.title}`}
+                style={{ textDecoration: "none" }}
+              >
+                <Box
+                  sx={{
+                    ...box,
+                    borderColor: "grey.300",
+                    color: "text.primary",
+                    "&:hover": { borderColor: "primary.main", color: "primary.main" },
+                  }}
+                >
+                  {i + 1}
+                </Box>
               </Link>
-            )
+            ),
           )}
         </Stack>
         {nav.posts[idx + 1] ? (
@@ -117,9 +225,15 @@ function SeriesPager({ nav, idx }) {
               Next: Part {idx + 2}, {nav.posts[idx + 1].title} →
             </Typography>
           </Link>
+        ) : spot?.nextModule ? (
+          <Link href={`/library/item/${spot.nextModule.parts[0].id}`}>
+            <Typography variant="bodySmall">
+              Next module, {spot.nextModule.title}: {spot.nextModule.parts[0].title} →
+            </Typography>
+          </Link>
         ) : (
           <Typography variant="bodySmall" lightened>
-            This is the last part.
+            {spot ? "This is the last part of the course." : "This is the last part."}
           </Typography>
         )}
       </Stack>
@@ -172,8 +286,8 @@ function EmptyBody({ item }) {
   const why = item.importError
     ? `The last attempt to bring this across failed: ${item.importError}`
     : item.kind === "question"
-    ? "This question was asked in Connected but carries no explanation of its own, and nobody has answered it yet."
-    : "There is nothing stored for this beyond its title: no text, files or links. It is empty at the source rather than having failed to come across.";
+      ? "This question was asked in Connected but carries no explanation of its own, and nobody has answered it yet."
+      : "There is nothing stored for this beyond its title: no text, files or links. It is empty at the source rather than having failed to come across.";
   return (
     <Alert severity="info">
       <Typography variant="bodyRegular" bold>
@@ -194,7 +308,13 @@ function EmptyBody({ item }) {
 /** True when the body already says the description (most imported posts open with it). */
 const bodyRepeats = (it) => {
   if (!it.bodyHtml || !it.description) return false;
-  const norm = (t) => t.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  const norm = (t) =>
+    t
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&[a-z#0-9]+;/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
   return norm(it.bodyHtml).includes(norm(it.description).slice(0, 80));
 };
 
@@ -228,7 +348,10 @@ const Item = () => {
     setSaved(null);
     setFlagState(null);
     window.scrollTo(0, 0);
-    libraryApi.isBookmarked(id).then((d) => setSaved(d.bookmarked)).catch(() => setSaved(null));
+    libraryApi
+      .isBookmarked(id)
+      .then((d) => setSaved(d.bookmarked))
+      .catch(() => setSaved(null));
   }, [ready, id]);
 
   const toggleSaved = async () => {
@@ -278,7 +401,9 @@ const Item = () => {
   };
 
   // Files shown inside the text, and the video at the top, are not repeated below it.
-  const rest = it ? it.attachments.filter((a) => !(it.bodyHtml || "").includes(`"${a.src}"`) && a.key !== it.primaryVideo?.key) : [];
+  const rest = it
+    ? it.attachments.filter((a) => !(it.bodyHtml || "").includes(`"${a.src}"`) && a.key !== it.primaryVideo?.key)
+    : [];
   const images = rest.filter((a) => a.kind === "image");
   const files = rest.filter((a) => a.kind !== "image");
   const linkedDocs = it?.linkedDocs || [];
@@ -286,7 +411,10 @@ const Item = () => {
   // The first series this resource is a part of (a resource is rarely in more than one).
   const nav = (it?.seriesNav || []).find((sn) => sn.posts.some((p) => p.current)) || null;
   const navIdx = nav ? nav.posts.findIndex((p) => p.current) : -1;
-  const contents = (it?.contents || []).map((c, i, all) => ({ ...c, partOf: { id: it.id, title: null, index: i + 1, count: all.length } }));
+  const contents = (it?.contents || []).map((c, i, all) => ({
+    ...c,
+    partOf: { id: it.id, title: null, index: i + 1, count: all.length },
+  }));
   const nativeStatus = it?.native?.status;
 
   return (
@@ -327,9 +455,17 @@ const Item = () => {
             <Typography variant="bodySmall" lightened>
               {[
                 kindLabel(it),
-                <Credit key="credit" author={it.native?.author?.name || it.authorName || null} personId={it.authorPersonId} steward={it.steward} />,
+                <Credit
+                  key="credit"
+                  author={it.native?.author?.name || it.authorName || null}
+                  personId={it.authorPersonId}
+                  steward={it.steward}
+                />,
                 it.publishedAt ? `Published ${fullDate(it.publishedAt)}` : null,
-                it.updatedAt && fullDate(it.updatedAt) !== fullDate(it.publishedAt) ? `updated ${fullDate(it.updatedAt)}` : null,
+                it.updatedAt && fullDate(it.updatedAt) !== fullDate(it.publishedAt)
+                  ? `updated ${fullDate(it.updatedAt)}`
+                  : null,
+                provenanceLabel(it.provenance),
               ]
                 .filter((x) => x && (typeof x === "string" || x.props.author || x.props.steward))
                 .map((x, i) => (
@@ -353,9 +489,29 @@ const Item = () => {
 
           {staff ? <StaffItemBar item={it} /> : null}
 
+          {staff && it.provenance?.sourceChangedAt ? (
+            <Alert severity="warning">
+              The Google Doc this was copied from has changed since the copy (last change{" "}
+              {fullDate(it.provenance.sourceChangedAt)}).{" "}
+              {it.provenance.sourceUrl ? (
+                <a href={it.provenance.sourceUrl} target="_blank" rel="noreferrer">
+                  Open the source
+                </a>
+              ) : null}{" "}
+              and bring over anything that should be here. Only staff see this.
+            </Alert>
+          ) : null}
+
           {nav ? <SeriesTop nav={nav} idx={navIdx} /> : null}
 
-          <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 320px" }, alignItems: "start" }}>
+          <Box
+            sx={{
+              display: "grid",
+              gap: 3,
+              gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 320px" },
+              alignItems: "start",
+            }}
+          >
             <Stack spacing={3}>
               <Card>
                 <Stack spacing={2}>
@@ -368,12 +524,21 @@ const Item = () => {
                     <Media key={a.key} a={a} />
                   ))}
                   {isSeries && contents.length ? (
-                    <Stack spacing={1.5}>
-                      <Typography variant="bodyLarge" bold>
-                        The {contents.length} parts of this series, in order
-                      </Typography>
-                      <ItemGrid items={contents} context={{ from: "series" }} />
-                    </Stack>
+                    contents.some((c) => c.lessons?.length) ? (
+                      <Stack spacing={1.5}>
+                        <Typography variant="bodyLarge" bold>
+                          What this course covers, in order
+                        </Typography>
+                        <CourseContents modules={contents} />
+                      </Stack>
+                    ) : (
+                      <Stack spacing={1.5}>
+                        <Typography variant="bodyLarge" bold>
+                          The {contents.length} parts of this series, in order
+                        </Typography>
+                        <ItemGrid items={contents} context={{ from: "series" }} />
+                      </Stack>
+                    )
                   ) : null}
                   {!it.bodyHtml && !it.attachments.length && !linkedDocs.length && !it.contents?.length ? (
                     it.linkOnly && it.url ? (
@@ -433,10 +598,18 @@ const Item = () => {
                 ) : null}
                 <Side title="Was this helpful?">
                   <Stack direction="row" spacing={1}>
-                    <Button size="small" variant={votes.mine === "helpful_yes" ? "contained" : "outlined"} onClick={() => rate(true)}>
+                    <Button
+                      size="small"
+                      variant={votes.mine === "helpful_yes" ? "contained" : "outlined"}
+                      onClick={() => rate(true)}
+                    >
                       Yes{votes.yes ? ` (${votes.yes})` : ""}
                     </Button>
-                    <Button size="small" variant={votes.mine === "helpful_no" ? "contained" : "outlined"} onClick={() => rate(false)}>
+                    <Button
+                      size="small"
+                      variant={votes.mine === "helpful_no" ? "contained" : "outlined"}
+                      onClick={() => rate(false)}
+                    >
                       Not really{votes.no ? ` (${votes.no})` : ""}
                     </Button>
                   </Stack>
@@ -471,44 +644,53 @@ const Item = () => {
                       </Stack>
                     </Stack>
                   ) : (
-                    <Button size="small" variant="outlined" sx={{ alignSelf: "flex-start" }} onClick={() => setFlagState("open")}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      sx={{ alignSelf: "flex-start" }}
+                      onClick={() => setFlagState("open")}
+                    >
                       Flag for review
                     </Button>
                   )}
                 </Side>
-                {(it.seriesNav || []).filter((sn) => sn !== nav).map((sn) => (
-                  <Side key={sn.seriesId} title="In this series">
-                    <Link href={`/library/item/${sn.seriesId}`}>
-                      <Typography variant="bodySmall" bold>
-                        {sn.seriesTitle}
-                      </Typography>
-                    </Link>
-                    <Stack component="ol" spacing={0.25} sx={{ m: 0, pl: 2.5 }}>
-                      {sn.posts.map((p) => (
-                        <li key={p.id} aria-current={p.current ? "page" : undefined}>
-                          {p.current ? (
-                            <Typography variant="bodySmall" bold>
-                              {p.title}
-                            </Typography>
-                          ) : (
-                            <Link href={`/library/item/${p.id}`}>
-                              <Typography variant="bodySmall">{p.title}</Typography>
-                            </Link>
-                          )}
-                        </li>
-                      ))}
-                    </Stack>
-                  </Side>
-                ))}
+                {(it.seriesNav || [])
+                  .filter((sn) => sn !== nav)
+                  .map((sn) => (
+                    <Side key={sn.seriesId} title="In this series">
+                      <Link href={`/library/item/${sn.seriesId}`}>
+                        <Typography variant="bodySmall" bold>
+                          {sn.seriesTitle}
+                        </Typography>
+                      </Link>
+                      <Stack component="ol" spacing={0.25} sx={{ m: 0, pl: 2.5 }}>
+                        {sn.posts.map((p) => (
+                          <li key={p.id} aria-current={p.current ? "page" : undefined}>
+                            {p.current ? (
+                              <Typography variant="bodySmall" bold>
+                                {p.title}
+                              </Typography>
+                            ) : (
+                              <Link href={`/library/item/${p.id}`}>
+                                <Typography variant="bodySmall">{p.title}</Typography>
+                              </Link>
+                            )}
+                          </li>
+                        ))}
+                      </Stack>
+                    </Side>
+                  ))}
                 {placements.length > 1 ? (
                   <Side title="Also on the map">
-                    {placements.filter((p) => p !== primary).map((p) => (
-                      <Typography key={p.key} variant="bodySmall">
-                        <Link href={`/library/subjob/${p.key}`}>
-                          {p.jobName} › {p.name}
-                        </Link>
-                      </Typography>
-                    ))}
+                    {placements
+                      .filter((p) => p !== primary)
+                      .map((p) => (
+                        <Typography key={p.key} variant="bodySmall">
+                          <Link href={`/library/subjob/${p.key}`}>
+                            {p.jobName} › {p.name}
+                          </Link>
+                        </Typography>
+                      ))}
                   </Side>
                 ) : null}
                 <Side title="Details">

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { cardsFor } from "../services/cards.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -156,7 +157,9 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
       catch (e) { logger.warn({ err: (e as Error).message }, "connector passage retrieval failed"); }
     }
     await getDb().insert(searchLog).values({ userId: user.id, query: q, rewritten: r.rewritten, mode: r.mode, resultCount: results.length, question: a.question, source: a.source === "map" ? "map" : "connector" });
-    return { data: { results: results.map(brief), passages, note: results.length ? undefined : "Nothing in the library matched. Try other words, or tell the person the library does not cover this and offer to send it to Foundation staff." }, detail: { results: results.length } };
+    // Knowledge kept as data (a state's licensing card and the like) that the question leads to.
+    const cards = (await cardsFor(a.question, reader.regions ?? [])).map((c) => ({ title: c.title, kind: c.label, about: c.description, link: `${base()}${c.href}`, ...(c.perState && !c.state ? { note: "Kept per state: the link asks the reader for their state." } : {}) }));
+    return { data: { results: results.map(brief), passages, ...(cards.length ? { cards } : {}), note: results.length || cards.length ? undefined : "Nothing in the library matched. Try other words, or tell the person the library does not cover this and offer to send it to Foundation staff." }, detail: { results: results.length } };
   }));
 
   server.registerTool("get_resource", {
