@@ -91,7 +91,7 @@ export async function expertMap(): Promise<Built> {
 async function build(): Promise<Built> {
   const db = getDb();
   const jobRows = await db.select({ id: jobs.id, key: jobs.key, name: jobs.name, description: jobs.description, sort: jobs.sort }).from(jobs)
-    .where(and(eq(jobs.hidden, false), eq(jobs.staffOnly, false))).orderBy(jobs.sort, jobs.name);
+    .where(and(eq(jobs.hidden, false), eq(jobs.staffOnly, false), sql`${jobs.key} <> 'archive'`)).orderBy(jobs.sort, jobs.name);
   const subRows = await db.select({ id: subjobs.id, key: subjobs.key, name: subjobs.name, jobId: subjobs.jobId, sort: subjobs.sort }).from(subjobs).orderBy(subjobs.sort, subjobs.name);
   const jobById = new Map(jobRows.map((j) => [j.id, j]));
   const jobOfSub = new Map<string, string>(); // subjob key -> job key
@@ -254,9 +254,10 @@ export function badgesFor(t: ExpertPerson["totals"]): ExpertPerson["badges"] {
   return b;
 }
 
-/** Topic keys people can name: every visible job and its sub-jobs. */
+/** Topic keys people can name: every visible job and its sub-jobs (not the Archive). */
 export async function topicExists(key: string): Promise<boolean> {
   const db = getDb();
+  if (key === "archive" || key.startsWith("archive.")) return false;
   const [j] = await db.select({ k: jobs.key }).from(jobs).where(and(eq(jobs.key, key), eq(jobs.hidden, false), eq(jobs.staffOnly, false)));
   if (j) return true;
   const [s] = await db.select({ k: subjobs.key }).from(subjobs).innerJoin(jobs, eq(jobs.id, subjobs.jobId)).where(and(eq(subjobs.key, key), eq(jobs.hidden, false), eq(jobs.staffOnly, false)));

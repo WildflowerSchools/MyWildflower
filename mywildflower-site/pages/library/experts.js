@@ -101,7 +101,7 @@ function AbilityPip({ ability, n, big = false }) {
         sx={{
           display: "inline-flex",
           alignItems: "center",
-          gap: 0.25,
+          gap: big ? 0.75 : 0.25,
           px: big ? 1 : 0.5,
           py: big ? 0.5 : 0,
           borderRadius: 1,

@@ -26,7 +26,7 @@ const app = express();
 ok(await mountLibrary(app, { identify: async (req) => who[String(req.get("x-who"))] ?? null, listPeople: async () => directory }), "mounts");
 const db = getPool();
 await db.query("delete from wisdom.expertise_claims; delete from wisdom.placements; delete from wisdom.items where source_id between 880000 and 889999");
-const [{ id: subjob, key: subKey, job_key: jobKey }] = (await db.query("select s.id, s.key, j.key job_key from wisdom.subjobs s join wisdom.jobs j on j.id = s.job_id where not j.hidden and not j.staff_only order by s.key limit 1")).rows;
+const [{ id: subjob, key: subKey, job_key: jobKey }] = (await db.query("select s.id, s.key, j.key job_key from wisdom.subjobs s join wisdom.jobs j on j.id = s.job_id where not j.hidden and not j.staff_only and j.key <> 'archive' order by s.key limit 1")).rows;
 const item = async (sourceId: number, kind: string, title: string, author: string | null, body = "") => {
   const [{ id }] = (await db.query(`insert into wisdom.items (source_kind, source_id, title, url, author_name, body_html, language) values ($1, $2, $3, 'https://example.org', $4, $5, 'en') returning id`, [kind, sourceId, title, author, body])).rows;
   await db.query("insert into wisdom.placements (item_id, subjob_id, is_primary) values ($1, $2, true)", [id, subjob]);
@@ -58,6 +58,7 @@ ok(b.me.key === "p101", "the reader is recognised on the map");
 const sam = b.people.find((p: any) => p.key === "p102");
 ok(sam && sam.kind === "staff" && sam.totals.answers === 1 && sam.totals.stewarded === 1, "Sam: one answer, one resource looked after");
 ok(!b.people.some((p: any) => p.key === "p103"), "someone with nothing to show is not on the map");
+ok(!b.jobs.some((j: any) => j.key === "archive"), "the Archive is not a topic");
 
 // Self-nomination: a reader not in the directory still shows, under their name.
 ok((await call("PUT", `/experts/claims/${subKey}`, "newt", { level: "maybe" }))[0] === 400, "claim: bad level refused");
