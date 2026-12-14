@@ -257,6 +257,11 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     },
     protectedEmailDomains: (process.env.MW_PROTECTED_EMAIL_DOMAINS || "wildflowerschools.org").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
     onUserRemoved: async (email) => void (await signOutEverywhere(email)),
+    // Directory facts Field Guide keeps go there (platform/directory/sync.ts).
+    onDirectoryEdited: async (o) => {
+      const { directoryEdited } = await import("../platform/directory/sync");
+      await directoryEdited(o);
+    },
   });
   app.use("/mw", api);
   await mountLibraryModule(app, pool, jwtSecret, base);
