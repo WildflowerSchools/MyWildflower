@@ -30,6 +30,17 @@ export const SAMPLE = {
     { id: 4, date: "Dec 6", what: "HOME DEPOT 2231", amount: -212.77, suggest: "Repairs and maintenance", why: "Hardware store; nothing like it in the budget's supplies line", sure: "medium" },
     { id: 5, date: "Dec 4", what: "VENMO *CASH OUT", amount: -400.0, suggest: null, why: "Could be a reimbursement or a contractor. Ask the person who paid.", sure: "low" },
   ],
+  // The school year's projection: the adopted budget against what the books and the rest of the year point to.
+  projection: {
+    year: "2026-27", through: "June 30",
+    income: { budget: 471000, projected: 462400 },
+    expenses: { budget: 455200, projected: 449900 },
+    lowCash: { month: "August", amount: 18400 },
+    cashByMonth: [
+      { m: "Jan", cash: 58900 }, { m: "Feb", cash: 55100 }, { m: "Mar", cash: 52600 }, { m: "Apr", cash: 50200 },
+      { m: "May", cash: 47300 }, { m: "Jun", cash: 41800 }, { m: "Jul", cash: 24500 }, { m: "Aug", cash: 18400 },
+    ],
+  },
   budget: [
     { line: "Tuition income", budget: 34800, actual: 31320, kind: "income" },
     { line: "Public funding (CCAP, pre-K)", budget: 4200, actual: 4185, kind: "income" },
