@@ -14,7 +14,7 @@ export default function StateCardPage() {
   const title = meta?.topics?.find((t) => t.key === topic)?.title || "State card";
   const old = card?.oldGuides?.find((g) => g.itemId);
   return (
-    <LibraryPage heading={`${title}${card ? ` in ${card.stateName}` : ""}`} crumbs={[{ label: "Licensing by state", href: "/library/subjob/license.state" }]}>
+    <LibraryPage heading={`${title}${card ? ` in ${card.stateName}` : ""}`} crumbs={[card?.words?.crumb || { label: "Licensing by state", href: "/library/subjob/license.state" }]}>
       <Stack spacing={2}>
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
           {meta?.states?.length ? (

@@ -17,13 +17,92 @@ import { fieldGuide, fieldGuideConfigured } from "../fieldguide";
 
 // Each topic also says where its cards sit in Wisdom (sub-jobs of the map) and which words lead a search or a
 // question to them. A thread adding a topic (QRIS, nonprofit formation, ...) adds it here.
-export const TOPICS: Record<string, { collection: string; title: string; description: string; subjobKeys: string[]; keywords: string[] }> = {
+// How a topic's card reads its rules entry: which facts it shows and in what groups, which fields name the agency,
+// its website and the steps, and a few words that differ between topics.
+export type CardFact = { label: string; field: string; group: string };
+export type CardShape = {
+  facts: CardFact[];
+  agencyField: string;
+  websiteField: string;
+  stepsField: string;
+  changesFields: string[];
+  words: { agency: string; steps: string; submit: string; asOf: string; crumb: { label: string; href: string } };
+};
+export type Topic = { collection: string; title: string; description: string; subjobKeys: string[]; keywords: string[]; shape: CardShape };
+
+/** The facts shown on a licensing card, in order, by the Field Guide field they come from. */
+const LICENSING_FACTS: CardFact[] = [
+  { group: "Who licenses you", label: "Licensing agency", field: "Licensing agency" },
+  { group: "Who licenses you", label: "License types", field: "License types" },
+  { group: "Who licenses you", label: "Who needs a license", field: "Which programs need a license" },
+  { group: "Who licenses you", label: "Exemptions", field: "Exemptions" },
+  { group: "Children and staff", label: "Age groups", field: "Age groups" },
+  { group: "Children and staff", label: "Ratios and group sizes", field: "Ratios and group sizes" },
+  { group: "Children and staff", label: "Mixed-age groups", field: "Mixed-age groups" },
+  { group: "Children and staff", label: "Nap time", field: "Nap-time ratios" },
+  { group: "Children and staff", label: "Montessori credentials", field: "Montessori credentials" },
+  { group: "Children and staff", label: "Lead teachers", field: "Lead teacher qualifications" },
+  { group: "Children and staff", label: "Assistants and aides", field: "Assistant qualifications" },
+  { group: "Children and staff", label: "Director", field: "Director qualifications" },
+  { group: "Children and staff", label: "Training", field: "Training hours" },
+  { group: "Children and staff", label: "Background checks", field: "Background checks" },
+  { group: "Your space", label: "Indoor space", field: "Indoor space" },
+  { group: "Your space", label: "Outdoor space", field: "Outdoor space" },
+  { group: "Your space", label: "Bathrooms and sinks", field: "Bathrooms and sinks" },
+  { group: "Your space", label: "Inspections", field: "Inspections" },
+  { group: "Time and money", label: "Timeline", field: "Timeline" },
+  { group: "Time and money", label: "Fees", field: "Fees" },
+  { group: "Time and money", label: "License term and renewal", field: "License term and renewal" },
+];
+
+/** The facts shown on a quality rating (QRIS) card. */
+const QRIS_FACTS: CardFact[] = [
+  { group: "What it is", label: "System", field: "System name" },
+  { group: "What it is", label: "Do you have to join?", field: "Participation" },
+  { group: "What it is", label: "Who can join", field: "Who can join" },
+  { group: "Ratings", label: "Rating levels", field: "Rating levels" },
+  { group: "Ratings", label: "How ratings are earned", field: "How ratings are earned" },
+  { group: "Ratings", label: "Accreditation and Montessori", field: "Accreditation and Montessori" },
+  { group: "Ratings", label: "Staff requirements", field: "Staff requirements" },
+  { group: "What it gets you", label: "Benefits", field: "Benefits" },
+  { group: "What it gets you", label: "Public funding", field: "Public funding tie" },
+  { group: "Time and money", label: "Timeline", field: "Timeline" },
+  { group: "Time and money", label: "Cost", field: "Cost" },
+  { group: "Time and money", label: "Rating term and renewal", field: "Rating term and renewal" },
+];
+
+// Each topic also says where its cards sit in Wisdom (sub-jobs of the map) and which words lead a search or a
+// question to them. A thread adding a topic (QRIS, nonprofit formation, ...) adds it here.
+export const TOPICS: Record<string, Topic> = {
   licensing: {
     collection: "child_care_licensing",
     title: "Child care licensing",
     description: "The state's licensing rules in plain words (ratios, group sizes, space, staff qualifications, inspections, fees), with what Wildflower teacher leaders learned and a paperwork checklist. Kept current in Field Guide.",
     subjobKeys: ["license.state"],
     keywords: ["licens", "ratio", "group size", "child care center", "childcare center", "child care rules", "inspection", "square feet", "square footage", "staff qualification", "lead teacher qualification", "background check"],
+    shape: {
+      facts: LICENSING_FACTS,
+      agencyField: "Licensing agency",
+      websiteField: "Agency website",
+      stepsField: "Application steps",
+      changesFields: ["Changes since Wisdom guide"],
+      words: { agency: "Licensed by", steps: "How to get licensed", submit: "Send to licensor", asOf: "Rules as of", crumb: { label: "Licensing by state", href: "/library/subjob/license.state" } },
+    },
+  },
+  qris: {
+    collection: "quality_rating_systems",
+    title: "Quality rating (QRIS)",
+    description: "The state's quality rating and improvement system in plain words: who runs it, the rating levels, how Montessori accreditation counts, what a rating brings (higher subsidy rates, pre-K and scholarship funding), and how to join. Kept current in Field Guide.",
+    subjobKeys: ["license.quality"],
+    keywords: ["qris", "quality rating", "quality improvement", "star rating", "stars rating", "parent aware", "keystone stars", "gold seal", "step up to quality", "great start to quality", "texas rising star", "quality counts", "capital quality", "brightstars", "quality first", "rating and improvement"],
+    shape: {
+      facts: QRIS_FACTS,
+      agencyField: "Administering agency",
+      websiteField: "Website",
+      stepsField: "Steps to join",
+      changesFields: ["Recent changes", "Changes since Wisdom guide"],
+      words: { agency: "Run by", steps: "How to join", submit: "Send to the rating office", asOf: "Rules as of", crumb: { label: "Quality ratings by state", href: "/library/subjob/license.quality" } },
+    },
   },
 };
 
@@ -119,30 +198,6 @@ export function parseLinks(text: unknown): { title: string; url: string }[] {
 const bullets = (text: unknown) => String(text ?? "").split(/\r?\n/).map((l) => l.replace(/^\s*[-•]\s*/, "").trim()).filter(Boolean);
 const str = (v: unknown) => (v == null || v === "" ? null : String(v));
 
-/** The facts shown on a licensing card, in order, by the Field Guide field they come from. */
-const LICENSING_FACTS: { label: string; field: string; group: string }[] = [
-  { group: "Who licenses you", label: "Licensing agency", field: "Licensing agency" },
-  { group: "Who licenses you", label: "License types", field: "License types" },
-  { group: "Who licenses you", label: "Who needs a license", field: "Which programs need a license" },
-  { group: "Who licenses you", label: "Exemptions", field: "Exemptions" },
-  { group: "Children and staff", label: "Age groups", field: "Age groups" },
-  { group: "Children and staff", label: "Ratios and group sizes", field: "Ratios and group sizes" },
-  { group: "Children and staff", label: "Mixed-age groups", field: "Mixed-age groups" },
-  { group: "Children and staff", label: "Nap time", field: "Nap-time ratios" },
-  { group: "Children and staff", label: "Montessori credentials", field: "Montessori credentials" },
-  { group: "Children and staff", label: "Lead teachers", field: "Lead teacher qualifications" },
-  { group: "Children and staff", label: "Assistants and aides", field: "Assistant qualifications" },
-  { group: "Children and staff", label: "Director", field: "Director qualifications" },
-  { group: "Children and staff", label: "Training", field: "Training hours" },
-  { group: "Children and staff", label: "Background checks", field: "Background checks" },
-  { group: "Your space", label: "Indoor space", field: "Indoor space" },
-  { group: "Your space", label: "Outdoor space", field: "Outdoor space" },
-  { group: "Your space", label: "Bathrooms and sinks", field: "Bathrooms and sinks" },
-  { group: "Your space", label: "Inspections", field: "Inspections" },
-  { group: "Time and money", label: "Timeline", field: "Timeline" },
-  { group: "Time and money", label: "Fees", field: "Fees" },
-  { group: "Time and money", label: "License term and renewal", field: "License term and renewal" },
-];
 
 /** "Label: text" lines (field notes, plain words, glossary) as a map. A line without a label joins the one before. */
 export function parseLabeled(text: unknown): Map<string, string> {
@@ -172,6 +227,7 @@ const NOT_FOUND = /\bnot found\b|\bno [a-z ]{0,40}\bstated\b|\bnot (?:re-)?verif
 const kindOf = (e: Entry) => String(e.data?.Kind ?? "").trim().toLowerCase();
 
 export function buildCard(topic: string, state: string, entries: Entry[], national: Entry[] = []) {
+  const shape = (TOPICS[topic] ?? TOPICS.licensing).shape;
   const know = entries.find((e) => kindOf(e) === "wildflower know-how") ?? null;
   const plainEntry = entries.find((e) => kindOf(e) === "plain words") ?? null;
   const rules = entries.find((e) => !kindOf(e)) ?? null;
@@ -183,11 +239,11 @@ export function buildCard(topic: string, state: string, entries: Entry[], nation
   for (const e of [...national, ...entries].filter((x) => kindOf(x) === "glossary" || kindOf(x) === "wildflower know-how")) {
     parseLabeled(e.data?.Glossary).forEach((def, term) => glossary.set(term, def));
   }
-  const steps = String(r["Application steps"] ?? "").split(/\s(?=\d{1,2}\)\s)/).map((s) => splitCitations(s.replace(/^\d+\)\s*/, "").trim()).text ?? "").filter(Boolean);
+  const steps = String(r[shape.stepsField] ?? "").split(/\s(?=\d{1,2}\)\s)/).map((s) => splitCitations(s.replace(/^\d+\)\s*/, "").trim()).text ?? "").filter(Boolean);
   const oldGuides = [...parseLinks(k["Wisdom guide"]), ...parseLinks(r["Wisdom guide"])]
     .filter((g, i, all) => all.findIndex((x) => x.url === g.url) === i)
     .map((g) => ({ ...g, itemId: g.url.match(/\/item\/([0-9a-f-]{36})/)?.[1] ?? null }));
-  const facts = LICENSING_FACTS.map((f) => {
+  const facts = shape.facts.map((f) => {
     const { text: rule, cites } = splitCitations(str(r[f.field]));
     const note = notes.get(f.field) ?? notes.get(f.label) ?? null;
     const p = plain.get(f.field) ?? plain.get(f.label) ?? null;
@@ -198,10 +254,11 @@ export function buildCard(topic: string, state: string, entries: Entry[], nation
     topic, title: TOPICS[topic]?.title ?? topic, state, stateName: STATES[state] ?? state,
     found: Boolean(rules || know),
     summary: str(k["Plain summary"]) ?? splitCitations(str(r.Summary)).text,
-    agency: { name: str(r["Licensing agency"]), website: str(r["Agency website"]) },
+    agency: { name: splitCitations(str(r[shape.agencyField])).text, website: str(r[shape.websiteField]) },
+    words: shape.words,
     facts,
     steps,
-    changes: bullets(r["Changes since Wisdom guide"]),
+    changes: shape.changesFields.flatMap((f) => bullets(r[f])),
     everyStateTips: bullets(everywhere.Tips),
     tips: bullets(k.Tips),
     checklist: parseChecklist(String(k["Paperwork checklist"] ?? "")),

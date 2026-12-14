@@ -1,4 +1,4 @@
-// A Library state card (licensing first), drawn from Field Guide's State policy data: the researched rules plus what
+// A Library state card (licensing, quality rating), drawn from Field Guide's State policy data: the researched rules plus what
 // Wildflower teacher leaders learned, with the paperwork checklist and Wildflower's templates. Nothing here is typed
 // into the Library: change the data in Field Guide and the card changes.
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -9,6 +9,8 @@ import { Card, Typography, Link } from "@ui";
 
 const linkKind = { template: "Template", example: "Example", state: "State", resource: "Resource" };
 const outside = { target: "_blank", rel: "noopener noreferrer" };
+// Words that differ between topics come with the card; these are the licensing card's.
+const DEFAULT_WORDS = { agency: "Licensed by", steps: "How to get licensed", submit: "Send to licensor", asOf: "Rules as of" };
 
 function Section({ title, children, defaultOpen = true, count }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -165,8 +167,8 @@ function Facts({ facts }) {
   );
 }
 
-function Task({ t }) {
-  const meta = [t.submit ? `Send to licensor: ${t.submit}` : null, t.time ? `Takes: ${t.time}` : null, t.when ? `When: ${t.when}` : null].filter(Boolean);
+function Task({ t, submitLabel }) {
+  const meta = [t.submit ? `${submitLabel}: ${t.submit}` : null, t.time ? `Takes: ${t.time}` : null, t.when ? `When: ${t.when}` : null].filter(Boolean);
   return (
     <Box sx={{ p: 1.5, border: "1px solid #eee", borderRadius: 1 }}>
       <Typography variant="bodyRegular" bold>
@@ -218,6 +220,7 @@ export default function StateCard({ card }) {
       </Card>
     );
   }
+  const words = { ...DEFAULT_WORDS, ...(card.words || {}) };
   const tasks = card.checklist.reduce((n, p) => n + p.tasks.length, 0);
   return (
     <GlossaryContext.Provider value={glossary}>
@@ -231,7 +234,7 @@ export default function StateCard({ card }) {
           {card.summary ? <Para>{card.summary}</Para> : null}
           {card.agency?.name ? (
             <Typography variant="bodySmall">
-              Licensed by{" "}
+              {words.agency}{" "}
               {card.agency.website ? (
                 <a href={card.agency.website} {...outside}>
                   {card.agency.name}
@@ -254,7 +257,7 @@ export default function StateCard({ card }) {
         />
 
         {card.steps.length ? (
-          <Section title="How to get licensed" count={card.steps.length}>
+          <Section title={words.steps} count={card.steps.length}>
             <Box component="ol" sx={{ m: 0, pl: 2.5 }}>
               {card.steps.map((s) => (
                 <li key={s}>
@@ -276,7 +279,7 @@ export default function StateCard({ card }) {
                     {p.phase.toUpperCase()}
                   </Typography>
                   {p.tasks.map((t) => (
-                    <Task key={t.task} t={t} />
+                    <Task key={t.task} t={t} submitLabel={words.submit} />
                   ))}
                 </Stack>
               ))}
@@ -347,7 +350,7 @@ export default function StateCard({ card }) {
                 .filter(Boolean)
                 .join(", ")}
               {card.research?.verification ? `. ${card.research.verification}` : ""}
-              {card.asOf ? `. Rules as of: ${card.asOf}` : ""}
+              {card.asOf ? `. ${words.asOf}: ${card.asOf}` : ""}
             </Typography>
           </Stack>
         </Section>
