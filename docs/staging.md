@@ -38,8 +38,28 @@ configuration there), and a staging Repl gets that file with every pull. So in t
 | `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_SHARED_DRIVE_ID`, `GOOGLE_IMPERSONATE_EMAIL` | the same as live (staging only reads Drive) |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the same as live (old pictures, read only) |
 
-Leave out `FIELD_GUIDE_API_URL` / `WFTLS_MYWILDFLOWER_API_TOKEN`, the Bloomfire keys, `MW_DEV_ADMIN_PASSWORD` and any
-`TEST_LOGIN_*`. `EMAIL_LOGIN_PATH` and `MW_MAIL_FROM` come with `.replit` and are right as they are.
+Leave out the Bloomfire keys, `MW_DEV_ADMIN_PASSWORD` and any `TEST_LOGIN_*`. Never point staging at the live Field
+Guide (`wftls.replit.app`); for Field Guide, see the next section. `EMAIL_LOGIN_PATH` and `MW_MAIL_FROM` come with `.replit` and are right as they are.
+
+## Field Guide for staging: the Field Guide development workspace
+
+Field Guide has no staging copy of its own. Its development workspace (the Replit App "Field Guide") stands in: its
+database is a copy of Field Guide's live data with every outside connection switched off, it follows Field Guide's
+`main` on its own, and it keeps two demo schools named exactly like staging's, "Cloudflower Montessori (demo)" (open, MN)
+and "Sprout House (demo)" (in its Startup Journey), with the tester who runs the demo data as their teacher leader (Field Guide repo:
+`scripts/dev-demo/`). Field Guide never calls MyWildflower, so only staging's settings change:
+
+| Secret | Value |
+| --- | --- |
+| `FIELD_GUIDE_API_URL` | the workspace's development address, `https://<id>.replit.dev` (the workspace's `REPLIT_DEV_DOMAIN`) |
+| `WFTLS_MYWILDFLOWER_API_TOKEN` | the value the Field Guide workspace has under that name |
+| `STAGING_JOBS` | `1`: board changes, journey milestones and adopted plans are sent to Field Guide by background jobs |
+
+`*.replit.dev` is already on staging's list of hosts it may write to. The development address answers only while the
+Field Guide workspace is running, and only if its preview is public (in the workspace, turn off "Private preview"), so
+open the Field Guide workspace before a test. Then run Admin > Demo data: its last part links both demo boards to the
+Field Guide demo schools. Whatever staging writes lands in Field Guide's development database only, and is lost when
+that database is next copied from live data (the demo schools come back by themselves).
 
 ## One-time setup (in Replit)
 
