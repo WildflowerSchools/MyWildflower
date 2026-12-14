@@ -14,7 +14,7 @@ const NotYet = ({ what, where }) => (
   <Typography variant="bodySmall" lightened>{what} will show here once {where} is connected. Until then, nothing here is made up.</Typography>
 );
 
-function FromBooks({ qb, st, budget, base }) {
+function FromBooks({ qb, st, gu, budget, base }) {
   const monthBudget = (annual) => (annual == null ? null : Math.round(annual / 12));
   const late = qb.unpaidInvoices.filter((i) => i.daysLate > 0);
   const overdueBills = qb.bills.filter((b) => b.overdue);
@@ -70,8 +70,14 @@ function FromBooks({ qb, st, budget, base }) {
           {qb.deposits.length ? qb.deposits.map((d) => <Row key={d.id} left={d.what} sub={shortDay(d.date)} right={money(d.amount)} />)
             : <Typography variant="bodySmall" lightened>No deposits recorded yet.</Typography>}
         </Panel>
-        <Panel title="Payroll" action={<Typography variant="bodySmall" lightened>Gusto</Typography>}>
-          <NotYet what="The next payday and its total" where="Gusto" />
+        <Panel title="Payroll" action={<Typography variant="bodySmall" lightened>From Gusto</Typography>}>
+          {gu ? (
+            <>
+              {gu.next ? <Row left={`Next payday ${shortDay(gu.next.checkDate)}`} sub={gu.next.deadline ? `Run it by ${shortDay(gu.next.deadline)}` : null} right={`${gu.people} people`} /> : <Row left="No payroll scheduled yet" right={`${gu.people} people`} />}
+              {gu.payrolls.length ? <Row left={`Last payday ${shortDay(gu.payrolls[gu.payrolls.length - 1].checkDate)}`} sub="pay, employer taxes and benefits" right={money(gu.payrolls[gu.payrolls.length - 1].cost)} /> : null}
+              <Row left="This fiscal year" sub={`${gu.payrolls.length} payrolls`} right={money(gu.ytd.cost)} />
+            </>
+          ) : <NotYet what="The next payday and what payroll costs" where="Gusto (School settings, Staff and payroll)" />}
         </Panel>
         <Panel title="Bills to pay" action={<Link href={`${base}/bills`}><Typography variant="bodySmall">All bills</Typography></Link>}>
           {qb.bills.length ? qb.bills.slice(0, 5).map((b) => <Row key={b.id} left={`${b.vendor}: ${b.what}`} sub={b.due ? `${b.overdue ? "Was due" : "Due"} ${shortDay(b.due)}` : "No due date"} right={money(b.amount)} />)
@@ -88,7 +94,7 @@ export default function FinanceHome() {
   const fin = useFinance(schoolId);
   const lateTotal = S.tuition.late.reduce((n, l) => n + l.amount, 0);
   if (fin.loading) return <FinanceFrame tab="/" fin={fin}><Loading /></FinanceFrame>;
-  if (fin.qb) return <FinanceFrame tab="/" fin={fin}><FromBooks qb={fin.qb} st={fin.stripe} budget={fin.budget} base={base} /></FinanceFrame>;
+  if (fin.qb) return <FinanceFrame tab="/" fin={fin}><FromBooks qb={fin.qb} st={fin.stripe} gu={fin.summary?.gusto} budget={fin.budget} base={base} /></FinanceFrame>;
   return (
     <FinanceFrame tab="/" fin={fin}>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0,1fr))" }, gap: 2 }}>

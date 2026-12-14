@@ -39,7 +39,9 @@ export const STAGING_SIGN_IN_REFUSED = "This is the staging copy of MyWildflower
 // Sign-in token endpoints count as reads: they write nothing to the outside system (QuickBooks and Stripe sign-in and
 // sign-out).
 const WRITE_HOSTS = ["localhost", "127.0.0.1", "::1", "storage.googleapis.com", "oauth2.googleapis.com", "api.openai.com",
-  "oauth.platform.intuit.com", "developer.api.intuit.com", "connect.stripe.com"];
+  "oauth.platform.intuit.com", "developer.api.intuit.com", "connect.stripe.com",
+  // Gusto's demo (test) host: its sign-in shares the API host, and a demo company holds no real payroll
+  "api.gusto-demo.com"];
 const WRITE_HOST_SUFFIXES = [".neon.tech", ".replit.dev", ".repl.co"];
 
 export function writeAllowed(url: string, method: string, env: NodeJS.ProcessEnv = process.env): boolean {
