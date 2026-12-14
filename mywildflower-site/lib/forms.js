@@ -10,6 +10,7 @@ export const formsApi = {
   get: (school, form) => hostRequest(at(school, form)),
   saveDraft: (school, form, body) => hostRequest(`${at(school, form)}/draft`, json("PUT", body)),
   submit: (school, form, body) => hostRequest(`${at(school, form)}/submit`, json("POST", body)),
+  response: (id) => hostRequest(`/api/forms/responses/${encodeURIComponent(id)}`),
   team: (form) => hostRequest(`/api/forms/team${form ? `?form=${encodeURIComponent(form)}` : ""}`),
 };
 

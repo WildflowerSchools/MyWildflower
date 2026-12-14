@@ -132,6 +132,14 @@ export async function submit(p: Person, schoolKey: string, key: string, b: any) 
 }
 
 /** For the support team: every submitted form, newest first. */
+/** One submitted response, for its school's people or the support team (RLS decides). Used to prefill an agreement. */
+export async function getResponse(p: Person, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new FormError(404, "No such response.");
+  const [row] = await asUser(p.userId, (q) => q(`SELECT ${COLS} FROM form_responses WHERE id = $1 AND status = 'submitted'`, [id]));
+  if (!row) throw new FormError(404, "No such response, or you can't see it.");
+  return { response: row };
+}
+
 export async function teamList(p: Person, opts: { form?: string; limit?: number } = {}) {
   return asUser(p.userId, async (q) => {
     const [me] = await q<{ team: boolean }>("SELECT wf_is_support_team() AS team");
