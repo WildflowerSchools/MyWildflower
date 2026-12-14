@@ -25,6 +25,7 @@ import * as enrollment from "../enrollment/service";
 import * as tuition from "../enrollment/tuition";
 import * as support from "../support/service";
 import * as staff from "../staff/service";
+import * as roles from "../staff/roles";
 import * as board from "../board/service";
 import * as facilities from "../facilities/service";
 
@@ -82,7 +83,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     const old = (await pool.query("SELECT id, external_identifier FROM schools WHERE name IN ($1, $2, $3) AND deleted_at IS NULL", [OPEN, STARTUP, OLDER_DEMO])).rows;
     const keys = old.map((s) => String(s.external_identifier));
     await asSystem(async (q) => {
-      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests", "staff_members", "staff_candidates", "staff_settings"]) {
+      for (const t of ["plan_gifts", "plan_versions", "plan_exercises", "enrollment_children", "enrollment_settings", "support_requests", "staff_members", "staff_candidates", "staff_settings", "school_roles", "school_roles_settings"]) {
         await q(`DELETE FROM ${t} WHERE school_key = ANY($1)`, [keys]);
       }
       // Approved minutes lock a meeting's agenda and votes; reopen them first so the whole board can go.
@@ -313,6 +314,38 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       });
     }
     return `${people.length} staff, a weekly schedule, Gusto for payroll, and ${applicants.length} applicants`;
+  });
+
+  // ---------- roles ----------
+  await part("roles", async () => {
+    // You and Rosa divide the roles; you join the staff list for that.
+    const list = (await staff.listStaff(who, OPEN_KEY)).staff;
+    const rosa = list.find((x) => x.name === "Rosa Lindqvist")!;
+    const malik = list.find((x) => x.name === "Malik Osei");
+    const you = await staff.addStaff(who, OPEN_KEY, { name: who.name || email, role: "Teacher leader, lead guide", startOn: `${thisFall - 2}-08-15`, hours: "40" });
+    const { added } = await roles.addRoles(who, OPEN_KEY, { fromCatalog: roles.ROLE_NAMES });
+    await roles.saveSettings(who, OPEN_KEY, { people: [you.id, rosa.id], reviewedOn: `${thisFall}-08-12`, reviewNotes: "Roles retreat before the year started." });
+    // What each of you said: you lean to money and families, Rosa to the building and the classroom side.
+    const wish: Record<string, [string, string]> = {
+      "Admissions and enrollment": ["want", "glad"], Finance: ["want", "rather_not"], Fundraising: ["glad", "grow"], "Family engagement": ["want", "glad"],
+      Facility: ["rather_not", "want"], Licensing: ["glad", "want"], "Health and safety": ["glad", "want"], "Curriculum and program": ["glad", "want"],
+      "People and HR": ["grow", "glad"], Board: ["want", "glad"], "Communications and marketing": ["grow", "glad"], Technology: ["rather_not", "glad"],
+    };
+    for (const r of added) {
+      const w = wish[r.name];
+      if (!w) continue;
+      await roles.setPref(who, OPEN_KEY, r.id, { personKey: you.id, rating: w[0] });
+      await roles.setPref(who, OPEN_KEY, r.id, { personKey: rosa.id, rating: w[1] });
+    }
+    const { suggestions } = await roles.suggestHolders(who, OPEN_KEY, {});
+    // Leave two roles open, so "Suggest holders" has something to do.
+    const leaveOpen = new Set(["Food", "Student support"]);
+    await roles.assign(who, OPEN_KEY, { assignments: suggestions.filter((x) => !leaveOpen.has(x.role)).map((x) => ({ roleId: x.roleId, personKey: x.person.key })) });
+    const by = new Map(added.map((r) => [r.name, r.id]));
+    await roles.saveRole(who, OPEN_KEY, by.get("Admissions and enrollment")!, { supporters: [rosa.id], involve: "Copies Rosa on every family email; we decide admissions together at Tuesday's meeting." });
+    await roles.saveRole(who, OPEN_KEY, by.get("Finance")!, { supporters: [rosa.id], involve: "Monthly cash flow check-in with Rosa; asks her advice before any spending over $1,000.", heldSince: `${thisFall - 2}-08-15` });
+    if (malik) await roles.saveRole(who, OPEN_KEY, by.get("Health and safety")!, { supporters: [malik.id], involve: "Malik restocks first aid kits; fire drills on the calendar each month." });
+    return `${added.length} roles from Wildflower's list, wishes from you and Rosa, holders set, 2 left open`;
   });
 
   // ---------- Support@ ----------

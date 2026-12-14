@@ -2,6 +2,7 @@
 //   Staff: current and former staff. Field Guide's staff list shows as is; the school adds details and other people.
 //   Schedule: who works in which classroom on which shift, Monday to Friday.
 //   Hiring: the people the school is hiring, from application through screening, interviews and references to hired.
+//   Roles: how the teacher leaders divide the work of running the school (Wildflower's roles and responsibilities).
 // Each person opens to their own page, which links to them in the school's payroll system (set in School settings).
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
@@ -13,8 +14,9 @@ import { staffApi } from "@lib/staff";
 import StaffList from "@components/staff/StaffList";
 import ScheduleTab from "@components/staff/ScheduleTab";
 import HiringBoard from "@components/staff/HiringBoard";
+import RolesTab from "@components/staff/RolesTab";
 
-const TABS = [["staff", "Staff"], ["schedule", "Schedule"], ["hiring", "Hiring"]];
+const TABS = [["staff", "Staff"], ["roles", "Roles"], ["schedule", "Schedule"], ["hiring", "Hiring"]];
 
 export default function Staff() {
   const router = useRouter();
@@ -48,7 +50,8 @@ export default function Staff() {
         <Tabs value={tab} onChange={(_, t) => setTab(t)} variant="scrollable" scrollButtons="auto" sx={{ borderBottom: "1px solid #E5E5E5" }}>
           {TABS.map(([k, l]) => <Tab key={k} value={k} label={l} />)}
         </Tabs>
-        {tab === "schedule" ? <ScheduleTab schoolId={schoolId} />
+        {tab === "roles" ? <RolesTab schoolId={schoolId} />
+          : tab === "schedule" ? <ScheduleTab schoolId={schoolId} />
           : tab === "hiring" ? <HiringBoard schoolId={schoolId} onHired={load} />
           : !data ? <Skeleton height={300} /> : <StaffList schoolId={schoolId} data={data} onChanged={load} />}
       </Stack>
