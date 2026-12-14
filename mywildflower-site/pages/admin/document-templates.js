@@ -9,7 +9,12 @@ import { useUserContext } from "@lib/useUserContext";
 import useAuth from "@lib/utils/useAuth";
 import { docsApi, DOC_STAGES, kindLabel } from "@lib/schoolDocs";
 
-const blank = { key: "", title: "", about: "", link: "", kind: "document", stages: [], position: 100, active: true };
+const blank = { key: "", title: "", about: "", link: "", kind: "document", stages: [], position: 100, active: true, prefill: null };
+const PREFILLS = [
+  { value: "", label: "Copied as it is" },
+  { value: "visioning-album", label: "Filled in as a Visioning Album" },
+  { value: "planning-album", label: "Filled in as a Planning Album" },
+];
 
 export default function DocumentTemplates() {
   const { currentUser } = useUserContext();
@@ -109,6 +114,13 @@ export default function DocumentTemplates() {
                     onChange={(e) => setEdit({ ...edit, position: e.target.value })} />
                   <FormControlLabel label="Switched on" control={<Switch checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} />} />
                 </Stack>
+                {edit.kind === "document" ? (
+                  <TextField size="small" select label="A school's new copy is" value={edit.prefill || ""} sx={{ maxWidth: 360 }}
+                    helperText="Albums start with the school's facts from its School profile written in."
+                    onChange={(e) => setEdit({ ...edit, prefill: e.target.value || null })}>
+                    {PREFILLS.map((p) => <MenuItem key={p.value} value={p.value}>{p.label}</MenuItem>)}
+                  </TextField>
+                ) : null}
                 <Stack direction="row" spacing={2}>
                   <Button variant="contained" disabled={saving || !edit.key.trim() || !edit.title.trim() || !edit.link.trim()} onClick={save}>
                     {saving ? "Saving…" : "Save"}
@@ -131,6 +143,7 @@ export default function DocumentTemplates() {
                       <Chip size="small" variant="outlined" label={kindLabel(t.kind)} />
                       {t.stages.map((s) => <Chip key={s} size="small" label={DOC_STAGES.find((x) => x.value === s)?.label ?? s} />)}
                       {!t.active ? <Chip size="small" color="warning" label="Off" /> : null}
+                      {t.prefill ? <Chip size="small" color="success" variant="outlined" label="Filled from school facts" /> : null}
                     </Stack>
                     <Typography variant="bodySmall" lightened>{t.key}{t.about ? ` · ${t.about}` : ""}</Typography>
                   </Stack>
