@@ -9,6 +9,7 @@
 //   DELETE /api/finance/schools/:key/connections/:provider   disconnect
 //   GET    /api/finance/quickbooks/callback                  Intuit's redirect back (?code&state&realmId)
 //   GET    /api/finance/stripe/callback                      Stripe's redirect back (?code&state)
+//   GET    /api/finance/gusto/callback                       Gusto's redirect back (?code&state)
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
@@ -39,6 +40,15 @@ financeRouter.get("/stripe/callback", async (req: Request, res: Response) => {
     res.redirect(303, await svc.stripeCallback(currentUser(req)?.dbUserId ?? null, req.query as Record<string, unknown>));
   } catch (e: any) {
     console.error("[finance] Stripe callback failed:", e?.message ?? e);
+    res.redirect(303, "/?finance=error");
+  }
+});
+
+financeRouter.get("/gusto/callback", async (req: Request, res: Response) => {
+  try {
+    res.redirect(303, await svc.gustoCallback(currentUser(req)?.dbUserId ?? null, req.query as Record<string, unknown>));
+  } catch (e: any) {
+    console.error("[finance] Gusto callback failed:", e?.message ?? e);
     res.redirect(303, "/?finance=error");
   }
 });

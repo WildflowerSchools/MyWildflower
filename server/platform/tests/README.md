@@ -68,3 +68,7 @@ copy without overwriting anything, and a copy still made when Google Docs fails)
 the sign-in calls, tuition by month, failed payments, open invoices, payouts, the connected-account header, and staging.
 No database: `npx tsx server/platform/tests/finance-stripe.test.ts`. `finance.test.ts` also covers connecting Stripe by
 key and by sign-in.
+
+`finance-gusto.test.ts` covers reading Gusto (finance/gusto.ts) against a stand-in company: sign-in and the single-use
+refresh, the company a token is for, payroll costs this fiscal year, the next payday, people on payroll, and staging. No
+database: `npx tsx server/platform/tests/finance-gusto.test.ts`. `finance.test.ts` also covers connecting Gusto.

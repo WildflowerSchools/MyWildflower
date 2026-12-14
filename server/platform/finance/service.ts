@@ -12,6 +12,7 @@ import { compute, cleanInputs } from "../plan/model";
 import { fiscalYearEnd } from "../plan/staff";
 import * as qbo from "./quickbooks";
 import * as stripe from "./stripe";
+import * as gusto from "./gusto";
 import { newState, seal, tokenKeyConfigured, unseal } from "./secrets";
 
 export type Person = { userId: string; email: string };
@@ -51,7 +52,7 @@ export function available(env: NodeJS.ProcessEnv = process.env) {
     quickbooks: { ready: sealing && !!q, environment: q?.environment ?? null },
     // A school's own read-only key needs nothing set up on the server but the token key.
     stripe: { ready: sealing, environment: null, signIn: sealing && !!stripe.oauthConfig(env) },
-    gusto: { ready: false, environment: null },
+    gusto: { ready: sealing && !!gusto.gustoConfig(env), environment: gusto.gustoConfig(env)?.environment ?? null },
   };
 }
 
@@ -74,14 +75,16 @@ export async function connections(p: Person, rawKey: unknown) {
 /* ---------- connecting ---------- */
 
 const redirectUri = () => `${appBaseUrl()}${qbo.CALLBACK_PATH}`;
+const gustoRedirect = () => `${appBaseUrl()}${gusto.CALLBACK_PATH}`;
 
 /** Start connecting: remember who asked, for which school, and send them to the provider's sign-in. */
 export async function startConnect(p: Person, rawKey: unknown, rawProvider: unknown): Promise<{ url: string }> {
   const key = schoolKey(rawKey);
   const pr = provider(rawProvider);
   await atSchool(p, key);
-  if (pr === "gusto") throw new FinanceError(501, "Connecting this one isn't built yet.");
   const c = qbo.qboConfig();
+  const gc = gusto.gustoConfig();
+  if (pr === "gusto" && (!gc || !tokenKeyConfigured())) throw new FinanceError(503, "Gusto isn't set up on this server yet. Ask the MyWildflower team.");
   const sc = stripe.oauthConfig();
   if (pr === "quickbooks" && (!c || !tokenKeyConfigured())) throw new FinanceError(503, "QuickBooks isn't set up on this server yet. Ask the MyWildflower team.");
   if (pr === "stripe" && (!sc || !tokenKeyConfigured())) throw new FinanceError(503, "Signing in with Stripe isn't set up yet. Paste a read-only key instead.");
@@ -91,6 +94,7 @@ export async function startConnect(p: Person, rawKey: unknown, rawProvider: unkn
     await q("INSERT INTO finance_oauth_states(state, school_key, provider, user_id, expires_at) VALUES ($1, $2, $3, $4, $5)",
       [state, key, pr, p.userId, new Date(Date.now() + STATE_TTL_MS)]);
   });
+  if (pr === "gusto") return { url: gusto.authorizeUrl(gc!, gustoRedirect(), state) };
   return { url: pr === "stripe" ? stripe.authorizeUrl(sc!, `${appBaseUrl()}${stripe.CALLBACK_PATH}`, state) : qbo.authorizeUrl(c!, redirectUri(), state) };
 }
 
@@ -135,9 +139,10 @@ export async function stripeCallback(userId: string | null, query: Record<string
 
 const backTo = (key: string, params: Record<string, string>) => {
   const { tab, ...rest } = params;
-  // Stripe is connected from Finance > Tuition > Set-up, so it lands back there.
-  const page = tab === "stripe" ? "/finance/tuition" : "/finance";
-  return `/school/${encodeURIComponent(key)}${page}?${new URLSearchParams(tab === "stripe" ? { view: "setup", ...rest } : rest)}`;
+  // Stripe is connected from Finance > Tuition > Set-up and Gusto from School settings > Staff, so they land back there.
+  const page = tab === "stripe" ? "/finance/tuition" : tab === "gusto" ? "/settings" : "/finance";
+  const first: Record<string, string> = tab === "stripe" ? { view: "setup" } : tab === "gusto" ? { tab: "staff" } : {};
+  return `/school/${encodeURIComponent(key)}${page}?${new URLSearchParams({ ...first, ...rest })}`;
 };
 
 /**
@@ -179,6 +184,40 @@ export async function quickbooksCallback(userId: string | null, query: Record<st
     console.error("[finance] first QuickBooks read failed:", e?.message ?? e);
   }
   return backTo(key, { connected: "quickbooks" });
+}
+
+/** Gusto sends the person back here with ?code&state. Same checks as QuickBooks. Lands on Staff (payroll lives there). */
+export async function gustoCallback(userId: string | null, query: Record<string, unknown>, deps: { fetch?: typeof fetch } = {}): Promise<string> {
+  const state = String(query.state ?? "");
+  const row = state ? (await asSystem((q) => q("DELETE FROM finance_oauth_states WHERE state = $1 RETURNING *", [state])))[0] : null;
+  if (!row || row.provider !== "gusto" || new Date(row.expires_at).getTime() < Date.now()) return "/?finance=expired";
+  const key = row.school_key as string;
+  const back = (params: Record<string, string>) => backTo(key, { tab: "gusto", ...params });
+  if (!userId || userId !== row.user_id) return back({ connect_error: "signed_in_as_someone_else" });
+  if (query.error) return back({ connect_error: String(query.error) === "access_denied" ? "cancelled" : "refused" });
+  const gc = gusto.gustoConfig();
+  if (!gc) return back({ connect_error: "not_set_up" });
+  try { await asUser(userId, (q) => mustBeAtSchool(q, key)); } catch { return back({ connect_error: "not_at_school" }); }
+  let tokens: gusto.Tokens, co: { uuid: string; name: string | null };
+  try {
+    tokens = await gusto.exchangeCode(gc, String(query.code ?? ""), gustoRedirect(), deps.fetch);
+    co = await gusto.companyOf(gusto.gustoClient(gc, tokens.access_token, deps.fetch));
+  } catch (e: any) {
+    console.error("[finance] Gusto connect failed:", e?.message ?? e);
+    return back({ connect_error: "refused" });
+  }
+  await asSystem(async (q) => {
+    await q(`INSERT INTO finance_connections(school_key, provider, external_id, external_name, environment, status, connected_by, connected_at, last_read_at, last_error)
+             VALUES ($1, 'gusto', $2, $3, $4, 'connected', $5, now(), NULL, NULL)
+             ON CONFLICT (school_key, provider) DO UPDATE SET external_id = EXCLUDED.external_id, external_name = EXCLUDED.external_name,
+               environment = EXCLUDED.environment, status = 'connected', connected_by = EXCLUDED.connected_by, connected_at = now(),
+               last_read_at = NULL, last_error = NULL`,
+      [key, co.uuid, co.name, gc.environment, userId]);
+    await saveTokens(q, key, "gusto", { ...tokens, refreshExpiresAt: null });
+    await q("DELETE FROM finance_snapshots WHERE school_key = $1 AND provider = 'gusto'", [key]);
+  });
+  try { await readGusto(userId, key, deps); } catch (e: any) { console.error("[finance] first Gusto read failed:", e?.message ?? e); }
+  return back({ connected: "gusto" });
 }
 
 async function saveTokens(q: Q, key: string, pr: Provider, t: qbo.Tokens) {
@@ -358,6 +397,65 @@ export async function readStripe(userId: string, key: string, deps: { fetch?: ty
   } finally { reading.delete(lock); }
 }
 
+/** A usable Gusto access token, refreshed under a row lock (Gusto's refresh tokens work once). */
+async function gustoAccess(key: string, c: gusto.GustoConfig, force: boolean, f?: typeof fetch): Promise<{ token: string; company: string }> {
+  return asSystem(async (q) => {
+    const [r] = await q(`SELECT t.sealed, t.access_expires_at, c.external_id, c.status
+                           FROM finance_tokens t JOIN finance_connections c USING (school_key, provider)
+                          WHERE t.school_key = $1 AND t.provider = 'gusto' FOR UPDATE OF t`, [key]);
+    if (!r) throw new FinanceError(409, "Gusto isn't connected.");
+    if (r.status === "needs_reconnect") throw new FinanceError(409, "Gusto needs to be connected again.");
+    const t = unseal<{ access_token: string; refresh_token: string }>(r.sealed);
+    if (!force && new Date(r.access_expires_at).getTime() - Date.now() > 120_000) return { token: t.access_token, company: r.external_id };
+    try {
+      const fresh = await gusto.refreshTokens(c, t.refresh_token, gustoRedirect(), f);
+      await saveTokens(q, key, "gusto", { ...fresh, refreshExpiresAt: null });
+      return { token: fresh.access_token, company: r.external_id };
+    } catch (e: any) {
+      if (e instanceof gusto.GustoError && e.reconnect) {
+        setImmediate(() => { void markReconnect(key, "gusto", "Gusto asked to be connected again."); });
+        throw new FinanceError(409, "Gusto needs to be connected again.");
+      }
+      throw e;
+    }
+  });
+}
+
+/** Read the school's Gusto now and keep the result. One read per school at a time. */
+export async function readGusto(userId: string, key: string, deps: { fetch?: typeof fetch; today?: string } = {}): Promise<void> {
+  const lock = `gusto:${key}`;
+  const busy = reading.get(lock);
+  if (busy) return busy;
+  const run = (async () => {
+    const c = gusto.gustoConfig();
+    if (!c) throw new FinanceError(503, "Gusto isn't set up on this server.");
+    const fy = await fiscalYearEnd(userId, key);
+    const day = deps.today ?? today();
+    const since = qbo.fiscalYear(fy.month, day).startDate;
+    const [conn] = await asSystem((q) => q("SELECT external_name FROM finance_connections WHERE school_key = $1 AND provider = 'gusto'", [key]));
+    const go = async (force: boolean) => {
+      const { token, company } = await gustoAccess(key, c, force, deps.fetch);
+      return gusto.readSnapshot(gusto.gustoClient(c, token, deps.fetch), company, { since, today: day, environment: c.environment, name: conn?.external_name ?? null });
+    };
+    let snap;
+    try { snap = await go(false); } catch (e) {
+      if (e instanceof gusto.GustoError && e.status === 401) snap = await go(true); else throw e;
+    }
+    await asSystem(async (q) => {
+      await q(`INSERT INTO finance_snapshots(school_key, provider, data, read_at) VALUES ($1, 'gusto', $2, now())
+               ON CONFLICT (school_key, provider) DO UPDATE SET data = EXCLUDED.data, read_at = now()`, [key, snap]);
+      await q("UPDATE finance_connections SET last_read_at = now(), last_error = NULL WHERE school_key = $1 AND provider = 'gusto'", [key]);
+    });
+  })();
+  reading.set(lock, run);
+  try { await run; } catch (e: any) {
+    if (!(e instanceof FinanceError)) {
+      await asSystem((q) => q("UPDATE finance_connections SET last_error = $2 WHERE school_key = $1 AND provider = 'gusto'", [key, String(e?.message ?? e).slice(0, 900)])).catch(() => undefined);
+    }
+    throw e;
+  } finally { reading.delete(lock); }
+}
+
 /** The adopted budget for a fiscal year (the plan's year is the calendar year it starts in), as lines and totals. */
 async function adoptedBudget(q: Q, key: string, planYear: number) {
   const [v] = await q("SELECT name, inputs, approved_on FROM plan_versions WHERE school_key = $1 AND fiscal_year = $2 AND status = 'approved' ORDER BY approved_on DESC NULLS LAST LIMIT 1", [key, planYear]);
@@ -383,6 +481,8 @@ export async function summary(p: Person, rawKey: unknown) {
   const conn = conns.find((c) => c.provider === "quickbooks");
   const st = snaps.find((s) => s.provider === "stripe");
   const stConn = conns.find((c) => c.provider === "stripe");
+  const gu = snaps.find((s) => s.provider === "gusto");
+  const guConn = conns.find((c) => c.provider === "gusto");
   const old = (c: any, sn: any) => !!c && c.status === "connected" && (!sn || Date.now() - new Date(sn.read_at).getTime() > STALE_AFTER_MS);
   const budget = qb ? await asUser(p.userId, (q) => adoptedBudget(q, key, qb.data.fiscal.planYear)).catch(() => null) : null;
   const avail = available();
@@ -390,8 +490,9 @@ export async function summary(p: Person, rawKey: unknown) {
     connections: Object.fromEntries(PROVIDERS.map((pr) => [pr, { ...avail[pr], connection: connectionOut(conns.find((c) => c.provider === pr)) ?? null }])),
     quickbooks: conn && qb ? { ...qb.data, readAt: qb.read_at } : null,
     stripe: stConn && st ? { ...st.data, readAt: st.read_at } : null,
+    gusto: guConn && gu ? { ...gu.data, readAt: gu.read_at } : null,
     budget,
-    stale: old(conn, qb) || old(stConn, st),
+    stale: old(conn, qb) || old(stConn, st) || old(guConn, gu),
   };
 }
 
@@ -404,7 +505,7 @@ export async function refresh(p: Person, rawKey: unknown) {
   });
   const live = conns.filter((c) => c.status === "connected");
   if (!conns.length) throw new FinanceError(409, "Nothing is connected yet.");
-  const readers: Record<string, (u: string, k: string) => Promise<void>> = { quickbooks: readQuickBooks, stripe: readStripe };
+  const readers: Record<string, (u: string, k: string) => Promise<void>> = { quickbooks: readQuickBooks, stripe: readStripe, gusto: readGusto };
   const NAME: Record<string, string> = { quickbooks: "QuickBooks", stripe: "Stripe", gusto: "Gusto" };
   const results = await Promise.allSettled(live.filter((c) => readers[c.provider]).map((c) => readers[c.provider](p.userId, key)));
   const failed = live.filter((c) => readers[c.provider]).filter((_, i) => results[i].status === "rejected");

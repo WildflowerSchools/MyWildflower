@@ -190,5 +190,37 @@ await check("Stripe sign-in: off until set up; then same-person state, platform 
   assert.equal((await s.connections(tl, "sup-a")).stripe.connection, null);
 });
 
+await check("Gusto: off until set up; same-person state; lands on Staff settings; single-use refresh kept", async () => {
+  await rejects(s.startConnect(tl, "sup-a", "gusto"), /isn't set up/, 503);
+  process.env.GUSTO_CLIENT_ID = "gid";
+  process.env.GUSTO_CLIENT_SECRET = "gsec";
+  const gl: string[] = [];
+  let n2 = 0;
+  const gf = (async (url: string, init?: RequestInit) => {
+    const u = new URL(url);
+    if (u.pathname === "/oauth/token") { n2++; gl.push(`token ${JSON.parse(String(init?.body)).grant_type}`); return json(200, { access_token: `GA${n2}`, refresh_token: `GR${n2}`, expires_in: 7200 }); }
+    gl.push(`get ${u.pathname} ${(init?.headers as any)?.Authorization}`);
+    if (u.pathname === "/v1/token_info") return json(200, { resource: { type: "Company", uuid: "co-9" } });
+    if (u.pathname === "/v1/companies/co-9") return json(200, { name: "Acorn Payroll" });
+    return json(200, []);
+  }) as unknown as typeof fetch;
+  await rejects(s.startConnect(other, "sup-a", "gusto"), /people at this school/, 403);
+  const st = new URL((await s.startConnect(tl, "sup-a", "gusto")).url).searchParams.get("state")!;
+  assert.match(await s.stripeCallback(tl.userId, { state: st, code: "x" }, { fetch: gf }), /expired/); // a Gusto state can't finish Stripe
+  const st2 = new URL((await s.startConnect(tl, "sup-a", "gusto")).url).searchParams.get("state")!;
+  assert.equal(await s.gustoCallback(tl.userId, { state: st2, code: "c" }, { fetch: gf }), "/school/sup-a/settings?tab=staff&connected=gusto");
+  const sum = await s.summary(tl, "sup-a");
+  assert.equal(sum.connections.gusto.connection.name, "Acorn Payroll");
+  assert.equal(sum.gusto.people, 0);
+  assert.ok(gl.filter((l) => l.startsWith("get /v1/companies/co-9/")).every((l) => l.endsWith("Bearer GA1")));
+  gl.length = 0;
+  await asSystem((q) => q("UPDATE finance_tokens SET access_expires_at = now() - interval '1 minute' WHERE provider = 'gusto'"));
+  await Promise.all([s.readGusto(tl.userId, "sup-a", { fetch: gf }), s.readGusto(tl.userId, "sup-a", { fetch: gf })]);
+  assert.deepEqual(gl.filter((l) => l.startsWith("token")), ["token refresh_token"]);
+  assert.ok(gl.filter((l) => l.startsWith("get")).every((l) => l.endsWith("Bearer GA2")));
+  await s.disconnect(tl, "sup-a", "gusto");
+  assert.equal((await s.connections(tl, "sup-a")).gusto.connection, null);
+});
+
 console.log(`\n${n} checks passed`);
 process.exit(0);
