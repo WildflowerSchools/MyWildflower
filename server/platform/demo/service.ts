@@ -85,8 +85,10 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
         await q(`DELETE FROM ${t} WHERE school_key = ANY($1)`, [keys]);
       }
       // Approved minutes lock a meeting's agenda and votes; reopen them first so the whole board can go.
-      await q("UPDATE board_meetings SET minutes_status = 'draft' WHERE minutes_status = 'approved' AND board_id IN (SELECT id FROM board_boards WHERE name = $1)", [BOARD_NAME]);
-      await q("DELETE FROM board_boards WHERE name = $1", [BOARD_NAME]);
+      // The demo board, and the older made-up "Cloudflower" test board (no school, no Field Guide link).
+      const boards = "SELECT id FROM board_boards WHERE name = $1 OR (name = 'Cloudflower' AND school_name = 'Cloudflower' AND fg_school_id IS NULL)";
+      await q(`UPDATE board_meetings SET minutes_status = 'draft' WHERE minutes_status = 'approved' AND board_id IN (${boards})`, [BOARD_NAME]);
+      await q(`DELETE FROM board_boards WHERE id IN (${boards})`, [BOARD_NAME]);
       await q("DELETE FROM facilities_projects WHERE name = $1", [`${STARTUP}: space search`]).catch(() => {});
     });
     const ids = old.map((s) => s.id);
