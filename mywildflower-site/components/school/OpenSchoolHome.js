@@ -2,9 +2,9 @@ import { Skeleton } from "@mui/material";
 
 import { getScreenSize } from "@hooks/react-responsive";
 import { useUserContext } from "@lib/useUserContext";
-import { useFacilitiesProjects } from "@lib/platform";
 import useMilestones from "@hooks/useMilestones";
-import { AreaSection } from "./AreaCards";
+import { Bar } from "@components/finance/FinanceFrame";
+import { SAMPLE as F, money } from "@lib/financeSample";
 import CalendarConnect from "@components/CalendarConnect";
 
 import {
@@ -19,9 +19,9 @@ import {
   Link,
 } from "@ui";
 
-// The home of an open school: what needs doing this month, what is coming up, the areas of
-// running the school, and, in a quieter row, the things a school needs only now and then
-// (facilities, unless a facilities project is under way, and the story of how the school started).
+// The home of an open school: what needs doing this month, what is coming up, and cards for what
+// to keep an eye on (the year's financial projection, expenses waiting to be reconciled). The areas
+// of the school are in the left menu, so they aren't repeated here. More cards will come.
 
 const pad = (n) => String(n).padStart(2, "0");
 const firstOfMonth = (y, m) => `${y}-${pad(m)}-01`;
@@ -40,7 +40,6 @@ const notDone = (m) => m.attributes.status !== "done";
 export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, school }) {
   const { currentUser } = useUserContext();
   const { screenSize } = getScreenSize();
-  const facilities = useFacilitiesProjects();
 
   const now = new Date();
   const thisYear = now.getFullYear();
@@ -66,106 +65,6 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
   const dueNow = thisMonthItems.filter((m) => !(m.attributes.dueDate && m.attributes.dueDate < thisMonthStart));
   const shownNow = new Set(thisMonthItems.map((m) => m.id));
   const comingUp = (nextMonthData?.data?.data || []).filter((m) => notDone(m) && !shownNow.has(m.id));
-
-  const facilitiesActive = facilities.active.length > 0;
-  const facilitiesArea = {
-    name: "Facilities",
-    about: facilitiesActive
-      ? "Your facilities project: space needs, the search, the numbers and the lease."
-      : "Plan, find and lease a space, or plan a move or renewal, with the facilities toolkit.",
-    icon: "buildingHouse",
-    href: facilitiesActive && facilities.active.length === 1 ? `/facilities/${facilities.active[0].id}` : "/facilities",
-    outside: true,
-    note: facilitiesActive ? "Project under way" : null,
-  };
-
-  // The work of every month and year.
-  const everyday = [
-    {
-      name: "Open School Checklist",
-      about: "Everything the school does each month and year, together with your team.",
-      icon: "calendarCheck",
-      href: checklistHref(thisYear, thisMonth),
-    },
-    {
-      name: "Board",
-      about: "Your board year: meetings, agendas, minutes, votes and filings.",
-      icon: "group",
-      href: "/board",
-      outside: true,
-    },
-    {
-      name: "Finance & Operations",
-      about: "Cash, tuition, payroll, the budget and the books, with a bookkeeper to ask. Preview with sample numbers.",
-      icon: "pieChart",
-      href: `/school/${schoolId}/finance`,
-    },
-    {
-      name: "Enrollment & Families",
-      about: "Inquiries, visits, applications and enrollment forms, for schools not using Transparent Classroom for admissions.",
-      icon: "highlight",
-      href: `/school/${schoolId}/enrollment`,
-    },
-    {
-      name: "Classrooms & Learning",
-      about: "Children's records, observations and progress, with Transparent Classroom.",
-      icon: "glasses",
-      href: `/school/${schoolId}/open-school/${workflow}/resources`,
-      soon: true,
-    },
-    {
-      name: "School documents",
-      about: "Your school's own Docs and Sheets, from Wildflower templates, edited together here.",
-      icon: "fileBlank",
-      href: `/school/${schoolId}/documents`,
-    },
-    {
-      name: "Support@",
-      about: "Ask Wildflower for help, and see where your requests stand.",
-      icon: "homeHeart",
-      href: `/school/${schoolId}/support`,
-    },
-    {
-      name: "Library",
-      about: "Wildflower's guides, templates, examples and policies.",
-      icon: "bookOpen",
-      href: "/library",
-    },
-  ];
-  if (facilitiesActive) everyday.splice(2, 0, facilitiesArea);
-
-  // Things a school needs only now and then.
-  const now_and_then = [
-    {
-      name: "Annual plan",
-      about: "Next year's enrollment, tuition, schedule, staffing, fundraising and budget, built in scenarios and adopted by the board.",
-      icon: "calendarStar",
-      href: `/school/${schoolId}/plan`,
-    },
-    ...(facilitiesActive ? [] : [facilitiesArea]),
-    ...(ssjWorkflowId
-      ? [
-          {
-            name: "Your Startup Journey",
-            about: "Look back at how the school was started: every milestone and what was decided.",
-            icon: "map",
-            href: `/school/${schoolId}/ssj/${ssjWorkflowId}/milestones`,
-          },
-        ]
-      : []),
-    {
-      name: "School profile",
-      about: "Your founding decisions: program and ages, size, hours, ratios, pay, tuition and space. The annual plan starts from them.",
-      icon: "palette",
-      href: `/school/${schoolId}/profile`,
-    },
-    {
-      name: "Network listing",
-      about: "How the school appears in the Wildflower network.",
-      icon: "globe",
-      href: `/network/schools/${schoolId}`,
-    },
-  ];
 
   return (
     <Grid container spacing={6}>
@@ -290,25 +189,11 @@ export default function OpenSchoolHome({ schoolId, workflow, ssjWorkflowId, scho
         </Card>
       </Grid>
 
-      <AreaSection title="Running your school" intro="The school's everyday work, in one place." areas={everyday} />
-      <AreaSection title="When you need it" areas={now_and_then} quiet />
-
-      <Grid item xs={12}>
-        <Card variant="lightened">
-          <Stack spacing={2}>
-            <Stack direction="row" spacing={3} alignItems="center">
-              <Icon type="loader" variant="primary" />
-              <Typography variant="bodyRegular" bold>
-                Coming to this page
-              </Typography>
-            </Stack>
-            <Typography variant="bodyRegular" lightened>
-              The school calendar from Google Calendar, families waiting on an answer, requests
-              to Wildflower and where they stand, and the school's core numbers: cash, tuition
-              collected and enrollment against budget.
-            </Typography>
-          </Stack>
-        </Card>
+      <Grid item xs={12} md={6}>
+        <ProjectionCard schoolId={schoolId} />
+      </Grid>
+      <Grid item xs={12} md={6}>
+        <UnreconciledCard schoolId={schoolId} />
       </Grid>
     </Grid>
   );
@@ -339,3 +224,135 @@ const ItemRow = ({ item, href, late = false }) => (
   </Link>
 );
 
+
+const SampleNote = () => (
+  <Typography variant="bodySmall" lightened>
+    Sample numbers until the school's QuickBooks is connected.
+  </Typography>
+);
+
+const CardHead = ({ icon, title, href, cta }) => (
+  <Stack direction="row" spacing={3} alignItems="center" justifyContent="space-between">
+    <Stack direction="row" spacing={3} alignItems="center">
+      <Icon type={icon} variant="primary" />
+      <Typography variant="h4" bold>
+        {title}
+      </Typography>
+    </Stack>
+    <Link href={href}>
+      <Button variant="text" small>
+        <Typography variant="bodyRegular" bold highlight>
+          {cta}
+        </Typography>
+      </Button>
+    </Link>
+  </Stack>
+);
+
+// The school year's financial projection: income and expenses against the adopted budget, the year-end
+// result, and the lowest point for cash.
+const ProjectionCard = ({ schoolId }) => {
+  const p = F.projection;
+  const net = p.income.projected - p.expenses.projected;
+  const budgetNet = p.income.budget - p.expenses.budget;
+  const maxCash = Math.max(...p.cashByMonth.map((c) => c.cash));
+  const line = (label, v) => (
+    <Stack spacing={1}>
+      <Stack direction="row" justifyContent="space-between">
+        <Typography variant="bodyRegular">{label}</Typography>
+        <Stack direction="row" spacing={2} alignItems="baseline">
+          <Typography variant="bodyRegular" bold>
+            {money(v.projected)}
+          </Typography>
+          <Typography variant="bodySmall" lightened>
+            of {money(v.budget)} budgeted
+          </Typography>
+        </Stack>
+      </Stack>
+      <Bar value={v.projected} max={Math.max(v.budget, v.projected)} />
+    </Stack>
+  );
+  return (
+    <Card sx={{ height: "100%" }} data-cy="open-school-projection">
+      <Stack spacing={4}>
+        <CardHead icon="pieChart" title="Financial projections" href={`/school/${schoolId}/finance/budget`} cta="Budget" />
+        <Typography variant="bodyRegular" lightened>
+          {p.year}, projected through {p.through}
+        </Typography>
+        {line("Income", p.income)}
+        {line("Expenses", p.expenses)}
+        <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+          <Typography variant="bodyRegular" bold>
+            Year-end {net >= 0 ? "surplus" : "deficit"}
+          </Typography>
+          <Typography variant="h4" bold>
+            {money(Math.abs(net))}
+          </Typography>
+        </Stack>
+        <Typography variant="bodySmall" lightened>
+          The budget planned {budgetNet >= 0 ? "a surplus" : "a deficit"} of {money(Math.abs(budgetNet))}.
+        </Typography>
+        <Stack spacing={1}>
+          <Typography variant="bodyRegular">
+            Cash is lowest in {p.lowCash.month}: {money(p.lowCash.amount)}
+          </Typography>
+          <Stack direction="row" spacing={1} alignItems="flex-end" sx={{ height: 56 }}>
+            {p.cashByMonth.map((c) => (
+              <Stack key={c.m} alignItems="center" spacing={0.5} sx={{ flex: 1 }}>
+                <div
+                  title={`${c.m}: ${money(c.cash)}`}
+                  style={{
+                    width: "100%",
+                    height: Math.max(4, Math.round((c.cash / maxCash) * 40)),
+                    background: c.m === p.lowCash.month.slice(0, 3) ? "#F2A93B" : "#00A69C",
+                    borderRadius: 3,
+                  }}
+                />
+                <Typography variant="bodyMini" lightened>
+                  {c.m}
+                </Typography>
+              </Stack>
+            ))}
+          </Stack>
+        </Stack>
+        <SampleNote />
+      </Stack>
+    </Card>
+  );
+};
+
+// Bank and card transactions that don't have a category yet, with Claude's suggestion for each.
+const UnreconciledCard = ({ schoolId }) => {
+  const rows = F.review;
+  const total = rows.reduce((n, r) => n + Math.abs(r.amount), 0);
+  return (
+    <Card sx={{ height: "100%" }} data-cy="open-school-unreconciled">
+      <Stack spacing={4}>
+        <CardHead icon="wallet" title="Unreconciled expenses" href={`/school/${schoolId}/finance/review`} cta="Check them" />
+        <Typography variant="bodyRegular" lightened>
+          {rows.length} transactions, {money(total, true)}, need a category
+        </Typography>
+        <Stack spacing={2}>
+          {rows.map((r) => (
+            <Link key={r.id} href={`/school/${schoolId}/finance/review`}>
+              <Stack direction="row" spacing={3} alignItems="center" justifyContent="space-between">
+                <Stack sx={{ minWidth: 0 }}>
+                  <Typography variant="bodyRegular" sx={{ overflow: "hidden", textOverflow: "ellipsis" }} noWrap>
+                    {r.what}
+                  </Typography>
+                  <Typography variant="bodySmall" lightened>
+                    {r.date} · {r.suggest ? `Claude suggests ${r.suggest}` : "Claude isn't sure"}
+                  </Typography>
+                </Stack>
+                <Typography variant="bodyRegular" bold noWrap>
+                  {money(r.amount, true)}
+                </Typography>
+              </Stack>
+            </Link>
+          ))}
+        </Stack>
+        <SampleNote />
+      </Stack>
+    </Card>
+  );
+};
