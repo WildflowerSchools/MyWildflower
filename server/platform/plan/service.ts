@@ -13,6 +13,7 @@ import { menuFor } from "../menu/service";
 import {
   EXERCISES, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
 } from "./model";
+import { foundingPlan } from "./founding";
 
 export class BudgetError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -138,6 +139,8 @@ export async function getExercises(userId: string, schoolKey: string) {
     sections: EXERCISES, answers, updatedAt: row?.updated_at ?? null,
     indoorSquareFeet: indoorSquareFeet(answers),
     preview: compute(fromExercises(answers, 0)),
+    fiveYear: foundingPlan(answers),
+    sheet: row?.sheet_id ? { url: `https://docs.google.com/spreadsheets/d/${row.sheet_id}/edit`, updatedAt: row.sheet_updated_at ?? null } : null,
   };
 }
 
@@ -154,6 +157,26 @@ export async function saveExercises(who: Person, schoolKey: string, b: any) {
       [k, schoolName, JSON.stringify(answers), who.userId]);
   });
   return getExercises(who.userId, k);
+}
+
+/** The school's founding-plan Google Sheet, if one was made. */
+export async function foundingSheetId(userId: string, schoolKey: string): Promise<string | null> {
+  const k = schoolKeyOf(schoolKey);
+  return run(userId, async (q) => {
+    await canSee(q, k);
+    return (await q<{ sheet_id: string | null }>("SELECT sheet_id FROM plan_exercises WHERE school_key = $1", [k]))[0]?.sheet_id ?? null;
+  });
+}
+
+export async function setFoundingSheet(userId: string, schoolKey: string, schoolName: string | null, sheetId: string) {
+  const k = schoolKeyOf(schoolKey);
+  await run(userId, async (q) => {
+    await canSee(q, k);
+    await q(
+      `INSERT INTO plan_exercises (school_key, school_name, sheet_id, sheet_updated_at) VALUES ($1, $2, $3, now())
+       ON CONFLICT (school_key) DO UPDATE SET sheet_id = EXCLUDED.sheet_id, sheet_updated_at = now()`,
+      [k, schoolName, sheetId]);
+  });
 }
 
 /* ---------- versions ---------- */
@@ -355,6 +378,9 @@ export async function withdraw(who: Person, id: string) {
  * What Enrollment uses: for each fiscal year, the adopted tuition schedule and the approved enrollment plan,
  * with the newest year first. { school, years: [{ fiscalYear, tuition?, plan? }] }.
  */
+/** The few numbers the founding plan compares against: students, income, expenses, surplus. */
+const totalsOf = (i: Inputs) => { const c = compute(i); return { students: c.students, totalIncome: c.totalIncome, totalExpenses: c.totalExpenses, net: c.net, fte: c.fte }; };
+
 export async function adopted(userId: string, schoolKey: string) {
   const k = schoolKeyOf(schoolKey);
   const read = () => run(userId, async (q) => {
@@ -373,7 +399,7 @@ export async function adopted(userId: string, schoolKey: string) {
       return {
         fiscalYear: fy, fiscalLabel: fiscalLabel(fy),
         tuition: t && ti ? { versionId: t.id, versionName: t.name, approvedOn: day(t.tuition_approved_on), rates: ti.tuition.rates, fees: ti.tuition.fees, mix: ti.tuition.mix, moderateDiscount: ti.tuition.moderateDiscount, reducedDiscount: ti.tuition.reducedDiscount } : null,
-        plan: p && pi ? { versionId: p.id, versionName: p.name, approvedOn: day(p.approved_on), programs: pi.enrollment.programs } : null,
+        plan: p && pi ? { versionId: p.id, versionName: p.name, approvedOn: day(p.approved_on), programs: pi.enrollment.programs, totals: totalsOf(pi) } : null,
         waiting: rows.some((r) => r.fiscal_year === fy && (r.status === "proposed" || r.tuition_status === "proposed")),
       };
     }),

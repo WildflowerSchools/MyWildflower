@@ -297,8 +297,8 @@ const SchoolPage = () => {
       href: "/library",
     },
     {
-      name: "School profile",
-      about: "Work out your founding decisions: program and ages, size, hours, ratios, pay, tuition and space. Your first annual plan is made from them.",
+      name: "Founding plan",
+      about: "Your school's first five years: program and size, hours, staff and pay, tuition and space, and what they add up to each year.",
       icon: "palette",
       href: `/school/${schoolId}/profile`,
     },

@@ -20,6 +20,7 @@ export const planApi = {
   exercises: (school) => req(`/exercises${q(school)}`),
   saveExercises: (school, b) => req(`/exercises${q(school)}`, json("PUT", b)),
   decideExercises: (school, b) => req(`/exercises/decide${q(school)}`, json("POST", b)),
+  foundingSheet: (school, b) => req(`/exercises/sheet${q(school)}`, json("POST", b)),
   adopted: (school) => req(`/adopted${q(school)}`),
   staffingRules: (state) => req(`/staffing/rules?state=${encodeURIComponent(state)}`),
   schoolPeople: (school) => req(`/staffing/people${q(school)}`),

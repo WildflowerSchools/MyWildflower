@@ -114,7 +114,7 @@ export async function schoolFolder(schoolKey: string, schoolName: string): Promi
   return again.folder_id;
 }
 
-const teamEmails = (who: Person, schoolKey: string) =>
+export const teamEmails = (who: Person, schoolKey: string) =>
   run(who.userId, (q) => q<{ e: string }>("SELECT e FROM wf_school_team_emails($1) e", [schoolKey])).then((r) => [who.email, ...r.map((x) => x.e)]);
 
 /**

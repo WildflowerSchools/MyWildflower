@@ -38,6 +38,26 @@ export const copyFile = (id: string, name: string, parent: string) =>
 export const makeFolder = (name: string, parent?: string | null) =>
   drive<DriveFile>(`files?fields=id,name`, { method: "POST", body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder", ...(parent ? { parents: [parent] } : {}) }) });
 
+/** A new, empty Google file (such as a spreadsheet) in a Drive folder. */
+export const createFile = (name: string, mimeType: string, parent: string) =>
+  drive<DriveFile>(`files?fields=${encodeURIComponent(FIELDS)}`, { method: "POST", body: JSON.stringify({ name, mimeType, parents: [parent] }) });
+
+/** A Google Sheets API call (the Drive scope covers it). */
+export async function sheets<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = await driveToken(true);
+  if (!token) throw new DriveError(503, "Google Drive isn't connected to MyWildflower yet.");
+  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+  if (!r.ok) {
+    if (r.status === 404) throw new DriveError(404, "Google Sheets can't find that spreadsheet.");
+    if (r.status === 403) throw new DriveError(403, "MyWildflower isn't allowed to change that spreadsheet.");
+    throw new DriveError(502, `Google Sheets said no (${r.status}): ${(await r.text()).slice(0, 300)}`);
+  }
+  return (await r.json()) as T;
+}
+
 /** Put a file (such as a signed PDF) into a Drive folder. */
 export async function uploadFile(name: string, mimeType: string, data: Uint8Array, parent: string): Promise<DriveFile> {
   const token = await driveToken(true);

@@ -3,6 +3,7 @@
 //   GET    /api/plan/exercises?school=KEY       the planning exercises' questions and the school's answers
 //   PUT    /api/plan/exercises?school=KEY       { answers, schoolName? } (also sent to Field Guide as working school facts)
 //   POST   /api/plan/exercises/decide?school=KEY { note? } marks the working answers decided in Field Guide
+//   POST   /api/plan/exercises/sheet?school=KEY  { schoolName? } makes or redoes the founding plan's Google Sheet
 //   GET    /api/plan?school=KEY                 the school's versions (drafts are its scenarios)
 //   GET    /api/plan/adopted?school=KEY         adopted tuition schedules and enrollment plans, by year (for Enrollment)
 //   GET    /api/plan/compare?ids=a,b            two to four versions side by side
@@ -28,6 +29,7 @@ import { currentUser } from "../auth";
 import * as svc from "./service";
 import * as staff from "./staff";
 import * as gifts from "./gifts";
+import { updateFoundingSheet } from "./sheet";
 import * as facts from "./facts";
 import { BoardError } from "../board/service";
 
@@ -54,6 +56,7 @@ const school = (req: Request) => String(req.query.school ?? "");
 planRouter.get("/exercises", handle((req) => facts.profile(who(req), school(req))));
 planRouter.put("/exercises", handle((req) => facts.saveProfile(who(req), school(req), req.body ?? {})));
 planRouter.post("/exercises/decide", handle((req) => facts.decideProfile(who(req), school(req), req.body ?? {})));
+planRouter.post("/exercises/sheet", handle((req) => updateFoundingSheet(who(req), school(req), typeof req.body?.schoolName === "string" ? req.body.schoolName : null)));
 planRouter.get("/adopted", handle((req) => svc.adopted(who(req).userId, school(req))));
 planRouter.get("/compare", handle((req) => svc.compare(who(req).userId, String(req.query.ids ?? "").split(","))));
 planRouter.get("/staffing/rules", handle((req) => staff.stateRules(req.query.state)));
