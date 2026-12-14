@@ -6,7 +6,7 @@ import { Card, Stack, Typography, Button } from "@ui";
 import { signApi, STATUS, signerStatus } from "@lib/signatures";
 import { when } from "@lib/schoolDocs";
 
-export default function SchoolAgreements({ schoolId, schoolName }) {
+export default function SchoolAgreements({ schoolId, schoolName, prefill }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -24,6 +24,28 @@ export default function SchoolAgreements({ schoolId, schoolName }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Opened from a form (the membership agreement request): pick the matching agreement and fill in its
+  // signers, in the order the form listed them. Nothing is sent until someone presses Send.
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (!prefill || prefilled || !data?.templates?.length || !data.signWellConnected) return;
+    const t = data.templates.find((x) => prefill.match.test(x.key) || prefill.match.test(x.title));
+    setPrefilled(true);
+    if (!t) {
+      setNotice(null);
+      setError("The membership agreement isn't available to send from here. Check Signing templates.");
+      return;
+    }
+    const signers = {};
+    t.placeholders.forEach((p, i) => {
+      const s = prefill.signers[i];
+      if (s) signers[p] = { name: s.name || "", email: s.email || "" };
+    });
+    setForm({ templateKey: t.key, signers, message: "" });
+    setNotice(`Filled in from ${prefill.from}. Check the signers, then send.`);
+    if (typeof document !== "undefined") document.getElementById("agreements")?.scrollIntoView({ behavior: "smooth" });
+  }, [prefill, prefilled, data]);
 
   const act = async (key, fn, ok) => {
     setBusy(key);

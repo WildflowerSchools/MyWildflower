@@ -70,5 +70,14 @@ await check("the support team reads submitted forms; others can't", async () => 
   assert.equal((await s.teamList(staff, { form: "membership_request" })).responses.length, 1);
 });
 
+await check("one response: its school and the support team can read it, others can't", async () => {
+  const l = await s.teamList(staff, { form: "membership_request" });
+  const id = (l.responses[0] as any).id;
+  assert.equal(((await s.getResponse(staff, id)).response as any).formKey, "membership_request");
+  assert.equal(((await s.getResponse(tl, id)).response as any).id, id);
+  await rejects(s.getResponse(other, id), /No such response/, 404);
+  await rejects(s.getResponse(tl, "not-an-id"), /No such response/, 404);
+});
+
 console.log(`forms: ${n} passed`);
 process.exit(0);
