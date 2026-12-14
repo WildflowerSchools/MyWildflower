@@ -1,11 +1,13 @@
 // Staff (Dec 14 2026): a school's staff, current and former; who works in which classroom on which shifts;
-// the people it is hiring; and which payroll system it uses. Field Guide is the record of who works at a school:
-// its staff list shows here as is, and staff_members rows (sql/025_staff.sql) add what the school keeps for itself
-// (dates, hours, payroll link, notes), former staff, and people Field Guide doesn't list yet. The school's own
-// people do everything here as themselves (RLS).
+// the people it is hiring; and which payroll system it uses. Field Guide is the database for who works at a school
+// (Matt, Dec 14 2026): a staff member added here is created there, as a person with a school role (Classroom Staff,
+// Fellow or Other), and their name, email, phone, role and dates are read from there. staff_members rows
+// (sql/025_staff.sql, 035) keep only what is the school's own (job title, hours, payroll link, notes) against that
+// person; a row with no Field Guide person is waiting to go (sent when a teacher leader next opens Staff). Teacher
+// leader roles stay Wildflower's. The school's own people do everything here as themselves (RLS).
 
 import { asUser, type Q } from "../db";
-import { fieldGuide, fieldGuideConfigured } from "../fieldguide";
+import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
 import { fieldGuideSchool } from "../plan/staff";
 
 export type Person = { userId: string; email: string };
@@ -109,49 +111,129 @@ export async function savePayroll(p: Person, schoolKey: string, b: any) {
 
 /* ---------- staff ---------- */
 
-const MEMBER = `id, fg_person_id AS "fgPersonId", name, role, email, phone, status, start_on::text AS "startOn", end_on::text AS "endOn",
-  hours, payroll_link AS "payrollLink", notes, updated_at AS "updatedAt"`;
+const MEMBER = `id, fg_person_id AS "fgPersonId", fg_role_id AS "fgRoleId", category, fg_error AS "fgError", name, role, email, phone, status,
+  start_on::text AS "startOn", end_on::text AS "endOn", hours, payroll_link AS "payrollLink", notes, updated_at AS "updatedAt"`;
+
+/** Field Guide's school roles a school keeps here (teacher leader roles are Wildflower's). */
+export const CATEGORIES = ["Classroom Staff", "Fellow", "Other"] as const;
+type Category = (typeof CATEGORIES)[number];
 
 export interface StaffRow {
   id: string; fgPersonId: string | null; inFieldGuide: boolean; name: string; role: string | null; email: string | null; phone: string | null;
   status: "current" | "former"; startOn: string | null; endOn: string | null; hours: string | null; payrollLink: string | null; notes: string | null;
+  /** Field Guide's school role (TL, Classroom Staff, Fellow, Other). */
+  category?: string | null; teacherLeader?: boolean; fgError?: string | null;
 }
 
-async function fieldGuideStaff(userId: string, schoolKey: string) {
-  if (!fieldGuideConfigured()) return { connected: false, linked: false, people: [] as Array<{ personId: string; name: string; role: string | null }> };
-  const fg = await fieldGuideSchool(userId, schoolKey);
-  if (!fg) return { connected: true, linked: false, people: [] };
+/** One person as Field Guide has them at the school. /team (teacher leaders) carries contact details and dates; /staff names only. */
+export interface FgStaff {
+  personId: string; name: string; role: string | null; roleId?: string; email?: string | null; phone?: string | null;
+  firstName?: string | null; lastName?: string | null; startedOn?: string | null; endedOn?: string | null; current?: boolean;
+}
+
+/** One row per person: their current role (a teacher leader's first), else their latest. */
+function onePerPerson(rows: FgStaff[]): FgStaff[] {
+  const rank = (r: FgStaff) => (r.current === false ? 0 : 2) + (r.role === "TL" ? 1 : 0);
+  const best = new Map<string, FgStaff>();
+  for (const r of rows) { const b = best.get(r.personId); if (!b || rank(r) > rank(b)) best.set(r.personId, r); }
+  return Array.from(best.values());
+}
+
+interface FgView { connected: boolean; linked: boolean; error?: boolean; full: boolean; fgId: string | null; people: FgStaff[] }
+/**
+ * What Field Guide has for the school. A teacher leader reads the whole team (with contact details and past staff);
+ * anyone else at the school reads the current names only, as before.
+ */
+async function fieldGuideStaff(p: Person, schoolKey: string): Promise<FgView> {
+  if (!fieldGuideConfigured()) return { connected: false, linked: false, full: false, fgId: null, people: [] };
+  const fg = await fieldGuideSchool(p.userId, schoolKey);
+  if (!fg) return { connected: true, linked: false, full: false, fgId: null, people: [] };
   try {
-    const r = await fieldGuide<{ staff: Array<{ personId: string; name: string; role: string | null }> }>("GET", `/schools/${fg}/staff`);
-    return { connected: true, linked: true, people: r.staff ?? [] };
-  } catch { return { connected: true, linked: true, error: true, people: [] }; }
+    const r = await fieldGuide<{ team: FgStaff[] }>("GET", `/schools/${fg}/team`, { actingFor: p.email });
+    return { connected: true, linked: true, full: true, fgId: fg, people: onePerPerson(r.team ?? []) };
+  } catch (e) {
+    if (!(e instanceof FieldGuideError && e.status === 403)) return { connected: true, linked: true, error: true, full: false, fgId: fg, people: [] };
+  }
+  try {
+    const r = await fieldGuide<{ staff: FgStaff[] }>("GET", `/schools/${fg}/staff`);
+    return { connected: true, linked: true, full: false, fgId: fg, people: r.staff ?? [] };
+  } catch { return { connected: true, linked: true, error: true, full: false, fgId: fg, people: [] }; }
 }
 
-/** Field Guide's staff, with the school's own details laid over them, then everyone else the school keeps. */
-export function mergeStaff(fg: Array<{ personId: string; name: string; role: string | null }>, rows: any[]): StaffRow[] {
+const ROLE_LABEL: Record<string, string> = { TL: "Teacher leader", "Classroom Staff": "Classroom staff", Fellow: "Fellow", Other: "Staff" };
+
+/** Field Guide's people, with what the school keeps laid over them, then the rows not in Field Guide (yet). */
+export function mergeStaff(fg: FgStaff[], rows: any[]): StaffRow[] {
   const byFg = new Map(rows.filter((r) => r.fgPersonId).map((r) => [r.fgPersonId, r]));
   const out: StaffRow[] = fg.map((p) => {
     const r = byFg.get(p.personId);
-    return r ? { ...r, name: r.name || p.name, role: r.role ?? p.role, inFieldGuide: true }
-      : { id: `fg:${p.personId}`, fgPersonId: p.personId, inFieldGuide: true, name: p.name, role: p.role, email: null, phone: null,
-        status: "current", startOn: null, endOn: null, hours: null, payrollLink: null, notes: null };
+    const fromFg = {
+      fgPersonId: p.personId, inFieldGuide: true, name: p.name || r?.name, category: p.role, teacherLeader: p.role === "TL",
+      email: p.email !== undefined ? p.email : r?.email ?? null, phone: p.phone !== undefined ? p.phone : r?.phone ?? null,
+      status: p.current === false ? "former" as const : p.current === true ? "current" as const : (r?.status ?? "current"),
+      startOn: p.startedOn !== undefined ? p.startedOn : r?.startOn ?? null, endOn: p.endedOn !== undefined ? p.endedOn : r?.endOn ?? null,
+    };
+    return r ? { ...r, ...fromFg, role: r.role ?? (p.role ? ROLE_LABEL[p.role] ?? p.role : null), fgError: null }
+      : { id: `fg:${p.personId}`, ...fromFg, role: p.role ? ROLE_LABEL[p.role] ?? p.role : null, hours: null, payrollLink: null, notes: null };
   });
   const listed = new Set(fg.map((p) => p.personId));
   for (const r of rows) if (!r.fgPersonId || !listed.has(r.fgPersonId)) out.push({ ...r, inFieldGuide: false });
   return out.sort((a, b) => (a.status === b.status ? a.name.localeCompare(b.name) : a.status === "current" ? -1 : 1));
 }
 
+const splitName = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  return parts.length <= 1 ? { firstName: parts[0] ?? "", lastName: "" } : { firstName: parts.slice(0, -1).join(" "), lastName: parts.at(-1)! };
+};
+const category = (v: unknown): Category | undefined => {
+  if (v == null || v === "") return undefined;
+  if (!CATEGORIES.includes(v as Category)) throw new StaffError(400, "Choose Classroom staff, Fellow or Other.");
+  return v as Category;
+};
+const why = (e: unknown) => (e instanceof FieldGuideError ? e.message : "Field Guide couldn't be reached").slice(0, 500);
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+
+/** Send a row that isn't in Field Guide yet: create the person and their school role, then tie the row to them. */
+async function sendRow(p: Person, schoolKey: string, fgId: string, row: any): Promise<boolean> {
+  try {
+    const r = await fieldGuide<FgStaff & { roleId: string }>("POST", `/schools/${fgId}/team`, {
+      actingFor: p.email, idempotencyKey: `staff-member:${row.id}`,
+      body: { person: { ...splitName(row.name), ...(row.email ? { email: row.email } : {}), ...(row.phone ? { phone: row.phone } : {}) },
+        role: row.category ?? "Classroom Staff", ...(row.startOn ? { startedOn: row.startOn } : {}) },
+    });
+    await asUser(p.userId, async (q) => {
+      // the same person may already have the school's own row (a second row for them merges into it)
+      const [dup] = await q<{ id: string }>("SELECT id FROM staff_members WHERE school_key = $1 AND fg_person_id = $2 AND id <> $3", [schoolKey, r.personId, row.id]);
+      if (dup) await q("DELETE FROM staff_members WHERE id = $1", [row.id]);
+      else await q("UPDATE staff_members SET fg_person_id = $2, fg_role_id = $3, fg_error = NULL, updated_at = now() WHERE id = $1", [row.id, r.personId, r.roleId]);
+    });
+    return true;
+  } catch (e) {
+    await asUser(p.userId, (q) => q("UPDATE staff_members SET fg_error = $2 WHERE id = $1", [row.id, why(e)]));
+    return false;
+  }
+}
+
 export async function listStaff(p: Person, schoolKey: string) {
-  const local = await asUser(p.userId, async (q) => {
+  const read = () => asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const rows = await q(`SELECT ${MEMBER} FROM staff_members WHERE school_key = $1 ORDER BY name LIMIT 500`, [schoolKey]);
     const s = await settingsRow(q, schoolKey);
     return { rows, payroll: s.payroll };
   });
-  const fg = await fieldGuideStaff(p.userId, schoolKey);
+  let local = await read();
+  let fg = await fieldGuideStaff(p, schoolKey);
+  // A teacher leader's visit sends current staff added here that aren't in Field Guide yet (older rows, or a failed send).
+  const waiting = fg.full && fg.fgId ? local.rows.filter((r: any) => !r.fgPersonId && r.status === "current").slice(0, 10) : [];
+  if (waiting.length) {
+    let sent = 0;
+    for (const r of waiting) if (await sendRow(p, schoolKey, fg.fgId!, r)) sent++;
+    local = await read();
+    if (sent) fg = await fieldGuideStaff(p, schoolKey);
+  }
   return {
-    fieldGuide: { connected: fg.connected, linked: fg.linked, error: !!(fg as any).error },
-    staff: mergeStaff(fg.people, local.rows), payrollHome: payrollHome(local.payroll),
+    fieldGuide: { connected: fg.connected, linked: fg.linked, error: !!fg.error, full: fg.full },
+    staff: mergeStaff(fg.people, local.rows), payrollHome: payrollHome(local.payroll), categories: CATEGORIES,
   };
 }
 
@@ -164,22 +246,32 @@ function memberFields(b: any) {
     role: text(b.role, 200), email: email(b.email), phone: text(b.phone, 40), start_on: day(b.startOn), end_on: day(b.endOn),
     hours: text(b.hours, 100), payroll_link: link, notes: text(b.notes, 10000),
   };
+  const c = category(b.category);
+  if (c) f.category = c;
   if (status) f.status = status;
   if (b.name !== undefined) f.name = text(b.name, 200);
   return f;
 }
 
-/** Adds someone Field Guide doesn't list (a new hire, or someone who worked here before). */
+/** Adds a staff member: in Field Guide (a person with a school role) when the school is there, with the school's own details here. */
 export async function addStaff(p: Person, schoolKey: string, b: any) {
   const f = memberFields(b);
   if (!f.name) throw new StaffError(400, "Please give the person's name.");
-  return asUser(p.userId, async (q) => {
+  const row = await asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
-    const [r] = await q(`INSERT INTO staff_members(school_key, name, role, email, phone, status, start_on, end_on, hours, payroll_link, notes)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${MEMBER}`,
-      [schoolKey, f.name, f.role, f.email, f.phone, f.status ?? "current", f.start_on, f.end_on, f.hours, f.payroll_link, f.notes]);
+    const [r] = await q(`INSERT INTO staff_members(school_key, name, role, email, phone, status, start_on, end_on, hours, payroll_link, notes, category)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ${MEMBER}`,
+      [schoolKey, f.name, f.role, f.email, f.phone, f.status ?? "current", f.start_on, f.end_on, f.hours, f.payroll_link, f.notes, f.category ?? "Classroom Staff"]);
     return r;
   });
+  // Someone who worked here before stays the school's own record: Field Guide isn't given a stint without its dates.
+  if (row.status !== "current" || !fieldGuideConfigured()) return row;
+  const fgId = await fieldGuideSchool(p.userId, schoolKey);
+  if (!fgId) return row;
+  await sendRow(p, schoolKey, fgId, row);
+  const [after] = await asUser(p.userId, (q) => q(`SELECT ${MEMBER} FROM staff_members WHERE school_key = $1 AND (id = $2 OR fg_person_id = (
+      SELECT fg_person_id FROM staff_members WHERE id = $2)) LIMIT 1`, [schoolKey, row.id]));
+  return after ?? (await asUser(p.userId, (q) => q(`SELECT ${MEMBER} FROM staff_members WHERE school_key = $1 AND name = $2 ORDER BY updated_at DESC LIMIT 1`, [schoolKey, row.name])))[0];
 }
 
 /** One person: a row id, or fg:<Field Guide person id> for someone only Field Guide lists so far. */
@@ -195,25 +287,66 @@ export async function getStaff(p: Person, schoolKey: string, id: string) {
       return { classroom, shift: s.schedule?.shifts?.find((x) => x.key === shift)?.label ?? shift, day: d };
     });
   });
-  return { person, payrollHome: all.payrollHome, shifts, fieldGuide: all.fieldGuide };
+  return { person, payrollHome: all.payrollHome, shifts, fieldGuide: all.fieldGuide, categories: CATEGORIES };
+}
+
+/**
+ * Changes for someone in Field Guide go there: their role, start and end (marking someone former ends their role,
+ * today unless an end date is given), and a name or email correction (a name goes to Wildflower's review). Teacher
+ * leader roles are Wildflower's to change.
+ */
+async function toFieldGuide(p: Person, schoolKey: string, fgPersonId: string, f: Record<string, unknown>) {
+  const view = await fieldGuideStaff(p, schoolKey);
+  if (!view.full) {
+    if (view.linked) throw new StaffError(403, "Only the school's teacher leaders can change who works here; Field Guide keeps it.");
+    return;
+  }
+  const now = view.people.find((x) => x.personId === fgPersonId);
+  if (!now) return;
+  const leaving = f.status === "former" && now.current !== false;
+  const change: Record<string, unknown> = {};
+  if (f.category && f.category !== now.role) change.role = f.category;
+  if (f.start_on && f.start_on !== (now.startedOn ?? null)) change.startedOn = f.start_on;
+  const end = leaving ? (f.end_on ?? today()) : f.end_on;
+  // an end date is set by leaving or corrected for someone who left; a blank one never reopens a role (status current does)
+  if (end && end !== (now.endedOn ?? null) && (leaving || now.current === false)) change.endedOn = end;
+  if (f.status === "current" && now.current === false) change.endedOn = null;
+  if (Object.keys(change).length) {
+    if (now.role === "TL") throw new StaffError(403, "Wildflower records teacher leaders' roles and dates. Ask through Support@ to change them.");
+    try { await fieldGuide("PATCH", `/school-roles/${now.roleId}`, { actingFor: p.email, body: change }); }
+    catch (e) { throw new StaffError(e instanceof FieldGuideError && e.status < 500 ? 400 : 502, `Field Guide didn't take that: ${why(e)}`); }
+  }
+  const person: Record<string, unknown> = {};
+  const fullName = [now.firstName, now.lastName].filter(Boolean).join(" ");
+  if (typeof f.name === "string" && f.name !== now.name && f.name !== fullName) Object.assign(person, splitName(f.name));
+  if (typeof f.email === "string" && f.email !== (now.email ?? "").toLowerCase()) person.addEmail = f.email;
+  if (Object.keys(person).length) {
+    try { await fieldGuide("PATCH", `/people/${fgPersonId}`, { actingFor: p.email, body: person }); }
+    catch (e) { throw new StaffError(e instanceof FieldGuideError && e.status < 500 ? 400 : 502, `Field Guide didn't take that: ${why(e)}`); }
+  }
 }
 
 /** Saves details. For someone only Field Guide lists, this makes the school's own row for them. */
 export async function saveStaff(p: Person, schoolKey: string, id: string, b: any) {
   const f = memberFields(b);
+  await asUser(p.userId, (q) => mustBeAtSchool(q, schoolKey));
+  let fgPersonId: string | null = id.startsWith("fg:") ? id.slice(3) : null;
+  if (fgPersonId && !isId(fgPersonId)) throw new StaffError(404, "No such person on your staff.");
+  if (!fgPersonId && isId(id)) {
+    const [r] = await asUser(p.userId, (q) => q<{ fg: string | null }>("SELECT fg_person_id AS fg FROM staff_members WHERE id = $1 AND school_key = $2", [id, schoolKey]));
+    fgPersonId = r?.fg ?? null;
+  }
+  if (fgPersonId && fieldGuideConfigured()) await toFieldGuide(p, schoolKey, fgPersonId, f);
   return asUser(p.userId, async (q) => {
-    await mustBeAtSchool(q, schoolKey);
     if (id.startsWith("fg:")) {
-      const fgId = id.slice(3);
-      if (!isId(fgId)) throw new StaffError(404, "No such person on your staff.");
       const name = text(b.name, 200);
       if (!name) throw new StaffError(400, "Please give the person's name.");
-      const [r] = await q(`INSERT INTO staff_members(school_key, fg_person_id, name, role, email, phone, status, start_on, end_on, hours, payroll_link, notes)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      const [r] = await q(`INSERT INTO staff_members(school_key, fg_person_id, name, role, email, phone, status, start_on, end_on, hours, payroll_link, notes, category)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         ON CONFLICT (school_key, fg_person_id) WHERE fg_person_id IS NOT NULL DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role,
           email = EXCLUDED.email, phone = EXCLUDED.phone, status = EXCLUDED.status, start_on = EXCLUDED.start_on, end_on = EXCLUDED.end_on,
-          hours = EXCLUDED.hours, payroll_link = EXCLUDED.payroll_link, notes = EXCLUDED.notes, updated_at = now()
-        RETURNING ${MEMBER}`, [schoolKey, fgId, name, f.role, f.email, f.phone, f.status ?? "current", f.start_on, f.end_on, f.hours, f.payroll_link, f.notes]);
+          hours = EXCLUDED.hours, payroll_link = EXCLUDED.payroll_link, notes = EXCLUDED.notes, category = coalesce(EXCLUDED.category, staff_members.category), updated_at = now()
+        RETURNING ${MEMBER}`, [schoolKey, fgPersonId, name, f.role, f.email, f.phone, f.status ?? "current", f.start_on, f.end_on, f.hours, f.payroll_link, f.notes, f.category ?? null]);
       return r;
     }
     if (!isId(id)) throw new StaffError(404, "No such person on your staff.");
@@ -336,21 +469,20 @@ export async function saveCandidate(p: Person, schoolKey: string, id: string, b:
   if (!isId(id)) throw new StaffError(404, "No such candidate.");
   const f = candidateFields(b);
   if (!Object.keys(f).length) throw new StaffError(400, "Nothing to change.");
-  return asUser(p.userId, async (q) => {
+  const done = await asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const [before] = await q<{ stage: string }>("SELECT stage FROM staff_candidates WHERE id = $1 AND school_key = $2", [id, schoolKey]);
     if (!before) throw new StaffError(404, "No such candidate.");
     const moved = f.stage && f.stage !== before.stage;
     const sets = Object.keys(f).map((k, i) => `${k} = $${i + 3}`).concat(moved ? ["stage_changed_at = now()"] : []).join(", ");
     const [r] = await q<any>(`UPDATE staff_candidates SET ${sets}, updated_at = now() WHERE id = $1 AND school_key = $2 RETURNING ${CANDIDATE}`, [id, schoolKey, ...Object.values(f)]);
-    let hired: unknown = null;
-    if (moved && f.stage === "hired") {
-      const [dup] = await q("SELECT id FROM staff_members WHERE school_key = $1 AND lower(name) = lower($2) AND status = 'current'", [schoolKey, r.name]);
-      if (!dup) [hired] = await q(`INSERT INTO staff_members(school_key, name, role, email, phone, notes) VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${MEMBER}`,
-        [schoolKey, r.name, r.role, r.email, r.phone, "Added from Hiring."]);
-    }
-    return { candidate: r, hired };
+    const [dup] = moved && f.stage === "hired"
+      ? await q("SELECT id FROM staff_members WHERE school_key = $1 AND lower(name) = lower($2) AND status = 'current'", [schoolKey, r.name]) : [true];
+    return { candidate: r, hire: !dup };
   });
+  // Hired: they join the staff, in Field Guide too (outside the candidate's own save, which is done).
+  const hired = done.hire ? await addStaff(p, schoolKey, { name: done.candidate.name, role: done.candidate.role, email: done.candidate.email, phone: done.candidate.phone, notes: "Added from Hiring." }) : null;
+  return { candidate: done.candidate, hired };
 }
 
 export async function removeCandidate(p: Person, schoolKey: string, id: string) {

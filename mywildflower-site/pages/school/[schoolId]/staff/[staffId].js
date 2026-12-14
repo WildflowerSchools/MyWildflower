@@ -1,6 +1,6 @@
 // One staff person: their role, dates, hours and contact details, their shifts on the schedule, and a link to them in
-// the school's payroll system. Name and role come from Field Guide when it lists them; details saved here are the
-// school's own (Field Guide stays the record of who works at the school).
+// the school's payroll system. Field Guide is the record of who works at the school: name, contact details, kind of
+// role and dates are saved there (by a teacher leader); job title, hours, payroll link and notes are the school's own.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -8,8 +8,9 @@ import { Alert, Box, Chip, Grid, MenuItem, Skeleton, TextField } from "@mui/mate
 import { PageContainer, Card, Stack, Typography, Link, Button, Icon } from "@ui";
 import useAuth from "@lib/utils/useAuth";
 import { staffApi, payrollLinkFor, DAY_LABEL } from "@lib/staff";
+import { CATEGORY_LABEL } from "@components/staff/StaffList";
 
-const FIELDS = ["name", "role", "email", "phone", "status", "startOn", "endOn", "hours", "payrollLink", "notes"];
+const FIELDS = ["name", "role", "category", "email", "phone", "status", "startOn", "endOn", "hours", "payrollLink", "notes"];
 
 export default function StaffPerson() {
   const router = useRouter();
@@ -30,7 +31,7 @@ export default function StaffPerson() {
   const save = async () => {
     setSaving(true); setError(null);
     try {
-      const r = await staffApi.save(schoolId, staffId, { ...f, startOn: f.startOn || null, endOn: f.endOn || null });
+      const r = await staffApi.save(schoolId, staffId, { ...f, category: CATEGORY_LABEL[f.category] ? f.category : undefined, startOn: f.startOn || null, endOn: f.endOn || null });
       setD({ ...d, person: { ...d.person, ...r } }); setSaved(true);
       if (String(staffId).startsWith("fg:") && r.id) router.replace(`/school/${schoolId}/staff/${r.id}`, undefined, { shallow: true });
     } catch (e) { setError(e.message); } finally { setSaving(false); }
@@ -71,10 +72,13 @@ export default function StaffPerson() {
             <Card>
               <Stack spacing={2}>
                 <Typography variant="h4" bold>Details</Typography>
-                {p.inFieldGuide ? <Typography variant="bodySmall" lightened>Field Guide lists {p.name} at your school. Changes here are kept by your school; ask support@ to change Field Guide's record.</Typography> : null}
+                {p.teacherLeader ? <Typography variant="bodySmall" lightened>{p.name} is a teacher leader. Wildflower records teacher leaders' roles and dates; ask Support@ to change them.</Typography>
+                  : p.inFieldGuide ? <Typography variant="bodySmall" lightened>Field Guide lists {p.name} at your school. Name, email, kind of role and dates are saved to Field Guide; job title, hours, payroll and notes stay with your school.</Typography>
+                  : p.status === "current" && d.fieldGuide?.linked ? <Alert severity="warning">Not in Field Guide yet{p.fgError ? ` (${p.fgError})` : ""}. It's sent the next time a teacher leader opens Staff.</Alert>
+                  : null}
                 <Stack direction="row" spacing={2}>
                   <TextField label="Name" value={f.name} onChange={set("name")} fullWidth />
-                  <TextField label="Role" value={f.role} onChange={set("role")} fullWidth />
+                  <TextField label="Job title" value={f.role} onChange={set("role")} fullWidth />
                 </Stack>
                 <Stack direction="row" spacing={2}>
                   <TextField label="Email" value={f.email} onChange={set("email")} fullWidth />
@@ -87,6 +91,11 @@ export default function StaffPerson() {
                   </TextField>
                   <TextField label="Hours a week" value={f.hours} onChange={set("hours")} fullWidth />
                 </Stack>
+                {!p.teacherLeader ? (
+                  <TextField select label="Kind of role" value={f.category || ""} onChange={set("category")} helperText="How Field Guide records them.">
+                    {Object.entries(CATEGORY_LABEL).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+                  </TextField>
+                ) : null}
                 <Stack direction="row" spacing={2}>
                   <TextField type="date" label="Started" InputLabelProps={{ shrink: true }} value={f.startOn} onChange={set("startOn")} fullWidth />
                   <TextField type="date" label="Left" InputLabelProps={{ shrink: true }} value={f.endOn} onChange={set("endOn")} fullWidth />
