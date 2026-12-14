@@ -23,6 +23,8 @@ export default function WorksheetPage() {
   const [notice, setNotice] = useState(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(null);
+  const [canConfirm, setCanConfirm] = useState(false);
+  const [confirmAs, setConfirmAs] = useState("");
   const timer = useRef(null);
   const pending = useRef(null);
 
@@ -33,6 +35,7 @@ export default function WorksheetPage() {
       setW(r.worksheet);
       setDef(r.definition);
       setAnswers(r.worksheet.answers || {});
+      setCanConfirm(!!r.canConfirmName);
     } catch (e) {
       setError(e.message);
     }
@@ -149,6 +152,36 @@ export default function WorksheetPage() {
             </Card>
           </Grid>
         ))}
+
+        {w.kind === "name-proposal" ? (
+          <Grid item xs={12} md={8}>
+            {w.confirmation ? (
+              <Alert severity="success">
+                Wildflower confirmed your school's name: <b>{w.confirmation.name}</b>
+                {w.confirmation.on ? `, ${w.confirmation.on}` : ""}. You can incorporate now (see <Link href={`/school/${schoolId}/filings/incorporation`}>Filings</Link>).
+              </Alert>
+            ) : (
+              <Alert severity="info">
+                Wildflower confirms your name after you send the proposal and its advice. Until then, Filings won't let you incorporate.
+              </Alert>
+            )}
+            {canConfirm ? (
+              <Card variant="lightened" sx={{ mt: 2 }}>
+                <Stack spacing={1.5}>
+                  <Typography variant="bodyRegular" bold>For Wildflower's support team: confirm this name</Typography>
+                  <Typography variant="bodySmall" lightened>
+                    Confirm once the brand steward and naming committee are satisfied. It's recorded in Field Guide and unlocks incorporation on the school's Filings page.
+                  </Typography>
+                  <TextField size="small" label="Name to confirm" placeholder={answers.finalName || ""} value={confirmAs} onChange={(e) => setConfirmAs(e.target.value)}
+                    helperText="Leave empty to confirm the final name on the proposal." />
+                  <Button small variant="light" disabled={!!busy} onClick={() => act("confirm", () => worksheetsApi.confirmName(worksheetId, { name: confirmAs || undefined }), (r) => r.fieldGuideMessage || "Confirmed, and recorded in Field Guide.")}>
+                    <Typography variant="bodySmall" bold>{busy === "confirm" ? "Confirming…" : w.confirmation ? "Confirm again" : "Confirm this name"}</Typography>
+                  </Button>
+                </Stack>
+              </Card>
+            ) : null}
+          </Grid>
+        ) : null}
 
         {def.send ? (
           <Grid item xs={12} md={8}>

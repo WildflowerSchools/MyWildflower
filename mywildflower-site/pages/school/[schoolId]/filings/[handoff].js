@@ -16,7 +16,7 @@ const RECORD = ["status", "route", "filedOn", "approvedOn", "expiresOn", "number
 function Questions({ d, schoolId, onSaved, onError }) {
   const [edit, setEdit] = useState(null);
   const [saving, setSaving] = useState(false);
-  const start = () => setEdit(Object.fromEntries(d.questions.map((q) => [q.id, q.from === "You" ? q.value : ""])));
+  const start = () => setEdit(Object.fromEntries(d.questions.filter((q) => !q.locked).map((q) => [q.id, q.from === "You" ? q.value : ""])));
   const save = async () => {
     setSaving(true);
     try { onSaved(await filingsApi.saveAnswers(schoolId, d.key, edit)); setEdit(null); } catch (e) { onError(e.message); } finally { setSaving(false); }
@@ -34,7 +34,7 @@ function Questions({ d, schoolId, onSaved, onError }) {
         {d.questions.map((q) => (
           <Stack key={q.id} spacing={0.5}>
             <Typography variant="bodySmall" bold>{q.label}{q.optional ? " (if asked)" : ""}</Typography>
-            {edit ? (
+            {edit && !q.locked ? (
               <TextField size="small" multiline={!!q.long} minRows={q.long ? 2 : 1} value={edit[q.id]} onChange={(e) => setEdit({ ...edit, [q.id]: e.target.value })}
                 placeholder={q.from && q.from !== "You" && q.value ? `${q.value} (from ${q.from})` : ""} helperText={q.help} />
             ) : (
@@ -43,7 +43,9 @@ function Questions({ d, schoolId, onSaved, onError }) {
                   <Typography variant="bodySmall" sx={{ whiteSpace: "pre-wrap" }}>{/^https:\/\//.test(q.value) ? <Link href={q.value} target="_blank" rel="noopener noreferrer">{q.value}</Link> : q.value}</Typography>
                 ) : <Typography variant="bodySmall" lightened>Not known yet</Typography>}
                 <Typography variant="bodyMini" lightened>
-                  {q.from ? `From: ${q.from}. ` : ""}{q.suggested ? `Field Guide has "${q.suggested}". ` : ""}{q.help || ""}
+                  {q.from ? `From: ${q.from}. ` : ""}
+                  {q.changeAt ? <>To change it, go to <Link href={q.changeAt.link}>{q.changeAt.label}</Link>. </> : null}
+                  {q.help || ""}
                 </Typography>
               </>
             )}
@@ -55,7 +57,7 @@ function Questions({ d, schoolId, onSaved, onError }) {
             <Button variant="text" onClick={() => setEdit(null)}><Typography variant="bodySmall">Cancel</Typography></Button>
           </Stack>
         ) : null}
-        <Typography variant="bodyMini" lightened>Leave an answer empty to use what MyWildflower already knows. Never type a Social Security number here; the government site asks for it itself.</Typography>
+        <Typography variant="bodyMini" lightened>Answers MyWildflower or Field Guide already holds aren't typed here: change them where they live, so every form gets the same answer. Never type a Social Security number here; the government site asks for it itself.</Typography>
       </Stack>
     </Card>
   );
@@ -82,8 +84,11 @@ function Record({ d, schoolId, onSaved, onError }) {
         <Typography variant="h4" bold>What came back</Typography>
         {d.recordFrom === "fieldGuide" ? <Typography variant="bodySmall" lightened>Wildflower recorded this in Field Guide. Change it here if it's out of date.</Typography> : null}
         {done ? <Alert severity={/Field Guide\.$/.test(done) || done === "Saved." ? "success" : "warning"} onClose={() => setDone(null)}>{done}</Alert> : null}
-        <TextField select size="small" label="Where it stands" value={f.status} onChange={set("status")}>
-          {d.statuses.map((s) => <MenuItem key={s.key} value={s.key}>{s.label}</MenuItem>)}
+        <TextField select size="small" label="Where it stands" value={f.status} onChange={set("status")}
+          helperText={d.blockedBy.length ? "You can prepare it now. Filed and approved open once the steps above are done." : null}>
+          {d.statuses.map((s) => (
+            <MenuItem key={s.key} value={s.key} disabled={d.blockedBy.length > 0 && (s.key === "filed" || s.key === "approved")}>{s.label}</MenuItem>
+          ))}
         </TextField>
         {d.routes.length ? (
           <TextField select size="small" label="How you're filing" value={f.route} onChange={set("route")}>
@@ -143,9 +148,17 @@ export default function Filing() {
           </Stack>
           <Typography variant="bodyRegular">{d.about}</Typography>
           <Typography variant="bodySmall" lightened>{d.who} {d.when}</Typography>
-          {d.after.filter((a) => a.status !== "approved" && a.status !== "not_needed").map((a) => (
-            <Alert key={a.key} severity="info">This usually comes after <Link href={a.link}>{a.title}</Link>, which isn't recorded as done yet.</Alert>
-          ))}
+          {d.blockedBy.length ? (
+            <Alert severity="warning" icon={<Icon type="lock" />}>
+              <Typography variant="bodySmall" bold>Not ready to file yet</Typography>
+              <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                {d.blockedBy.map((b) => <li key={b.text}><Typography variant="bodySmall"><Link href={b.link}>{b.text}</Link></Typography></li>)}
+              </Box>
+            </Alert>
+          ) : null}
+          {d.key === "incorporation" && d.name?.confirmed && d.name.name ? (
+            <Typography variant="bodySmall">Your school's name: <b>{d.name.name}</b> ({d.name.from}{d.name.on ? `, ${fmtDate(d.name.on)}` : ""}).</Typography>
+          ) : null}
         </Stack>
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
         {d.fieldGuide.message ? <Alert severity="warning">{d.fieldGuide.message}</Alert> : null}

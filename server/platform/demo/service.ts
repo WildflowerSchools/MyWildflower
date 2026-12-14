@@ -26,6 +26,7 @@ import * as tuition from "../enrollment/tuition";
 import * as support from "../support/service";
 import * as staff from "../staff/service";
 import * as filings from "../filings/service";
+import * as worksheets from "../worksheets/service";
 import * as roles from "../staff/roles";
 import * as board from "../board/service";
 import { fieldGuide, fieldGuideConfigured } from "../fieldguide";
@@ -373,6 +374,12 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       ["subsidy", { status: "approved", filedOn: `${y}-08-05`, approvedOn: `${y}-09-01`, number: "DEMO-PROV-31" }],
       ["prek", { status: "not_needed", note: "The city's pre-K program doesn't fund toddler and primary programs like ours." }],
     ];
+    // Wildflower confirmed both names (no incorporation before that). Set directly: the demo's runner may not be on the support team.
+    for (const [key, schoolName, confirmed] of [[OPEN_KEY, OPEN, `${y - 1}-10-20`], [START_KEY, STARTUP, `${thisFall}-09-15`]] as const) {
+      const w = await worksheets.start(who, { schoolKey: key, schoolName, kind: "name-proposal" });
+      await asSystem((q) => q("UPDATE platform.school_worksheets SET answers = answers || $2::jsonb, status = 'done', confirmed_name = $3, confirmed_on = $4, confirmed_by = $5 WHERE id = $1",
+        [w.worksheet.id, JSON.stringify({ finalName: schoolName }), schoolName, confirmed, email]));
+    }
     await filings.setState(who, OPEN_KEY, { state: "MN" });
     for (const [k, r] of open) await filings.recordFiling(who, OPEN_KEY, k, r);
     await filings.setState(who, START_KEY, { state: "MN" });

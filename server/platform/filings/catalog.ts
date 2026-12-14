@@ -20,6 +20,7 @@ export const GROUPS: Record<Group, string> = {
  */
 export type Source =
   | "fg.legalName" | "fg.state" | "fg.teacherLeaders" | "fg.board" | "fg.fiscalYearEnd" | "fg.bylaws" | "fg.ein"
+  | "fg.mailingAddress" | "fg.physicalAddress"
   | "fact.capacity" | "fact.program" | "fact.dayHours" | "fact.ratios" | "fact.firstYear" | "fact.tuitionFull" | "fact.staffTotal"
   | "filing.incorporation.approvedOn" | "filing.incorporation.number" | "filing.incorporation.link"
   | "filing.ein.number" | "filing.exemption.link" | "filing.exemption.approvedOn" | "filing.license.number"
@@ -66,7 +67,7 @@ export interface Handoff {
 }
 
 const legalName: Question = { id: "legalName", label: "The corporation's exact legal name", from: "fg.legalName", help: "Spelled exactly as it is (or will be) on the articles, including Inc. if you use it." };
-const address: Question = { id: "address", label: "Mailing address of the corporation", help: "A street address the state and IRS can write to. It can be a teacher leader's address until you have a space." };
+const address: Question = { id: "address", label: "Mailing address of the corporation", from: "fg.mailingAddress", help: "A street address the state and IRS can write to. It can be a teacher leader's address until you have a space." };
 const ein: Question = { id: "ein", label: "EIN", from: "filing.ein.number", help: "From your EIN filing (IRS letter CP 575)." };
 const officers: Question = { id: "officers", label: "Officers and directors (names and titles)", from: "fg.board", long: true };
 const fiscalYear: Question = { id: "fiscalYearEnd", label: "Fiscal year end month", from: "fg.fiscalYearEnd", help: "Most Wildflower schools end their year June 30." };
@@ -77,7 +78,7 @@ export const HANDOFFS: Handoff[] = [
     title: "Incorporate as a nonprofit corporation",
     about: "Filing articles of incorporation with your state creates the school's own nonprofit corporation, which will hold its EIN, bank account, leases and license.",
     who: "A teacher leader files it with the state's business filings office (Secretary of State in most states).",
-    when: "Startup Journey, early in Planning, once the school's name is confirmed with Wildflower.",
+    when: "Startup Journey, in Planning, once Wildflower has confirmed the school's name and the board is formed.",
     numberLabel: "State entity or file number", linkLabel: "The filed articles or certificate of incorporation",
     questions: [
       legalName,
@@ -90,7 +91,7 @@ export const HANDOFFS: Handoff[] = [
       { id: "members", label: "Does the corporation have members?", optional: true, help: "Wildflower schools usually have no members (the board governs)." },
     ],
     steps: [
-      "Confirm the school's name with Wildflower (Support@) before you file.",
+      "Wildflower confirms your school's name first: finish your name proposal and send it to Wildflower. This filing opens once the name is confirmed and your board is formed.",
       "Check that the name is free in the state's business search.",
       "Fill in the state's nonprofit articles with the answers above, using Wildflower's purpose and dissolution language.",
       "File online (or by mail) and pay the state fee.",
@@ -207,7 +208,7 @@ export const HANDOFFS: Handoff[] = [
     when: "Startup, as soon as you have a signed lease; inspections can take months.",
     numberLabel: "License number", linkLabel: "The license",
     questions: [legalName,
-      { id: "site", label: "Address of the school's space" },
+      { id: "site", label: "Address of the school's space", from: "fg.physicalAddress" },
       { id: "capacity", label: "Number of children (licensed capacity)", from: "fact.capacity" },
       { id: "ages", label: "Ages served", from: "fact.program" },
       { id: "hours", label: "Days and hours", from: "fact.dayHours" },
