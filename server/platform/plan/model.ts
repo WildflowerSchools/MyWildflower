@@ -507,12 +507,7 @@ export const EXERCISES: Section[] = [
     intro: "Record these as you reach the matching Startup Journey milestones. They are kept in Field Guide with the rest of your school's facts, so Wildflower staff can see where your school stands without asking.",
     questions: [
       { id: "opsHandbookUrl", label: "Your Startup Operations Handbook (link)", type: "link", help: "Startup Journey milestone: Begin your Startup Operations Handbook" },
-      { id: "licensingPath", label: "Does your school need a child care license?", type: "choice", options: ["Licensed", "License-exempt", "Not known yet"], help: "Startup Journey milestone: Research licensing process" },
-      { id: "licensingAgency", label: "The licensing agency", type: "text" },
-      { id: "licenseAppliedOn", label: "License application submitted on", type: "date", help: "Startup Journey milestone: Prepare licensing applications" },
-      { id: "licenseGrantedOn", label: "License granted on", type: "date", help: "Startup Journey milestone: Complete licensing application" },
-      { id: "stateTaxExemptionOn", label: "State tax exemption granted on", type: "date", help: "Startup Journey milestone: Complete state specific tax-exemptions & filings" },
-      { id: "charitableRegistrationOn", label: "State charitable solicitation registration filed on", type: "date" },
+      { id: "licensingPath", label: "Does your school need a child care license?", type: "choice", options: ["Licensed", "License-exempt", "Not known yet"], help: "Startup Journey milestone: Research licensing process. Record the license application, agency and dates under Filings, along with your state tax exemption and charity registration." },
       { id: "bankName", label: "Your school's bank (the bank's name only, never account numbers)", type: "text", help: "Startup Journey milestone: Open a bank account" },
       { id: "bankOpenedOn", label: "Bank account opened on", type: "date" },
       { id: "calendarType", label: "School calendar", type: "choice", options: ["School year", "Year-round"], help: "Startup Journey milestone: Prepare school calendar" },

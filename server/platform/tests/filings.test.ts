@@ -138,6 +138,21 @@ await check("recording: checked, saved here and as a decided fact in Field Guide
   assert.equal(l.groups[0].items.find((i) => i.key === "exemption")!.waitingOn.length, 0);
 });
 
+await check("a license, state tax or charity filing also fills Field Guide's Startup Journey facts", async () => {
+  const lic = { key: "license" } as any;
+  assert.deepEqual(f.milestoneFacts(lic, { status: "approved", agency: "MN DHS", filedOn: "2027-03-01", approvedOn: "2027-06-01" } as any),
+    { licensingPath: "Licensed", licensingAgency: "MN DHS", licenseAppliedOn: "2027-03-01", licenseGrantedOn: "2027-06-01" });
+  assert.deepEqual(f.milestoneFacts(lic, { status: "not_needed" } as any), { licensingPath: "License-exempt" });
+  assert.deepEqual(f.milestoneFacts(lic, { status: "preparing" } as any), {});
+  assert.deepEqual(f.milestoneFacts({ key: "state_tax" } as any, { status: "filed", filedOn: "2027-02-01" } as any), {});
+  assert.deepEqual(f.milestoneFacts({ key: "charity" } as any, { status: "filed", filedOn: "2027-02-01" } as any), { charitableRegistrationOn: "2027-02-01" });
+  sent.length = 0;
+  await f.recordFiling(tl, "sup-a", "license", { status: "filed", agency: "MN DHS", filedOn: "2027-03-01" });
+  const put = sent.find((s) => s.method === "PUT")!;
+  assert.deepEqual(Object.keys((put.body as any).facts).sort(), ["childCareLicense", "licenseAppliedOn", "licensingAgency", "licensingPath"]);
+  assert.deepEqual((sent.find((s) => s.path.endsWith("/settle"))!.body as any).keys.sort(), ["childCareLicense", "licenseAppliedOn", "licensingAgency", "licensingPath"]);
+});
+
 await check("a list fact keeps Field Guide's other entries and holds one entry per hand-off", async () => {
   await f.recordFiling(tl, "sup-a", "subsidy", { status: "filed", filedOn: "2027-05-01" });
   await f.recordFiling(tl, "sup-a", "cacfp", { status: "approved", filedOn: "2027-05-02", number: "C-1" });
