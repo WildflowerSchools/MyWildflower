@@ -228,7 +228,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     const now = label(thisFall), next = label(thisFall + 1);
     const PROGRAM = "Primary class: 3 to 6 years"; // the same name as the annual plan's program
     await enrollment.saveSettings(who, OPEN_KEY, {
-      schoolName: OPEN, accepting: true, sessions: [now, next], programs: [PROGRAM],
+      schoolName: OPEN, admissions: "mywildflower", accepting: true, sessions: [now, next], programs: [PROGRAM],
       intro: "Thanks for your interest in Cloudflower! Tell us about your child and we'll be in touch about a visit.",
     });
     // Next fall's families, at every stage.

@@ -77,7 +77,8 @@ const CHILD = `id, school_key AS "schoolKey", stage, child_name AS "childName", 
   heard_from AS "heardFrom", visit_on::text AS "visitOn", start_on::text AS "startOn", notes, came_from AS "cameFrom",
   stage_changed_at AS "stageChangedAt", created_at AS "createdAt"`;
 const SETTINGS = `school_key AS "schoolKey", school_name AS "schoolName", slug, accepting, sessions, programs, intro,
-  notify_email AS "notifyEmail", ask_equity AS "askEquity", charter, updated_at AS "updatedAt"`;
+  notify_email AS "notifyEmail", ask_equity AS "askEquity", charter, admissions, admissions_other AS "admissionsOther",
+  after_submit_url AS "afterSubmitUrl", updated_at AS "updatedAt"`;
 
 async function mustBeAtSchool(q: Q, schoolKey: string) {
   const ok = await q<{ ok: boolean }>("SELECT $1 IN (SELECT wf_my_school_keys()) AS ok", [schoolKey]);
@@ -100,18 +101,28 @@ export async function getBoard(p: Person, schoolKey: string) {
 const slugFrom = (name: string | null) =>
   `${(name ?? "school").toLowerCase().replace(/^wildflower\s+/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "school"}-${randomBytes(3).toString("hex")}`;
 
+const ADMISSIONS = ["transparent_classroom", "mywildflower", "other"];
+
 export async function saveSettings(p: Person, schoolKey: string, b: any) {
   return asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const name = text(b.schoolName, 300);
-    const row = await q(`INSERT INTO enrollment_settings(school_key, school_name, slug, accepting, sessions, programs, intro, notify_email, ask_equity, charter)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    const admissions = b.admissions == null || b.admissions === "" ? null : String(b.admissions);
+    if (admissions !== null && !ADMISSIONS.includes(admissions)) throw new EnrollmentError(400, "Choose Transparent Classroom, MyWildflower or another system.");
+    const after = text(b.afterSubmitUrl, 1000);
+    if (after && !/^https:\/\/\S{3,}$/.test(after)) throw new EnrollmentError(400, "The page after applying needs a full web address starting with https://");
+    const row = await q(`INSERT INTO enrollment_settings(school_key, school_name, slug, accepting, sessions, programs, intro, notify_email, ask_equity, charter,
+          admissions, admissions_other, after_submit_url)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         ON CONFLICT (school_key) DO UPDATE SET school_name = coalesce(EXCLUDED.school_name, enrollment_settings.school_name),
           accepting = EXCLUDED.accepting, sessions = EXCLUDED.sessions, programs = EXCLUDED.programs, intro = EXCLUDED.intro,
-          notify_email = EXCLUDED.notify_email, ask_equity = EXCLUDED.ask_equity, charter = EXCLUDED.charter, updated_at = now()
+          notify_email = EXCLUDED.notify_email, ask_equity = EXCLUDED.ask_equity, charter = EXCLUDED.charter,
+          admissions = EXCLUDED.admissions, admissions_other = EXCLUDED.admissions_other, after_submit_url = EXCLUDED.after_submit_url,
+          updated_at = now()
         RETURNING ${SETTINGS}`,
-      [schoolKey, name, slugFrom(name), Boolean(b.accepting), strList(b.sessions), strList(b.programs), text(b.intro, 4000),
-       email(b.notifyEmail), b.askEquity !== false, Boolean(b.charter)]);
+      [schoolKey, name, slugFrom(name), admissions === null || admissions === "mywildflower" ? Boolean(b.accepting) : false, strList(b.sessions), strList(b.programs),
+       text(b.intro, 4000), email(b.notifyEmail), b.askEquity !== false, Boolean(b.charter),
+       admissions, admissions === "other" ? text(b.admissionsOther, 200) : null, after || null]);
     return row[0];
   });
 }
@@ -217,7 +228,8 @@ export async function addNote(p: Person, id: string, b: any) {
 
 export async function publicSchool(slug: string) {
   if (!/^[a-z0-9-]{3,61}$/.test(slug)) throw new EnrollmentError(404, "This application page doesn't exist.");
-  const s = (await asSystem((q) => q(`SELECT school_name AS "schoolName", accepting, sessions, programs, intro, ask_equity AS "askEquity", charter
+  const s = (await asSystem((q) => q(`SELECT school_name AS "schoolName", accepting, sessions, programs, intro, ask_equity AS "askEquity", charter,
+      after_submit_url AS "afterSubmitUrl"
     FROM enrollment_settings WHERE slug = $1`, [slug])))[0];
   if (!s) throw new EnrollmentError(404, "This application page doesn't exist.");
   return { ...s, languages: LANGUAGES, raceEthnicity: RACE_ETHNICITY, nonDiscrimination: NON_DISCRIMINATION };

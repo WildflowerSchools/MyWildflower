@@ -38,6 +38,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const finance: MenuItem = { key: "finance", label: "Finance", href: `${base}/finance`, icon: "wallet", match: [`${base}/finance`] };
   const plan: MenuItem = { key: "plan", label: "Annual plan", href: `${base}/plan`, icon: "calendarStar", match: [`${base}/plan`] };
   const profile: MenuItem = { key: "profile", label: "School profile", href: `${base}/profile`, icon: "palette", match: [`${base}/profile`] };
+  const settings: MenuItem = { key: "settings", label: "School settings", href: `${base}/settings`, icon: "cog", match: [`${base}/settings`, `${base}/enrollment/settings`] };
   const todos: MenuItem = { key: "todos", label: "Your to-dos", href: `${base}/to-do-list`, icon: "inbox", match: [`${base}/to-do-list`] };
   const journeyParts: MenuItem[] = s.journeyKey
     ? ([
@@ -72,6 +73,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
           profile,
           facilities,
           ...(s.journeyKey ? [{ key: "journey", label: "Startup Journey", href: `${base}/ssj/${s.journeyKey}/milestones`, icon: "map", match: [`${base}/ssj/`], children: journeyParts }] : []),
+          settings,
         ],
       },
     ];
@@ -80,7 +82,7 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   return [
     { label: null, items: [{ key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`] }, todos] },
     ...(journeyParts.length ? [{ label: "Startup Journey", i18n: "ssj_ui_content.school_startup_journey", items: journeyParts.map((i) => ({ ...i, icon: "" })) }] : []),
-    { label: "Also for your school", items: [profile, plan, facilities, board, finance, documents, enrollment, support] },
+    { label: "Also for your school", items: [profile, plan, facilities, board, finance, documents, enrollment, support, settings] },
   ];
 }
 

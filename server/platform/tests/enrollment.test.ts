@@ -97,5 +97,17 @@ await check("equity questions kept when asked and not a charter; closed schools 
   await rejects(s.apply(slug, { childName: "Di", guardian1: { name: "Lee", email: "lee@fam.test" } }, "https://app.test"), /isn't taking applications/, 409);
 });
 
+await check("admissions system: a choice, Transparent Classroom closes the page, after-submit page is https only", async () => {
+  await rejects(s.saveSettings(tl, "sup-a", { admissions: "carrier pigeon" }), /Transparent Classroom/, 400);
+  await rejects(s.saveSettings(tl, "sup-a", { admissions: "mywildflower", afterSubmitUrl: "javascript:alert(1)" }), /https/, 400);
+  const tc = await s.saveSettings(tl, "sup-a", { admissions: "transparent_classroom", accepting: true });
+  assert.equal(tc.admissions, "transparent_classroom"); assert.equal(tc.accepting, false);
+  const mw = await s.saveSettings(tl, "sup-a", { admissions: "mywildflower", accepting: true, afterSubmitUrl: "https://acorn.test/thanks" });
+  assert.equal(mw.accepting, true); assert.equal(mw.afterSubmitUrl, "https://acorn.test/thanks");
+  assert.equal((await s.publicSchool(mw.slug)).afterSubmitUrl, "https://acorn.test/thanks");
+  const oth = await s.saveSettings(tl, "sup-a", { admissions: "other", admissionsOther: "Paper forms" });
+  assert.equal(oth.admissionsOther, "Paper forms");
+});
+
 console.log(`${n} passed`);
 process.exit(0);
