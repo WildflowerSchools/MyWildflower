@@ -72,13 +72,11 @@ const PageContainer = ({
           </>
         ) : (
           <>
-            {!hideNav && <Header title={title} isAdmin={isAdmin} />}
-
+            {/* No title bar across the top: every page already names itself in its own heading.
+                On a phone the menu bar (Layout) still sits at the top, so the page starts below it. */}
             <PageContent
               sx={{
-                marginTop: screenSize.isSm
-                  ? `${theme.util.appBarHeight * 2}px`
-                  : `${theme.util.appBarHeight}px`,
+                marginTop: screenSize.isSm ? `${theme.util.appBarHeight}px` : 0,
               }}
               {...props}
             >
@@ -89,7 +87,7 @@ const PageContainer = ({
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    height: `calc(100vh - ${theme.util.appBarHeight * 2}px)`,
+                    height: `calc(100vh - ${theme.util.appBarHeight}px)`,
                   }}
                 >
                   <Spinner />
