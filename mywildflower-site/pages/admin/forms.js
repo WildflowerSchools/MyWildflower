@@ -40,6 +40,7 @@ export default function TeamForms() {
                 <Typography variant="bodyRegular" bold>{r.schoolName || r.schoolKey}</Typography>
                 <Typography variant="bodySmall" lightened>{r.byName || r.byEmail} · {when(r.submittedAt)}</Typography>
                 {r.supportRequestId ? <Link href={`/admin/support?id=${r.supportRequestId}`}><Typography variant="bodySmall">Support@ request</Typography></Link> : null}
+                {r.formKey === "membership_request" ? <Link href={`/school/${encodeURIComponent(r.schoolKey)}/documents?from=${r.id}#agreements`} onClick={(e) => e.stopPropagation()}><Typography variant="bodySmall" bold>Send the agreement</Typography></Link> : null}
               </Stack>
               {open === r.id ? (
                 <Box component="dl" sx={{ m: 0 }}>

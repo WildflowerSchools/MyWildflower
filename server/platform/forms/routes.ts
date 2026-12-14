@@ -5,6 +5,7 @@
 //   PUT  /api/forms/schools/:key/:form/draft       { answers, schoolName } save as you go
 //   POST /api/forms/schools/:key/:form/submit      { answers, schoolName } send (a request form opens a Support@ request)
 //   GET  /api/forms/team?form=                     the support team: every school's submitted forms
+//   GET  /api/forms/responses/:id                  one submitted response (its school, or the support team)
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
@@ -32,6 +33,7 @@ const who = (req: Request): svc.Person => {
 
 formsRouter.get("/", handle(async () => ({ forms: svc.catalog() })));
 formsRouter.get("/team", handle((req) => svc.teamList(who(req), { form: typeof req.query.form === "string" ? req.query.form : undefined })));
+formsRouter.get("/responses/:id", handle((req) => svc.getResponse(who(req), req.params.id)));
 formsRouter.get("/schools/:key/:form", handle((req) => svc.getForm(who(req), req.params.key, req.params.form)));
 formsRouter.put("/schools/:key/:form/draft", handle((req) => svc.saveDraft(who(req), req.params.key, req.params.form, req.body ?? {})));
 formsRouter.post("/schools/:key/:form/submit", handle((req) => svc.submit(who(req), req.params.key, req.params.form, req.body ?? {}), 201));

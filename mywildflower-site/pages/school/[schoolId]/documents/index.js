@@ -10,6 +10,7 @@ import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import { docsApi, DOC_STAGES, kindLabel, when } from "@lib/schoolDocs";
 import SchoolAgreements from "@components/school/SchoolAgreements";
+import { formsApi } from "@lib/forms";
 
 export default function SchoolDocuments() {
   const router = useRouter();
@@ -23,6 +24,16 @@ export default function SchoolDocuments() {
   const [notice, setNotice] = useState(null);
   const [making, setMaking] = useState(null);
   const [link, setLink] = useState("");
+  // ?from=<membership request response>: open "Send an agreement" with its signers filled in.
+  const [prefill, setPrefill] = useState(null);
+  useEffect(() => {
+    const from = router.query.from;
+    if (!from || typeof from !== "string") return;
+    formsApi.response(from).then(({ response }) => {
+      if (response?.formKey !== "membership_request" || response.schoolKey !== schoolId) return;
+      setPrefill({ match: /membership/i, signers: response.answers?.signers || [], from: "the membership agreement request" });
+    }).catch(() => {});
+  }, [router.query.from, schoolId]);
 
   const load = useCallback(async () => {
     if (!schoolId) return;
@@ -150,7 +161,8 @@ export default function SchoolDocuments() {
         </Grid>
 
         <Grid item xs={12}>
-          <SchoolAgreements schoolId={schoolId} schoolName={schoolName} />
+          <div id="agreements" />
+          <SchoolAgreements schoolId={schoolId} schoolName={schoolName} prefill={prefill} />
         </Grid>
 
         <Grid item xs={12}>

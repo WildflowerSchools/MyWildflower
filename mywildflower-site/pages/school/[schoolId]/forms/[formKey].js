@@ -59,6 +59,7 @@ export default function FormPage() {
         {done ? (
           <Alert severity="success">
             {f.done}{done.request ? <> <Link href={`/school/${schoolId}/support/${done.request.id}`}>Open request #{done.request.number}</Link>.</> : null}
+            {f.key === "membership_request" ? <> <Link href={`/school/${schoolId}/documents#agreements`}>School documents</Link>.</> : null}
           </Alert>
         ) : null}
         {d.sent.length ? (
