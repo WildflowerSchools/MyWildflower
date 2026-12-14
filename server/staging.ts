@@ -36,7 +36,9 @@ export function mayUseStaging(p: { email?: string | null; isAdmin?: boolean | nu
 export const STAGING_SIGN_IN_REFUSED = "This is the staging copy of MyWildflower. Only Wildflower staff can sign in here.";
 
 /** Hosts staging may send writes to. Everything else gets GET and HEAD only. */
-const WRITE_HOSTS = ["localhost", "127.0.0.1", "::1", "storage.googleapis.com", "oauth2.googleapis.com", "api.openai.com"];
+// Sign-in token endpoints count as reads: they write nothing to the outside system (QuickBooks sign-in and revoke).
+const WRITE_HOSTS = ["localhost", "127.0.0.1", "::1", "storage.googleapis.com", "oauth2.googleapis.com", "api.openai.com",
+  "oauth.platform.intuit.com", "developer.api.intuit.com"];
 const WRITE_HOST_SUFFIXES = [".neon.tech", ".replit.dev", ".repl.co"];
 
 export function writeAllowed(url: string, method: string, env: NodeJS.ProcessEnv = process.env): boolean {

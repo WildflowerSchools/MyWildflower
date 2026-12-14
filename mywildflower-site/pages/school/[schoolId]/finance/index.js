@@ -1,18 +1,90 @@
-// Finance overview (preview with sample numbers): cash, this month against the budget, tuition from Stripe,
-// deposits picked up from the bank feed, payroll from Gusto, bills coming up, and what needs the school's eye.
+// Finance overview: cash, this month against the budget, what needs the school's eye, deposits and bills. With the
+// school's QuickBooks connected these are its own numbers; tuition (Stripe) and payroll (Gusto) say they aren't
+// connected yet. Without QuickBooks, the whole page is the sample preview.
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Box, Chip } from "@mui/material";
 import { Typography, Link, Button } from "@ui";
-import FinanceFrame, { Panel, Bar, Row } from "@components/finance/FinanceFrame";
+import FinanceFrame, { Panel, Bar, Row, Loading } from "@components/finance/FinanceFrame";
 import { SAMPLE as S, money } from "@lib/financeSample";
+import { useFinance, shortDay, budgetToDate } from "@lib/finance";
+
+const grid = (cols) => ({ display: "grid", gridTemplateColumns: { xs: "1fr", md: `repeat(${cols}, minmax(0,1fr))` }, gap: 2 });
+const NotYet = ({ what, where }) => (
+  <Typography variant="bodySmall" lightened>{what} will show here once {where} is connected. Until then, nothing here is made up.</Typography>
+);
+
+function FromBooks({ qb, budget, base }) {
+  const monthBudget = (annual) => (annual == null ? null : Math.round(annual / 12));
+  const late = qb.unpaidInvoices.filter((i) => i.daysLate > 0);
+  const overdueBills = qb.bills.filter((b) => b.overdue);
+  const monthlyOut = qb.months.length ? qb.ytd.expenses / qb.months.length : 0;
+  const incomeToDate = budgetToDate(budget?.income, qb);
+  return (
+    <>
+      <Box sx={grid(3)}>
+        <Panel title="Cash today">
+          <Typography variant="h2">{money(qb.cash.total)}</Typography>
+          <Typography variant="bodySmall" lightened>
+            {monthlyOut > 0 ? `About ${(qb.cash.total / monthlyOut).toFixed(1)} months of expenses · ` : ""}as of {shortDay(qb.asOf)}
+          </Typography>
+          {qb.cash.accounts.map((a) => <Row key={a.id} left={a.name} right={money(a.balance)} />)}
+        </Panel>
+        <Panel title={qb.month.label}>
+          <Typography variant="bodySmall">Money in {money(qb.month.income)}{budget ? ` of ${money(monthBudget(budget.income))} a month budgeted` : ""}</Typography>
+          <Bar value={qb.month.income} max={budget ? monthBudget(budget.income) : Math.max(qb.month.income, qb.month.expenses)} />
+          <Box sx={{ height: 12 }} />
+          <Typography variant="bodySmall">Money out {money(qb.month.expenses)}{budget ? ` of ${money(monthBudget(budget.expenses))} a month budgeted` : ""}</Typography>
+          <Bar value={qb.month.expenses} max={budget ? monthBudget(budget.expenses) : Math.max(qb.month.income, qb.month.expenses)} color="#F2A541" />
+          <Typography variant="bodySmall" lightened style={{ marginTop: 8 }}>
+            Year so far: {money(qb.ytd.income)} in{incomeToDate != null ? ` (budget to date ${money(incomeToDate)})` : ""}, {money(qb.ytd.expenses)} out.
+          </Typography>
+          <Box sx={{ mt: 1 }}><Link href={`${base}/budget`}><Typography variant="bodySmall">See it line by line</Typography></Link></Box>
+        </Panel>
+        <Panel title="Needs you">
+          <Row left="Transactions without a category" sub="In QuickBooks' uncategorized accounts" right={<Chip size="small" color={qb.uncategorized.length ? "warning" : "success"} label={qb.uncategorized.length} />} />
+          <Row left="Overdue invoices" sub={`${late.length} unpaid past their due date`} right={money(late.reduce((n, i) => n + i.amount, 0))} />
+          <Row left="Overdue bills" sub={`${overdueBills.length} bills`} right={money(overdueBills.reduce((n, b) => n + b.amount, 0))} />
+          <Box sx={{ mt: 1.5 }}>
+            <Button variant="contained" size="small" onClick={() => window.location.assign(`${base}/review`)}>See what to categorize</Button>
+          </Box>
+        </Panel>
+      </Box>
+      <Box sx={grid(2)}>
+        <Panel title="Tuition this month" action={<Typography variant="bodySmall" lightened>Stripe</Typography>}>
+          <NotYet what="Tuition charged and collected" where="Stripe" />
+          {late.length ? (
+            <Box sx={{ mt: 1.5 }}>
+              <Typography variant="bodySmall" bold>Unpaid invoices in QuickBooks</Typography>
+              {late.slice(0, 5).map((i) => <Row key={i.id} left={i.customer} sub={`${i.daysLate} days late${i.number ? ` · invoice ${i.number}` : ""}`} right={money(i.amount)} />)}
+            </Box>
+          ) : null}
+        </Panel>
+        <Panel title="Recent deposits" action={<Typography variant="bodySmall" lightened>QuickBooks</Typography>}>
+          {qb.deposits.length ? qb.deposits.map((d) => <Row key={d.id} left={d.what} sub={shortDay(d.date)} right={money(d.amount)} />)
+            : <Typography variant="bodySmall" lightened>No deposits recorded yet.</Typography>}
+        </Panel>
+        <Panel title="Payroll" action={<Typography variant="bodySmall" lightened>Gusto</Typography>}>
+          <NotYet what="The next payday and its total" where="Gusto" />
+        </Panel>
+        <Panel title="Bills to pay" action={<Link href={`${base}/bills`}><Typography variant="bodySmall">All bills</Typography></Link>}>
+          {qb.bills.length ? qb.bills.slice(0, 5).map((b) => <Row key={b.id} left={`${b.vendor}: ${b.what}`} sub={b.due ? `${b.overdue ? "Was due" : "Due"} ${shortDay(b.due)}` : "No due date"} right={money(b.amount)} />)
+            : <Typography variant="bodySmall" lightened>No unpaid bills in QuickBooks.</Typography>}
+        </Panel>
+      </Box>
+    </>
+  );
+}
 
 export default function FinanceHome() {
   const { schoolId } = useRouter().query;
   const base = `/school/${schoolId}/finance`;
+  const fin = useFinance(schoolId);
   const lateTotal = S.tuition.late.reduce((n, l) => n + l.amount, 0);
+  if (fin.loading) return <FinanceFrame tab="/" fin={fin}><Loading /></FinanceFrame>;
+  if (fin.qb) return <FinanceFrame tab="/" fin={fin}><FromBooks qb={fin.qb} budget={fin.budget} base={base} /></FinanceFrame>;
   return (
-    <FinanceFrame tab="/">
+    <FinanceFrame tab="/" fin={fin}>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0,1fr))" }, gap: 2 }}>
         <Panel title="Cash today">
           <Typography variant="h2">{money(S.cash.total)}</Typography>

@@ -1,5 +1,6 @@
-// To review (preview): bank and card transactions that need a category. Claude suggests one, with its reason;
-// the school accepts, changes or asks the bookkeeper. Accepting would write the category to QuickBooks.
+// To review. With the school's QuickBooks connected: the transactions this fiscal year still sitting in QuickBooks'
+// uncategorized accounts. Categorizing them happens in the teacher leader's own Claude, with the QuickBooks connector,
+// not in the app; they leave this list at the next read. Without QuickBooks, the sample preview.
 import { useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -7,17 +8,46 @@ import { Box, Chip, MenuItem, Select } from "@mui/material";
 import { Typography, Button, Link } from "@ui";
 import FinanceFrame, { Panel } from "@components/finance/FinanceFrame";
 import { SAMPLE as S, money } from "@lib/financeSample";
+import { useFinance, shortDay } from "@lib/finance";
+import { Loading, Row } from "@components/finance/FinanceFrame";
+
+function FromBooks({ qb, schoolId }) {
+  const rows = qb.uncategorized;
+  const total = rows.reduce((n, r) => n + Math.abs(r.amount), 0);
+  return (
+    <>
+      <Panel title={rows.length ? `${rows.length} without a category, ${money(total, true)}` : "All caught up"}>
+        <Typography variant="bodySmall" lightened>
+          Transactions in QuickBooks' "Uncategorized" and "Ask My Accountant" accounts since {shortDay(qb.fiscal.startDate)}.
+          To sort them, ask your own Claude (with the QuickBooks connector): "categorize my uncategorized transactions". It
+          suggests a category for each from your past ones and your budget, and you say yes or change it.
+        </Typography>
+        <Box sx={{ mt: 1.5 }}>
+          {rows.map((r, i) => (
+            <Row key={`${r.date}-${i}`} left={r.what} sub={`${shortDay(r.date)} · ${r.type} · ${r.account}`} right={money(r.amount, true)} />
+          ))}
+        </Box>
+      </Panel>
+      <Typography variant="bodySmall" lightened>
+        Not sure where something goes? <Link href={`/school/${schoolId}/finance/bookkeeper`}>Ask the bookkeeper</Link>.
+      </Typography>
+    </>
+  );
+}
 
 const CATEGORIES = Array.from(new Set(S.budget.map((b) => b.line).concat(["Classroom supplies", "Repairs and maintenance", "Donations", "Reimbursement to staff", "Contractor"]))).sort();
 const sureColor = { high: "success", medium: "warning", low: "default" };
 
 export default function Review() {
   const { schoolId } = useRouter().query;
+  const fin = useFinance(schoolId);
   const [rows, setRows] = useState(S.review.map((r) => ({ ...r, pick: r.suggest || "", done: false })));
   const set = (id, patch) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const left = rows.filter((r) => !r.done).length;
+  if (fin.loading) return <FinanceFrame tab="/review" fin={fin}><Loading /></FinanceFrame>;
+  if (fin.qb) return <FinanceFrame tab="/review" fin={fin}><FromBooks qb={fin.qb} schoolId={schoolId} /></FinanceFrame>;
   return (
-    <FinanceFrame tab="/review">
+    <FinanceFrame tab="/review" fin={fin}>
       <Panel
         title={left ? `${left} to check` : "All caught up"}
         action={

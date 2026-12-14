@@ -43,6 +43,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   mountTc(app);
   const { mountForms } = await import("./platform/forms");
   mountForms(app);
+  const { mountFinance } = await import("./platform/finance");
+  mountFinance(app);
   const { mountSignatures } = await import("./platform/signatures");
   mountSignatures(app);
   const { mountPlan } = await import("./platform/plan");
