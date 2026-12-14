@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Checkbox, FormControlLabel, FormGroup, MenuItem, Skeleton, TextField } from "@mui/material";
-import { Card, Grid, Stack, Typography, Button } from "@ui";
+import { Grid, Stack, Typography, Button } from "@ui";
 import { publicRequest } from "@lib/enrollment";
 
 const emptyGuardian = { name: "", relationship: "", pronouns: "", email: "", phone: "", address: "" };
@@ -34,6 +34,10 @@ export default function Apply() {
     setSending(true); setError(null);
     try {
       await publicRequest(`/${encodeURIComponent(slug)}/apply`, { method: "POST", body: JSON.stringify({ ...f, guardian1: g1, guardian2: g2 }) });
+      if (school?.afterSubmitUrl && /^https:\/\//.test(school.afterSubmitUrl)) {
+        window.location.assign(school.afterSubmitUrl);
+        return;
+      }
       setDone(true);
       window.scrollTo(0, 0);
     } catch (err) { setError(err.message); } finally { setSending(false); }
@@ -52,28 +56,63 @@ export default function Apply() {
 
   const askRace = school?.askEquity && !school?.charter;
 
+  // A numbered section of the form.
+  const Section = ({ n, title, sub, children }) => (
+    <Box sx={{ bgcolor: "white", borderRadius: 3, border: "1px solid #E6ECEB", p: { xs: 3, sm: 4 } }}>
+      <Stack spacing={2.5}>
+        <Stack direction="row" spacing={2} alignItems="center">
+          <Box sx={{ width: 32, height: 32, borderRadius: "50%", bgcolor: "#E6F6F5", color: "#00807A", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, flexShrink: 0 }}>
+            {n}
+          </Box>
+          <Stack spacing={0.25}>
+            <Typography variant="h4" bold>{title}</Typography>
+            {sub ? <Typography variant="bodySmall" lightened>{sub}</Typography> : null}
+          </Stack>
+        </Stack>
+        {children}
+      </Stack>
+    </Box>
+  );
+
   return (
-    <Box sx={{ maxWidth: 820, mx: "auto", px: 2, py: 6 }}>
-      <Stack spacing={4}>
-        {!school && !error ? <Skeleton height={300} /> : null}
+    <Box sx={{ minHeight: "100vh", bgcolor: "#F6F8F7" }}>
+      <Box sx={{ background: "linear-gradient(135deg, #00A69C 0%, #00807A 100%)", color: "white", px: 2, pt: 5, pb: 9 }}>
+        <Box sx={{ maxWidth: 760, mx: "auto" }}>
+          <Stack spacing={2}>
+            <Box sx={{ fontSize: 13, letterSpacing: 1.5, textTransform: "uppercase", opacity: 0.85 }}>Application</Box>
+            <Box component="h1" sx={{ m: 0, fontSize: { xs: 30, sm: 38 }, fontWeight: 700, lineHeight: 1.15 }}>
+              {school ? `Apply to ${school.schoolName || "our school"}` : "Apply"}
+            </Box>
+            {school?.intro ? (
+              <Box sx={{ fontSize: 17, lineHeight: 1.55, whiteSpace: "pre-wrap", opacity: 0.95, maxWidth: 640 }}>{school.intro}</Box>
+            ) : null}
+            {school && !done && school.accepting ? (
+              <Box sx={{ fontSize: 14, opacity: 0.85 }}>About 10 minutes. Fields marked * are needed.</Box>
+            ) : null}
+          </Stack>
+        </Box>
+      </Box>
+      <Box sx={{ maxWidth: 760, mx: "auto", px: 2, mt: -6, pb: 8 }}>
+      <Stack spacing={3}>
+        {!school && !error ? <Skeleton variant="rounded" height={300} /> : null}
         {error && !school ? <Alert severity="error">{error}</Alert> : null}
         {school ? (
           <>
-            <Stack spacing={1}>
-              <Typography variant="h3" bold>Apply to {school.schoolName || "our school"}</Typography>
-              {school.intro ? <Typography variant="bodyLarge" sx={{ whiteSpace: "pre-wrap" }}>{school.intro}</Typography> : null}
-            </Stack>
             {done ? (
-              <Alert severity="success">Thank you. Your application is in, and the school will be in touch.</Alert>
+              <Box sx={{ bgcolor: "white", borderRadius: 3, border: "1px solid #E6ECEB", p: 5, textAlign: "center" }}>
+                <Stack spacing={1.5} alignItems="center">
+                  <Box sx={{ width: 56, height: 56, borderRadius: "50%", bgcolor: "#E6F6F5", color: "#00807A", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28 }}>✓</Box>
+                  <Typography variant="h4" bold>Thank you. Your application is in.</Typography>
+                  <Typography variant="bodyRegular" lightened>{school.schoolName || "The school"} will be in touch soon.</Typography>
+                </Stack>
+              </Box>
             ) : !school.accepting ? (
-              <Alert severity="info">This school isn't taking applications right now. Please check back later or contact the school.</Alert>
+              <Alert severity="info" sx={{ bgcolor: "white" }}>This school isn't taking applications right now. Please check back later or contact the school.</Alert>
             ) : (
               <form onSubmit={submit}>
                 <Stack spacing={3}>
                   {error ? <Alert severity="error">{error}</Alert> : null}
-                  <Card>
-                    <Stack spacing={2}>
-                      <Typography variant="h4" bold>Your child</Typography>
+                  <Section n={1} title="Your child">
                       <Grid container spacing={2}>
                         <Grid item xs={12} sm={6}><TextField fullWidth required label="Child's name" value={f.childName} onChange={set("childName")} /></Grid>
                         <Grid item xs={12} sm={6}><TextField fullWidth required type="date" label="Birthday" InputLabelProps={{ shrink: true }} value={f.birthday} onChange={set("birthday")} /></Grid>
@@ -99,21 +138,16 @@ export default function Apply() {
                           </TextField>
                         </Grid>
                       </Grid>
-                    </Stack>
-                  </Card>
-                  <Card>
-                    <Stack spacing={2}>
-                      <Typography variant="h4" bold>Parent or guardian</Typography>
+                  </Section>
+                  <Section n={2} title="Parents or guardians" sub="The school will use this to reach you.">
                       {guardianFields(g1, setG1, true)}
                       <Typography variant="bodyRegular" bold>Second parent or guardian (optional)</Typography>
                       {guardianFields(g2, setG2, false)}
-                    </Stack>
-                  </Card>
-                  <Card>
-                    <Stack spacing={2}>
+                  </Section>
+                  <Section n={3} title="A little more" sub="Optional.">
                       {askRace ? (
                         <>
-                          <Typography variant="h4" bold>About your family (optional)</Typography>
+                          <Typography variant="bodyRegular" bold>About your family</Typography>
                           <Typography variant="bodySmall" lightened>
                             This helps the school see who it serves. It is optional and is never used to decide admission.
                           </Typography>
@@ -129,11 +163,10 @@ export default function Apply() {
                       <Box sx={{ position: "absolute", left: "-10000px" }} aria-hidden="true">
                         <TextField label="Website" tabIndex={-1} autoComplete="off" value={f.website} onChange={set("website")} />
                       </Box>
-                    </Stack>
-                  </Card>
+                  </Section>
                   <Typography variant="bodySmall" lightened>{school.nonDiscrimination}</Typography>
-                  <Stack direction="row">
-                    <Button type="submit" disabled={sending}><Typography variant="bodyRegular" bold light>{sending ? "Sending…" : "Send application"}</Typography></Button>
+                  <Stack direction="row" justifyContent="flex-end">
+                    <Button type="submit" disabled={sending} sx={{ px: 5, py: 1.5 }}><Typography variant="bodyLarge" bold light>{sending ? "Sending…" : "Send application"}</Typography></Button>
                   </Stack>
                 </Stack>
               </form>
@@ -141,6 +174,8 @@ export default function Apply() {
           </>
         ) : null}
       </Stack>
+      </Box>
+      <Box sx={{ textAlign: "center", pb: 4, fontSize: 13, color: "#8A9593" }}>A Wildflower school</Box>
     </Box>
   );
 }

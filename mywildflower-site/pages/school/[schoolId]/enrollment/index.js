@@ -72,17 +72,27 @@ export default function Enrollment() {
         <Grid item xs={12}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
             <Typography variant="h3" bold>Enrollment</Typography>
-            <Link href={`/school/${schoolId}/enrollment/settings`}>
-              <Button small variant="light"><Typography variant="bodySmall" bold>Settings and application page</Typography></Button>
+            <Link href={`/school/${schoolId}/settings`}>
+              <Button small variant="light"><Typography variant="bodySmall" bold>Application settings</Typography></Button>
             </Link>
           </Stack>
         </Grid>
         {error ? <Grid item xs={12}><Alert severity="error" onClose={() => setError(null)}>{error}</Alert></Grid> : null}
         <Grid item xs={12}>
           <Alert severity="info">
-            Using Transparent Classroom for admissions? Keep using it: this page is for schools that don't.
-            {board && !settings ? " Set up your programs and online application under Settings." : ""}
-            {applyLink && settings?.accepting ? <> Families apply at <Link href={applyLink}>{applyLink}</Link>.</> : null}
+            {settings?.admissions === "transparent_classroom" ? (
+              <>Your school takes applications in Transparent Classroom. You can still track families here if it helps.</>
+            ) : settings?.admissions === "other" ? (
+              <>Your school takes applications in {settings.admissionsOther || "another system"}. Track families here as they move along.</>
+            ) : settings?.admissions === "mywildflower" ? (
+              applyLink && settings?.accepting ? (
+                <>Families apply at <Link href={applyLink}>{applyLink}</Link> and show up here under Applied.</>
+              ) : (
+                <>Your application page isn't taking applications right now. Turn it on in <Link href={`/school/${schoolId}/settings`}>School settings</Link>.</>
+              )
+            ) : (
+              <>Choose where families apply (Transparent Classroom, MyWildflower or something else) in <Link href={`/school/${schoolId}/settings`}>School settings</Link>.</>
+            )}
           </Alert>
         </Grid>
         {board ? <Grid item xs={12}><EnrollmentPlan schoolId={schoolId} kids={kids} /></Grid> : null}
