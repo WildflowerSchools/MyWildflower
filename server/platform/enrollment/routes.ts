@@ -19,6 +19,7 @@ import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
 import * as tuition from "./tuition";
+import * as snapshots from "./snapshots";
 
 export const enrollmentRouter = Router();
 
@@ -57,6 +58,7 @@ const who = (req: Request): svc.Person => { const u = currentUser(req)!; return 
 
 enrollmentRouter.get("/schools/:key", handle((req) => svc.getBoard(who(req), req.params.key)));
 enrollmentRouter.put("/schools/:key/settings", handle((req) => svc.saveSettings(who(req), req.params.key, req.body ?? {})));
+enrollmentRouter.put("/schools/:key/snapshot", handle((req) => snapshots.saveSnapshot(who(req), req.params.key, req.body ?? {})));
 enrollmentRouter.put("/schools/:key/weights", handle((req) => svc.saveWeights(who(req), req.params.key, req.body ?? {})));
 enrollmentRouter.get("/schools/:key/tuition", handle((req) => tuition.listTuition(who(req), req.params.key, req.query.year)));
 enrollmentRouter.put("/schools/:key/billing", handle((req) => tuition.saveBilling(who(req), req.params.key, req.body ?? {})));

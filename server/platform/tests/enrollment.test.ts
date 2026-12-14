@@ -150,5 +150,22 @@ await check("tuition per child per year, the billing plan and form documents: ch
   await rejects(t.saveFormDocs(tl, "sup-a", { enrollment_agreement: { docId: "00000000-0000-0000-0000-000000000000" } }), /school's documents/, 400);
 });
 
+await check("enrollment snapshots: today's numbers saved, last week's returned, school's people only", async () => {
+  const sn = await import("../enrollment/snapshots");
+  await asSystem((q) => q("DELETE FROM enrollment_snapshots"));
+  await rejects(sn.saveSnapshot(other, "sup-a", { yearLabel: "2027-28", numbers: {} }), /people at this school/, 403);
+  await rejects(sn.saveSnapshot(tl, "sup-a", { yearLabel: "next year", numbers: {} }), /school year/, 400);
+  await rejects(sn.saveSnapshot(tl, "sup-a", { yearLabel: "2027-28", numbers: { inquiry: -1 } }), /number/, 400);
+  let r = await sn.saveSnapshot(tl, "sup-a", { yearLabel: "2027-28", numbers: { inquiry: 4, total: 21.25, junk: 9 } });
+  assert.deepEqual(r.numbers, { inquiry: 4, total: 21.25 });
+  assert.equal(r.previous, null);
+  await asSystem((q) => q(`INSERT INTO enrollment_snapshots (school_key, year_label, taken_on, numbers) VALUES
+    ('sup-a', '2027-28', current_date - 9, '{"inquiry": 2}'), ('sup-a', '2027-28', current_date - 3, '{"inquiry": 3}'), ('sup-a', '2026-27', current_date - 8, '{"inquiry": 7}')`));
+  r = await sn.saveSnapshot(tl, "sup-a", { yearLabel: "2027-28", numbers: { inquiry: 5 } });
+  assert.deepEqual((r.previous as any).numbers, { inquiry: 2 }, "the latest from a week or more ago, same year");
+  const rows = await asSystem((q) => q("SELECT count(*)::int AS n FROM enrollment_snapshots WHERE taken_on = current_date"));
+  assert.equal(rows[0].n, 1, "one row a day");
+});
+
 console.log(`${n} passed`);
 process.exit(0);
