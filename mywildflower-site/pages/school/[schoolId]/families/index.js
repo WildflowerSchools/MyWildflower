@@ -4,7 +4,8 @@
 //   Admissions: the pipeline as a kanban, inquiry to enrolled.
 //   Families: every family, from first inquiry to alumni, each opening to the family's own page.
 // Families are grouped from the enrollment records (children who share a main parent or guardian). Tuition and next
-// year's projected class are in Finance, Tuition; the enrollment forms set-up is in School settings.
+// year's projected class are in Finance, Tuition; the enrollment forms set-up is in School settings. For a school that
+// uses Transparent Classroom, the records come from TC (components/tc/TcSyncBar.js syncs them).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -17,6 +18,7 @@ import { reenrollment, schoolYears, seatsFrom } from "@lib/enrollmentOutlook";
 import { FAMILY_STATUS, familiesFrom } from "@lib/families";
 import StudentsTab from "@components/families/StudentsTab";
 import AdmissionsBoard from "@components/families/AdmissionsBoard";
+import TcSyncBar from "@components/tc/TcSyncBar";
 
 const TABS = [["students", "Students"], ["admissions", "Admissions"], ["families", "Families"]];
 
@@ -107,6 +109,7 @@ export default function Families() {
           </Stack>
         </Stack>
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
+        {board?.settings?.admissions === "transparent_classroom" ? <TcSyncBar schoolId={schoolId} onSynced={load} /> : null}
         <Tabs value={tab} onChange={(_, t) => setTab(t)} variant="scrollable" scrollButtons="auto" sx={{ borderBottom: "1px solid #E5E5E5" }}>
           {TABS.map(([k, l]) => <Tab key={k} value={k} label={l} />)}
         </Tabs>

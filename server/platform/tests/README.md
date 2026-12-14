@@ -29,3 +29,9 @@ reached), an adopted resolution, and a failure that is fixed and tried again.
 
 `staging.test.ts` covers the staging switch (server/staging.ts): staff-only sign-in, the email allowlist, refused outside
 writes and the background jobs. It needs no database: `npx tsx server/platform/tests/staging.test.ts`.
+
+`tc.test.ts` runs after `support.test.ts`, the same way. It covers Transparent Classroom with a stand-in TC (no network):
+linking with a school's own token (kept encrypted, never readable through the app role) or through Wildflower's account
+(administrators only), the sync into the enrollment records (current and incoming children, parents, applications, an
+accepted application becoming the child's row, a child who left), TC-owned fields refused in MyWildflower, academics read
+from TC, and a failed sync kept on the link.

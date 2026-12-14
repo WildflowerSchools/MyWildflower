@@ -1,6 +1,6 @@
 // One family (Matt, Dec 13 2026): its people and children, and a tab for each part of the school's relationship
 // with them: admissions and enrollment, tuition and payments, financial aid, forms, messages, academics and
-// donations. Built from the enrollment records (each child's details, forms and timeline), the tuition set in
+// donations (academics read from Transparent Classroom for TC schools). Built from the enrollment records (each child's details, forms and timeline), the tuition set in
 // Enrollment, the adopted tuition plan and the school's gifts. The family's id is its first child's id.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
@@ -11,6 +11,7 @@ import useAuth from "@lib/utils/useAuth";
 import { enrollmentApi, stageLabel, when, FORM_STATUSES } from "@lib/enrollment";
 import { planApi } from "@lib/plan";
 import { schoolYears, reenrollment } from "@lib/enrollmentOutlook";
+import TcAcademics from "@components/tc/TcAcademics";
 import { FAMILY_STATUS, amountFor, familiesFrom, levelLabel, money, rateFor, tuitionPlanFor } from "@lib/families";
 
 const TABS = [
@@ -245,14 +246,18 @@ export default function Family() {
           <Section key={c.id} title={c.childName}>
             <Line left="Program" sub={c.program || "Not set"} />
             {reRow(c.id)?.ageNow != null ? <Line left="Age" sub={`${reRow(c.id).ageNow}`} /> : null}
+            {c.fromTc && c.stage === "enrolled" ? <Box sx={{ mt: 2 }}><TcAcademics childId={c.id} /></Box> : null}
           </Section>
         ))}
-        <Section title="Lessons, observations and progress reports">
-          <Typography variant="bodySmall">
-            {tc ? "Your school keeps these in Transparent Classroom." : "Most Wildflower schools keep these in Transparent Classroom."} Showing each
-            child's lessons and conference notes here, from Transparent Classroom, is on the roadmap.
-          </Typography>
-        </Section>
+        {!kids.some((c) => c.fromTc && c.stage === "enrolled") ? (
+          <Section title="Lessons, observations and progress reports">
+            <Typography variant="bodySmall">
+              {tc
+                ? <>Connect your Transparent Classroom in <Link href={`/school/${schoolId}/settings`}>School settings</Link> and each child's observations, lessons and conference reports show here.</>
+                : "Most Wildflower schools keep these in Transparent Classroom. If yours does, choose it in School settings and connect it, and they show here."}
+            </Typography>
+          </Section>
+        ) : null}
       </>
     ),
     donations: (
