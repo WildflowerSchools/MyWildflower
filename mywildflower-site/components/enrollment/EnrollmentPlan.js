@@ -18,8 +18,11 @@ export default function EnrollmentPlan({ schoolId, kids }) {
       </Typography>
     );
   }
-  const enrolled = (name) => kids.filter((c) => c.stage === "enrolled" && (c.program || "").trim().toLowerCase() === name.trim().toLowerCase()).length;
-  const unassigned = kids.filter((c) => c.stage === "enrolled" && !(year.plan?.programs || []).some((p) => (c.program || "").trim().toLowerCase() === p.name.trim().toLowerCase())).length;
+  // Children enrolled for the plan's year (a child with no school year set counts too).
+  const thisYear = kids.filter((c) => c.stage === "enrolled" && (!c.session || c.session === year.fiscalLabel));
+  const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+  const enrolled = (name) => thisYear.filter((c) => same(c.program, name)).length;
+  const unassigned = thisYear.filter((c) => !(year.plan?.programs || []).some((p) => same(c.program, p.name))).length;
   return (
     <Card>
       <Stack spacing={1.5}>

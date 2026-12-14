@@ -122,10 +122,10 @@ export async function addChild(p: Person, schoolKey: string, b: any) {
   return asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const c = (await q<{ id: string }>(`INSERT INTO enrollment_children(school_key, stage, child_name, child_pronouns, child_gender, birthday, session, program,
-        guardian1, guardian2, home_language, race_ethnicity, heard_from, visit_on, notes)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13,$14,$15) RETURNING id`,
+        guardian1, guardian2, home_language, race_ethnicity, heard_from, visit_on, start_on, notes)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13,$14,$15,$16) RETURNING id`,
       [schoolKey, stage, f.child_name, f.child_pronouns, f.child_gender, f.birthday, f.session, f.program, JSON.stringify(f.guardian1),
-       JSON.stringify(f.guardian2), f.home_language, f.race_ethnicity, f.heard_from, day(b.visitOn), text(b.notes, 20000)]))[0];
+       JSON.stringify(f.guardian2), f.home_language, f.race_ethnicity, f.heard_from, day(b.visitOn), day(b.startOn), text(b.notes, 20000)]))[0];
     await q("INSERT INTO enrollment_events(child_id, by_email, kind, detail) VALUES ($1, $2, 'created', $3)", [c.id, p.email, `Added as ${STAGE_LABEL[stage]}`]);
     if (stage === "accepted" || stage === "enrolled") await ensureForms(q, c.id);
     return { id: c.id };
