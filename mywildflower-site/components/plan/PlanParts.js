@@ -5,25 +5,29 @@ import { Box, Chip, IconButton, MenuItem, TextField } from "@mui/material";
 import { PageContainer, Stack, Typography, Button } from "@ui";
 import { money, ratioColor, ratioLabel } from "@lib/plan";
 
-export function PlanFrame({ schoolId, tab, title = "Annual plan", children }) {
-  const base = `/school/${schoolId}/plan`;
-  const tabs = [["", "Plans and scenarios"], ["/compare", "Compare"], ["/fundraising", "Gifts received"]];
+/**
+ * Planning (Matt, Dec 14 2026): the startup plan and the annual plans, one menu item with two tabs. `tab` is "profile"
+ * for the startup plan; anything else is the annual plans (their list, one plan, and the side-by-side comparison).
+ */
+const INTRO = {
+  profile: "Your school's first five years: the program and ages, size, hours, staff and pay, tuition and space you decide on during the Startup Journey, and what they add up to each year. You answer it a step at a time, and it stays the same unless you decide to reconsider something. Your first annual plan can be made from it.",
+  plans: "Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your board.",
+};
+export function PlanFrame({ schoolId, tab, title, children }) {
+  const which = tab === "profile" ? "profile" : "plans";
+  const tabs = [["profile", "Startup plan", `/school/${schoolId}/profile`], ["plans", "Annual plans and scenarios", `/school/${schoolId}/plan`]];
   return (
-    <PageContainer title={title}>
+    <PageContainer title={title || (which === "profile" ? "Startup plan" : "Annual plans")}>
       <Stack spacing={3}>
         <Stack spacing={1}>
-          <Typography variant="h2">Annual plan</Typography>
-          <Typography variant="bodyRegular" lightened>
-            Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part
-            or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your
-            board. Each plan starts from your <NextLink href={`/school/${schoolId}/profile`}>startup plan</NextLink> or from last year&apos;s adopted plan.
-          </Typography>
+          <Typography variant="h2">Planning</Typography>
+          <Typography variant="bodyRegular" lightened>{INTRO[which]}</Typography>
         </Stack>
         <Box sx={{ display: "flex", gap: 3, borderBottom: "1px solid #E5E5E5", overflowX: "auto" }}>
-          {tabs.map(([p, label]) => (
-            <Box key={label} component={NextLink} href={`${base}${p}`}
+          {tabs.map(([k, label, href]) => (
+            <Box key={k} component={NextLink} href={href}
               sx={{ pb: 1.25, whiteSpace: "nowrap", fontWeight: 600, fontSize: 15, textDecoration: "none", borderBottom: "2px solid",
-                borderColor: tab === (p || "/") ? "#00A69C" : "transparent", color: tab === (p || "/") ? "#007E77" : "#6B6B6B" }}>
+                borderColor: which === k ? "#00A69C" : "transparent", color: which === k ? "#007E77" : "#6B6B6B" }}>
               {label}
             </Box>
           ))}
