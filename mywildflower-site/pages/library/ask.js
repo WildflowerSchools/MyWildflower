@@ -142,8 +142,8 @@ const Ask = () => {
   return (
     <LibraryPage
       tab="ask"
-      heading="Ask the Library"
-      intro="Answers come only from what is in the Library and cite the resources they drew on. When it does not cover something, it says so."
+      heading="Ask a question"
+      intro="Answers come only from what is in Wisdom and cite the resources they drew on. When it does not cover something, it says so."
       search={false}
     >
       <Card>

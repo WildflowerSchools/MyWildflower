@@ -13,10 +13,19 @@
 //   DELETE /api/staff/schools/:key/candidates/:id
 //   GET    /api/staff/schools/:key/settings            payroll system
 //   PUT    /api/staff/schools/:key/settings/payroll    { system, other, url }
+//   GET    /api/staff/schools/:key/roles               roles, who divides them, wishes, loads, review, Wildflower's list
+//   POST   /api/staff/schools/:key/roles               { fromCatalog: [names], startup? } or one role of the school's own
+//   PUT    /api/staff/schools/:key/roles/:id           save a role (holder, supporters, accountabilities…)
+//   DELETE /api/staff/schools/:key/roles/:id
+//   PUT    /api/staff/schools/:key/roles/:id/pref      { personKey, rating } one person's wish for one role
+//   POST   /api/staff/schools/:key/roles-suggest       { all? } suggested holders; changes nothing
+//   POST   /api/staff/schools/:key/roles-assign        { assignments: [{ roleId, personKey }] }
+//   PUT    /api/staff/schools/:key/roles-settings      { people?, reviewed?, reviewNotes? }
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
+import * as roles from "./roles";
 
 export const staffRouter = Router();
 
@@ -48,3 +57,11 @@ staffRouter.patch("/schools/:key/candidates/:id", handle((req) => svc.saveCandid
 staffRouter.delete("/schools/:key/candidates/:id", handle((req) => svc.removeCandidate(who(req), k(req), req.params.id)));
 staffRouter.get("/schools/:key/settings", handle((req) => svc.getSettings(who(req), k(req))));
 staffRouter.put("/schools/:key/settings/payroll", handle((req) => svc.savePayroll(who(req), k(req), req.body ?? {})));
+staffRouter.get("/schools/:key/roles", handle((req) => roles.getRoles(who(req), k(req))));
+staffRouter.post("/schools/:key/roles", handle((req) => roles.addRoles(who(req), k(req), req.body ?? {}), 201));
+staffRouter.put("/schools/:key/roles/:id", handle((req) => roles.saveRole(who(req), k(req), req.params.id, req.body ?? {})));
+staffRouter.delete("/schools/:key/roles/:id", handle((req) => roles.removeRole(who(req), k(req), req.params.id)));
+staffRouter.put("/schools/:key/roles/:id/pref", handle((req) => roles.setPref(who(req), k(req), req.params.id, req.body ?? {})));
+staffRouter.post("/schools/:key/roles-suggest", handle((req) => roles.suggestHolders(who(req), k(req), req.body ?? {})));
+staffRouter.post("/schools/:key/roles-assign", handle((req) => roles.assign(who(req), k(req), req.body ?? {})));
+staffRouter.put("/schools/:key/roles-settings", handle((req) => roles.saveSettings(who(req), k(req), req.body ?? {})));

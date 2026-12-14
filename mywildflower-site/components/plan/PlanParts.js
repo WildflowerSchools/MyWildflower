@@ -16,7 +16,7 @@ export function PlanFrame({ schoolId, tab, title = "Annual plan", children }) {
           <Typography variant="bodyRegular" lightened>
             Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part
             or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your
-            board. Each plan starts from your <NextLink href={`/school/${schoolId}/profile`}>founding plan</NextLink> or from last year&apos;s adopted plan.
+            board. Each plan starts from your <NextLink href={`/school/${schoolId}/profile`}>startup plan</NextLink> or from last year&apos;s adopted plan.
           </Typography>
         </Stack>
         <Box sx={{ display: "flex", gap: 3, borderBottom: "1px solid #E5E5E5", overflowX: "auto" }}>
