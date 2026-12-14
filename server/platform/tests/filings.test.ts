@@ -107,10 +107,13 @@ await check("questions start from Field Guide, the school's facts and settings; 
   assert.equal(lic.questions.find((x) => x.id === "capacity")!.value, "24");
   assert.equal(lic.questions.find((x) => x.id === "hours")!.value, "8:30 to 3:00");
   assert.equal(lic.stateCard, "/library/state/MN/licensing");
+  assert.equal(g.stateCard, "/library/state/MN/nonprofit", "incorporation links the nonprofit formation card");
   const emp = await f.getFiling(tl, "sup-a", "employer");
   assert.equal(emp.questions.find((x) => x.id === "payroll")!.value, "Gusto");
   assert.equal((await f.getFiling(tl, "sup-a", "exemption")).questions.find((x) => x.id === "bylaws")!.value, "https://docs.example/bylaws");
-  assert.ok((await f.getFiling(tl, "sup-a", "ein")).links.federal.some((l) => /irs\.gov/.test(l.url)));
+  const ein = await f.getFiling(tl, "sup-a", "ein");
+  assert.ok(ein.links.federal.some((l) => /irs\.gov/.test(l.url)));
+  assert.equal(ein.stateCard, null, "a federal filing has no state card");
 });
 
 await check("answers: saved, unknown ones refused, and what Field Guide or the profile holds isn't typed again", async () => {

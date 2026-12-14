@@ -1,4 +1,4 @@
-// A Library state card (licensing, quality rating), drawn from Field Guide's State policy data: the researched rules plus what
+// A Library state card (licensing, quality rating, nonprofit formation), drawn from Field Guide's State policy data: the researched rules plus what
 // Wildflower teacher leaders learned, with the paperwork checklist and Wildflower's templates. Nothing here is typed
 // into the Library: change the data in Field Guide and the card changes.
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -145,7 +145,7 @@ function Fact({ f }) {
   );
 }
 
-function Facts({ facts }) {
+function Facts({ facts, openGroup = "Children and staff" }) {
   const groups = [];
   for (const f of facts) {
     let g = groups.find((x) => x.name === f.group);
@@ -155,7 +155,7 @@ function Facts({ facts }) {
   return (
     <Stack spacing={2}>
       {groups.map((g) => (
-        <Section key={g.name} title={g.name} defaultOpen={g.name === "Children and staff"}>
+        <Section key={g.name} title={g.name} defaultOpen={g.name === openGroup}>
           <Stack spacing={1.5}>
             {g.items.map((f) => (
               <Fact key={f.label} f={f} />
@@ -287,7 +287,7 @@ export default function StateCard({ card }) {
           </Section>
         ) : null}
 
-        <Facts facts={card.facts} />
+        <Facts facts={card.facts} openGroup={words.openGroup} />
 
         {card.changes.length ? (
           <Section title="What changed since the old guide" count={card.changes.length} defaultOpen={false}>

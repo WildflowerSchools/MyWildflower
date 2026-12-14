@@ -35,6 +35,18 @@ setFieldGuideFetch((async (url: string) => {
   calls++;
   if (down) throw new Error("offline");
   const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
+  if (url.endsWith("/nonprofit_formation/US")) return json({ entries: [
+    { id: "66666666-6666-4666-8666-666666666666", title: "Every state: Wildflower know-how", data: { Kind: "Wildflower know-how", Tips: "- File a 990 every year.", Glossary: "Registered agent: Receives legal papers for the school." } },
+  ] });
+  if (url.endsWith("/nonprofit_formation/MN")) return json({ entries: [
+    { id: "77777777-7777-4777-8777-777777777777", title: "Minnesota", data: {
+      Summary: "File articles with the Secretary of State.", "Filing office": "Minnesota Secretary of State", "Filing office website": "https://sos.example",
+      "Formation document": "Articles of Incorporation", "Filing fee": "$70 by mail; $90 online.", Board: "At least three directors.",
+      Steps: "1) Check the name. 2) File the articles. 3) Appoint the board.", "Annual report": "Free renewal by December 31.",
+      "Wisdom guide": "Nonprofit Formation - MN - https://library.example/library/item/00000000-0000-4000-8000-0000000000bb" }, researchStatus: "partial", confidence: "medium" },
+    { id: "88888888-8888-4888-8888-888888888888", title: "Minnesota: Wildflower know-how", data: {
+      Kind: "Wildflower know-how", Tips: "- Use Wildflower's articles.", "Paperwork checklist": "## Form the corporation\n### File the articles of incorporation\nSubmit: Yes, to the Secretary of State\nFile online.\n- template: Minnesota articles | https://docs.example.org/d/mn/edit" } },
+  ] });
   if (url.endsWith("/child_care_licensing/US")) return json({ entries: [
     { id: "33333333-3333-4333-8333-333333333333", title: "All states: Wildflower know-how", data: { Kind: "Wildflower know-how", Tips: "- Read the whole card first." } },
     { id: "44444444-4444-4444-8444-444444444444", title: "All states: licensing glossary", data: { Kind: "Glossary", Glossary: "Ratio: How many children one adult may care for.\nGroup size: The most children in one group." } },
@@ -134,6 +146,24 @@ await check("when Field Guide is down, the kept copy is shown and marked stale",
   assert.equal(c.summary, "Rule 3 center license.");
   await assert.rejects(getCard("licensing", "WI"), /could not be reached/);
   down = false;
+});
+
+await check("a nonprofit formation card uses its own facts, filing office, steps and words", async () => {
+  const c = await getCard("nonprofit", "MN");
+  assert.equal(c.found, true);
+  assert.equal(c.title, "Nonprofit formation");
+  assert.deepEqual(c.agency, { name: "Minnesota Secretary of State", website: "https://sos.example" });
+  assert.equal(c.words.agency, "File with");
+  assert.equal(c.words.crumb.href, "/library/subjob/nonprofit.formation");
+  assert.deepEqual(c.steps, ["Check the name.", "File the articles.", "Appoint the board."]);
+  assert.deepEqual(c.facts.map((f) => f.label), ["What you file", "Fee", "Board", "Annual report"]);
+  assert.equal(c.facts[0].group, "Form the corporation");
+  assert.equal(c.checklist[0].tasks[0].submit, "Yes, to the Secretary of State");
+  assert.deepEqual(c.everyStateTips, ["File a 990 every year."]);
+  assert.deepEqual(c.glossary.map((g) => g.term), ["Registered agent"]);
+  assert.equal(c.oldGuides[0].itemId, "00000000-0000-4000-8000-0000000000bb");
+  const lic = await getCard("licensing", "MN");
+  assert.equal(lic.words.steps, "How to get licensed", "the licensing card keeps its own words");
 });
 
 await check("unknown topics and states are refused", async () => {
