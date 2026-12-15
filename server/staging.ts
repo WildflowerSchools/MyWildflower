@@ -38,12 +38,15 @@ export const STAGING_SIGN_IN_REFUSED = "This is the staging copy of MyWildflower
 /** Hosts staging may send writes to. Everything else gets GET and HEAD only. */
 const WRITE_HOSTS = ["localhost", "127.0.0.1", "::1", "storage.googleapis.com", "oauth2.googleapis.com", "api.openai.com"];
 const WRITE_HOST_SUFFIXES = [".neon.tech", ".replit.dev", ".repl.co"];
+// Field Guide lookups that send their question in a POST body (so emails stay out of URLs and logs) and change nothing.
+const READ_ONLY_POSTS = ["/api/integrations/mywildflower/v1/directory/match", "/api/integrations/mywildflower/v1/people/lookup"];
 
 export function writeAllowed(url: string, method: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const m = method.toUpperCase();
   if (m === "GET" || m === "HEAD" || m === "OPTIONS") return true;
   let host: string;
   try { host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch { return true; } // a relative URL is our own
+  if (m === "POST" && READ_ONLY_POSTS.includes(new URL(url).pathname)) return true;
   if (WRITE_HOSTS.includes(host) || WRITE_HOST_SUFFIXES.some((s) => host.endsWith(s))) return true;
   const extra = list(env.STAGING_ALLOW_HOSTS);
   return extra.some((h) => host === h || host.endsWith(`.${h}`));
