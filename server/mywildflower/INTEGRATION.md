@@ -55,3 +55,42 @@ For the Replit Agent run that integrates it. Nothing here changes `/facilities`,
   requests are far smaller.
 - Emails use SendGrid with the sender in `MW_MAIL_FROM` (default `admin@wildflowerschools.org`),
   which must be a verified sender in the SendGrid account.
+
+## Who may act for a school
+
+`api/access.ts` holds one check, used by every route that changes a school, its school relationships or partner
+invitations, by every step action (complete, uncomplete, reorder, choose an option, assign, unassign, add a step) and by
+every read of a checklist or startup journey (and by the connector's lookups). A person may act for a school when they
+are a current Teacher Leader or Emerging Teacher Leader there, an active member of its startup team or that team's ops
+guide or regional growth lead, a MyWildflower administrator, or Wildflower staff. Anyone else gets 403 with
+`{ "error": ... }`. A person given a step must also be someone who may act for that school.
+
+For now this is a single server check, not Postgres row security as in `server/platform`; that is the plan for later.
+
+Wildflower staff come from the host (`isStaff` in the options): the host checks the address against the staff list
+that `server/platform/staffList.ts` copies from Field Guide (`GET /api/integrations/mywildflower/v1/staff`) at startup and
+every hour. Only an administrator may change a person's address to one on that list.
+
+## Milestones that wait on earlier ones
+
+Completing a step, or choosing an option on a decision step, is refused with 409 while the step's milestone waits on
+earlier milestones that are not finished. The answer names them (`waiting_on`). This is the same data the "up next"
+status comes from. Taking a completion back is not affected, and steps completed before this rule stay as they are.
+
+## Changes through the Claude connector
+
+The connector's MyWildflower tools (`host.ts`, `registerConnectorTools`) can change things as the signed-in person. Each
+calls the same function as the REST route, so the rules above apply unchanged:
+
+- step changes (complete, uncomplete, choose an option, assign, unassign) and adding a team's own step go through
+  `api/workflow/service.ts` (`runStepAction`, `addStep`), which `routes/workflow.ts` also uses. Completing a step that is
+  already done, or choosing the option already chosen, changes nothing; choosing a different option once a decision is
+  made is refused with 409 (the site does not offer it either).
+- a person's own profile and a school's profile go through `api/directory.ts` (`updatePersonAs`, `updateSchoolAs`),
+  which `routes/writes.ts` also uses; the school's public contact details (website, phone, email, Facebook, Instagram,
+  Spanish About text) can now be set there too, and go on to Field Guide like the rest.
+- `mywildflower_next_steps` (`api/connector-actions.ts`) lists only milestones for which `waitingOn` (the check that
+  refuses completion) is empty.
+- demographics and home address (`platform/directory/own.ts`), qualifications (`platform/directory/qualifications.ts`)
+  and the school's staff team (`platform/directory/team.ts`) are kept in Field Guide; the REST routes for the first two
+  are under `/api/directory/`. Field Guide checks again who may change them.

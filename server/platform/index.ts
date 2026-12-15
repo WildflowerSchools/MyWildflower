@@ -7,6 +7,7 @@ import express from "express";
 import { migratePlatform } from "./db";
 import { facilitiesRouter } from "./facilities/routes";
 import { mountConnector } from "./mcp";
+import { startStaffSync } from "./staffList";
 
 export { registerConnectorModule, type ConnectorContext, type ConnectorModule, type ConnectorUser } from "./mcp/modules";
 
@@ -45,5 +46,7 @@ export async function setupPlatform(app: Express): Promise<void> {
   app.use("/api/facilities", express.json({ limit: "2mb" }), facilitiesRouter);
   // Wait briefly so a normal start is ready before the first request, but never hold the whole site up.
   const done = prepare();
+  // The Wildflower staff list, copied from Field Guide once the database is ready and then every hour (./staff.ts).
+  startStaffSync(platformReady);
   await Promise.race([done, wait(20_000)]);
 }

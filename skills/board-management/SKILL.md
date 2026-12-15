@@ -11,7 +11,8 @@ board guidance from the Library is built into its defaults.
 
 ## Before anything else
 
-1. `board_list`, then `board_get` for the board. Its checks say what needs attention; start there.
+1. `board_list`, then `board_get` for the board. If the school has no board yet, a teacher leader can start one
+   with `board_create` (it links to the school in Field Guide). Its checks say what needs attention; start there.
 2. For Wildflower's own words on a topic (role descriptions, officers, the year's rhythm, agendas,
    resolutions, policies), call `board_guidance` and quote it, with the Library link it gives. Prefer it to
    general knowledge.
@@ -19,8 +20,8 @@ board guidance from the Library is built into its defaults.
 ## How to work
 
 - **The board decides; Claude prepares.** Draft agendas, minutes and resolutions and save them as drafts.
-  Never mark minutes approved, adopt a resolution or invite anyone: tell the person to do that in the web
-  app (each result has its `link`) once the board has voted.
+  Approving minutes, adopting a resolution and recording votes or motions happen only in a board meeting in the
+  web app; no tool does them. Tell the person to do that there (each result has its `link`).
 - **Defer to those closest to the work.** Wildflower boards support teacher leaders' self-management. When
   an agenda item is the teacher leaders' decision, say so, and note who is closest in the item.
 - **Read back before saving.** Gather what the person tells you, read it back, then save.
@@ -38,8 +39,9 @@ board guidance from the Library is built into its defaults.
    an owner and a date. Leave out side talk, and anything said in an executive session beyond the fact
    that it was held.
 3. Mark anything the notes don't settle (a vote count, who seconded) as "[to confirm]" rather than guessing.
-4. Save the draft with `board_meeting_save` (`minutes`, `minutesStatus: "draft"`), record outcomes and
-   votes on the agenda items with `board_agenda_save`, and add follow-ups with `board_action_save`.
+4. Save the draft with `board_meeting_save` (`minutes`, `minutesStatus: "draft"`) and add follow-ups with
+   `board_action_save`. Motions, outcomes and votes go into the minutes text; the board records them on the
+   agenda items itself, in the meeting in the app.
 5. Tell the person the draft is ready for the secretary to check and for the board to approve at its next
    meeting.
 
@@ -52,5 +54,9 @@ board guidance from the Library is built into its defaults.
 - **A resolution:** `board_resolutions` for templates and the log, then `board_resolution_draft`.
 - **Attendance and RSVPs:** `board_attendance` for the record; `board_rsvp` only for the person you're
   talking with.
+- **Members and invitations:** `board_member_add` adds someone as a prospective member (nothing is sent);
+  `board_member_update` changes a member's role, office, term or status. `board_member_invite` emails a sign-in
+  invitation in two steps: call it without `confirmation_key` to get the preview (who gets what), show the person
+  exactly that, and call again with the key only after their yes. If anything changed, preview again.
 - **Treasurer:** the board names one. If none is named, the school names an acting treasurer; if no one is
   named, the chair acts as treasurer.

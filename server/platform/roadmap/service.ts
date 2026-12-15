@@ -4,6 +4,7 @@
 // decided in Postgres (sql/004_roadmap.sql), so nothing here filters by user.
 
 import { asSystem, asUser } from "../db";
+import { StaffListError, syncStaffFromFieldGuide } from "../staffList";
 
 export const AREAS = [
   { code: "S", name: "Shared core" },
@@ -205,48 +206,31 @@ export async function updateItem(userId: string, id: string, f: ItemFields) {
   });
 }
 
-// ---------- program staff, followed from Field Guide ----------
-
-export interface StaffEntry { email: string; fgUserId?: string | null; name?: string | null }
+// ---------- program staff: the Wildflower staff list, followed from Field Guide ----------
+// Program staff are Wildflower staff: everyone on Field Guide's staff list (people with an active central service row).
+// The list is copied every hour by ../staff.ts; administrators can ask for a copy now.
 
 /**
- * Replace the program staff list with Field Guide's (its users with role 'program_staff'), all at once.
- * Administrators only. An empty or unreadable list is refused and the current list is kept, so a failed
- * pull never takes everyone's access away. Returns who was added and removed.
+ * Copy the staff list from Field Guide now (administrators only). A failed call or an empty list changes nothing.
+ * Returns who was added and removed.
  */
-export async function syncProgramStaff(userId: string, entries: unknown) {
-  if (!Array.isArray(entries) || !entries.length) throw new RoadmapError(400, "The program staff list is empty; nothing was changed.");
-  if (entries.length > 500) throw new RoadmapError(400, "That list is too long (500 people at most).");
-  const clean = new Map<string, StaffEntry>();
-  for (const e of entries as any[]) {
-    const email = typeof e?.email === "string" ? e.email.trim().toLowerCase() : "";
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new RoadmapError(400, `Not an email address: ${String(e?.email ?? "")}`);
-    clean.set(email, { email, fgUserId: e?.fgUserId != null ? String(e.fgUserId).slice(0, 100) : null, name: typeof e?.name === "string" ? e.name.slice(0, 200) : null });
-  }
+export async function syncProgramStaff(userId: string) {
   const [admin] = await asUser(userId, (q) => q<{ ok: boolean }>("SELECT wf_is_feedback_admin() AS ok"));
-  if (!admin?.ok) throw new RoadmapError(403, "Only MyWildflower administrators can update the program staff list.");
-  // program_staff has no grants for the per-person role: the server writes it, after the check above.
-  return asSystem(async (q) => {
-    const before = (await q<{ email: string }>("SELECT email FROM program_staff")).map((r) => r.email);
-    await q("DELETE FROM program_staff");
-    for (const s of clean.values()) {
-      await q("INSERT INTO program_staff (email, fg_user_id, name, source, synced_at) VALUES ($1, $2, $3, 'field_guide', now())", [s.email, s.fgUserId, s.name]);
-    }
-    const now = [...clean.keys()];
-    return {
-      count: now.length,
-      added: now.filter((e) => !before.includes(e)),
-      removed: before.filter((e) => !clean.has(e)),
-    };
-  });
+  if (!admin?.ok) throw new RoadmapError(403, "Only MyWildflower administrators can update the staff list.");
+  try {
+    return await syncStaffFromFieldGuide();
+  } catch (e: any) {
+    if (e instanceof StaffListError) throw new RoadmapError(e.status, e.message);
+    throw new RoadmapError(502, `The staff list could not be read from Field Guide; nothing was changed. ${e?.message ?? ""}`.trim());
+  }
 }
 
 /** The current program staff list (administrators only). */
 export async function listProgramStaff(userId: string) {
   const [admin] = await asUser(userId, (q) => q<{ ok: boolean }>("SELECT wf_is_feedback_admin() AS ok"));
-  if (!admin?.ok) throw new RoadmapError(403, "Only MyWildflower administrators can see the program staff list.");
+  if (!admin?.ok) throw new RoadmapError(403, "Only MyWildflower administrators can see the staff list.");
   return asSystem(async (q) => {
-    const rows = await q("SELECT email, fg_user_id, name, synced_at FROM program_staff ORDER BY email");
-    return { count: rows.length, people: rows.map((r: any) => ({ email: r.email, fgUserId: r.fg_user_id, name: r.name, syncedAt: r.synced_at })) };
+    const rows = await q("SELECT email, fg_person_id, name, synced_at FROM program_staff ORDER BY email");
+    return { count: rows.length, people: rows.map((r: any) => ({ email: r.email, fgPersonId: r.fg_person_id, name: r.name, syncedAt: r.synced_at })) };
   });
 }

@@ -14,7 +14,7 @@ export type Source = "web" | "claude";
 export type Role = "owner" | "editor" | "viewer" | "staff";
 
 export class FacilitiesError extends Error {
-  constructor(message: string, public status: 400 | 403 | 404 | 409 = 400, public extra: Record<string, unknown> = {}) { super(message); }
+  constructor(message: string, public status: 400 | 403 | 404 | 409 | 410 = 400, public extra: Record<string, unknown> = {}) { super(message); }
 }
 
 export interface ProjectSummary {
