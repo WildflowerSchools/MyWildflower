@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { boardChecks, meetingChecks, quorumOf, type Check, type MemberFacts } from "@shared/board/checks";
 import { addDays, planYear, schoolYearLabel, type BoardFacts } from "@shared/board/calendar";
 import {
-  AGENDA_SECTIONS, DEFAULT_AGENDA, DOCUMENT_KINDS, OFFICERS, ONBOARDING, POLICIES, RESOLUTION_TEMPLATES, ROLE_DESCRIPTIONS, SKILLS, SOURCES,
+  AGENDA_SECTIONS, DEFAULT_AGENDA, DOCUMENT_KINDS, OFFICERS, ONBOARDING, POLICIES, RESOLUTION_GROUPS, RESOLUTION_TEMPLATES, RESOLUTION_TIPS, ROLE_DESCRIPTIONS, SECRETARY_CERTIFICATION, resolutionByKey, resolutionForPost, SKILLS, SOURCES,
 } from "@shared/board/content";
 import { asSystem, asUser, type Q } from "../db";
 import { fieldGuideConfigured } from "../fieldguide";
@@ -186,12 +186,35 @@ const memberFacts = (m: Member): MemberFacts => ({
 const isCurrent = (m: Member) => m.status === "active" || m.status === "invited";
 const votingIds = (members: Member[]) => members.filter((m) => isCurrent(m) && m.voting).map((m) => m.id);
 
+/** The sample resolutions, as Wisdom lists them. With post, only the card that replaced that old Library post. */
+export function resolutionCatalog(post?: unknown) {
+  const all = RESOLUTION_TEMPLATES.map(({ body: _b, ...t }) => t);
+  if (post !== undefined) {
+    const t = /^\d+$/.test(String(post)) ? resolutionForPost(Number(post)) : undefined;
+    return { templates: t ? all.filter((x) => x.key === t.key) : [] };
+  }
+  return { groups: RESOLUTION_GROUPS, templates: all, tips: RESOLUTION_TIPS, guide: SOURCES.resolutionsGuide };
+}
+
+/** One sample resolution's card: the text, how to use it, and the others in its group. */
+export function resolutionCard(key: string) {
+  const t = resolutionByKey(key);
+  if (!t) throw new BoardError(404, "No such sample resolution.");
+  return {
+    ...t,
+    groupTitle: RESOLUTION_GROUPS.find((g) => g.key === t.group)?.title ?? null,
+    guidance: t.source ? SOURCES[t.source] : null,
+    certification: t.key === "secretary_certificate" ? null : SECRETARY_CERTIFICATION,
+    related: RESOLUTION_TEMPLATES.filter((x) => x.group === t.group && x.key !== t.key).map((x) => ({ key: x.key, title: x.title, cardPath: x.cardPath })),
+  };
+}
+
 /** Wildflower's guidance this tool is built on, with links into the Library. */
 export function guidance() {
   return {
     sources: Object.fromEntries(Object.entries(SOURCES).filter(([, s]) => s.path).map(([k, s]) => [k, s])),
     roleDescriptions: ROLE_DESCRIPTIONS, skills: SKILLS, officers: OFFICERS, onboarding: ONBOARDING, defaultAgenda: DEFAULT_AGENDA,
-    resolutionTemplates: RESOLUTION_TEMPLATES, policies: POLICIES, documentKinds: DOCUMENT_KINDS,
+    resolutionTemplates: RESOLUTION_TEMPLATES, resolutionGroups: RESOLUTION_GROUPS, policies: POLICIES, documentKinds: DOCUMENT_KINDS,
   };
 }
 
