@@ -311,7 +311,7 @@ adminRouter.get("/submissions/:id", async (req, res) => {
 adminRouter.get("/activity", async (_req, res) => {
   const db = getDb();
   const searches = await db.select({ query: searchLog.query, mode: searchLog.mode, resultCount: searchLog.resultCount, createdAt: searchLog.createdAt }).from(searchLog).orderBy(desc(searchLog.createdAt)).limit(50);
-  const chats = await db.select({ question: chatTurns.question, covered: chatTurns.covered, createdAt: chatTurns.createdAt, cost: chatTurns.costUsd }).from(chatTurns).orderBy(desc(chatTurns.createdAt)).limit(50);
+  const chats = await db.select({ question: chatTurns.question, covered: chatTurns.covered, createdAt: chatTurns.createdAt, cost: chatTurns.costUsd, model: chatTurns.model }).from(chatTurns).orderBy(desc(chatTurns.createdAt)).limit(50);
   const audits = await db.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(50);
   res.json({ searches, chats, audits });
 });

@@ -22,8 +22,8 @@ const Submissions = () => {
   return (
     <StaffPage
       section="submissions"
-      title="Draft log"
-      blurb="Every draft submitted for feedback, with who sent it. Use it to follow up with teams and to see where review prompts need tuning. Contributed drafts are ones the writer offered as examples."
+      title="AI draft reviews"
+      blurb="Every draft sent for AI feedback, with who sent it and the model that reviewed it. Use it to follow up with teams and to see where review prompts need tuning. Contributed drafts are ones the writer offered as examples."
     >
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={240} /> : null}
@@ -37,6 +37,7 @@ const Submissions = () => {
                 <TableCell>Kind</TableCell>
                 <TableCell>Draft</TableCell>
                 <TableCell>Verdict</TableCell>
+                <TableCell>Model</TableCell>
                 <TableCell>Cost</TableCell>
               </TableRow>
             </TableHead>
@@ -69,6 +70,9 @@ const Submissions = () => {
                     {r.contributed ? <Chip size="small" variant="outlined" label="contributed" /> : null}
                   </TableCell>
                   <TableCell>{r.verdict ? <Chip size="small" color={verdictColor(r.verdict)} label={r.verdict} /> : <Chip size="small" label={r.status} />}</TableCell>
+                  <TableCell>
+                    <Typography variant="bodySmall">{r.model || ""}</Typography>
+                  </TableCell>
                   <TableCell>
                     <Typography variant="bodySmall">{r.costUsd ? `$${Number(r.costUsd).toFixed(3)}` : ""}</Typography>
                   </TableCell>

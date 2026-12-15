@@ -414,13 +414,22 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
     if (r.status === "Open") return "open";
     return r.current_phase && ["visioning", "planning", "startup"].includes(r.current_phase) ? r.current_phase : null;
   };
+  // Wildflower staff (Wisdom's Staff tab): a wildflowerschools.org address (only administrators can set
+  // one) or someone on Field Guide's program staff list. Administrators are staff too (see Wisdom's auth).
+  const isWildflowerStaff = async (email: string): Promise<boolean> => {
+    if (/@wildflowerschools\.org$/i.test(email)) return true;
+    try {
+      const { rows } = await pool.query("SELECT 1 FROM platform.program_staff WHERE lower(email) = lower($1) LIMIT 1", [email]);
+      return rows.length > 0;
+    } catch { return false; } // no roadmap tables on this host
+  };
   const person = async (u: { id: number; email: string; is_admin: boolean | null; person_id: number | null }) => {
     const { rows } = await pool.query<{ first_name: string | null; last_name: string | null }>(
       "SELECT first_name, last_name FROM people WHERE id = $1",
       [u.person_id],
     );
     const name = [rows[0]?.first_name, rows[0]?.last_name].filter(Boolean).join(" ") || u.email;
-    return { mwUserId: u.id, email: u.email, name, isAdmin: u.is_admin === true, features: await featuresFor(pool, u.id), schoolStage: await schoolStage(u.person_id) };
+    return { mwUserId: u.id, email: u.email, name, isAdmin: u.is_admin === true, isStaff: await isWildflowerStaff(u.email), features: await featuresFor(pool, u.id), schoolStage: await schoolStage(u.person_id) };
   };
   let connectorHook: ((m: any) => void) | null = null;
   try {

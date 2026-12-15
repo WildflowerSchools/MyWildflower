@@ -271,7 +271,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
 
   if (!isLoggedIn) return null;
 
-  const inAdmin = router.asPath.includes("/admin") && isAdmin;
+  const inAdmin = router.asPath.startsWith("/admin") && isAdmin;
   const handleFeedbackClick = () => {
     if (screenSize.isSm && navOpen) toggleNavOpen();
     startFeedback();
@@ -326,14 +326,17 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                 />
                 <NavItem icon="buildingHouse" label="Schools" href="/admin/schools" selected={path === "/admin/schools"} />
                 <NavItem icon="userCircle" label="People" href="/admin/people" selected={path === "/admin/people"} />
-                <NavItem icon="inbox" label="Feedback" href="/admin/feedback" selected={path === "/admin/feedback"} />
                 <NavItem icon="homeHeart" label="Support@ queue" href="/admin/support" selected={path === "/admin/support"} />
                 <NavItem icon="listUl" label="Forms from schools" href="/admin/forms" selected={path === "/admin/forms"} />
                 <NavItem icon="fileBlank" label="Document templates" href="/admin/document-templates" selected={path === "/admin/document-templates"} />
                 <NavItem icon="pencil" label="Signing templates" href="/admin/signing-templates" selected={path === "/admin/signing-templates"} />
                 <NavItem icon="checkDouble" label="Filing links" href="/admin/filing-links" selected={path === "/admin/filing-links"} />
                 <NavItem icon="link" label="Transparent Classroom" href="/admin/transparent-classroom" selected={path === "/admin/transparent-classroom"} />
-                <NavItem icon="toggle" label="Beta access" href="/admin/beta" selected={path === "/admin/beta"} />
+                <SectionLabel>New tools (beta)</SectionLabel>
+                <NavItem icon="bookOpen" label="Wisdom" href="/library" indent selected={path.startsWith("/library")} />
+                <NavItem icon="buildingHouse" label="Facilities" href="/facilities" indent outside />
+                <NavItem icon="toggle" label="Beta access" href="/admin/beta" indent selected={path === "/admin/beta"} />
+                <NavItem icon="inbox" label="App feedback queue" href="/admin/feedback" indent selected={path === "/admin/feedback"} />
               </NavList>
             ) : (
               <>

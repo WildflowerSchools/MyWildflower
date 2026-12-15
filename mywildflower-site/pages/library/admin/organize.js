@@ -50,16 +50,26 @@ function useMap(ready) {
   return { map, counts, error, reload };
 }
 
-const Arrows = ({ onUp, onDown }) => (
-  <Stack>
-    <IconButton size="small" aria-label="Move up" onClick={onUp} sx={{ p: 0.25 }}>
-      ↑
-    </IconButton>
-    <IconButton size="small" aria-label="Move down" onClick={onDown} sx={{ p: 0.25 }}>
-      ↓
-    </IconButton>
-  </Stack>
+/** The grip to drag a job or sub-job by. */
+const Grip = ({ label, onDragStart, onDragEnd }) => (
+  <Box
+    draggable
+    onDragStart={onDragStart}
+    onDragEnd={onDragEnd}
+    aria-label={label}
+    title="Drag to move"
+    sx={{ cursor: "grab", userSelect: "none", color: "text.secondary", px: 0.5, fontSize: 18, lineHeight: 1.4, "&:active": { cursor: "grabbing" } }}
+  >
+    ⠿
+  </Box>
 );
+
+/** A list with `id` moved to just before `before` (or to the end when `before` is null). */
+const placeBefore = (ids, id, before) => {
+  const rest = ids.filter((x) => x !== id);
+  const i = before ? rest.indexOf(before) : -1;
+  return i < 0 ? [...rest, id] : [...rest.slice(0, i), id, ...rest.slice(i)];
+};
 
 function JobEditor({ job, onSave, onCancel }) {
   const [f, setF] = useState({ name: job.name, description: job.description || "", staffOnly: !!job.staffOnly, hidden: !!job.hidden });
@@ -142,23 +152,56 @@ function Structure({ m, act }) {
   const [newJob, setNewJob] = useState({ key: "", name: "" });
   const [newSub, setNewSub] = useState(null);
   const jobs = map.jobs;
-  const move = (ids, i, dir, kind) => {
-    const j = i + dir;
-    if (j < 0 || j >= ids.length) return;
-    const next = [...ids];
-    [next[i], next[j]] = [next[j], next[i]];
-    act.call(() => staffApi.put("/reorder", { [kind]: next }));
+  // Drag and drop: a job onto another job puts it before that one; a sub-job onto another sub-job puts it
+  // before that one (moving it to that job if it is in another); a sub-job onto a job's heading puts it last there.
+  const [drag, setDrag] = useState(null);
+  const [over, setOver] = useState(null);
+  const start = (d) => (e) => {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", d.id);
+    setDrag(d);
   };
+  const end = () => {
+    setDrag(null);
+    setOver(null);
+  };
+  const allow = (target) => (e) => {
+    if (!drag || drag.id === target.id) return;
+    if (drag.kind === "job" && target.kind !== "job") return;
+    e.preventDefault();
+    if (over?.id !== target.id) setOver(target);
+  };
+  const dropOn = (target) => async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const d = drag;
+    end();
+    if (!d || d.id === target.id) return;
+    if (d.kind === "job" && target.kind === "job") {
+      act.call(() => staffApi.put("/reorder", { jobs: placeBefore(jobs.map((x) => x.id), d.id, target.id) }));
+      return;
+    }
+    if (d.kind !== "subjob") return;
+    const toJob = jobs.find((x) => x.id === target.jobId);
+    if (!toJob) return;
+    const before = target.kind === "subjob" ? target.id : null;
+    const order = placeBefore(toJob.subjobs.map((x) => x.id), d.id, before);
+    act.call(async () => {
+      if (d.jobId !== toJob.id) await staffApi.patch(`/subjobs/${d.id}`, { jobId: toJob.id });
+      await staffApi.put("/reorder", { subjobs: order });
+    });
+  };
+  const hot = (id) => (over?.id === id ? { outline: 2, outlineColor: "primary.main", outlineStyle: "dashed", borderRadius: 1 } : {});
   return (
     <Stack spacing={2}>
       <Alert severity="info">
-        Changes apply for everyone as soon as you save. Items keep their placements when you rename or move a sub-job. A sub-job that still holds items cannot be deleted; merge it into another instead.
+        Drag a job or sub-job by its ⠿ grip to reorder it, or drop a sub-job on another job to move it there. Changes apply for everyone right away. Items keep their placements when you rename or move a sub-job. A sub-job that still holds items cannot be deleted; merge it into another instead.
       </Alert>
-      {jobs.map((j, ji) => (
+      {jobs.map((j) => (
         <Card key={j.id}>
-          <Stack spacing={1}>
+          <Stack spacing={1} onDragOver={allow({ kind: "job", id: j.id, jobId: j.id })} onDrop={dropOn({ kind: "job", id: j.id, jobId: j.id })} sx={{ opacity: drag?.id === j.id ? 0.5 : 1, ...hot(j.id) }}>
             <Stack direction="row" spacing={1} alignItems="flex-start">
-              <Arrows onUp={() => move(jobs.map((x) => x.id), ji, -1, "jobs")} onDown={() => move(jobs.map((x) => x.id), ji, 1, "jobs")} />
+              <Grip label={`Move ${j.name}`} onDragStart={start({ kind: "job", id: j.id })} onDragEnd={end} />
               {editing?.kind === "job" && editing.id === j.id ? (
                 <JobEditor
                   job={j}
@@ -197,9 +240,17 @@ function Structure({ m, act }) {
               )}
             </Stack>
             <Stack spacing={0.5} sx={{ pl: 4 }}>
-              {j.subjobs.map((s, si) => (
-                <Stack key={s.id} direction="row" spacing={1} alignItems="center" sx={{ borderTop: 1, borderColor: "divider", pt: 0.5 }}>
-                  <Arrows onUp={() => move(j.subjobs.map((x) => x.id), si, -1, "subjobs")} onDown={() => move(j.subjobs.map((x) => x.id), si, 1, "subjobs")} />
+              {j.subjobs.map((s) => (
+                <Stack
+                  key={s.id}
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  onDragOver={allow({ kind: "subjob", id: s.id, jobId: j.id })}
+                  onDrop={dropOn({ kind: "subjob", id: s.id, jobId: j.id })}
+                  sx={{ borderTop: 1, borderColor: "divider", pt: 0.5, opacity: drag?.id === s.id ? 0.5 : 1, ...hot(s.id) }}
+                >
+                  <Grip label={`Move ${s.name}`} onDragStart={start({ kind: "subjob", id: s.id, jobId: j.id })} onDragEnd={end} />
                   {editing?.kind === "subjob" && editing.id === s.id ? (
                     <SubjobEditor
                       sub={s}
