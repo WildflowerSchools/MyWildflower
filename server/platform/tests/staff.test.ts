@@ -1,14 +1,16 @@
 // The Wildflower staff list (server/platform/staff.ts, sql/038_staff_list.sql): copied from Field Guide (a stand-in
 // here; nothing leaves the machine), kept when Field Guide fails or answers with nothing, and read by wf_is_staff(),
-// wf_is_program_staff() and facilities sharing. Runs like service.test.ts (see README.md), with
+// wf_is_program_staff(), facilities sharing and the state card refresh. Runs like service.test.ts (see README.md), with
 // the same seeded users. Run: DATABASE_URL=... npx tsx server/platform/tests/staff.test.ts
 
 import assert from "node:assert/strict";
+import express from "express";
 import { asSystem, asUser, migratePlatform } from "../db";
 import { setFieldGuideFetch } from "../fieldguide";
 import * as staff from "../staff";
 import * as svc from "../facilities/service";
 import { syncProgramStaff } from "../roadmap/service";
+import { stateCardsRouter } from "../statecards/index";
 
 let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
 const rejects = async (p: Promise<unknown>, re: RegExp) => { try { await p; } catch (e: any) { assert.match(e.message, re); return; } assert.fail("expected rejection " + re); };
@@ -111,6 +113,32 @@ await check("facilities: a project shared with Wildflower is visible to staff on
   await svc.setWildflowerSharing(tl, p.id, true, "web");
   assert.equal((await svc.getProject(member, p.id)).role, "staff");
   await rejects(svc.getProject(other, p.id), /No facilities project/); // was staff a moment ago, now off the list
+});
+
+await check("state cards: refresh from Field Guide is for staff only", async () => {
+  const app = express();
+  app.use((req: any, _res, next) => {
+    const uid = req.get("x-user");
+    req.user = uid ? { dbUserId: uid, claims: { sub: "t", email: "t@x.org" }, expires_at: 0, isStaff: true } : undefined;
+    req.isAuthenticated = () => !!uid;
+    next();
+  });
+  app.use("/api/state-cards", stateCardsRouter());
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${(srv.address() as any).port}`;
+  try {
+    const before = calls.length;
+    // The session's isStaff flag is not trusted: the list decides, at the time of the request.
+    const r = await fetch(`${base}/api/state-cards/licensing/MN?refresh=1`, { headers: { "x-user": tl } });
+    assert.equal(r.status, 403);
+    assert.match((await r.json()).message, /Only Wildflower staff/);
+    assert.equal(calls.length, before, "Field Guide was not asked");
+    assert.equal((await fetch(`${base}/api/state-cards/licensing/MN?refresh=1`)).status, 401);
+    answer = () => { throw new Error("offline"); };
+    const s = await fetch(`${base}/api/state-cards/licensing/MN?refresh=1`, { headers: { "x-user": member } });
+    assert.notEqual(s.status, 403); // staff get past the check (Field Guide is down here, so the card itself may fail)
+    assert.ok(calls.length > before, "staff refresh asked Field Guide");
+  } finally { srv.close(); }
 });
 
 setFieldGuideFetch(null);

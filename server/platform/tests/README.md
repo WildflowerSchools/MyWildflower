@@ -6,7 +6,7 @@ people on the staff list (`platform.program_staff`); the tests that need a staff
 
 `staff.test.ts` runs the same way. It covers the Wildflower staff list copied from Field Guide (a stand-in): every
 address of every person, the old list kept when Field Guide fails or answers with an empty list, `wf_is_staff()` and
-`wf_is_program_staff()` reading the list, and facilities sharing with Wildflower.
+`wf_is_program_staff()` reading the list, facilities sharing with Wildflower, and the state card refresh being staff only.
 
 
 `testlogin.test.ts`, `retry.test.ts` and `modules.test.ts` run the same way. They cover the temporary
