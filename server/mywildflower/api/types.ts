@@ -62,16 +62,6 @@ export interface MwOptions {
   onDirectoryEdited?: (o: { table: "people" | "schools"; before: Row; after: Row; actingFor: string }) => Promise<void> | void;
   /** Email domains (lower case) that only an admin may change a person's address to. */
   protectedEmailDomains?: string[];
-  /**
-   * Whether this address belongs to Wildflower staff (the host's staff list). Staff may act for every school
-   * (see access.ts), and only an admin may change a person's address to one on the list. Without it nobody is staff.
-   */
-  isStaff?: (email: string) => Promise<boolean>;
-  /**
-   * Called when a finished Startup Journey milestone has queued a stage request for Field Guide
-   * (workflow/stage-gates.ts), so the host can send it once the change is committed. Must not throw.
-   */
-  onStageGateQueued?: () => void;
   now?: () => Date;
   /**
    * Where uploaded images are kept. `read` answers null for a missing key. Existing files keep the

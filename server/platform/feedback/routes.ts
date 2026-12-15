@@ -33,7 +33,7 @@ feedbackRouter.post("/", handle((req) => {
   const b = req.body ?? {};
   return svc.createFeedback({ userId: u.dbUserId, email: u.claims.email, name }, {
     source: b.source, category: b.category, message: b.message,
-    pageUrl: b.pageUrl, pagePath: b.pagePath, pageTitle: b.pageTitle, screenshot: b.screenshot, context: b.context, requestId: b.requestId,
+    pageUrl: b.pageUrl, pagePath: b.pagePath, pageTitle: b.pageTitle, screenshot: b.screenshot, context: b.context,
   });
 }, 201));
 

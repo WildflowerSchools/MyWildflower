@@ -24,8 +24,6 @@ export interface NewFeedback {
   source: string; category: string; message: string;
   pageUrl?: unknown; pagePath?: unknown; pageTitle?: unknown;
   screenshot?: unknown; context?: unknown;
-  /** Optional: the same id sent again by the same person gives back the note already sent instead of a second one. */
-  requestId?: unknown;
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.slice(0, max) : null);
@@ -47,13 +45,7 @@ export async function createFeedback(who: Reporter, f: NewFeedback): Promise<{ i
     const text = JSON.stringify(f.context);
     if (text.length <= 20_000) context = JSON.parse(text);
   }
-  const requestId = typeof f.requestId === "string" && /^[\w.:-]{1,100}$/.test(f.requestId) ? f.requestId : null;
-  if (requestId) context.requestId = requestId;
   return asUser(who.userId, async (q) => {
-    if (requestId) {
-      const [sent] = await q<{ id: string }>("SELECT id FROM app_feedback WHERE created_by = $1 AND context->>'requestId' = $2 LIMIT 1", [who.userId, requestId]);
-      if (sent) return { id: sent.id };
-    }
     const [row] = await q<{ id: string }>(
       `INSERT INTO app_feedback (source, created_by, reporter_email, reporter_name, category, message, page_url, page_path, page_title, screenshot_data_url, context)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,

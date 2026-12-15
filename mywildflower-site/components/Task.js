@@ -67,9 +67,6 @@ const StyledTask = styled(Box)`
 const Task = ({
   task,
   isLast,
-  // The milestone waits on earlier milestones that are not finished: its steps can't be completed or decided yet.
-  // (Not the same as isNext, which some lists pass for their first item and Task does not use.)
-  waitsOnEarlier = false,
   handleCompleteMilestone,
   categories,
   variant,
@@ -190,12 +187,6 @@ const Task = ({
   ); // your selection
 
   const [infoDrawerOpen, setInfoDrawerOpen] = useState(false);
-  // What the server said when it refused a change (for example: the milestone waits on earlier ones).
-  const [actionError, setActionError] = useState(null);
-  const refusal = (error) =>
-    error?.response?.data?.error ||
-    error?.response?.data?.message ||
-    "That didn't work. Please try again.";
   const [assignToastOpen, setAssignToastOpen] = useState(false);
   const [unassignToastOpen, setUnassignToastOpen] = useState(false);
 
@@ -215,8 +206,6 @@ const Task = ({
   }, [task]);
 
   async function handleCompleteTask() {
-    if (waitsOnEarlier) return;
-    setActionError(null);
     // api call, backend determiens state. needs spinner and error management.
     try {
       // if checking, complete, if unchecking, uncomplete.
@@ -237,9 +226,7 @@ const Task = ({
         Router.push("/login");
       } else {
         console.error(error);
-        setActionError(refusal(error));
       }
-      return;
     }
 
     if (isLast) {
@@ -262,7 +249,6 @@ const Task = ({
         Router.push("/login");
       } else {
         console.error(err);
-        setActionError(refusal(err));
       }
     }
   }
@@ -278,7 +264,6 @@ const Task = ({
         Router.push("/login");
       } else {
         console.error(err);
-        setActionError(refusal(err));
       }
     }
     setAssignToastOpen(true);
@@ -300,14 +285,11 @@ const Task = ({
         Router.push("/login");
       } else {
         console.error(err);
-        setActionError(refusal(err));
       }
     }
     setUnassignToastOpen(true);
   }
   async function handleMakeDecision() {
-    if (waitsOnEarlier) return;
-    setActionError(null);
     try {
       const response = await stepsApi.selectOption(
         taskId,
@@ -330,7 +312,6 @@ const Task = ({
         Router.push("/login");
       } else {
         console.error(err);
-        setActionError(refusal(err));
       }
     }
   }
@@ -425,8 +406,6 @@ const Task = ({
         actions={
           isDecision ? (
             <DecisionDrawerActions
-              waiting={waitsOnEarlier}
-              actionError={actionError}
               completionType={completionType}
               assignableUsers={assignableUsers}
               taskIsAssigned={taskIsAssigned}
@@ -445,8 +424,6 @@ const Task = ({
             />
           ) : (
             <TaskDrawerActions
-              waiting={waitsOnEarlier}
-              actionError={actionError}
               completionType={completionType}
               assignableUsers={assignableUsers}
               taskIsAssigned={taskIsAssigned}
@@ -485,25 +462,7 @@ const Task = ({
 
 export default Task;
 
-/** Why the buttons are off, or what the server said when it refused a change. */
-const ActionNote = ({ waiting, actionError }) => {
-  const { t } = useTranslation("common");
-  if (!waiting && !actionError) return null;
-  return (
-    <Card size="small" variant="lightened" data-cy="task-action-note">
-      <Stack direction="row" spacing={3} alignItems="center">
-        <Icon type="commentError" variant="primary" />
-        <Typography variant="bodySmall">
-          {actionError || t("ssj_ui_content.finish_earlier_milestones_first")}
-        </Typography>
-      </Stack>
-    </Card>
-  );
-};
-
 const DecisionDrawerActions = ({
-  waiting,
-  actionError,
   taskIsAssignedToMe,
   isDecided,
   decisionQuestion,
@@ -542,7 +501,6 @@ const DecisionDrawerActions = ({
   `;
   return (
     <Stack spacing={4}>
-      <ActionNote waiting={waiting} actionError={actionError} />
       {showDecisionForm ? (
         <Grid container>
           <StyledDecisionCard
@@ -624,7 +582,7 @@ const DecisionDrawerActions = ({
               <Grid item xs={12} sm={6}>
                 <Button
                   full
-                  disabled={waiting || !selectedDecisionOption}
+                  disabled={!selectedDecisionOption}
                   onClick={handleMakeDecision}
                 >
                   <Typography bold variant="bodyRegular">
@@ -663,8 +621,6 @@ const DecisionDrawerActions = ({
 };
 
 const TaskDrawerActions = ({
-  waiting,
-  actionError,
   taskIsAssigned,
   taskIsAssignedToMe,
   taskIsComplete,
@@ -687,11 +643,6 @@ const TaskDrawerActions = ({
 
   return (
     <Grid container spacing={4}>
-      {waiting || actionError ? (
-        <Grid item xs={12}>
-          <ActionNote waiting={waiting} actionError={actionError} />
-        </Grid>
-      ) : null}
       {taskIsComplete ? (
         // the task is complete by someone
         taskIsAssignedToMe ? (
@@ -710,7 +661,7 @@ const TaskDrawerActions = ({
                 </Button>
               </Grid>
               <Grid item xs={12} sm={6}>
-                <Button full disabled={waiting} onClick={handleCompleteTask}>
+                <Button full onClick={handleCompleteTask}>
                   <Typography variant="bodyRegular" light bold>
                     {t("ssj_ui_content.mark_task_complete")}
                   </Typography>
@@ -760,7 +711,7 @@ const TaskDrawerActions = ({
               <Grid item xs={12} sm={6}>
                 <Button
                   full
-                  disabled={waiting || !canAssignTask}
+                  disabled={!canAssignTask}
                   onClick={handleCompleteTask}
                 >
                   <Typography light bold variant="bodyRegular">
@@ -805,7 +756,7 @@ const TaskDrawerActions = ({
                 </Button>
               </Grid>
               <Grid item xs={12} sm={6}>
-                <Button full disabled={waiting} onClick={handleCompleteTask}>
+                <Button full onClick={handleCompleteTask}>
                   <Typography variant="bodyRegular" light bold>
                     {t("ssj_ui_content.mark_task_complete")}
                   </Typography>
@@ -834,7 +785,7 @@ const TaskDrawerActions = ({
             <Grid item xs={12} sm={6}>
               <Button
                 full
-                disabled={waiting || !canAssignTask}
+                disabled={!canAssignTask}
                 onClick={handleCompleteTask}
               >
                 <Typography light bold variant="bodyRegular">
@@ -860,7 +811,7 @@ const TaskDrawerActions = ({
             </Button>
           </Grid>
           <Grid item xs={12} sm={6}>
-            <Button full disabled={waiting} onClick={handleCompleteTask}>
+            <Button full onClick={handleCompleteTask}>
               <Typography light bold variant="bodyRegular">
                 {t("ssj_ui_content.mark_task_complete")}
               </Typography>
@@ -928,7 +879,7 @@ const TaskDrawerActions = ({
             <Grid item xs={6}>
               <Button
                 full
-                disabled={waiting || !canCompleteTask}
+                disabled={!canCompleteTask}
                 onClick={handleCompleteTask}
               >
                 <Typography variant="bodyRegular" light bold>
@@ -965,7 +916,7 @@ const TaskDrawerActions = ({
               <Grid item xs={6}>
                 <Button
                   full
-                  disabled={waiting || !canAssignTask}
+                  disabled={!canAssignTask}
                   onClick={handleCompleteTask}
                 >
                   <Typography light bold variant="bodyRegular">

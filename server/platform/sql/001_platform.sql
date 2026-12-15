@@ -108,10 +108,10 @@ CREATE OR REPLACE FUNCTION wf_my_emails() RETURNS SETOF text LANGUAGE sql STABLE
   SELECT email FROM platform_identities WHERE user_id = wf_me() AND email_verified
   UNION SELECT lower(u.email) FROM users u WHERE u.id = wf_me() AND u.email IS NOT NULL
 $$;
--- Wildflower Foundation staff. The real rule (on Field Guide's staff list) is in 038_staff_list.sql, which runs
--- later in the same transaction and replaces this; it needs the staff list table, which comes later than this file.
+-- Wildflower Foundation staff: a verified Google account whose hosted domain is wildflowerschools.org.
+-- The domain comes from Google's signed ID token, checked by the server; a person cannot set it.
 CREATE OR REPLACE FUNCTION wf_is_staff() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = platform, public AS $$
-  SELECT false
+  SELECT EXISTS (SELECT 1 FROM platform_identities WHERE user_id = wf_me() AND email_verified AND hosted_domain = 'wildflowerschools.org')
 $$;
 
 -- ---------- facilities toolkit ----------

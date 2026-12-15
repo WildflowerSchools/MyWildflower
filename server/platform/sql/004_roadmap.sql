@@ -11,9 +11,9 @@
 --   program staff can also read the feedback queue (but not change it).
 
 -- ---------- program staff: followed from Field Guide ----------
--- Field Guide is the source of truth for who is staff. Since 038_staff_list.sql this table is the one Wildflower staff
--- list (everyone with an active row in Field Guide's central service table), copied from Field Guide by
--- server/platform/staff.ts; an empty or failed answer is refused, so a failed pull never wipes it. Nobody edits it row by row.
+-- Field Guide is the source of truth for who is program staff (its users with role 'program_staff').
+-- A sync from Field Guide replaces the whole list at once (syncProgramStaff in server/platform/roadmap/service.ts);
+-- an empty list is refused, so a failed pull never wipes it. Nobody edits it row by row.
 CREATE TABLE IF NOT EXISTS program_staff (
   email      text        PRIMARY KEY CHECK (email = lower(email) AND position('@' in email) > 1),
   fg_user_id text,

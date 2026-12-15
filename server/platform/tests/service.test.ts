@@ -14,8 +14,6 @@ let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promi
 const rejects = async (p: Promise<unknown>, re: RegExp, status?: number) => { try { await p; } catch (e: any) { assert.match(e.message, re); if (status) assert.equal(e.status, status); return; } assert.fail("expected rejection " + re); };
 
 await migratePlatform(); await migratePlatform();
-// Wildflower staff are the people on the staff list (normally copied from Field Guide; see staff.test.ts).
-await pool.query("INSERT INTO platform.program_staff (email, name) VALUES ('staff.member@wildflowerschools.org', 'Staff Member') ON CONFLICT (email) DO NOTHING");
 const U = await ids();
 const tl1 = U["tl1@school.org"], tl2 = U["tl2@other.org"], amy = U["staff.member@wildflowerschools.org"];
 assert.ok(tl1 && tl2 && amy, JSON.stringify(U));

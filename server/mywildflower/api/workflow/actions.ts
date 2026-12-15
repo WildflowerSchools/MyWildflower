@@ -1,15 +1,13 @@
 /** Changes to steps: the services under app/services/workflow/instance in the Rails app. */
-import { personMayActForWorkflow } from "../access";
 import { ts } from "../db";
 import type { Row } from "../jsonapi";
 import { insert, newExternalId, nowOf, update, type Db } from "../records";
 import type { MwOptions } from "../types";
 import { FINISHED, OPEN_PHASE, PHASES, STARTED, STEP_INCREMENT, T, UNSTARTED } from "./data";
-import { queueStageGate } from "./stage-gates";
 
 /** A request the rules do not allow, reported to the caller with this status. */
 export class NotAllowed extends Error {
-  constructor(message: string, public status = 400, public details: Record<string, unknown> = {}) {
+  constructor(message: string, public status = 400) {
     super(message);
   }
 }
@@ -48,11 +46,9 @@ async function recount(db: Db, opts: MwOptions, process: Row): Promise<Row> {
   return update(db, opts, "workflow_instance_processes", process.id, { completed_steps_count: count, completion_status: status });
 }
 
-async function completeProcess(db: Db, opts: MwOptions, process: Row, personId: number | null) {
+async function completeProcess(db: Db, opts: MwOptions, process: Row) {
   const now = ts(nowOf(opts));
   await update(db, opts, "workflow_instance_processes", process.id, { completed_at: now, completion_status: FINISHED });
-  // A milestone that gates the school's stage asks Field Guide to move it (stage-gates.ts); never holds this up.
-  await queueStageGate(db, opts, process, personId, nowOf(opts).toISOString().slice(0, 10));
 
   // Processes waiting on this one become available once all they wait on is finished.
   const waiting = (
@@ -96,42 +92,8 @@ async function completeProcess(db: Db, opts: MwOptions, process: Row, personId: 
   }
 }
 
-/**
- * The earlier milestones this one still waits on: those it depends on that are not finished. This is the data the
- * "up next" status is kept from (dependency_cache, set in completeProcess), read directly.
- */
-export async function waitingOn(db: Db, processId: number): Promise<Row[]> {
-  return (
-    await db.query(
-      `SELECT pre.external_identifier, pre.title FROM workflow_instance_dependencies dep
-         JOIN workflow_instance_processes pre ON pre.id = dep.prerequisite_workable_id AND pre.deleted_at IS NULL
-        WHERE dep.deleted_at IS NULL AND dep.workable_type = $1 AND dep.prerequisite_workable_type = $1
-          AND dep.workable_id = $2 AND pre.completion_status IS DISTINCT FROM $3
-        ORDER BY pre.position ASC NULLS LAST, pre.id`,
-      [T.process, processId, FINISHED],
-    )
-  ).rows;
-}
-
-/**
- * A step can be completed (or a decision made) only once every earlier milestone its milestone waits on is finished.
- * Steps completed before this rule stay as they are, and taking a completion back is not affected.
- */
-async function requireReady(db: Db, opts: MwOptions, process: Row) {
-  const waits = await waitingOn(db, process.id);
-  if (waits.length) {
-    const names = waits.map((w) => w.title ?? "an earlier milestone");
-    throw new NotAllowed(`This milestone waits on earlier milestones that are not finished yet: ${names.join("; ")}.`, 409, {
-      waiting_on: waits.map((w) => ({ id: w.external_identifier, title: w.title })),
-    });
-  }
-  // Nothing left to wait on: make sure the status says so too ("to do", not "up next").
-  if (process.dependency_cache !== 1) await update(db, opts, "workflow_instance_processes", process.id, { dependency_cache: 1 });
-}
-
 export async function completeStep(db: Db, opts: MwOptions, step: Row, personId: number) {
   const process = await processOf(db, step);
-  await requireReady(db, opts, process);
   const assignment = await findOrCreateAssignment(db, opts, step, personId);
   if (assignment.completed_at == null) {
     await update(db, opts, "workflow_instance_step_assignments", assignment.id, { completed_at: ts(nowOf(opts)) });
@@ -146,7 +108,7 @@ export async function completeStep(db: Db, opts: MwOptions, step: Row, personId:
   if (counted.completed_steps_count === 1) {
     await update(db, opts, "workflow_instance_processes", process.id, { started_at: ts(nowOf(opts)) });
   }
-  if (counted.completed_steps_count === counted.steps_count) await completeProcess(db, opts, counted, personId);
+  if (counted.completed_steps_count === counted.steps_count) await completeProcess(db, opts, counted);
 }
 
 export async function uncompleteStep(db: Db, opts: MwOptions, step: Row, personId: number) {
@@ -162,18 +124,23 @@ export async function uncompleteStep(db: Db, opts: MwOptions, step: Row, personI
 }
 
 export async function selectOption(db: Db, opts: MwOptions, step: Row, personId: number, option: Row) {
-  await requireReady(db, opts, await processOf(db, step));
   const assignment = await findOrCreateAssignment(db, opts, step, personId);
   await update(db, opts, "workflow_instance_step_assignments", assignment.id, { selected_option_id: option.id });
   await completeStep(db, opts, step, personId);
 }
 
 export async function assignStep(db: Db, opts: MwOptions, step: Row, person: Row) {
-  const process = await processOf(db, step);
-  // The person given the step must be someone who may act for this school themselves (access.ts).
-  if (!(await personMayActForWorkflow(opts, db, person.id, process.workflow_id))) {
-    throw new NotAllowed(`Person email ${person.email} cannot be assigned to this step because not part of the team/school`, 403);
+  // Rails only checked that the person belongs to some school or startup team.
+  const belongs = await one(
+    db,
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM school_relationships WHERE person_id = $1 AND deleted_at IS NULL)
+        OR EXISTS (SELECT 1 FROM ssj_team_members WHERE person_id = $1 AND status = 'active' AND deleted_at IS NULL)`,
+    [person.id],
+  );
+  if (!belongs) {
+    throw new NotAllowed(`Person email ${person.email} cannot be assigned to this step because not part of the team/school`);
   }
+  const process = await processOf(db, step);
   await findOrCreateAssignment(db, opts, step, person.id);
   if (step.assigned !== true) await update(db, opts, "workflow_instance_steps", step.id, { assigned: true });
   if (process.completion_status !== STARTED) {
@@ -181,9 +148,19 @@ export async function assignStep(db: Db, opts: MwOptions, step: Row, person: Row
   }
 }
 
-/** Takes a person off a step. The route has already checked that the person doing it may act for the school (access.ts). */
-export async function unassignStep(db: Db, opts: MwOptions, step: Row, assignee: Row) {
+export async function unassignStep(db: Db, opts: MwOptions, step: Row, assignee: Row, actor: Row) {
   const process = await processOf(db, step);
+  // The person taking someone off a step must belong to the team or school that owns the workflow.
+  const team = await one(db, "SELECT id FROM ssj_teams WHERE workflow_id = $1 AND deleted_at IS NULL ORDER BY id LIMIT 1", [process.workflow_id]);
+  const member = team
+    ? await one(db, "SELECT 1 FROM ssj_team_members WHERE ssj_team_id = $1 AND person_id = $2 AND deleted_at IS NULL LIMIT 1", [team.id, actor.id])
+    : await one(
+        db,
+        `SELECT 1 FROM school_relationships sr JOIN schools s ON s.id = sr.school_id AND s.deleted_at IS NULL
+          WHERE s.workflow_id = $1 AND sr.person_id = $2 AND sr.deleted_at IS NULL LIMIT 1`,
+        [process.workflow_id, actor.id],
+      );
+  if (!member) throw new NotAllowed(`${actor.email} cannot unassign step ${step.external_identifier}`);
 
   await db.query("DELETE FROM workflow_instance_step_assignments WHERE step_id = $1 AND assignee_id = $2", [step.id, assignee.id]);
   // Kept as Rails had it: the "assigned" mark is cleared only while other people remain on the step.

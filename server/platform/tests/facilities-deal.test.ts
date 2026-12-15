@@ -18,8 +18,6 @@ const rejects = async (p: Promise<unknown>, re: RegExp, status?: number) => { tr
 await migratePlatform(); await migratePlatform();
 await pool.query(`INSERT INTO platform.platform_identities(provider, subject, user_id, email, email_verified, hosted_domain)
   SELECT 'google', 'g-' || u.email, u.id, u.email, true, CASE WHEN u.email LIKE '%@wildflowerschools.org' THEN 'wildflowerschools.org' END FROM users u ON CONFLICT DO NOTHING`);
-// Wildflower staff are the people on the staff list (normally copied from Field Guide; see staff.test.ts).
-await pool.query("INSERT INTO platform.program_staff (email, name) VALUES ('staff.member@wildflowerschools.org', 'Staff Member') ON CONFLICT (email) DO NOTHING");
 const U = Object.fromEntries((await pool.query("SELECT id, email FROM users")).rows.map((x: any) => [x.email, x.id]));
 const tl1 = U["tl1@school.org"], tl2 = U["tl2@other.org"], staff = U["staff.member@wildflowerschools.org"];
 assert.ok(tl1 && tl2 && staff);

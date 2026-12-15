@@ -29,7 +29,8 @@ export function appBaseUrl(): string {
 async function connectorUser(userId: string): Promise<ConnectorUser | null> {
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return null;
   const [u] = await asSystem((q) => q(
-    `SELECT u.id, lower(u.email) AS email, wf_is_staff_user(u.id) AS is_staff
+    `SELECT u.id, lower(u.email) AS email,
+            EXISTS (SELECT 1 FROM platform_identities i WHERE i.user_id = u.id AND i.email_verified AND i.hosted_domain = 'wildflowerschools.org') AS is_staff
        FROM users u WHERE u.id = $1`, [userId]));
   return u ? { id: u.id, email: u.email, isStaff: u.is_staff } : null;
 }

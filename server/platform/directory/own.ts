@@ -8,8 +8,7 @@ import { fieldGuide, fieldGuideConfigured, FieldGuideError } from "../fieldguide
 
 export class OwnProfileError extends Error { constructor(public status: number, message: string) { super(message); } }
 
-/** The person's Field Guide id, found by the email they sign in with; null when Field Guide has no one with it. */
-export async function myFieldGuideId(email: string): Promise<string | null> {
+async function myFieldGuideId(email: string): Promise<string | null> {
   try { return (await fieldGuide<{ id: string }>("POST", "/people/lookup", { body: { email } })).id; }
   catch (e) {
     if (e instanceof FieldGuideError && e.status === 404) return null;

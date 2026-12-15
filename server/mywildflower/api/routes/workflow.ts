@@ -1,13 +1,12 @@
 /** The journey and checklist endpoints: /v1/workflow/* and /v1/dashboard/*. */
 import { Router, type Request } from "express";
-import { mayActForWorkflow, NOT_YOUR_SCHOOL } from "../access";
 import { requireAdmin } from "../auth/middleware";
 import { newCtx, serialize, type Ctx, type Row } from "../jsonapi";
 import { transaction, update } from "../records";
+import { personByExt, personById } from "../store";
 import type { MwOptions } from "../types";
 import { newWorkflowMail } from "../mail";
 import * as actions from "../workflow/actions";
-import * as service from "../workflow/service";
 import { CreateError, createWorkflowForSchool } from "../workflow/create";
 import * as data from "../workflow/data";
 import {
@@ -29,12 +28,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       ? data.workflowByExt(ctx, String(ext))
       : data.workflowById(ctx, await data.teamWorkflowId(ctx, req.mwUser?.person_id ?? null));
 
-  /**
-   * Every read and change of a checklist or journey is for people who may act for its school (access.ts);
-   * MyWildflower administrators and Wildflower staff may read them all.
-   */
-  const mayRead = (req: Request, workflowId: number) => mayActForWorkflow(opts, req.mwUser, workflowId);
-
   const allDocuments = async (ctx: Ctx, wf: Row) => [
     ...(await data.instanceDocuments(ctx, wf.id)),
     ...(await data.definitionDocuments(ctx, wf.id)),
@@ -48,7 +41,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       const ctx = ctxFor(req);
       const wf = await data.workflowByExt(ctx, String(req.params.id));
       if (!wf) return res.status(404).json(NOT_FOUND);
-      if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       res.json(await serialize(WorkflowSerializer, wf, ctx));
     }),
   );
@@ -82,7 +74,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
     const ctx = ctxFor(req);
     const wf = await data.workflowByExt(ctx, String(req.params.id));
     if (!wf) return res.status(404).json(NOT_FOUND);
-    if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
     const params = req.body?.workflow;
     if (!params || typeof params !== "object") return res.status(400).json({ error: "param is missing or the value is empty: workflow" });
     const changes: Row = {};
@@ -99,7 +90,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       const ctx = ctxFor(req);
       const wf = await workflowOf(ctx, req, req.params.workflow_id);
       if (!wf) return res.status(404).json(NOT_FOUND);
-      if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       const query = railsQuery(req);
       const limit = present(query.limit) ? `LIMIT ${Math.max(parseInt(String(query.limit), 10) || 0, 0)}` : "";
       let processes: Row[];
@@ -140,7 +130,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       const ctx = ctxFor(req);
       const wf = await workflowOf(ctx, req, req.params.workflow_id);
       if (!wf) return res.status(404).json(NOT_FOUND);
-      if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       const documents = await allDocuments(ctx, wf);
       if (present(railsQuery(req).phase)) return res.json(await resourcesByCategory(documents, ctx));
       await data.primeDocumentTags(ctx, documents);
@@ -154,7 +143,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       const ctx = ctxFor(req);
       const wf = await data.workflowByExt(ctx, String(req.params.workflow_id));
       if (!wf) return res.status(404).json(NOT_FOUND);
-      if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       const query = railsQuery(req);
       const where = ["p.workflow_id = $1"];
       const args: unknown[] = [wf.id];
@@ -195,7 +183,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       const ctx = ctxFor(req, { prerequisites: true });
       const process = await data.processByExt(ctx, String(req.params.id));
       if (!process) return res.status(404).json(NOT_FOUND);
-      if (!(await mayRead(req, process.workflow_id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       await data.preloadProcesses(ctx, [process], true);
       await data.preloadProcesses(ctx, await data.prerequisitesOf(ctx, process), false);
       res.json(
@@ -219,21 +206,11 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
   workflow.post(
     "/processes/:process_id/steps",
     wrap(async (req, res) => {
+      const process = await data.processByExt(ctxFor(req), String(req.params.process_id));
+      if (!process) return res.status(404).json(NOT_FOUND);
       const params = req.body?.step;
-      if (!params || typeof params !== "object") {
-        const process = await data.processByExt(ctxFor(req), String(req.params.process_id));
-        if (!process) return res.status(404).json(NOT_FOUND);
-        if (!(await mayRead(req, process.workflow_id))) return res.status(403).json(NOT_YOUR_SCHOOL);
-        return res.status(400).json({ error: "param is missing or the value is empty: step" });
-      }
-      let step: Row;
-      try {
-        ({ step } = await service.addStep(opts, req.mwUser, String(req.params.process_id), params));
-      } catch (err) {
-        if (err instanceof service.NotFound) return res.status(404).json(NOT_FOUND);
-        if (err instanceof actions.NotAllowed) return res.status(err.status).json({ error: err.message, ...err.details });
-        throw err;
-      }
+      if (!params || typeof params !== "object") return res.status(400).json({ error: "param is missing or the value is empty: step" });
+      const step = await transaction(opts, (db) => actions.addManualStep(db, opts, process, params));
       res.json(await renderStep(req, step.external_identifier));
     }),
   );
@@ -241,40 +218,58 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
   workflow.get(
     "/processes/:process_id/steps/:id",
     wrap(async (req, res) => {
-      const ctx = ctxFor(req);
-      const step = await data.stepByExt(ctx, String(req.params.id));
+      const step = await data.stepByExt(ctxFor(req), String(req.params.id));
       if (!step) return res.status(404).json(NOT_FOUND);
-      const process = await data.processById(ctx, step.process_id);
-      if (!process || !(await mayRead(req, process.workflow_id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       res.json(await renderStep(req, step.external_identifier));
     }),
   );
 
-  /** Runs a change on one step (workflow/service.ts, shared with the connector) and answers with the step as it is afterwards. */
-  const stepAction = (name: service.StepActionName, params: (req: Request) => service.StepActionParams = () => ({})) =>
+  /** Runs a change on one step inside a transaction and answers with the step as it is afterwards. */
+  const stepAction = (name: string, run: (db: Parameters<Parameters<typeof transaction>[1]>[0], step: Row, me: Row, req: Request) => Promise<void>) =>
     workflow.put(
       `/steps/:id/${name}`,
       wrap(async (req, res) => {
+        const ctx = ctxFor(req);
+        const me = await personById(ctx, req.mwUser?.person_id ?? null);
+        if (!me) return res.status(404).json(NOT_FOUND);
         try {
-          await service.runStepAction(opts, req.mwUser, String(req.params.id), name, params(req));
+          const found = await transaction(opts, async (db) => {
+            const step = (await data.findSteps(ctx, "s.external_identifier = $1", [String(req.params.id)], "FOR UPDATE OF s", db.query.bind(db)))[0];
+            if (!step) return false;
+            await run(db, step, me, req);
+            return true;
+          });
+          if (!found) return res.status(404).json(NOT_FOUND);
         } catch (err) {
-          if (err instanceof actions.NotAllowed) return res.status(err.status).json({ error: err.message, ...err.details });
-          if (err instanceof service.NotFound) return res.status(404).json(NOT_FOUND);
+          if (err instanceof actions.NotAllowed) return res.status(err.status).json({ error: err.message });
+          if (err instanceof Missing) return res.status(404).json(NOT_FOUND);
           throw err;
         }
         res.json(await renderStep(req, String(req.params.id)));
       }),
     );
+  class Missing extends Error {}
 
-  stepAction("complete");
-  stepAction("uncomplete");
-  stepAction("reorder", (req) => ({ afterPosition: req.body?.step?.after_position }));
-  stepAction("select_option", (req) => ({ optionId: String(req.body?.step?.selected_option_id ?? "") }));
-  stepAction("assign", (req) => {
-    const ext = req.body?.person_id ?? railsQuery(req).person_id;
-    return { personId: present(ext) ? String(ext) : undefined };
+  stepAction("complete", (db, step, me) => actions.completeStep(db, opts, step, me.id));
+  stepAction("uncomplete", (db, step, me) => actions.uncompleteStep(db, opts, step, me.id));
+  stepAction("reorder", (db, step, _me, req) => actions.reorderStep(db, opts, step, req.body?.step?.after_position));
+  stepAction("select_option", async (db, step, me, req) => {
+    const ext = String(req.body?.step?.selected_option_id ?? "");
+    const option = (await db.query("SELECT * FROM workflow_decision_options WHERE external_identifier = $1", [ext])).rows[0];
+    if (!option) throw new Missing();
+    await actions.selectOption(db, opts, step, me.id, option);
   });
-  stepAction("unassign", (req) => ({ assigneeId: String(req.body?.assignee_id ?? railsQuery(req).assignee_id ?? "") }));
+  stepAction("assign", async (db, step, me, req) => {
+    const ext = req.body?.person_id ?? railsQuery(req).person_id;
+    const person = present(ext) ? await personByExt(ctxFor(req), String(ext)) : me;
+    if (!person) throw new Missing();
+    await actions.assignStep(db, opts, step, person);
+  });
+  stepAction("unassign", async (db, step, me, req) => {
+    const assignee = await personByExt(ctxFor(req), String(req.body?.assignee_id ?? railsQuery(req).assignee_id ?? ""));
+    if (!assignee) throw new Missing();
+    await actions.unassignStep(db, opts, step, assignee, me);
+  });
 
   workflow.delete(
     "/decision_options/:id",
@@ -294,7 +289,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       const ctx = ctxFor(req);
       const wf = await workflowOf(ctx, req, railsQuery(req).workflow_id);
       if (!wf) return res.status(404).json(NOT_FOUND);
-      if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       const processes = await data.findProcesses(ctx, "p.workflow_id = $1", [wf.id]);
       await data.primeProcessTags(ctx, processes.map((p) => p.id));
       const { rows } = await opts.pool.query(
@@ -314,7 +308,6 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       const ctx = ctxFor(req);
       const wf = await workflowOf(ctx, req, railsQuery(req).workflow_id);
       if (!wf) return res.status(404).json(NOT_FOUND);
-      if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       // Each step shows its own documents, or else the ones of the step it was made from.
       const own = await data.instanceDocuments(ctx, wf.id);
       const withOwn = new Set(own.map((d) => d.step_id));
