@@ -31,7 +31,7 @@ const tc = {
   apps: [{ id: 801, state: "submitted", first_name: "Cy", last_name: "Park" }, { id: 802, state: "offered", first_name: "Di", last_name: "Ross" }] as any[],
   appFields: {
     801: { "child_name.first": "Cy", "child_name.last": "Park", child_birth_date: "2023-05-06", program: "Primary", "mother_name.first": "Mo", "mother_name.last": "Park", mother_email: "mo@park.test", session_id: 101 },
-    802: { child_name: { first: "Di", last: "Ross" }, child_birth_date: "1/1/2023", mother_email: "dr@ross.test", session: 101 },
+    802: { "Child Name": { first: "Di", last: "Ross" }, "Child Birth Date": "1/1/2023", "Parent1 Name": { first: "Dee", last: "Ross" }, "Parent1 Email": "dr@ross.test", Session: 101 },
   } as Record<number, any>,
 };
 setTcFetch(async (url, init) => {

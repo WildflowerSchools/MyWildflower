@@ -184,10 +184,18 @@ export function stageFor(state: unknown): "applied" | "accepted" | "waitlist" | 
   if (s === "withdrawn" || s === "cancelled" || s === "canceled" || s === "deleted") return "withdrawn";
   return "applied";
 }
+/** An application's fields flattened ("Child Name": { first } -> "child_name.first"): schools' forms name the same
+ *  fields "child_name" or "Child Name", so keys are matched in lower case with spaces as underscores. */
+const flatFields = (o: any, pre = "", out: Record<string, unknown> = {}): Record<string, unknown> => {
+  for (const [k, v] of Object.entries(o ?? {})) {
+    const key = `${pre}${k.trim().toLowerCase().replace(/\s+/g, "_")}`;
+    if (v && typeof v === "object" && !Array.isArray(v)) flatFields(v, `${key}.`, out); else out[key] = v;
+  }
+  return out;
+};
 const field = (f: any, key: string): string | null => {
   if (!f || typeof f !== "object") return null;
-  const flat = f[key];
-  const v = flat ?? key.split(".").reduce((o: any, k) => (o && typeof o === "object" ? o[k] : undefined), f);
+  const v = flatFields(f)[key];
   return v == null || typeof v === "object" ? null : String(v).trim() || null;
 };
 const nameOf = (first: unknown, last: unknown) => [first, last].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ") || null;

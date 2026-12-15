@@ -75,7 +75,9 @@ console.log(`Applications already there: ${apps.length}. Latest one's fields: ${
 if (latest) console.log(`  its type: ${latest.type ?? "?"}, program: ${JSON.stringify(latestFields.program ?? null)}, session: ${JSON.stringify(latestFields.session ?? latestFields.session_id ?? null)}`);
 const templates: any[] = await tc("GET", "form_templates.json").catch(() => []);
 console.log(`Form templates: ${templates.map((t) => `${t.name} id ${t.id}`).join("; ") || "none"}`);
-const program = opt("--program") ?? (typeof latestFields.program === "string" ? latestFields.program : null);
+const program = opt("--program") ?? (typeof (latestFields.program ?? latestFields.Program) === "string" ? String(latestFields.program ?? latestFields.Program) : null);
+const labels = Object.keys(latestFields).some((k) => /^Child Name\./.test(k));
+console.log(`Field style: ${labels ? "the school's labels (Child Name, Parent1 Email, ...)" : "TC's example (child_name, mother_email, ...)"}`);
 const templateId = opt("--template");
 const already = new Set(apps.filter((a) => String(a.last_name ?? "") === "Testkid").map((a) => String(a.first_name)));
 
@@ -98,10 +100,16 @@ const save = () => writeFileSync("tc-test-data-made.json", JSON.stringify({ tcSc
 const mdy = (iso: string) => { const [yy, mm, dd] = iso.split("-").map(Number); return `${mm}/${dd}/${yy}`; };
 for (const f of FAMILIES) {
   if (already.has(f.child[0])) continue;
-  // The shape of TC's own example: session (its id), M/D/YYYY birth date, M or F, dotted name parts.
-  const fields: Record<string, string | number> = {
+  // In the school's own form's style when its applications use labels ("Child Name", "Parent1 Email"), else in the style
+  // of TC's example (session id, dotted name parts). Dates M/D/YYYY, gender M or F.
+  const email = `${f.parent[0].toLowerCase()}.testparent@example.org`;
+  const fields: Record<string, string | number> = labels ? {
+    "Child Name.first": f.child[0], "Child Name.last": f.child[1], "Child Birth Date": mdy(f.born), "Child Gender": f.gender,
+    "Parent1 Name.first": f.parent[0], "Parent1 Name.last": f.parent[1], "Parent1 Email": email,
+    ...(program ? { Program: program } : {}), ...(f.session ? { Session: f.session.name } : {}),
+  } : {
     "child_name.first": f.child[0], "child_name.last": f.child[1], child_birth_date: mdy(f.born), child_gender: f.gender[0],
-    "mother_name.first": f.parent[0], "mother_name.last": f.parent[1], mother_email: `${f.parent[0].toLowerCase()}.testparent@example.org`,
+    "mother_name.first": f.parent[0], "mother_name.last": f.parent[1], mother_email: email,
     ...(program ? { program } : {}), ...(f.session ? { session: Number(f.session.id) } : {}),
   };
   let app: any;
