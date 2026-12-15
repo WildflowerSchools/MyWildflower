@@ -4,10 +4,10 @@ import { mayActForWorkflow, NOT_YOUR_SCHOOL } from "../access";
 import { requireAdmin } from "../auth/middleware";
 import { newCtx, serialize, type Ctx, type Row } from "../jsonapi";
 import { transaction, update } from "../records";
-import { personByExt, personById } from "../store";
 import type { MwOptions } from "../types";
 import { newWorkflowMail } from "../mail";
 import * as actions from "../workflow/actions";
+import * as service from "../workflow/service";
 import { CreateError, createWorkflowForSchool } from "../workflow/create";
 import * as data from "../workflow/data";
 import {
@@ -219,12 +219,21 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
   workflow.post(
     "/processes/:process_id/steps",
     wrap(async (req, res) => {
-      const process = await data.processByExt(ctxFor(req), String(req.params.process_id));
-      if (!process) return res.status(404).json(NOT_FOUND);
-      if (!(await mayRead(req, process.workflow_id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       const params = req.body?.step;
-      if (!params || typeof params !== "object") return res.status(400).json({ error: "param is missing or the value is empty: step" });
-      const step = await transaction(opts, (db) => actions.addManualStep(db, opts, process, params));
+      if (!params || typeof params !== "object") {
+        const process = await data.processByExt(ctxFor(req), String(req.params.process_id));
+        if (!process) return res.status(404).json(NOT_FOUND);
+        if (!(await mayRead(req, process.workflow_id))) return res.status(403).json(NOT_YOUR_SCHOOL);
+        return res.status(400).json({ error: "param is missing or the value is empty: step" });
+      }
+      let step: Row;
+      try {
+        ({ step } = await service.addStep(opts, req.mwUser, String(req.params.process_id), params));
+      } catch (err) {
+        if (err instanceof service.NotFound) return res.status(404).json(NOT_FOUND);
+        if (err instanceof actions.NotAllowed) return res.status(err.status).json({ error: err.message, ...err.details });
+        throw err;
+      }
       res.json(await renderStep(req, step.external_identifier));
     }),
   );
@@ -241,56 +250,31 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
     }),
   );
 
-  /** Runs a change on one step inside a transaction and answers with the step as it is afterwards. */
-  const stepAction = (name: string, run: (db: Parameters<Parameters<typeof transaction>[1]>[0], step: Row, me: Row, req: Request) => Promise<void>) =>
+  /** Runs a change on one step (workflow/service.ts, shared with the connector) and answers with the step as it is afterwards. */
+  const stepAction = (name: service.StepActionName, params: (req: Request) => service.StepActionParams = () => ({})) =>
     workflow.put(
       `/steps/:id/${name}`,
       wrap(async (req, res) => {
-        const ctx = ctxFor(req);
-        const me = await personById(ctx, req.mwUser?.person_id ?? null);
-        if (!me) return res.status(404).json(NOT_FOUND);
         try {
-          const found = await transaction(opts, async (db) => {
-            const step = (await data.findSteps(ctx, "s.external_identifier = $1", [String(req.params.id)], "FOR UPDATE OF s", db.query.bind(db)))[0];
-            if (!step) return false;
-            const { workflow_id } = (await db.query("SELECT workflow_id FROM workflow_instance_processes WHERE id = $1", [step.process_id])).rows[0] ?? {};
-            if (workflow_id == null || !(await mayActForWorkflow(opts, req.mwUser, workflow_id, db))) {
-              throw new actions.NotAllowed(NOT_YOUR_SCHOOL.error, 403);
-            }
-            await run(db, step, me, req);
-            return true;
-          });
-          if (!found) return res.status(404).json(NOT_FOUND);
+          await service.runStepAction(opts, req.mwUser, String(req.params.id), name, params(req));
         } catch (err) {
           if (err instanceof actions.NotAllowed) return res.status(err.status).json({ error: err.message, ...err.details });
-          if (err instanceof Missing) return res.status(404).json(NOT_FOUND);
+          if (err instanceof service.NotFound) return res.status(404).json(NOT_FOUND);
           throw err;
         }
         res.json(await renderStep(req, String(req.params.id)));
       }),
     );
-  class Missing extends Error {}
 
-  stepAction("complete", (db, step, me) => actions.completeStep(db, opts, step, me.id));
-  stepAction("uncomplete", (db, step, me) => actions.uncompleteStep(db, opts, step, me.id));
-  stepAction("reorder", (db, step, _me, req) => actions.reorderStep(db, opts, step, req.body?.step?.after_position));
-  stepAction("select_option", async (db, step, me, req) => {
-    const ext = String(req.body?.step?.selected_option_id ?? "");
-    const option = (await db.query("SELECT * FROM workflow_decision_options WHERE external_identifier = $1", [ext])).rows[0];
-    if (!option) throw new Missing();
-    await actions.selectOption(db, opts, step, me.id, option);
-  });
-  stepAction("assign", async (db, step, me, req) => {
+  stepAction("complete");
+  stepAction("uncomplete");
+  stepAction("reorder", (req) => ({ afterPosition: req.body?.step?.after_position }));
+  stepAction("select_option", (req) => ({ optionId: String(req.body?.step?.selected_option_id ?? "") }));
+  stepAction("assign", (req) => {
     const ext = req.body?.person_id ?? railsQuery(req).person_id;
-    const person = present(ext) ? await personByExt(ctxFor(req), String(ext)) : me;
-    if (!person) throw new Missing();
-    await actions.assignStep(db, opts, step, person);
+    return { personId: present(ext) ? String(ext) : undefined };
   });
-  stepAction("unassign", async (db, step, _me, req) => {
-    const assignee = await personByExt(ctxFor(req), String(req.body?.assignee_id ?? railsQuery(req).assignee_id ?? ""));
-    if (!assignee) throw new Missing();
-    await actions.unassignStep(db, opts, step, assignee);
-  });
+  stepAction("unassign", (req) => ({ assigneeId: String(req.body?.assignee_id ?? railsQuery(req).assignee_id ?? "") }));
 
   workflow.delete(
     "/decision_options/:id",

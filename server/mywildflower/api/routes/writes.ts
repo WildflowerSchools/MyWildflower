@@ -12,7 +12,7 @@ import { PersonSerializer, SchoolRelationshipSerializer, SchoolSerializer } from
 import { ROLES, personByExt, schoolByExt, schoolPeopleWithRole } from "../store";
 import type { Mail, MwOptions, PersonRow, UserRow } from "../types";
 import { SCHOOL_INCLUDE } from "./schools";
-import { attach } from "./files";
+import { Refused, updatePersonAs, updateSchoolAs } from "../directory";
 import { NOT_FOUND, wrap } from "./util";
 
 const obj = (v: unknown): Row => (v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {});
@@ -43,15 +43,6 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
     user.person_id == null
       ? null
       : ((await opts.pool.query("SELECT * FROM people WHERE id = $1 AND deleted_at IS NULL", [user.person_id])).rows[0] ?? null);
-  /** Tell the host a directory row was saved (it sends Field Guide's facts there). A failure there never fails the save. */
-  const directoryEdited = async (table: "people" | "schools", before: Row, after: Row, actingFor: string) => {
-    if (!opts.onDirectoryEdited || !after) return;
-    try {
-      await opts.onDirectoryEdited({ table, before, after, actingFor });
-    } catch (err) {
-      console.error("[mw] onDirectoryEdited failed", err);
-    }
-  };
   const inviterOf = async (req: Request) => {
     const user = req.mwUser!;
     return { email: user.email, name: rec.userName(await personOfUser(user)) };
@@ -82,31 +73,10 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
   );
 
   const updatePerson = wrap(async (req, res) => {
-    const person = await personByExt(ctx(), String(req.params.id));
-    if (!person) return res.status(404).json(NOT_FOUND);
-    const me = req.mwUser!;
-    if (me.person_id !== person.id && !me.is_admin) return res.status(401).json({ status: 401, message: "Must be signed in" });
-    // Nobody checks that a person owns a new address, so only an admin may move someone to an
-    // address in a domain the host app treats as proof of who they are (for example staff).
-    const newEmail = String(obj(req.body?.person).email ?? "").trim().toLowerCase();
-    const domain = newEmail.split("@")[1] ?? "";
-    const changingEmail = !me.is_admin && newEmail && newEmail !== String(person.email ?? "").toLowerCase();
-    if (changingEmail && (opts.protectedEmailDomains ?? []).includes(domain)) {
-      return res.status(422).json({ errors: [`Email at ${domain} can only be set by an administrator`] });
-    }
-    // An address on the Wildflower staff list makes its owner staff, so the same applies to it.
-    if (changingEmail && opts.isStaff && (await opts.isStaff(newEmail))) {
-      return res.status(422).json({ errors: ["This email can only be set by an administrator"] });
-    }
     try {
-      const after = await rec.transaction(opts, async (db) => {
-        const saved = await rec.updatePerson(db, opts, person, obj(req.body?.person));
-        await attach(db, opts, "Person", person.id, "profile_image", obj(req.body?.person).profile_image);
-        return saved;
-      });
-      await directoryEdited("people", person, after, me.email);
+      await updatePersonAs(opts, req.mwUser!, String(req.params.id), obj(req.body?.person));
     } catch (err) {
-      if (err instanceof Invalid) return res.status(422).json({ errors: err.messages });
+      if (err instanceof Refused) return res.status(err.status).json(err.body);
       throw err;
     }
     res.json(await serialize(PersonSerializer, await personByExt(ctx(), String(req.params.id)), newCtx(opts, viewerParams(req))));
@@ -209,26 +179,16 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
 
   // ---------------- schools ----------------
   const schools = Router();
-  const SCHOOL_COLUMNS = [
-    "name", "about", "opened_on", "status", "expected_start_date", "governance_type", "max_enrollment",
-    "num_classrooms", "charter_string", "directory_visible", "affiliated", "affiliation_date",
-  ];
 
   const updateSchool = wrap(async (req, res) => {
-    const school = await schoolByExt(ctx(), String(req.params.id));
-    if (!school) return res.status(404).json(NOT_FOUND);
-    if (!(await mayActForSchool(opts, req.mwUser, school.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
-    const params = obj(req.body?.school);
-    const after = await rec.transaction(opts, async (db) => {
-      const saved = await rec.update(db, opts, "schools", school.id, pick(params, SCHOOL_COLUMNS));
-      if (Array.isArray(params.ages_served_list)) await rec.setTags(db, opts, "School", school.id, "ages_served", params.ages_served_list);
-      if (params.address_attributes) await rec.saveAddress(db, opts, "School", school.id, obj(params.address_attributes));
-      await attach(db, opts, "School", school.id, "logo_image", params.logo_image);
-      await attach(db, opts, "School", school.id, "banner_image", params.banner_image);
-      return saved;
-    });
-    await directoryEdited("schools", school, after, req.mwUser?.email ?? "");
-    res.json(await serialize(SchoolSerializer, await schoolByExt(ctx(), school.external_identifier), ctx()));
+    let saved: Row;
+    try {
+      saved = await updateSchoolAs(opts, req.mwUser, String(req.params.id), obj(req.body?.school));
+    } catch (err) {
+      if (err instanceof Refused) return res.status(err.status).json(err.body);
+      throw err;
+    }
+    res.json(await serialize(SchoolSerializer, await schoolByExt(ctx(), saved.external_identifier), ctx()));
   });
   // SSJ::InviteSchool: a new emerging school, its team and startup journey, and the founders' invitations.
   schools.post(
