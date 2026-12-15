@@ -27,7 +27,7 @@ const pub = (await db.query("select to_regclass('public.items') t")).rows[0].t;
 ok(pub === null, "nothing created in public");
 
 // One sample resource placed in the first sub-job.
-const [{ id: subjob, key: subKey }] = (await db.query("select id, key from wisdom.subjobs order by key limit 1")).rows;
+const [{ id: subjob, key: subKey }] = (await db.query("select id, key from wisdom.subjobs where key not like 'archive.%' order by key limit 1")).rows;
 const [{ id: item }] = (await db.query(`insert into wisdom.items (source_kind, source_id, title, description, url, body_html, body_text, has_text, language)
   values ('native', 990001, 'Board meeting minutes template', 'A template for minutes', 'https://example.org/x', '<p>Use this for board minutes.</p>', 'Use this for board minutes.', true, 'en') returning id`)).rows;
 await db.query("insert into wisdom.placements (item_id, subjob_id, is_primary, source) values ($1, $2, true, 'staff')", [item, subjob]);
@@ -53,6 +53,13 @@ ok(s === 200 && JSON.stringify(b).includes("Use this for board minutes."), "reso
 ok((await get("/map/item/not-a-resource", "tess"))[0] === 404, "resource page: a malformed id is not found, not an error");
 [s, b] = await get(`/search?q=${encodeURIComponent("board minutes")}`, "tess");
 ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), `keyword search finds it (${s})`);
+// An item placed only in the Archive is left out of search (it is still readable from the Archive).
+const [{ id: oldItem }] = (await db.query(`insert into wisdom.items (source_kind, source_id, title, description, url, body_html, body_text, has_text, language)
+  values ('native', 990009, 'Board minutes guide from 2019', 'Old guide', 'https://example.org/old', '<p>Old board minutes guide.</p>', 'Old board minutes guide.', true, 'en') returning id`)).rows;
+const [{ id: archiveSub }] = (await db.query("select s.id from wisdom.subjobs s join wisdom.jobs j on j.id = s.job_id where j.key = 'archive' order by s.key limit 1")).rows;
+await db.query("insert into wisdom.placements (item_id, subjob_id, is_primary, source) values ($1, $2, true, 'staff')", [oldItem, archiveSub]);
+[s, b] = await get(`/search?q=${encodeURIComponent("board minutes guide 2019")}`, "tess");
+ok(s === 200 && !JSON.stringify(b).includes("Board minutes guide from 2019"), "search leaves out an item that is only in the Archive");
 // A series holding that resource: search shows the part (labelled with its series), not the series too.
 const [{ id: seriesId }] = (await db.query(`insert into wisdom.items (source_kind, source_id, native_kind, title, description, url, body_html, body_text, has_text, language, child_item_ids)
   values ('native', 990002, 'series', 'Board minutes series', 'Everything on board minutes', 'https://example.org/s', '<p>Board minutes, start to finish.</p>', 'Board minutes, start to finish.', true, 'en', $1::jsonb) returning id`, [JSON.stringify([item, "00000000-0000-0000-0000-000000000000"])])).rows;
