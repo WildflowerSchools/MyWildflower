@@ -24,6 +24,44 @@ async function admin(req: Request, res: Response) {
   return u;
 }
 
+/** The directory link's state: counts linked, edits waiting, the last runs and the run going now, if any. */
+export async function directoryStatus() {
+  return { ...(await status()), job };
+}
+
+export class DirectoryJobError extends Error { constructor(public status: number, message: string) { super(message); } }
+
+/**
+ * Start a run in the background (the admin route and the connector's administrator tool both start runs this way).
+ * dryRun (the default) only reports what would change. Answers the job, which directoryStatus() follows.
+ */
+export function startDirectoryJob(input: { action?: unknown; dryRun?: unknown; full?: unknown; schoolLinks?: unknown; personLinks?: unknown }): Job {
+  const action = String(input.action ?? "");
+  if (!["link", "refresh", "send"].includes(action)) throw new DirectoryJobError(400, "action is link, refresh or send");
+  if (job?.state === "working") throw new DirectoryJobError(409, "A run is already going.");
+  const dryRun = input.dryRun !== false, full = input.full === true;
+  const pairs = (links: unknown) => {
+    const out: Record<string, string> = {};
+    if (links && typeof links === "object") for (const [k, v] of Object.entries(links)) if (/^\d+$/.test(k) && typeof v === "string") out[k] = v;
+    return out;
+  };
+  const schoolLinks = pairs(input.schoolLinks), personLinks = pairs(input.personLinks);
+  job = { action, dryRun, full, startedAt: new Date().toISOString(), state: "working" };
+  const run = job;
+  void (async () => {
+    try {
+      run.result = action === "link" ? await linkDirectory({ dryRun, schoolLinks, personLinks })
+        : action === "refresh" ? await refreshDirectory({ dryRun, full })
+        : { sent: await sendDirectoryEdits() };
+      run.state = "done";
+    } catch (e: any) {
+      run.state = "failed";
+      run.message = String(e?.message ?? e).slice(0, 500);
+    }
+  })();
+  return run;
+}
+
 async function status() {
   return asSystem(async (q) => {
     const [cols] = await q<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'mywildflower'
@@ -71,30 +109,12 @@ export function mountDirectory(app: Express): void {
   app.post("/api/admin/directory-sync", express.json({ limit: "100kb" }), async (req, res) => {
     try {
       if (!(await admin(req, res))) return;
-      const action = String(req.body?.action ?? "");
-      if (!["link", "refresh", "send"].includes(action)) { res.status(400).json({ message: "action is link, refresh or send" }); return; }
-      if (job?.state === "working") { res.status(409).json({ message: "A run is already going.", job }); return; }
-      const dryRun = req.body?.dryRun !== false, full = req.body?.full === true;
-      const pairs = (links: unknown) => {
-        const out: Record<string, string> = {};
-        if (links && typeof links === "object") for (const [k, v] of Object.entries(links)) if (/^\d+$/.test(k) && typeof v === "string") out[k] = v;
-        return out;
-      };
-      const schoolLinks = pairs(req.body?.schoolLinks), personLinks = pairs(req.body?.personLinks);
-      job = { action, dryRun, full, startedAt: new Date().toISOString(), state: "working" };
-      const run = job;
-      void (async () => {
-        try {
-          run.result = action === "link" ? await linkDirectory({ dryRun, schoolLinks, personLinks })
-            : action === "refresh" ? await refreshDirectory({ dryRun, full })
-            : { sent: await sendDirectoryEdits() };
-          run.state = "done";
-        } catch (e: any) {
-          run.state = "failed";
-          run.message = String(e?.message ?? e).slice(0, 500);
-        }
-      })();
-      res.status(202).json({ job });
+      try {
+        res.status(202).json({ job: startDirectoryJob(req.body ?? {}) });
+      } catch (e) {
+        if (e instanceof DirectoryJobError) { res.status(e.status).json({ message: e.message, job }); return; }
+        throw e;
+      }
     } catch (e: any) { res.status(500).json({ message: e?.message ?? "failed" }); }
   });
 

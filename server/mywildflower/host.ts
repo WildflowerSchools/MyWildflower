@@ -248,7 +248,15 @@ export async function mountMyWildflower(app: Express): Promise<void> {
   const fixedSchoolYear = process.env.MW_SCHOOL_YEAR_START
     ? { start: Number(process.env.MW_SCHOOL_YEAR_START), end: Number(process.env.MW_SCHOOL_YEAR_START) + 1 }
     : undefined;
-  const api = createMyWildflowerRouter({
+  // A finished Startup Journey milestone that gates a stage is sent on to Field Guide (platform/journey/stage.ts).
+  const stage = await import("../platform/journey/stage");
+  stage.setStageSchoolResolver(async (workflowId) => (await pool.query(
+    "SELECT s.fg_school_id FROM workflow_instance_workflows w JOIN schools s ON s.deleted_at IS NULL AND (s.id = w.school_id OR s.workflow_id = w.id) WHERE w.id = $1 AND s.fg_school_id IS NOT NULL ORDER BY s.id LIMIT 1",
+    [workflowId],
+  )).rows[0]?.fg_school_id ?? null);
+  stage.startStageSync();
+  const onStageGateQueued = () => stage.sendStageSoon();
+  const mwOptions: MwOptions = {
     pool,
     jwtSecret,
     frontendUrl: base,
@@ -274,16 +282,19 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     protectedEmailDomains: (process.env.MW_PROTECTED_EMAIL_DOMAINS || "wildflowerschools.org").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
     // Staff may act for every school (api/access.ts).
     isStaff: isWildflowerStaff,
+    onStageGateQueued,
     onUserRemoved: async (email) => void (await signOutEverywhere(email)),
     // Directory facts Field Guide keeps go there (platform/directory/sync.ts).
     onDirectoryEdited: async (o) => {
       const { directoryEdited } = await import("../platform/directory/sync");
       await directoryEdited(o);
     },
-  });
+  };
+  const api = createMyWildflowerRouter(mwOptions);
   app.use("/mw", api);
   await mountLibraryModule(app, pool, jwtSecret, base);
-  await registerConnectorTools({ pool, frontendUrl: base, isStaff: isWildflowerStaff } as MwOptions);
+  // The connector's tools use the same options, so their changes follow the same rules and hooks as the site's.
+  await registerConnectorTools(mwOptions);
   // The host's own sign-out (/api/logout) also ends the MyWildflower sign-in.
   (platformAuth as any).onSignOut?.(signOutMyWildflower);
 
@@ -307,10 +318,15 @@ const MW_INSTRUCTIONS = [
   "- Never mark a step done, or make a decision, that the person did not tell you is done or decided. Never guess values the person did not give.",
   "- MyWildflower checks every change itself. If it refuses (another school's record, a milestone waiting on earlier ones, a rule in Field Guide), tell the person plainly what it said and what would let it go through. Do not try another way around it.",
   "- Each result has the changed record and a link to its page; give the link.",
+  "School facts, staffing, state rules and providers: mywildflower_get_school_facts reads what Field Guide holds about the person's school (with each fact's status and source); mywildflower_save_school_facts records new values and mywildflower_decide_school_facts marks them decided (read back first, as for any change). Adopting a fact as the board's resolution happens only in a board meeting in the app. mywildflower_staffing_check checks a classroom's staff against the state's child care staffing rules. mywildflower_state_rules gives what a state requires (licensing, quality rating, nonprofit filings, child care staffing), with the sources. mywildflower_find_providers finds service providers Wildflower schools have used. Each works only for the person's own schools.",
+  "Starting a board: board_create sets up the board for the person's school. Members are added with board_member_add and invited with board_member_invite.",
+  "Anything that emails other people (inviting a school or a board member, sharing a letter of intent) works in two steps: call the tool without a confirmation_key to get a preview (who gets what), show the person exactly that, and only after their yes call it again with the confirmation_key from the preview. The key is good for 10 minutes, for this person and this preview only; if anything changed, preview again.",
+  "Administrators only (MyWildflower administrators; everyone else is refused): mywildflower_admin_set_feature turns a beta feature on or off for one person, mywildflower_admin_invite_school invites a new school's teacher leader, mywildflower_admin_start_checklist starts a checklist or journey for a school, mywildflower_admin_directory_sync checks or runs the directory sync with Field Guide. Checklist and journey definitions are changed only in the web app.",
+  "Approving minutes, adopting a resolution and voting happen only in a board meeting in the app (/board), never through Claude. No tool does them; say so and give the link.",
   "Help router: when someone asks how to do something, sort the question first.",
   "- Doing the work of a school (budgets, enrollment, hiring, licensing, governance): the Library, search_wisdom (when the Library is on for them).",
   "- Using MyWildflower itself (where something is, what a status means, inviting a partner, the board tool, the facilities toolkit, connecting Claude, what Claude can do): mywildflower_app_help.",
-  "- What a state requires (licensing, subsidies, charter law): State policy is kept in Field Guide by Wildflower; Wildflower staff and the person's Operations Guide can help. Say so rather than answering from general knowledge.",
+  "- What a state requires (licensing, quality rating, nonprofit filings, child care staffing): mywildflower_state_rules, and quote its sources. For anything it does not cover (subsidies, charter law), Wildflower staff and the person's Operations Guide can help; say so rather than answering from general knowledge.",
   "- Who can help: the school's support team from mywildflower_my_schools (Operations Guide, Regional Growth Lead), then find_experts for people who know the topic.",
   "- Something broken, or a question nothing here answers: say plainly that you could not answer it, then offer feedback_send (about the app; MyWildflower's administrators read it) or log_question (about school work; Foundation staff read it). Say who will see it, and that there is no automatic reply.",
 ].join("\n");
@@ -338,6 +354,9 @@ export async function registerConnectorTools(opts: MwOptions) {
   const quals = await import("../platform/directory/qualifications");
   const team = await import("../platform/directory/team");
   const { FieldGuideError } = await import("../platform/fieldguide");
+  const { ConfirmationError } = await import("../platform/confirm");
+  const { FeatureError } = await import("./api/features");
+  const { registerMoreTools } = await import("./connector-tools");
   const { searchHelp } = await import("./help");
 
   const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -372,6 +391,8 @@ export async function registerConnectorTools(opts: MwOptions) {
           } catch (err) {
             if (err instanceof connector.ConnectorError) return fail(err.message);
             if (err instanceof own.OwnProfileError || err instanceof team.TeamError) return fail(`Field Guide refused this: ${err.message}`);
+            if (err instanceof ConfirmationError || err instanceof FeatureError) return fail(err.message);
+            if (err instanceof FieldGuideError && !err.retryable) return fail(`Field Guide refused this: ${err.message}${err.code && err.code !== "error" ? ` (${err.code})` : ""}. Nothing was changed.`);
             if (err instanceof FieldGuideError) return fail(`Field Guide could not do this just now (${err.message}). Nothing was changed; try again later.`);
             console.error(`[mw] ${name} failed:`, err);
             return fail("MyWildflower could not answer just now. Try again in a moment.");
@@ -684,6 +705,9 @@ export async function registerConnectorTools(opts: MwOptions) {
         },
         change,
       );
+
+      // ---- administrators, school facts, staffing, state rules, providers and the school's board (connector-tools.ts)
+      registerMoreTools({ tool, readOnly, change, opts, ctx, site });
     },
   });
   console.log("[mw] connector tools registered");

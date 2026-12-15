@@ -64,6 +64,37 @@ async function listFlags(pool: Pool) {
   }));
 }
 
+export class FeatureError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+/** Every switch: whether it is on for everyone, and who is on its list. */
+export const listFeatureFlags = listFlags;
+
+/**
+ * Put a person on a switch's list (on) or take them off it (off), by their sign-in address. The admin route and the
+ * connector's administrator tool both change a switch this way. byUserId is the administrator making the change.
+ */
+export async function setFeatureFor(pool: Pool, key: string, email: string, on: boolean, byUserId: number) {
+  if (!(await tablesExist(pool))) throw new FeatureError(503, "Beta switches are not set up in this database yet.");
+  const address = String(email ?? "").trim().toLowerCase();
+  if (!address) throw new FeatureError(422, "Give the person's email address.");
+  const { rows: flags } = await pool.query("SELECT 1 FROM platform.feature_flags WHERE key = $1", [key]);
+  if (!flags[0]) throw new FeatureError(404, "No such switch.");
+  const { rows: users } = await pool.query<{ id: number }>("SELECT id FROM users WHERE lower(email) = $1 AND deleted_at IS NULL", [address]);
+  if (!users[0]) throw new FeatureError(404, "Nobody in MyWildflower signs in with that email address.");
+  if (on) {
+    await pool.query(
+      `INSERT INTO platform.feature_flag_members (flag_key, mw_user_id, added_by) VALUES ($1, $2, $3)
+       ON CONFLICT (flag_key, mw_user_id) DO NOTHING`,
+      [key, users[0].id, byUserId],
+    );
+  } else {
+    await pool.query("DELETE FROM platform.feature_flag_members WHERE flag_key = $1 AND mw_user_id = $2", [key, users[0].id]);
+  }
+  return { flags: await listFlags(pool) };
+}
+
 /** /v1/features: administrators see the switches and change who has them. Mount after requireUser + requireAdmin. */
 export function featureAdminRoutes(opts: MwOptions): Router {
   const router = Router();
@@ -103,22 +134,9 @@ export function featureAdminRoutes(opts: MwOptions): Router {
 
   router.post("/:key/members", async (req, res, next) => {
     try {
-      const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-      if (!email) return res.status(422).json({ message: "Give the person's email address." });
-      const { rows: flags } = await pool.query("SELECT 1 FROM platform.feature_flags WHERE key = $1", [req.params.key]);
-      if (!flags[0]) return res.status(404).json({ message: "No such switch." });
-      const { rows: users } = await pool.query<{ id: number }>(
-        "SELECT id FROM users WHERE lower(email) = $1 AND deleted_at IS NULL",
-        [email],
-      );
-      if (!users[0]) return res.status(404).json({ message: "Nobody in MyWildflower signs in with that email address." });
-      await pool.query(
-        `INSERT INTO platform.feature_flag_members (flag_key, mw_user_id, added_by) VALUES ($1, $2, $3)
-         ON CONFLICT (flag_key, mw_user_id) DO NOTHING`,
-        [req.params.key, users[0].id, req.mwUser!.id],
-      );
-      res.json({ flags: await listFlags(pool) });
+      res.json(await setFeatureFor(pool, String(req.params.key), typeof req.body?.email === "string" ? req.body.email : "", true, req.mwUser!.id));
     } catch (err) {
+      if (err instanceof FeatureError) return res.status(err.status).json({ message: err.message });
       next(err);
     }
   });

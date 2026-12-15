@@ -197,7 +197,7 @@ const LIBRARY_INSTRUCTIONS = `The Library (Wildflower Wisdom, inside MyWildflowe
 - Adding a resource: create_resource (text written in this conversation, as Markdown), share_resource (a Google Doc, Sheet, Slides or Drive file, by its link) or request_upload_link (a file on the person's device: give them the one-time link). Show the title and text, or the link, and get a yes before adding. A teacher leader's contribution goes to Foundation staff for review before it appears; my_contributions shows where each stands.
 - flag_resource tells Foundation staff a resource looks out of date, wrong or unclear. Call it only when the person says so, with what they said.
 - Tools whose names start with staff_ appear only for Wildflower staff (people on Field Guide's staff list): the questions queue (staff_questions, staff_update_question), what the Library lacked (staff_gap_report), curating and reviewing resources (staff_update_resource, staff_review_list, staff_mark_reviewed, staff_set_steward, staff_people, staff_move_resource), contributions waiting for review (staff_pending_contributions, staff_review_contribution) and moving a resource between Wisdom and Google (staff_convert_to_google_doc, staff_hold_in_wisdom). They change what teacher leaders see: say what you are about to change and get a yes before calling one. The wisdom-curation skill covers this work.
-- Not every "how do I" question is for the Library. Using MyWildflower itself: mywildflower_app_help. What a state requires: Wildflower keeps State policy in Field Guide, and Wildflower staff and the person's Operations Guide can help. Who can help: the school's support team (mywildflower_my_schools), then find_experts. If nothing answers it, say so plainly and offer log_question with send_to_staff (Foundation staff see it), or feedback_send if the app itself is wrong; there is no automatic reply.`;
+- Not every "how do I" question is for the Library. Using MyWildflower itself: mywildflower_app_help. What a state requires: mywildflower_state_rules, with its sources; beyond what it covers, Wildflower staff and the person's Operations Guide can help. Who can help: the school's support team (mywildflower_my_schools), then find_experts. If nothing answers it, say so plainly and offer log_question with send_to_staff (Foundation staff see it), or feedback_send if the app itself is wrong; there is no automatic reply.`;
 
 type Captured = { config: Record<string, unknown>; handler: (args: unknown, extra: unknown) => Promise<unknown> };
 
@@ -209,7 +209,8 @@ function toolsFor(user: SessionUser): Map<string, Captured> {
   return found;
 }
 
-function registerLibraryConnector(c: NonNullable<MountLibraryOptions["connector"]>): void {
+/** Exported for the connector tests. */
+export function registerLibraryConnector(c: NonNullable<MountLibraryOptions["connector"]>): void {
   setToolSite(c.base);
   // The tools' descriptions and input schemas are the same for everyone, so read them once.
   const shapes = toolsFor({ id: "00000000-0000-0000-0000-000000000000", email: "", name: "", role: "teacher_leader", resourceLanguage: "all", resourceRegions: [] } as unknown as SessionUser);
