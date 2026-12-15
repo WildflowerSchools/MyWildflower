@@ -27,7 +27,7 @@ type FgPerson = {
   inDirectory?: boolean;
 };
 type FgSchool = {
-  id: string; legacyAirtableId: string | null; name: string | null; shortName: string | null; status: string | null;
+  id: string; legacyAirtableId: string | null; name: string | null; shortName: string | null; longName?: string | null; status: string | null;
   overallStatus: string | null; participation: string | null; website: string | null; phone: string | null; email: string | null;
   facebook: string | null; instagram: string | null; about: string | null; aboutSpanish: string | null; openedOn: string | null;
   closedOn: string | null; classroomCount: number | null; archived: boolean; changedAt: string;
@@ -53,7 +53,8 @@ export function personColumns(p: FgPerson): Record<string, unknown> {
 export function schoolColumns(s: FgSchool): Record<string, unknown> {
   const status = mwSchoolStatus(s);
   return {
-    name: s.name, short_name: s.shortName, website: s.website, phone: s.phone, email: s.email, facebook: s.facebook,
+    // MyWildflower shows the full name ("Capucine Montessori"); Field Guide's display name is the short one
+    name: s.longName ?? s.name, short_name: s.shortName, website: s.website, phone: s.phone, email: s.email, facebook: s.facebook,
     instagram: s.instagram, about: s.about, about_es: s.aboutSpanish, opened_on: s.openedOn, closed_on: s.closedOn,
     num_classrooms: s.classroomCount, ...(status ? { status } : {}),
     // a school that left keeps its history in MyWildflower but no longer reads as affiliated
@@ -111,7 +112,7 @@ function closestSchools(key: string, fgSchools: FgSchool[]): FgSchool[] {
   if (key.length < 4) return [];
   let best: FgSchool[] = []; let bestLen = 0;
   for (const f of fgSchools) {
-    for (const k of [nameKey(f.name), nameKey(f.shortName)]) {
+    for (const k of [nameKey(f.name), nameKey(f.shortName), nameKey(f.longName ?? null)]) {
       if (!k || !(k.startsWith(key) || key.startsWith(k))) continue;
       const len = Math.min(k.length, key.length);
       if (len > bestLen) { best = [f]; bestLen = len; } else if (len === bestLen && !best.includes(f)) best.push(f);
@@ -137,7 +138,7 @@ export async function linkDirectory(opts: { dryRun?: boolean; schoolLinks?: Reco
   const fgPersonIds = new Set(fgPeople.map((p) => p.id));
   const schoolByLegacy = new Map(fgSchools.filter((s) => s.legacyAirtableId).map((s) => [s.legacyAirtableId!, s.id]));
   const byNameKey = new Map<string, Set<string>>();
-  for (const s of fgSchools) for (const k of [nameKey(s.name), nameKey(s.shortName)]) if (k) byNameKey.set(k, new Set(Array.from(byNameKey.get(k) ?? []).concat(s.id)));
+  for (const s of fgSchools) for (const k of [nameKey(s.name), nameKey(s.shortName), nameKey(s.longName ?? null)]) if (k) byNameKey.set(k, new Set(Array.from(byNameKey.get(k) ?? []).concat(s.id)));
   const schoolName = new Map(fgSchools.map((s) => [s.id, s.name ?? s.shortName ?? s.id]));
   const personKey = (first: string | null | undefined, last: string | null | undefined) => `${nameKey(first)}|${nameKey(last)}`;
   const peopleByName = new Map<string, FgPerson[]>();
