@@ -14,7 +14,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { resolveUser, setIdentify, wisdomUserFor, type MwIdentity } from "./api/auth.js";
 import { registerWisdomTools, setToolSite } from "./api/mcp/tools.js";
 import type { SessionUser } from "./shared/index.js";
-import { mapRouter } from "./api/routes/map.js";
+import { libraryLinks, mapRouter } from "./api/routes/map.js";
+import { uploadRouter } from "./api/mcp/upload.js";
 import { meRouter } from "./api/routes/me.js";
 import { mineRouter } from "./api/routes/mine.js";
 import { setPersonLookup } from "./api/services/people.js";
@@ -89,6 +90,9 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
 
   const lib = express();
   lib.disable("x-powered-by");
+  // The one-time links request_upload_link gives (api/mcp/upload.ts). The link itself is the permission (one file,
+  // half an hour, made for one signed-in person), so this comes before the sign-in check below.
+  lib.use("/upload", uploadRouter);
   lib.use(async (req, res, next) => {
     try {
       const who = await opts.identify(req as unknown as Req4);
@@ -152,20 +156,36 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
 
 /**
  * The tools Claude gets for the Library, with the same names the Wisdom connector used, so the
- * wisdom-* skills keep working. First round: finding, reading, ratings, the person's stage, review
- * guidance and logging questions. Contributing and the staff_ tools come later.
+ * wisdom-* skills keep working: finding, reading, ratings, the person's stage, review guidance, logging
+ * questions, contributing and flagging. The staff_ tools come later.
  */
 export const LIBRARY_TOOLS = [
   "search_wisdom", "get_resource", "browse_map", "whats_new", "my_profile", "set_my_stage",
   "rate_resource", "log_question", "list_review_types", "get_review_guide", "find_experts",
+  // contributing and flagging: a teacher leader's contribution waits for staff review (staff's are published)
+  "create_resource", "share_resource", "request_upload_link", "my_contributions", "flag_resource",
 ] as const;
+
+/**
+ * The Library's resource for each of these links (a step's documents), for the person, with its page in MyWildflower.
+ * Empty when the Library is off for them. The connector's next-steps tool uses it, as the site's checklist does.
+ */
+export async function libraryLinksFor(who: Who, urls: string[], base: string): Promise<Record<string, { id: string; title: string; link: string }>> {
+  if (!who.features.includes(LIBRARY_FEATURE) || !urls.length) return {};
+  const found = await libraryLinks(urls, !!(who.isAdmin || who.isStaff));
+  const root = base.replace(/\/$/, "");
+  return Object.fromEntries(Object.entries(found).map(([url, r]) => [url, { ...r, link: `${root}/library/item/${r.id}` }]));
+}
 
 const LIBRARY_INSTRUCTIONS = `The Library (Wildflower Wisdom, inside MyWildflower): guides, templates, examples and policies for teacher leaders starting or running a school. It is in beta, so only people it has been turned on for can use these tools.
 - To answer a question, call search_wisdom first with the person's question in their own words as "question". Answer only from what the Library returns, read a resource with get_resource before relying on details the passages do not show, and link each resource you relied on. Never state a Wildflower policy, number or requirement the Library did not give you. If it does not cover the question, say so plainly.
 - When you have answered, or found you cannot, call log_question once, with whether the Library answered it and which resources you cited.
 - To find a person who knows a topic (who has done it, written about it or answered questions on it), call find_experts with the topic in plain words. Link their Experts page.
 - Also: browse_map (the jobs a school does, and what the Library has for each), whats_new, list_review_types and get_review_guide (to review a draft against Wildflower's guidance), rate_resource, my_profile and set_my_stage.
-- Adding resources and the staff tools are not available here yet.`;
+- Adding a resource: create_resource (text written in this conversation, as Markdown), share_resource (a Google Doc, Sheet, Slides or Drive file, by its link) or request_upload_link (a file on the person's device: give them the one-time link). Show the title and text, or the link, and get a yes before adding. A teacher leader's contribution goes to Foundation staff for review before it appears; my_contributions shows where each stands.
+- flag_resource tells Foundation staff a resource looks out of date, wrong or unclear. Call it only when the person says so, with what they said.
+- The staff tools are not available here yet.
+- Not every "how do I" question is for the Library. Using MyWildflower itself: mywildflower_app_help. What a state requires: Wildflower keeps State policy in Field Guide, and Wildflower staff and the person's Operations Guide can help. Who can help: the school's support team (mywildflower_my_schools), then find_experts. If nothing answers it, say so plainly and offer log_question with send_to_staff (Foundation staff see it), or feedback_send if the app itself is wrong; there is no automatic reply.`;
 
 type Captured = { config: Record<string, unknown>; handler: (args: unknown, extra: unknown) => Promise<unknown> };
 
