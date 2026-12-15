@@ -2,6 +2,9 @@
 //
 //   npx tsx server/wisdom/db/curate-cli.ts <list.csv>            shows what would change
 //   npx tsx server/wisdom/db/curate-cli.ts <list.csv> --apply    makes the changes
+//   add --to-production to work on the published app's database instead of $DATABASE_URL (the workspace's
+//   development database): it asks for that database's connection string, hidden, and brings its Wisdom
+//   schema up to date first.
 //
 // The list is kept outside this repository (it names real resources). One row per resource, with a header:
 //
@@ -22,13 +25,33 @@
 //
 // Every change goes in the audit log as "curation list". Running a list twice changes nothing the second time.
 import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { and, auditLog, eq, getDb, itemMeta, items, placements, sql, subjobs, users } from "./index.js";
 import { closeDb } from "./index.js";
 
 const BY = "curation list";
 const [file, ...flags] = process.argv.slice(2);
 const apply = flags.includes("--apply");
-if (!file) { console.error("Usage: curate-cli.ts <list.csv> [--apply]"); process.exit(2); }
+const toProduction = flags.includes("--to-production");
+if (!file) { console.error("Usage: curate-cli.ts <list.csv> [--apply] [--to-production]"); process.exit(2); }
+
+function askHidden(prompt: string): Promise<string> {
+  return new Promise((done) => {
+    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput = (s: string) => { if (s.includes(prompt)) process.stdout.write(s); };
+    rl.question(prompt, (a) => { rl.close(); process.stdout.write("\n"); done(a.trim()); });
+  });
+}
+const hostOf = (url: string | undefined) => { try { return url ? new URL(url).hostname : null; } catch { return null; } };
+
+// The database connection opens on first use, so the target can still be chosen here.
+if (toProduction) {
+  const url = await askHidden("Paste the PRODUCTION connection string of THIS app (input hidden): ");
+  if (!hostOf(url)) { console.error("That does not look like a PostgreSQL connection string."); process.exit(2); }
+  if (url === process.env.DATABASE_URL) { console.error("That is the same database as $DATABASE_URL (development)."); process.exit(2); }
+  process.env.WISDOM_DATABASE_URL = url;
+}
+console.log(`Database: ${hostOf(process.env.WISDOM_DATABASE_URL || process.env.DATABASE_URL) ?? "(not set)"}${toProduction ? " (production)" : ""}`);
 
 /** CSV with quoted fields ("a, b" and "" inside quotes). */
 function parseCsv(text: string): string[][] {
@@ -153,4 +176,7 @@ async function main() {
   if (problems.length) { console.log(`\n${problems.length} row(s) skipped:`); for (const p of problems) console.log(`  ${p}`); }
 }
 
-try { await main(); } finally { await closeDb(); }
+try {
+  if (toProduction) { const { migrateWisdom } = await import("./migrate.js"); await migrateWisdom(); }
+  await main();
+} finally { await closeDb(); }
