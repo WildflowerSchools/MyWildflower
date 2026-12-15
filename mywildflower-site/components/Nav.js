@@ -612,7 +612,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                       <NavListItemIcon>
                         <Icon type="bookOpen" />
                       </NavListItemIcon>
-                      <NavListItemText primary="Library" bold />
+                      <NavListItemText primary="Wisdom" bold />
                     </NavListItemButton>
                   ) : null}
                   {currentUser?.personRoleList?.includes("Ops Guide") ? (

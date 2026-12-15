@@ -1,0 +1,331 @@
+// The network directory from Field Guide (Dec 14 2026: one source of truth for people and schools before the live app
+// opens). MyWildflower's directory pages and search keep reading their own tables, so they work as before; what changes
+// is where the facts come from:
+//
+//   link     gives each directory person and school its Field Guide id, by its Airtable id (which is Field Guide's
+//            legacy id), else, for a person, by their primary email in Field Guide. Nothing is linked twice.
+//   refresh  copies the facts Field Guide keeps onto the linked rows: names, phone, school name, contacts, About,
+//            status, opening and closing dates, classrooms. Only what changed since the last run, unless asked for all.
+//   edits    a change to one of those facts in MyWildflower is sent to Field Guide (directory_fg_writes), so the next
+//            refresh doesn't put the old value back. Names, middle name and phone go to Wildflower staff for review there.
+//
+// Not copied yet (each needs a decision on how MyWildflower's choices map to Field Guide's): email (MyWildflower signs
+// people in by it), demographics, pronouns, photos, ages served, addresses, and who works where (school_relationships
+// also decide who can open a school's pages, so they are not changed from here).
+//
+// Reads are GETs, so they work on staging too; staging refuses the edits' writes (see staging.ts), which then wait.
+
+import { backgroundJobsAllowed } from "../../staging";
+import { asSystem, type Q } from "../db";
+import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
+
+type FgPerson = {
+  id: string; legacyAirtableId: string | null; firstName: string | null; middleName: string | null; lastName: string | null;
+  preferredName: string | null; email: string | null; phone: string | null; archived: boolean; changedAt: string;
+  /** false: no longer in Field Guide's directory (no live school role or support); comes back as id and flags only */
+  inDirectory?: boolean;
+};
+type FgSchool = {
+  id: string; legacyAirtableId: string | null; name: string | null; shortName: string | null; status: string | null;
+  overallStatus: string | null; participation: string | null; website: string | null; phone: string | null; email: string | null;
+  facebook: string | null; instagram: string | null; about: string | null; aboutSpanish: string | null; openedOn: string | null;
+  closedOn: string | null; classroomCount: number | null; archived: boolean; changedAt: string;
+};
+
+/** Field Guide's school status in MyWildflower's words. A school that left the network reads "Disaffiliated". */
+export function mwSchoolStatus(fg: Pick<FgSchool, "status">): string | null {
+  switch (fg.status) {
+    case "emerging": return "Emerging";
+    case "open": case "closing": return "Open";
+    case "paused": return "Paused";
+    case "abandoned": return "Abandoned";
+    case "permanently_closed": return "Closed";
+    case "disaffiliated": return "Disaffiliated";
+    default: return null;
+  }
+}
+
+/** The MyWildflower columns each Field Guide fact is copied to. */
+export function personColumns(p: FgPerson): Record<string, unknown> {
+  return { first_name: p.firstName, middle_name: p.middleName, last_name: p.lastName, preferred_name: p.preferredName, phone: p.phone };
+}
+export function schoolColumns(s: FgSchool): Record<string, unknown> {
+  const status = mwSchoolStatus(s);
+  return {
+    name: s.name, short_name: s.shortName, website: s.website, phone: s.phone, email: s.email, facebook: s.facebook,
+    instagram: s.instagram, about: s.about, about_es: s.aboutSpanish, opened_on: s.openedOn, closed_on: s.closedOn,
+    num_classrooms: s.classroomCount, ...(status ? { status } : {}),
+    // a school that left keeps its history in MyWildflower but no longer reads as affiliated
+    ...(s.status === "disaffiliated" || s.participation === "former" ? { affiliated: false } : {}),
+  };
+}
+/** Person fields that go to Field Guide's staff review rather than straight in (its guarded profile command). */
+const PROFILE_FIELDS = new Set(["first_name", "middle_name", "last_name", "preferred_name", "phone"]);
+
+async function allPages<T>(path: string, key: "people" | "schools", query: Record<string, string>): Promise<T[]> {
+  const out: T[] = [];
+  let after: string | null = null;
+  for (let i = 0; i < 200; i++) {
+    const qs = new URLSearchParams({ ...query, limit: "500", ...(after ? { after } : {}) });
+    const page: { next: string | null } & Record<string, T[]> = await fieldGuide("GET", `${path}?${qs}`);
+    out.push(...page[key]);
+    if (!page.next) return out;
+    after = page.next;
+  }
+  throw new Error(`Field Guide's ${key} list did not end after 100,000 rows`);
+}
+
+async function legacyReady(q: Q): Promise<boolean> {
+  const [r] = await q<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'mywildflower'
+    AND table_name = 'people' AND column_name = 'fg_person_id') AND EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'mywildflower' AND table_name = 'schools' AND column_name = 'fg_school_id') AS ok`);
+  return r?.ok === true;
+}
+
+export interface LinkResult {
+  dryRun: boolean;
+  people: { alreadyLinked: number; byAirtableId: number; byEmail: number; unmatched: number; takenByAnother: number };
+  schools: { alreadyLinked: number; byAirtableId: number; unmatched: number; takenByAnother: number };
+}
+
+/** Give each directory person and school its Field Guide id. With dryRun, only count what would be linked. */
+export async function linkDirectory(opts: { dryRun?: boolean } = {}): Promise<LinkResult> {
+  const dryRun = opts.dryRun !== false;
+  const fgPeople = await allPages<FgPerson>("/directory/people", "people", {});
+  const fgSchools = await allPages<FgSchool>("/directory/schools", "schools", {});
+  const personByLegacy = new Map(fgPeople.filter((p) => p.legacyAirtableId).map((p) => [p.legacyAirtableId!, p.id]));
+  const emailCount = new Map<string, number>();
+  for (const p of fgPeople) if (p.email) emailCount.set(p.email.toLowerCase(), (emailCount.get(p.email.toLowerCase()) ?? 0) + 1);
+  const personByEmail = new Map(fgPeople.filter((p) => p.email && emailCount.get(p.email.toLowerCase()) === 1).map((p) => [p.email!.toLowerCase(), p.id]));
+  const schoolByLegacy = new Map(fgSchools.filter((s) => s.legacyAirtableId).map((s) => [s.legacyAirtableId!, s.id]));
+
+  return asSystem(async (q) => {
+    if (!(await legacyReady(q))) throw new Error("The directory's Field Guide link columns aren't in the database yet (sql/036).");
+    const result: LinkResult = {
+      dryRun,
+      people: { alreadyLinked: 0, byAirtableId: 0, byEmail: 0, unmatched: 0, takenByAnother: 0 },
+      schools: { alreadyLinked: 0, byAirtableId: 0, unmatched: 0, takenByAnother: 0 },
+    };
+    const people = await q<{ id: number; airtable_id: string | null; email: string | null; fg_person_id: string | null }>(
+      `SELECT id, airtable_id, email, fg_person_id FROM mywildflower.people WHERE deleted_at IS NULL ORDER BY id`);
+    const usedPeople = new Set(people.map((p) => p.fg_person_id).filter(Boolean));
+    for (const p of people) {
+      if (p.fg_person_id) { result.people.alreadyLinked++; continue; }
+      const legacy = p.airtable_id ? personByLegacy.get(p.airtable_id) : undefined;
+      const viaEmail = !legacy && p.email ? personByEmail.get(p.email.trim().toLowerCase()) : undefined;
+      const fgId = legacy ?? viaEmail;
+      if (!fgId) { result.people.unmatched++; continue; }
+      if (usedPeople.has(fgId)) { result.people.takenByAnother++; continue; }
+      usedPeople.add(fgId);
+      if (legacy) result.people.byAirtableId++; else result.people.byEmail++;
+      if (!dryRun) await q(`UPDATE mywildflower.people SET fg_person_id = $2 WHERE id = $1`, [p.id, fgId]);
+    }
+    const schools = await q<{ id: number; airtable_id: string | null; fg_school_id: string | null }>(
+      `SELECT id, airtable_id, fg_school_id FROM mywildflower.schools WHERE deleted_at IS NULL ORDER BY id`);
+    const usedSchools = new Set(schools.map((s) => s.fg_school_id).filter(Boolean));
+    for (const s of schools) {
+      if (s.fg_school_id) { result.schools.alreadyLinked++; continue; }
+      const fgId = s.airtable_id ? schoolByLegacy.get(s.airtable_id) : undefined;
+      if (!fgId) { result.schools.unmatched++; continue; }
+      if (usedSchools.has(fgId)) { result.schools.takenByAnother++; continue; }
+      usedSchools.add(fgId);
+      result.schools.byAirtableId++;
+      if (!dryRun) await q(`UPDATE mywildflower.schools SET fg_school_id = $2 WHERE id = $1`, [s.id, fgId]);
+    }
+    return result;
+  });
+}
+
+export interface RefreshResult {
+  dryRun: boolean; full: boolean;
+  people: { fromFieldGuide: number; linked: number; changed: number; archivedInFieldGuide: number; heldForReview: number };
+  schools: { fromFieldGuide: number; linked: number; changed: number; archivedInFieldGuide: number; heldForEdits: number };
+  fieldsChanged: Record<string, number>;
+  /**
+   * Pronouns are not copied yet. Matt (Dec 14 2026) wants to see where the two disagree and confirm which wins, so a run
+   * lists them: both set and different (conflicts), and set only in MyWildflower (count). Names go only to admins.
+   */
+  pronouns: { conflicts: Array<{ personId: string; name: string; myWildflower: string; fieldGuide: string }>; onlyInMyWildflower: number };
+}
+
+/** Pronouns written the same way on both sides: lower case, list items sorted, "she/her/hers" and "she/her" kept apart. */
+const pronounWords = (v: unknown) => (Array.isArray(v) ? v : v == null ? [] : String(v).split(/[,;]/))
+  .map((x) => String(x).trim().toLowerCase()).filter(Boolean).sort().join(", ");
+
+const same = (a: unknown, b: unknown) => {
+  const norm = (v: unknown) => (v === undefined || v === "" ? null : v instanceof Date ? v.toISOString().slice(0, 10) : v);
+  return String(norm(a)) === String(norm(b));
+};
+
+/**
+ * Copy Field Guide's facts onto the linked directory rows. Only rows whose values differ are written (with updated_at,
+ * so caches see the change). With dryRun, only count. full ignores where the last run got to.
+ */
+export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean } = {}): Promise<RefreshResult> {
+  const dryRun = opts.dryRun !== false, full = opts.full === true;
+  const since = full ? {} as Record<string, string | null> : await asSystem(async (q) => Object.fromEntries(
+    (await q<{ kind: string; changed_since: Date | null }>(`SELECT kind, changed_since FROM directory_sync_state`))
+      .map((r) => [r.kind, r.changed_since ? r.changed_since.toISOString() : null])));
+  const fgPeople = await allPages<FgPerson>("/directory/people", "people", since.people ? { changedSince: since.people } : { includeArchived: "1" });
+  const fgSchools = await allPages<FgSchool>("/directory/schools", "schools", since.schools ? { changedSince: since.schools } : { includeArchived: "1" });
+  const result: RefreshResult = {
+    dryRun, full,
+    people: { fromFieldGuide: fgPeople.length, linked: 0, changed: 0, archivedInFieldGuide: 0, heldForReview: 0 },
+    schools: { fromFieldGuide: fgSchools.length, linked: 0, changed: 0, archivedInFieldGuide: 0, heldForEdits: 0 },
+    fieldsChanged: {},
+    pronouns: { conflicts: [], onlyInMyWildflower: 0 },
+  };
+  await asSystem(async (q) => {
+    if (!(await legacyReady(q))) throw new Error("The directory's Field Guide link columns aren't in the database yet (sql/036).");
+    const held = new Set((await q<{ fg_id: string }>(`SELECT DISTINCT fg_id FROM directory_fg_writes
+      WHERE kind = 'person_profile' AND failed_at IS NULL AND created_at > now() - interval '30 days'`)).map((r) => r.fg_id));
+    const rows = fgPeople.length ? await q<Record<string, any>>(`SELECT id, fg_person_id, first_name, middle_name, last_name, preferred_name, phone, pronouns, pronouns_other
+      FROM mywildflower.people WHERE deleted_at IS NULL AND fg_person_id = ANY($1::uuid[])`, [fgPeople.map((p) => p.id)]) : [];
+    const byFg = new Map(rows.map((r) => [r.fg_person_id, r]));
+    for (const p of fgPeople) {
+      const row = byFg.get(p.id);
+      if (!row) continue;
+      result.people.linked++;
+      // archived, or no longer in the directory: nothing to copy (the record comes as id and flags only)
+      if (p.archived || p.inDirectory === false) { result.people.archivedInFieldGuide++; continue; }
+      const mine = pronounWords([row.pronouns, row.pronouns_other].filter(Boolean).join(", "));
+      const theirs = pronounWords((p as FgPerson & { pronouns?: string[] | null }).pronouns);
+      if (mine && !theirs) result.pronouns.onlyInMyWildflower++;
+      else if (mine && theirs && mine !== theirs && result.pronouns.conflicts.length < 1000) {
+        result.pronouns.conflicts.push({ personId: row.id, name: [row.first_name, row.last_name].filter(Boolean).join(" "), myWildflower: mine, fieldGuide: theirs });
+      }
+      if (held.has(p.id)) { result.people.heldForReview++; continue; }
+      await apply(q, "people", row, personColumns(p), dryRun, result);
+      if (!dryRun) await q(`UPDATE mywildflower.people SET fg_synced_at = now() WHERE id = $1`, [row.id]);
+    }
+    const srows = fgSchools.length ? await q<Record<string, any>>(`SELECT id, fg_school_id, name, short_name, website, phone, email, facebook,
+      instagram, about, about_es, opened_on, closed_on, num_classrooms, status, affiliated
+      FROM mywildflower.schools WHERE deleted_at IS NULL AND fg_school_id = ANY($1::uuid[])`, [fgSchools.map((s) => s.id)]) : [];
+    const sByFg = new Map(srows.map((r) => [r.fg_school_id, r]));
+    // a school edit Field Guide doesn't have yet: leave the school until it does, so the edit doesn't flip back
+    const waitingSchools = new Set((await q<{ fg_id: string }>(`SELECT DISTINCT fg_id FROM directory_fg_writes
+      WHERE kind = 'school' AND written_at IS NULL AND failed_at IS NULL`)).map((r) => r.fg_id));
+    for (const s of fgSchools) {
+      const row = sByFg.get(s.id);
+      if (!row) continue;
+      result.schools.linked++;
+      if (s.archived) { result.schools.archivedInFieldGuide++; continue; }
+      if (waitingSchools.has(s.id)) { result.schools.heldForEdits++; continue; }
+      await apply(q, "schools", row, schoolColumns(s), dryRun, result);
+      if (!dryRun) await q(`UPDATE mywildflower.schools SET fg_synced_at = now() WHERE id = $1`, [row.id]);
+    }
+    if (!dryRun) {
+      const latest = (list: Array<{ changedAt: string }>) => list.reduce<string | null>((m, r) => (!m || r.changedAt > m ? r.changedAt : m), null);
+      for (const [kind, list] of [["people", fgPeople], ["schools", fgSchools]] as const) {
+        await q(`INSERT INTO directory_sync_state(kind, changed_since, last_run_at, last_result, last_error) VALUES($1, $2, now(), $3, NULL)
+          ON CONFLICT (kind) DO UPDATE SET changed_since = coalesce(EXCLUDED.changed_since, directory_sync_state.changed_since),
+            last_run_at = now(), last_result = EXCLUDED.last_result, last_error = NULL`,
+          [kind, latest(list), JSON.stringify(kind === "people" ? result.people : result.schools)]);
+      }
+    }
+  });
+  return result;
+}
+
+async function apply(q: Q, table: "people" | "schools", row: Record<string, any>, wanted: Record<string, unknown>, dryRun: boolean, result: RefreshResult) {
+  const changed = Object.entries(wanted).filter(([col, v]) => !same(row[col], v));
+  if (!changed.length) return;
+  result[table].changed++;
+  for (const [col] of changed) result.fieldsChanged[`${table}.${col}`] = (result.fieldsChanged[`${table}.${col}`] ?? 0) + 1;
+  if (dryRun) return;
+  const sets = changed.map(([col], i) => `"${col}" = $${i + 2}`);
+  await q(`UPDATE mywildflower.${table} SET ${sets.join(", ")}, updated_at = now() WHERE id = $1`, [row.id, ...changed.map(([, v]) => v)]);
+}
+
+// ---------------- edits on their way to Field Guide ----------------
+
+const SCHOOL_FIELDS: Record<string, string> = {
+  website: "website", phone: "phone", email: "email", facebook: "facebook", instagram: "instagram", about: "about", about_es: "aboutSpanish",
+};
+const PERSON_PROFILE_FIELDS: Record<string, string> = {
+  first_name: "firstName", last_name: "lastName", middle_name: "middleName", preferred_name: "preferredName", phone: "phone",
+};
+
+/**
+ * A directory person or school was just saved in MyWildflower. If it is linked to Field Guide and a fact Field Guide
+ * keeps changed, queue that change and send it. Never throws: the MyWildflower save already happened.
+ */
+export async function directoryEdited(o: { table: "people" | "schools"; before: Record<string, any>; after: Record<string, any>; actingFor: string }) {
+  try {
+    const fgId = o.table === "people" ? o.after.fg_person_id : o.after.fg_school_id;
+    if (!fgId || !o.actingFor) return;
+    const fields = o.table === "people" ? PERSON_PROFILE_FIELDS : SCHOOL_FIELDS;
+    const changes: Record<string, unknown> = {};
+    for (const [col, key] of Object.entries(fields)) {
+      if (col in o.after && !same(o.before[col], o.after[col])) changes[key] = o.after[col] == null || o.after[col] === "" ? null : String(o.after[col]);
+    }
+    if (!Object.keys(changes).length) return;
+    const kind = o.table === "people" ? "person_profile" : "school";
+    // lastName and firstName can't be cleared in Field Guide; leave those out rather than have the whole change refused
+    if (kind === "person_profile") for (const k of ["firstName", "lastName"]) if (changes[k] === null) delete changes[k];
+    if (!Object.keys(changes).length) return;
+    await asSystem((q) => q(`INSERT INTO directory_fg_writes(kind, fg_id, changes, acting_for) VALUES($1, $2, $3, $4)`,
+      [kind, fgId, JSON.stringify(changes), o.actingFor.trim().toLowerCase()]));
+    void sendDirectoryEdits().catch((e) => console.error("directory edits to Field Guide failed:", e?.message ?? e));
+  } catch (e: any) {
+    console.error("directory edit not queued for Field Guide:", e?.message ?? e);
+  }
+}
+
+/** Send waiting edits, oldest first. Returns how many Field Guide took. */
+export async function sendDirectoryEdits(): Promise<number> {
+  if (!fieldGuideConfigured()) return 0;
+  const waiting = await asSystem((q) => q<{ id: string; kind: string; fg_id: string; changes: Record<string, unknown>; acting_for: string }>(
+    `SELECT id, kind, fg_id, changes, acting_for FROM directory_fg_writes WHERE written_at IS NULL AND failed_at IS NULL
+      AND attempts < 50 ORDER BY created_at LIMIT 100`));
+  let sent = 0;
+  for (const w of waiting) {
+    try {
+      let inReview = false;
+      if (w.kind === "school") {
+        await fieldGuide("PATCH", `/directory/schools/${w.fg_id}`, { body: w.changes, actingFor: w.acting_for, idempotencyKey: `mw-directory:${w.id}` });
+      } else {
+        const out = await fieldGuide<{ nameCorrection?: { status: string } | null; contactChange?: { status: string } | null }>("PATCH", `/people/${w.fg_id}`,
+          { body: w.changes, actingFor: w.acting_for, idempotencyKey: `mw-directory:${w.id}` });
+        // names, and middle name or phone, are separate review items in Field Guide
+        // a person's own phone or middle name is saved in Field Guide straight away (contactChange "saved"); others wait for staff
+        inReview = out?.nameCorrection?.status === "sent_for_review" || out?.contactChange?.status === "sent_for_review";
+      }
+      await asSystem((q) => q(`UPDATE directory_fg_writes SET attempts = attempts + 1, written_at = now(), in_review_at = CASE WHEN $2 THEN now() END,
+        last_error = NULL, updated_at = now() WHERE id = $1`, [w.id, inReview]));
+      sent++;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message.slice(0, 1000) : "Field Guide couldn't be reached.";
+      // A refusal is final, except a 404 for the address itself: this Field Guide doesn't have the endpoint yet, so it waits.
+      const routeMissing = e instanceof FieldGuideError && e.status === 404 && !/_not_found$/.test(e.code);
+      const final = e instanceof FieldGuideError && !e.retryable && !routeMissing;
+      await asSystem((q) => q(`UPDATE directory_fg_writes SET attempts = attempts + 1, last_error = $2, failed_at = CASE WHEN $3 THEN now() END,
+        updated_at = now() WHERE id = $1`, [w.id, msg, final]));
+    }
+  }
+  return sent;
+}
+
+let timer: NodeJS.Timeout | null = null;
+let running = false;
+/**
+ * Every five minutes on the live app: send waiting edits, then copy what changed in Field Guide. The copy runs only once
+ * an administrator has turned it on (DIRECTORY_FROM_FIELD_GUIDE=on), after checking a dry run.
+ */
+export function startDirectorySync(): void {
+  if (timer || !fieldGuideConfigured() || !backgroundJobsAllowed()) return;
+  timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    void (async () => {
+      try {
+        await sendDirectoryEdits();
+        if (process.env.DIRECTORY_FROM_FIELD_GUIDE === "on") await refreshDirectory({ dryRun: false });
+      } catch (e: any) {
+        console.error("directory sync failed:", e?.message ?? e);
+        await asSystem((q) => q(`UPDATE directory_sync_state SET last_error = $1, last_run_at = now()`, [String(e?.message ?? e).slice(0, 1000)])).catch(() => {});
+      } finally { running = false; }
+    })();
+  }, 5 * 60_000);
+  timer.unref?.();
+}
