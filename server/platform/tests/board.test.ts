@@ -10,6 +10,7 @@ import { boardChecks } from "@shared/board/checks";
 import { asSystem, migratePlatform } from "../db";
 import { setMailer, type Mail } from "../mail";
 import * as b from "../board/service";
+import { resolutionsForSubjob, searchResolutions } from "../board/cards";
 import { requestLink, sendInvite, useLink } from "../board/signin";
 
 let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
@@ -325,11 +326,42 @@ await check("Claude can't approve minutes; approving locks them", async () => {
   await rejects(b.deleteMeeting(tlA, boardId, mt.meeting.id), /stays in the record/, 400);
 });
 
+// The catalog Wisdom shows as cards.
+await check("resolution catalog: every sample has a card, old Library posts find theirs", () => {
+  const all = b.resolutionCatalog() as { groups: { key: string }[]; templates: { key: string; group: string; cardPath: string; replacesPost?: number; body?: string }[] };
+  assert.ok(all.templates.length >= 25);
+  assert.equal(new Set(all.templates.map((t) => t.key)).size, all.templates.length);
+  for (const t of all.templates) {
+    assert.ok(all.groups.some((g) => g.key === t.group), t.key);
+    assert.equal(t.cardPath, `/library/resolution/${t.key}`);
+    assert.equal(t.body, undefined); // the list leaves the text for the card
+  }
+  assert.deepEqual(b.resolutionCatalog("4710513").templates.map((t: { key: string }) => t.key), ["advisory_committee"]);
+  assert.deepEqual(b.resolutionCatalog("123").templates, []);
+  assert.deepEqual(b.resolutionCatalog("x; drop").templates, []);
+  const card = b.resolutionCard("elect_director");
+  assert.match(card.body, /RESOLVED, that under Section/);
+  assert.match(card.certification!, /duly appointed Secretary/);
+  assert.ok(card.related.some((r) => r.key === "remove_director"));
+  assert.equal(b.resolutionCard("secretary_certificate").certification, null);
+  assert.throws(() => b.resolutionCard("nope"), /No such sample/);
+});
+
+await check("resolution cards in Wisdom: search finds the right sample, sub-jobs list them", () => {
+  assert.equal(searchResolutions("how do I add a new board member")[0]?.href, "/library/resolution/elect_director");
+  assert.equal(searchResolutions("who can sign checks")[0]?.href, "/library/resolution/signature_authority");
+  assert.equal(searchResolutions("990 approval")[0]?.label, "Board resolution");
+  assert.deepEqual(searchResolutions("what is the licensing ratio in Minnesota"), []);
+  assert.equal(resolutionsForSubjob("board.resolutions").length, b.resolutionCatalog().templates.length);
+  assert.ok(resolutionsForSubjob("team.pay").some((h) => h.href.endsWith("/tl_compensation")));
+  assert.deepEqual(resolutionsForSubjob("enroll.comms"), []);
+});
+
 // Resolutions.
 await check("resolutions: draft from a template, adopt, numbered and locked", async () => {
   await rejects(b.saveResolution(tlA, boardId, { templateKey: "nope" }), /No such template/, 400);
   const r = await b.saveResolution(tlA, boardId, { templateKey: "open_bank_account" });
-  assert.match(r.body, /^RESOLVED/);
+  assert.match(r.body, /^WHEREAS[\s\S]*RESOLVED, that/);
   await rejects(b.saveResolution(memberA(), boardId, { templateKey: "approve_budget" }), /read this board/, 403);
   const adopted = await b.decideResolution(tlA, boardId, r.id, { status: "adopted", adoptedOn: "2026-12-03", votesYes: 3 });
   assert.equal(adopted.number, "2026-01");

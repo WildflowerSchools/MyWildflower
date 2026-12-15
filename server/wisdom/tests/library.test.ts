@@ -230,7 +230,7 @@ ok(s === 200, "staff: questions");
 const tools = new Map<string, any>();
 const asWho = (subject: string | null) => ({ subjectFor: async () => subject });
 mod.register({ registerTool: (n: string, cfg: any, h: any) => tools.set(n, { cfg, h }) }, asWho("2"));
-ok(mod.name === "library" && tools.size === 10 && tools.has("search_wisdom") && !tools.has("staff_people") && !tools.has("create_resource"), `connector: reader tools only (${[...tools.keys()].join(", ")})`);
+ok(mod.name === "library" && tools.size === 11 && tools.has("search_wisdom") && tools.has("find_experts") && !tools.has("staff_people") && !tools.has("create_resource"), `connector: reader tools only (${[...tools.keys()].join(", ")})`);
 const call = async (subject: string | null, name: string, args: unknown) => {
   const t = new Map<string, any>();
   mod.register({ registerTool: (n: string, _c: any, h: any) => t.set(n, h) }, asWho(subject));
@@ -247,5 +247,27 @@ ok(r.isError && r.content[0].text.includes("No MyWildflower account"), "connecto
 r = await call("2", "rate_resource", { id: item, helpful: true });
 const [{ n: sig }] = (await db.query("select count(*)::int n from wisdom.signals s join wisdom.users u on u.id = s.user_id where u.email = 'tess@x.org'")).rows;
 ok(!r.isError && sig > 0, "connector: rating recorded for the right person");
+
+// Checklist steps ask which of their links the Library has.
+await db.query("insert into wisdom.items (source_kind, source_id, title, url, google_file_id, language) values ('post', 4401234, 'Hiring guide', 'https://connected.wildflowerschools.org/posts/4401234', null, 'en'), ('native', 990077, 'Budget template', 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit', '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', 'en')");
+{
+  const urls = ["https://connected.wildflowerschools.org/posts/4401234-hiring-guide", "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit#gid=0", "https://connected.wildflowerschools.org/posts/999", "https://www.irs.gov/forms-pubs/about-form-1023"];
+  const [st, lb] = await sendJson("POST", "/map/links", "tess", { urls });
+  ok(st === 200 && lb.links[urls[0]]?.title === "Hiring guide", "links: a Connected post the Library has");
+  ok(lb.links[urls[1]]?.title === "Budget template", "links: a Google file the Library has");
+  ok(!lb.links[urls[2]] && !lb.links[urls[3]], "links: others are left out");
+  ok((await sendJson("POST", "/map/links", "nope", { urls }))[0] === 404, "links: switch off: 404");
+  ok((await sendJson("POST", "/map/links", "tess", { urls: "x" }))[0] === 400, "links: a bad request is refused");
+}
+
+// A file still on Connected that can't be fetched (no Connected keys here): a note for a frame, JSON for code.
+await db.query(`insert into wisdom.items (source_kind, source_id, title, url, attachments, language) values ('post', 4407777, 'Roles template', 'https://connected.wildflowerschools.org/posts/4407777', '[{"id": 9917777}]', 'en')`);
+{
+  const r = await fetch(base + "/files/9917777", { headers: { "x-who": "tess", accept: "text/html,application/xhtml+xml,*/*;q=0.8" } });
+  const t = await r.text();
+  ok(r.status === 502 && t.includes("still kept on Connected") && t.includes("https://connected.wildflowerschools.org/posts/4407777"), "file on Connected: a frame gets a note and a link");
+  const j = await fetch(base + "/files/9917777", { headers: { "x-who": "tess", accept: "application/json" } });
+  ok(j.status === 502 && (await j.json()).error.startsWith("Connected did not answer"), "file on Connected: code still gets JSON");
+}
 
 srv.close(); await db.end();

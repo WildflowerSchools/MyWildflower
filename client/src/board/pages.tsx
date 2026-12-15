@@ -105,6 +105,10 @@ export function BoardsPage() {
   };
   const mine = data?.boards.filter((b) => b.role !== "staff") ?? [];
   const shared = data?.boards.filter((b) => b.role === "staff") ?? [];
+  // From a Wisdom resolution card (?resolution=<key>): open the board's Resolutions tab with that sample picked.
+  const resolution = new URLSearchParams(window.location.search).get("resolution");
+  const suffix = resolution ? `?tab=resolutions&resolution=${encodeURIComponent(resolution)}` : "";
+  useEffect(() => { if (resolution && mine.length === 1) go(`/board/${mine[0]!.id}${suffix}`, { replace: true }); }, [resolution, mine.length]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={shell}>
       <TopBar />
@@ -114,7 +118,7 @@ export function BoardsPage() {
           {!data ? <p className={muted}>Loading…</p> : !mine.length ? <p className={muted}>You aren't on a board yet. If a teacher leader added you, use the link in their email.</p> : null}
           <ul className="divide-y divide-[#eef2ee]">
             {mine.map((b) => (
-              <li key={b.id}><Link href={`/board/${b.id}`} className="flex items-center justify-between gap-3 py-3 hover:bg-[#f4f6f2]">
+              <li key={b.id}><Link href={`/board/${b.id}${suffix}`} className="flex items-center justify-between gap-3 py-3 hover:bg-[#f4f6f2]">
                 <span className="font-semibold text-[#137070]">{b.name}</span>
                 <span className="flex items-center gap-2">{b.shareWithWildflower ? <Badge tone="good">Shared with Wildflower</Badge> : null}<Badge tone="plain">{b.role === "manage" ? "Manager" : b.role === "edit" ? "Editor" : "Member"}</Badge></span>
               </Link></li>

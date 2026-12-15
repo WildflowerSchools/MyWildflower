@@ -113,6 +113,8 @@ const seqs = (await dst.query(`SELECT c.relname AS tbl, a.attname AS col, pg_get
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid
   WHERE n.nspname = 'wisdom' AND c.relkind = 'r' AND a.attnum > 0 AND pg_get_serial_sequence(format('wisdom.%I', c.relname), a.attname) IS NOT NULL`)).rows;
 for (const s of seqs) await dst.query(`SELECT setval($1, coalesce((SELECT max("${s.col}") FROM wisdom."${s.tbl}"), 0) + 1, false)`, [s.seq]);
+// Native items number themselves from their own sequence, which no column owns, so it is moved on by hand.
+await dst.query(`SELECT setval('wisdom.native_item_seq', GREATEST((SELECT coalesce(max(source_id), 999999999) FROM wisdom.items WHERE source_kind = 'native'), (SELECT last_value FROM wisdom.native_item_seq)))`);
 
 await src.end(); await dst.end();
 console.log(`Done. The Library's data is in schema "wisdom" of ${host(target)}. Restart the app (with MW_LIBRARY=1) to load the search index.`);

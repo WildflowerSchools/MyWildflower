@@ -6,12 +6,12 @@ import { randomUUID } from "node:crypto";
 import { boardChecks, meetingChecks, quorumOf, type Check, type MemberFacts } from "@shared/board/checks";
 import { addDays, planYear, schoolYearLabel, type BoardFacts } from "@shared/board/calendar";
 import {
-  AGENDA_SECTIONS, DEFAULT_AGENDA, DOCUMENT_KINDS, OFFICERS, ONBOARDING, POLICIES, RESOLUTION_TEMPLATES, ROLE_DESCRIPTIONS, SKILLS, SOURCES,
+  AGENDA_SECTIONS, DEFAULT_AGENDA, DOCUMENT_KINDS, OFFICERS, ONBOARDING, POLICIES, RESOLUTION_GROUPS, RESOLUTION_TEMPLATES, RESOLUTION_TIPS, ROLE_DESCRIPTIONS, SECRETARY_CERTIFICATION, resolutionByKey, resolutionForPost, SKILLS, SOURCES,
 } from "@shared/board/content";
 import { asSystem, asUser, type Q } from "../db";
 import { fieldGuideConfigured } from "../fieldguide";
 import { mailInvites, type InviteMeeting, type Invitee } from "./invites";
-import { APP_BASE, documentType, enqueue, importFromFieldGuide, sendSoon, servesOnBoard, syncStatus } from "./fieldguide";
+import { APP_BASE, FROM_FIELD_GUIDE, documentType, enqueue, importFromFieldGuide, schoolSettings, sendSoon, servesOnBoard, syncStatus, type FgColumn } from "./fieldguide";
 import { sendConfirmation } from "./signin";
 
 export class BoardError extends Error {
@@ -186,12 +186,35 @@ const memberFacts = (m: Member): MemberFacts => ({
 const isCurrent = (m: Member) => m.status === "active" || m.status === "invited";
 const votingIds = (members: Member[]) => members.filter((m) => isCurrent(m) && m.voting).map((m) => m.id);
 
+/** The sample resolutions, as Wisdom lists them. With post, only the card that replaced that old Library post. */
+export function resolutionCatalog(post?: unknown) {
+  const all = RESOLUTION_TEMPLATES.map(({ body: _b, ...t }) => t);
+  if (post !== undefined) {
+    const t = /^\d+$/.test(String(post)) ? resolutionForPost(Number(post)) : undefined;
+    return { templates: t ? all.filter((x) => x.key === t.key) : [] };
+  }
+  return { groups: RESOLUTION_GROUPS, templates: all, tips: RESOLUTION_TIPS, guide: SOURCES.resolutionsGuide };
+}
+
+/** One sample resolution's card: the text, how to use it, and the others in its group. */
+export function resolutionCard(key: string) {
+  const t = resolutionByKey(key);
+  if (!t) throw new BoardError(404, "No such sample resolution.");
+  return {
+    ...t,
+    groupTitle: RESOLUTION_GROUPS.find((g) => g.key === t.group)?.title ?? null,
+    guidance: t.source ? SOURCES[t.source] : null,
+    certification: t.key === "secretary_certificate" ? null : SECRETARY_CERTIFICATION,
+    related: RESOLUTION_TEMPLATES.filter((x) => x.group === t.group && x.key !== t.key).map((x) => ({ key: x.key, title: x.title, cardPath: x.cardPath })),
+  };
+}
+
 /** Wildflower's guidance this tool is built on, with links into the Library. */
 export function guidance() {
   return {
     sources: Object.fromEntries(Object.entries(SOURCES).filter(([, s]) => s.path).map(([k, s]) => [k, s])),
     roleDescriptions: ROLE_DESCRIPTIONS, skills: SKILLS, officers: OFFICERS, onboarding: ONBOARDING, defaultAgenda: DEFAULT_AGENDA,
-    resolutionTemplates: RESOLUTION_TEMPLATES, policies: POLICIES, documentKinds: DOCUMENT_KINDS,
+    resolutionTemplates: RESOLUTION_TEMPLATES, resolutionGroups: RESOLUTION_GROUPS, policies: POLICIES, documentKinds: DOCUMENT_KINDS,
   };
 }
 
@@ -299,12 +322,31 @@ async function fromFieldGuide(a: Actor, boardId: string) {
   try { await importFromFieldGuide(a, boardId); } catch (e: any) { console.error("board field guide import failed:", e?.message ?? e); }
 }
 
+/**
+ * For a board linked to its school in Field Guide: what Field Guide decides (school name, state, stage, first year,
+ * fiscal year), with the board's row brought in line. Null when the board isn't linked or Field Guide can't be reached.
+ */
+async function fieldGuideSettings(userId: string, boardId: string): Promise<Partial<Record<FgColumn, string | number>> | null> {
+  if (!fieldGuideConfigured() || !isId(boardId)) return null;
+  const [row] = await asUser(userId, (q) => q("SELECT * FROM board_boards WHERE id = $1", [boardId]));
+  if (!row?.fg_school_id) return null;
+  const cols = await schoolSettings(row.fg_school_id);
+  if (!cols) return null;
+  const stale = (Object.keys(cols) as FgColumn[]).filter((c) => row[c] !== cols[c]);
+  if (stale.length) {
+    await asSystem((q) => q(`UPDATE board_boards SET ${stale.map((c, i) => `${c} = $${i + 2}`).join(", ")} WHERE id = $1`, [boardId, ...stale.map((c) => cols[c])]));
+  }
+  return cols;
+}
+
 /** A board's home: settings, people, checks, the next meetings, open follow-ups and what is due soon. */
 export async function getBoard(userId: string, boardId: string) {
+  const fg = await fieldGuideSettings(userId, boardId);
+  const fromFieldGuide = fg ? (Object.keys(fg) as FgColumn[]).map((c) => FROM_FIELD_GUIDE[c]) : [];
   return run(userId, async (q) => {
     const role = await need(q, boardId, "view");
     const [row] = await q("SELECT * FROM board_boards WHERE id = $1", [boardId]);
-    const board = shapeBoard(row, role);
+    const board = { ...shapeBoard(row, role), fromFieldGuide };
     const members = (await q("SELECT * FROM board_members WHERE board_id = $1 ORDER BY status = 'former', kind = 'advisor', coalesce(name, email)", [boardId])).map(shapeMember);
     const t = today();
     const meetings = (await q("SELECT * FROM board_meetings WHERE board_id = $1 AND archived_at IS NULL ORDER BY meets_on", [boardId])).map(shapeMeeting);
@@ -333,11 +375,19 @@ export async function getBoard(userId: string, boardId: string) {
   });
 }
 
+const LABEL: Record<FgColumn, string> = { school_name: "The school's name", state: "The state", stage: "The school's stage", first_school_year: "The first school year", fiscal_year_start_month: "The fiscal year" };
 export async function updateBoard(a: Actor, boardId: string, input: BoardInput) {
   const cols = boardColumns(input) as Record<string, unknown>;
   const archived = bool(input.archived, "Archived");
   if (archived !== undefined) cols.archived_at = archived ? new Date() : null;
   if (cols.name === "") throw new BoardError(400, "The board needs a name.");
+  // A linked board's school settings are Field Guide's: the same value again is fine, a different one is refused.
+  const fg = await fieldGuideSettings(a.userId, boardId);
+  for (const c of Object.keys(fg ?? {}) as FgColumn[]) {
+    if (cols[c] === undefined) continue;
+    if (cols[c] !== fg![c]) throw new BoardError(400, `${LABEL[c]} comes from Field Guide. Ask Wildflower (Support@) to change it there.`);
+    cols[c] = undefined;
+  }
   await run(a.userId, async (q) => {
     await need(q, boardId, "manage");
     if (cols.acting_treasurer_id) {

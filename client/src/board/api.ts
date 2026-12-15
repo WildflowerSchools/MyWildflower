@@ -21,6 +21,8 @@ export interface Board {
   actingTreasurerId: string | null; planMonths: number; agendaTemplate: TemplateItem[] | null; timeZone: string; videoLink: string | null; autoInvites: boolean;
   publicSlug: string | null; publicPage: boolean; publicCalendar: boolean; publicMinutes: boolean; role: Role | null;
   fgSchoolId: string | null;
+  /** Settings Field Guide keeps for a linked board (shown read-only). */
+  fromFieldGuide?: string[];
 }
 export interface TemplateItem { section: string; title: string; minutes: number | null }
 export interface Member {
@@ -75,7 +77,7 @@ export interface Guidance {
   sources: Record<string, { title: string; path: string }>;
   roleDescriptions: Record<"traditional" | "teal", { name: string; purpose: string[]; points: string[] }>;
   skills: string[]; officers: string[]; onboarding: { key: string; title: string; source: string | null }[];
-  defaultAgenda: TemplateItem[]; resolutionTemplates: { key: string; title: string; when: string; body: string; libraryPath?: string; source: string | null }[];
+  defaultAgenda: TemplateItem[]; resolutionTemplates: { key: string; title: string; when: string; body: string; notes?: string; dated?: string; group: string; cardPath: string; source: string | null }[]; resolutionGroups: { key: string; title: string }[];
   policies: { key: string; title: string; source: string; reviewYears: number }[]; documentKinds: Record<string, string>;
 }
 

@@ -6,6 +6,8 @@
 //   GET    /api/board/public/:slug             a board's public page (signed out; only what the board turned on)
 //   GET    /api/board/me                       who is signed in
 //   GET    /api/board/guidance                 Wildflower's guidance this tool uses (templates, skills, Library links)
+//   GET    /api/board/catalog/resolutions      the sample resolutions, as Wisdom shows them (?post=<old Library post id> finds one)
+//   GET    /api/board/catalog/resolutions/:key one sample resolution's card
 //   GET    /api/board/boards                   my boards, and whether I may start one
 //   POST   /api/board/boards                   start a board
 //   GET    /api/board/boards/:id               a board's home
@@ -77,6 +79,9 @@ const p = (req: Request, k: string) => String(req.params[k]);
 
 boardRouter.get("/me", handle(async (req) => { const u = currentUser(req)!; return { email: u.claims.email, firstName: u.claims.first_name ?? null, isStaff: u.isStaff }; }));
 boardRouter.get("/guidance", handle(async () => svc.guidance()));
+// The sample resolutions as Wisdom cards (/library/resolution/<key>): readable by anyone signed in, no board needed.
+boardRouter.get("/catalog/resolutions", handle(async (req) => svc.resolutionCatalog(req.query.post)));
+boardRouter.get("/catalog/resolutions/:key", handle(async (req) => svc.resolutionCard(p(req, "key"))));
 boardRouter.get("/boards", handle((req) => svc.listBoards(uid(req), { archived: req.query.archived === "1" })));
 boardRouter.post("/boards", handle((req) => svc.createBoard(actor(req), req.body ?? {}), 201));
 boardRouter.get("/field-guide/schools", handle((req) => fg.searchSchools(uid(req), req.query.q)));

@@ -15,6 +15,9 @@ import { resolve } from "node:path";
 import { MailService } from "@sendgrid/mail";
 import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
+import { STATES as STATE_NAMES, TOPICS as STATE_CARD_TOPICS } from "../platform/statecards/service";
+import { providerCards } from "../platform/providers/service";
+import { resolutionCardSource } from "../platform/board/cards";
 import { z } from "zod";
 import { connector, createMyWildflowerRouter, createPool, featuresFor, userFromCookie, type Mail, type MwOptions } from "./api";
 
@@ -228,6 +231,10 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     const user = await userFromCookie(req, { pool, jwtSecret });
     if (user) await pool.query("UPDATE users SET jti = $2, updated_at = now() AT TIME ZONE 'UTC' WHERE id = $1", [user.id, randomUUID()]);
   };
+  // Normally the school year follows the date; MW_SCHOOL_YEAR_START pins it (for example 2025 for 2025-26).
+  const fixedSchoolYear = process.env.MW_SCHOOL_YEAR_START
+    ? { start: Number(process.env.MW_SCHOOL_YEAR_START), end: Number(process.env.MW_SCHOOL_YEAR_START) + 1 }
+    : undefined;
   const api = createMyWildflowerRouter({
     pool,
     jwtSecret,
@@ -237,7 +244,7 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     sendMail: mailer(),
     storage: mwStorage,
     resizeImage: mwResize,
-    schoolYear: process.env.MW_SCHOOL_YEAR_START ? { start: Number(process.env.MW_SCHOOL_YEAR_START), end: Number(process.env.MW_SCHOOL_YEAR_START) + 1 } : undefined,
+    schoolYear: fixedSchoolYear,
     // One sign-in for the whole app: a MyWildflower sign-in opens the shared session too.
     onSignIn: async (req, user, person) => {
       await signIn(req as any, {
@@ -253,6 +260,11 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     },
     protectedEmailDomains: (process.env.MW_PROTECTED_EMAIL_DOMAINS || "wildflowerschools.org").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
     onUserRemoved: async (email) => void (await signOutEverywhere(email)),
+    // Directory facts Field Guide keeps go there (platform/directory/sync.ts).
+    onDirectoryEdited: async (o) => {
+      const { directoryEdited } = await import("../platform/directory/sync");
+      await directoryEdited(o);
+    },
   });
   app.use("/mw", api);
   await mountLibraryModule(app, pool, jwtSecret, base);
@@ -427,6 +439,55 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
           [name],
         );
         return rows.length === 1 ? rows[0].id : null;
+      },
+      // The network's active people for the Experts page: who they are (teacher leader, Foundation staff or
+      // other, from their roles and address), their current school and place, and their photo when it is a
+      // plain address.
+      // Knowledge kept as data (the state cards), so Wisdom's search, Questions and map point to it.
+      cards: {
+        topics: Object.entries(STATE_CARD_TOPICS).map(([key, t]) => ({ key, title: t.title, description: t.description, subjobKeys: t.subjobKeys, keywords: t.keywords })),
+        states: STATE_NAMES,
+        // coaches, consultants, trainers and vendors (Field Guide providers), and the board tool's sample resolutions
+        sources: [providerCards, resolutionCardSource],
+      },
+      listPeople: async () => {
+        const tags = (type: string, id: string) =>
+          `(SELECT coalesce(array_agg(t.name ORDER BY tg.id), '{}') FROM taggings tg JOIN tags t ON t.id = tg.tag_id
+             WHERE tg.taggable_type = '${type}' AND tg.taggable_id = ${id} AND tg.context = 'roles')`;
+        const { rows } = await pool.query<{ id: number; first_name: string | null; last_name: string | null; email: string | null; image_url: string | null; roles: string[]; school: string | null; school_roles: string[] | null; city: string | null; state: string | null }>(
+          `SELECT p.id, p.first_name, p.last_name, p.email, p.image_url, ${tags("Person", "p.id")} AS roles,
+                  sc.name AS school, sc.roles AS school_roles, a.city, a.state
+             FROM people p
+             LEFT JOIN LATERAL (
+               SELECT s.name, ${tags("SchoolRelationship", "sr.id")} AS roles FROM school_relationships sr
+                 JOIN schools s ON s.id = sr.school_id AND s.deleted_at IS NULL
+                WHERE sr.person_id = p.id AND sr.deleted_at IS NULL AND (sr.end_date IS NULL OR sr.end_date >= CURRENT_DATE)
+                ORDER BY sr.id DESC LIMIT 1
+             ) sc ON true
+             LEFT JOIN LATERAL (SELECT city, state FROM addresses WHERE addressable_type = 'Person' AND addressable_id = p.id AND deleted_at IS NULL ORDER BY id LIMIT 1) a ON true
+            WHERE p.deleted_at IS NULL AND p.active IS TRUE`,
+        );
+        return rows.map((r) => {
+          const roles = [...new Set([...(r.roles ?? []), ...(r.school_roles ?? [])])];
+          const all = roles.join(" ").toLowerCase();
+          // A Foundation role wins over a teacher leader one: staff often also hold a teacher leader role
+          // (a demo school, or a school they started before joining), and should show as staff.
+          const staffRole = /foundation|ops guide|operations guide|growth lead|wildflower support|wildflower staff/.test(all);
+          const kind = staffRole ? "staff" as const
+            : /teacher leader/.test(all) ? "tl" as const
+            : /partner|guide|staff/.test(all) || /@wildflowerschools\.org$/i.test(r.email ?? "") ? "staff" as const
+            : "other" as const;
+          return {
+            id: r.id,
+            name: [r.first_name, r.last_name].filter(Boolean).join(" ").replace(/\s+/g, " ").trim() || "Someone",
+            email: r.email,
+            kind,
+            roles,
+            school: r.school,
+            place: [r.city, r.state].filter(Boolean).join(", ") || null,
+            image: r.image_url && /^https:\/\//.test(r.image_url) ? r.image_url : null,
+          };
+        });
       },
       connector: connectorHook ? {
         register: connectorHook,

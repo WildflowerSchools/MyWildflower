@@ -307,3 +307,34 @@ export function startFieldGuideSync(): void {
   timer = setInterval(() => { void sendPending().catch((e) => console.error("field guide sync failed:", e?.message ?? e)); }, 5 * 60_000);
   timer.unref?.();
 }
+
+// ---------- the school's settings, read from Field Guide (Dec 14 2026) ----------
+// A linked board doesn't keep its own copy of the school's name, state, stage, first year or fiscal year: Field Guide
+// does. The board's row is brought in line whenever the board is opened, and the settings form shows them read-only.
+
+/** Board columns Field Guide decides for a linked board, with the board tool's field names. */
+export const FROM_FIELD_GUIDE = {
+  school_name: "schoolName", state: "state", stage: "stage", first_school_year: "firstSchoolYear", fiscal_year_start_month: "fiscalYearStartMonth",
+} as const;
+export type FgColumn = keyof typeof FROM_FIELD_GUIDE;
+
+const cache = new Map<string, { at: number; cols: Partial<Record<FgColumn, string | number>> }>();
+/** Clear the cache (tests; after a change in Field Guide). */
+export function forgetSchoolSettings() { cache.clear(); }
+
+/** What Field Guide says for those columns; only what it actually holds. Null when it can't be reached. */
+export async function schoolSettings(fgSchoolId: string): Promise<Partial<Record<FgColumn, string | number>> | null> {
+  const hit = cache.get(fgSchoolId);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.cols;
+  let d: FgSchoolDetail;
+  try { d = await fieldGuide<FgSchoolDetail>("GET", `/schools/${fgSchoolId}`); } catch { return null; }
+  const s = boardFromSchool(d);
+  const cols: Partial<Record<FgColumn, string | number>> = {};
+  if (s.schoolName) cols.school_name = s.schoolName;
+  if (s.state) cols.state = s.state;
+  if (d.school.status) cols.stage = s.stage;
+  if (s.firstSchoolYear) cols.first_school_year = s.firstSchoolYear;
+  if (s.fiscalYearStartMonth) cols.fiscal_year_start_month = s.fiscalYearStartMonth;
+  cache.set(fgSchoolId, { at: Date.now(), cols });
+  return cols;
+}

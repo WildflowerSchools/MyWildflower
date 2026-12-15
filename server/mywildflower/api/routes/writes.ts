@@ -2,7 +2,7 @@
 import { Router, type Request } from "express";
 import { requireAdmin } from "../auth/middleware";
 import { ts } from "../db";
-import { newCtx, serialize, type Row } from "../jsonapi";
+import { newCtx, serialize, viewerParams, type Row } from "../jsonapi";
 import { addPartnerMail, networkInviteMail, openTlInvitePartnerMail, ssjInviteMail, ssjInvitePartnerMail } from "../mail";
 import { inviteSchool } from "../workflow/create";
 import * as rec from "../records";
@@ -42,6 +42,15 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
     user.person_id == null
       ? null
       : ((await opts.pool.query("SELECT * FROM people WHERE id = $1 AND deleted_at IS NULL", [user.person_id])).rows[0] ?? null);
+  /** Tell the host a directory row was saved (it sends Field Guide's facts there). A failure there never fails the save. */
+  const directoryEdited = async (table: "people" | "schools", before: Row, after: Row, actingFor: string) => {
+    if (!opts.onDirectoryEdited || !after) return;
+    try {
+      await opts.onDirectoryEdited({ table, before, after, actingFor });
+    } catch (err) {
+      console.error("[mw] onDirectoryEdited failed", err);
+    }
+  };
   const inviterOf = async (req: Request) => {
     const user = req.mwUser!;
     return { email: user.email, name: rec.userName(await personOfUser(user)) };
@@ -67,7 +76,7 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
         throw err;
       }
       await send(networkInviteMail(created.user, created.person as PersonRow, opts.frontendUrl, appName));
-      res.status(201).json(await serialize(PersonSerializer, created.person, ctx()));
+      res.status(201).json(await serialize(PersonSerializer, created.person, newCtx(opts, viewerParams(req))));
     }),
   );
 
@@ -84,15 +93,17 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       return res.status(422).json({ errors: [`Email at ${domain} can only be set by an administrator`] });
     }
     try {
-      await rec.transaction(opts, async (db) => {
-        await rec.updatePerson(db, opts, person, obj(req.body?.person));
+      const after = await rec.transaction(opts, async (db) => {
+        const saved = await rec.updatePerson(db, opts, person, obj(req.body?.person));
         await attach(db, opts, "Person", person.id, "profile_image", obj(req.body?.person).profile_image);
+        return saved;
       });
+      await directoryEdited("people", person, after, me.email);
     } catch (err) {
       if (err instanceof Invalid) return res.status(422).json({ errors: err.messages });
       throw err;
     }
-    res.json(await serialize(PersonSerializer, await personByExt(ctx(), String(req.params.id)), ctx()));
+    res.json(await serialize(PersonSerializer, await personByExt(ctx(), String(req.params.id)), newCtx(opts, viewerParams(req))));
   });
   people.put("/:id", updatePerson);
   people.patch("/:id", updatePerson);
@@ -198,13 +209,15 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
     const school = await schoolByExt(ctx(), String(req.params.id));
     if (!school) return res.status(404).json(NOT_FOUND);
     const params = obj(req.body?.school);
-    await rec.transaction(opts, async (db) => {
-      await rec.update(db, opts, "schools", school.id, pick(params, SCHOOL_COLUMNS));
+    const after = await rec.transaction(opts, async (db) => {
+      const saved = await rec.update(db, opts, "schools", school.id, pick(params, SCHOOL_COLUMNS));
       if (Array.isArray(params.ages_served_list)) await rec.setTags(db, opts, "School", school.id, "ages_served", params.ages_served_list);
       if (params.address_attributes) await rec.saveAddress(db, opts, "School", school.id, obj(params.address_attributes));
       await attach(db, opts, "School", school.id, "logo_image", params.logo_image);
       await attach(db, opts, "School", school.id, "banner_image", params.banner_image);
+      return saved;
     });
+    await directoryEdited("schools", school, after, req.mwUser?.email ?? "");
     res.json(await serialize(SchoolSerializer, await schoolByExt(ctx(), school.external_identifier), ctx()));
   });
   // SSJ::InviteSchool: a new emerging school, its team and startup journey, and the founders' invitations.

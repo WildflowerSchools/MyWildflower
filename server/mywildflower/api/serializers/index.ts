@@ -1,6 +1,6 @@
 /** The V1 serializers of the Rails app, attribute for attribute. */
 import type { Ctx, Row, Serializer } from "../jsonapi";
-import { serialize } from "../jsonapi";
+import { OMIT, serialize } from "../jsonapi";
 import { sign } from "../signed";
 import * as store from "../store";
 import { ROLES } from "../store";
@@ -84,15 +84,25 @@ export const PersonBasicSerializer: Serializer = {
 
 const noSchoolParam = (_r: Row, c: Ctx) => c.params.school_id == null;
 
+/**
+ * Household income goes only to the person themself and to administrators (Matt, Dec 14 2026: "the only thing I want
+ * hidden from others is home address and current income. everything else should be visible to others"). The home
+ * address is not in this table: it lives in Field Guide and only its owner reads it (directory/own.ts).
+ * ctx.params.viewer is the signed-in user's person id, and viewerIsAdmin whether they are an administrator.
+ */
+const ownOnly = (column: string) => (r: Row, c: Ctx) => (seesOwn(r, c) ? r[column] : OMIT);
+const seesOwn = (r: Row, c: Ctx) => Boolean(c.params.viewerIsAdmin) || (c.params.viewer != null && Number(c.params.viewer) === Number(r.id));
+
 export const PersonSerializer: Serializer = {
   type: "person",
   attributes: {
     ...cols(
       "email", "first_name", "middle_name", "last_name", "phone", "journey_state", "preferred_language",
       "personal_email", "about", "primary_language", "updated_at", "race_ethnicity_other", "lgbtqia", "gender",
-      "pronouns", "household_income", "primary_language_other", "gender_other", "pronouns_other",
+      "pronouns", "primary_language_other", "gender_other", "pronouns_other",
       "montessori_certified", "montessori_certified_year", "start_date", "end_date", "active", "is_onboarded",
     ),
+    household_income: ownOnly("household_income"),
     "is_og?": isOg,
     "is_rgl?": isRgl,
     role_list: personRoles,

@@ -22,7 +22,7 @@ export const SOURCES = {
   minutesTips: { title: "Tips for board meeting minutes", path: "/library/c/post/4732887" },
   notice: { title: "Notifying board members of meetings", path: "/library/c/post/4778622" },
   resolutionsGuide: { title: "Drafting board resolutions", path: "/library/c/post/5237934" },
-  resolutionsLibrary: { title: "Sample board resolutions and policies", path: "/library/c/series/4528460" },
+  resolutionsLibrary: { title: "Sample board resolutions", path: "/library/resolutions" },
   selfAssessment: { title: "Annual board self-assessment", path: "/library/c/post/5896544" },
   reflectionFinance: { title: "Board reflection: financial operations and governance", path: "/library/c/post/5643031" },
   missionClarity: { title: "Board mission clarity discussion", path: "/library/c/post/5920969" },
@@ -204,58 +204,9 @@ export const PACKET_PARTS = [
 export const PACKET_DAYS_BEFORE = 7;
 
 // ---------- resolutions ----------
-export interface ResolutionTemplate { key: string; title: string; when: string; body: string; source: SourceKey | null; libraryPath?: string }
-
-const post = (id: number) => `/library/c/post/${id}`;
-
-/**
- * Starting points for common resolutions. Placeholders in [brackets] are filled in by the person or
- * Claude. Each names the Library sample it follows; check every resolution against your bylaws.
- */
-export const RESOLUTION_TEMPLATES: ResolutionTemplate[] = [
-  { key: "open_bank_account", title: "Open a bank account", when: "Before opening any account in the school's name.", libraryPath: post(4530389), source: null,
-    body: "RESOLVED, that [School name] open a [checking/savings] account at [Bank], and that [Names and titles] are each authorized to sign for the account and to give the bank any documents it requires." },
-  { key: "signature_authority", title: "Grant signature authority", when: "When signers change, or a new leader starts. The bank will not change signers without it.", libraryPath: post(4710581), source: null,
-    body: "RESOLVED, that [Names and titles] are authorized to sign checks, contracts and other documents on behalf of [School name], up to [amount] without further board approval, and that [Names] are no longer authorized signers as of [date]." },
-  { key: "contract_authority", title: "Authorize signing contracts and loans", when: "When named people need authority to sign a particular contract or loan.", libraryPath: post(4710569), source: null,
-    body: "RESOLVED, that [Names and titles] are authorized to negotiate, sign and deliver [the contract or loan] with [party] on behalf of [School name]." },
-  { key: "approve_budget", title: "Approve the annual budget", when: "Q4 for next year (and Q1 if revised).", libraryPath: post(4989772), source: "budgetSummary",
-    body: "RESOLVED, that the board approves the [fiscal year] budget of [School name] as presented on [date], with total revenue of [amount] and total expenses of [amount]." },
-  { key: "approve_990", title: "Approve the Form 990", when: "Before it is filed: due the 15th day of the fifth month after year end (November 15 for a June 30 year).", libraryPath: post(4710593), source: null,
-    body: "RESOLVED, that the board has reviewed and approves the [year] IRS Form 990 of [School name] as presented, and authorizes [Name, title] to sign and file it." },
-  { key: "select_auditor", title: "Select and approve an auditor", when: "When the school needs an audit or financial review.", libraryPath: post(4710587), source: null,
-    body: "RESOLVED, that [Firm] is engaged to perform the [audit/review] of [School name] for the fiscal year ending [date], at a fee of [amount]." },
-  { key: "large_contract", title: "Approve a large spending item or contract", when: "Above the dollar threshold in the fiscal policies.", libraryPath: post(4730761), source: null,
-    body: "RESOLVED, that the board approves [the purchase or contract] with [vendor] for [amount], and authorizes [Name, title] to sign it." },
-  { key: "borrow", title: "Borrow money or take a loan", when: "Before signing any loan, including Foundation loans.", libraryPath: post(4545726), source: null,
-    body: "RESOLVED, that [School name] borrow up to [amount] from [lender] on the terms presented on [date], and that [Name, title] is authorized to sign the loan documents." },
-  { key: "approve_lease", title: "Approve a lease", when: "Before the school signs a lease. Check in with Wildflower's facilities support first.", source: null,
-    body: "RESOLVED, that the board approves the lease of [address] from [landlord] for [term] at [rent], and authorizes [Name, title] to sign it." },
-  { key: "tl_compensation", title: "Approve teacher leader pay", when: "When teacher leader pay is set or changes. Teacher leaders recuse themselves.", libraryPath: post(4545868), source: null,
-    body: "RESOLVED, that the board approves compensation for [Name, role] of [amount] for [period], having reviewed comparable pay, with [Name] recused from the discussion and vote." },
-  { key: "related_party", title: "Approve a payment to a related party", when: "Before paying a teacher leader, board member, a relative or their business for anything beyond regular pay.", libraryPath: post(5233766), source: "coiPolicy",
-    body: "RESOLVED, that the board, having received [Name]'s conflict of interest disclosure and compared prices, approves [the payment or contract] with [party] for [amount], with [Name] recused from the discussion and vote." },
-  { key: "elect_director", title: "Elect or renew a board member", when: "When a new member joins or a term renews.", libraryPath: post(4710338), source: null,
-    body: "RESOLVED, that [Name] is elected to the board of directors of [School name] for a term beginning [date] and ending [date]." },
-  { key: "remove_director", title: "Remove a board member", when: "Only as the bylaws allow, with the quorum they require.", libraryPath: post(4710341), source: null,
-    body: "RESOLVED, that [Name] is removed from the board of directors of [School name], effective [date], in accordance with Article [x] of the bylaws." },
-  { key: "appoint_officers", title: "Appoint officers", when: "Q4 for next year, or when an office is empty.", libraryPath: post(4710531), source: null,
-    body: "RESOLVED, that the following are appointed officers of [School name] for a term beginning [date]: Chair [Name]; Secretary [Name]; Treasurer [Name]." },
-  { key: "remove_officer", title: "Remove an officer", when: "When an officer steps down or is replaced.", libraryPath: post(4710548), source: null,
-    body: "RESOLVED, that [Name] is removed from the office of [office] of [School name], effective [date]." },
-  { key: "establish_committee", title: "Establish a committee", when: "When the board forms a governance, finance or development committee (or circle).", libraryPath: post(4710346), source: "committees",
-    body: "RESOLVED, that the board establishes a [name] committee with the purpose and scope of work presented on [date], and appoints [Names] as its members and [Name] as its chair." },
-  { key: "dissolve_committee", title: "Dissolve a committee", when: "When a committee's work is done.", libraryPath: post(4710526), source: null,
-    body: "RESOLVED, that the [name] committee is dissolved, effective [date]." },
-  { key: "amend_bylaws", title: "Amend the bylaws", when: "When the board's practice and its bylaws no longer match.", libraryPath: post(4710334), source: "bylawsOrganizer",
-    body: "RESOLVED, that Article [x] of the bylaws of [School name] is amended to read as follows: [new text]." },
-  { key: "adopt_policy", title: "Adopt a policy", when: "Conflict of interest, whistleblower, document retention, nepotism, self-management or fiscal policies.", libraryPath: "/library/c/series/4528460", source: "resolutionsLibrary",
-    body: "RESOLVED, that the board adopts the [policy name] presented on [date], effective [date], to be reviewed every [n] years." },
-  { key: "network_membership", title: "Approve the Wildflower network membership agreement", when: "When a new school joins the network, or the agreement is renewed.", libraryPath: post(4789102), source: null,
-    body: "RESOLVED, that the board approves the Wildflower Foundation Network Membership Agreement presented on [date], and authorizes [Name, title] to sign it." },
-  { key: "secretary_certificate", title: "Secretary's certificate", when: "When a bank, lender or funder asks for proof that the board passed a resolution.", libraryPath: post(4710599), source: null,
-    body: "I, [Name], Secretary of [School name], certify that the attached resolution was adopted by the board of directors on [date], at a meeting at which a quorum was present, and that it remains in effect." },
-];
+// The catalog lives in resolutions.ts (it is also Wisdom's set of resolution cards).
+export { RESOLUTION_TEMPLATES, RESOLUTION_GROUPS, SECRETARY_CERTIFICATION, RESOLUTION_TIPS, resolutionByKey, resolutionForPost, REPLACED_POSTS } from "./resolutions";
+export type { ResolutionTemplate, ResolutionGroup } from "./resolutions";
 
 /** Board policies the Library has templates for, with a review cycle in years. */
 export const POLICIES: { key: string; title: string; source: SourceKey; reviewYears: number }[] = [

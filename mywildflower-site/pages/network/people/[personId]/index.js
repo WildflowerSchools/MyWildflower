@@ -77,6 +77,7 @@ import {
 } from "@ui";
 import ProfileHero from "@components/ProfileHero";
 import AttributesCard from "@components/AttributesCard";
+import OwnProfileCard from "@components/OwnProfileCard";
 import SchoolCard from "@components/SchoolCard";
 import peopleApi from "@api/people";
 import schoolRelationshipsApi from "@api/school_relationships";
@@ -108,7 +109,7 @@ const Person = ({}) => {
   const hasAttributes =
     person?.attributes.location ||
     person?.attributes.primaryLanguage ||
-    person?.attributes.raceEthnicityList.length ||
+    person?.attributes.raceEthnicityList?.length ||
     person?.attributes.pronouns ||
     person?.attributes.montessoriCertifiedLevelList.length;
 
@@ -340,6 +341,7 @@ const Person = ({}) => {
                       </Stack>
                     </Card>
                   ) : null}
+                  {isMyProfile ? <OwnProfileCard /> : null}
                   {hasAttributes ? (
                     <AttributesCard
                       state={person?.attributes?.location}

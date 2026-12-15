@@ -5,10 +5,11 @@ import { and, desc, eq, getDb, inArray, isNull, itemFlags, itemMeta, items, jobs
 import { GENERAL_REGION, STAGES, isResourceLanguage, parseRegionFilter, type JobSummary, type ResourceLanguage, type StageKey } from "../../shared/index.js";
 import { requireUser } from "../auth.js";
 import { getSettings } from "../settings.js";
-import { itemsForSubjob, mostUsed, parseTypes, postsBySourceId, startHere, subjobItemCounts, titleExpr, toSummary, itemSelect, type ItemRow, type ReaderFilters, visibleWhere } from "../services/items.js";
+import { cardsForSubjob } from "../services/cards.js";
+import { courseHolding, seriesPartsWithTitles, itemsForSubjob, mostUsed, parseTypes, postsBySourceId, startHere, subjobItemCounts, titleExpr, toSummary, itemSelect, type ItemRow, type ReaderFilters, visibleWhere } from "../services/items.js";
 import { dropDuplicateByline, mergeAdjacentLists, stripContentTokens } from "../lib/html.js";
 import { freshenBriefly } from "./native.js";
-import { googleKindOfMime, googleUrl, isGoogleAppsMime } from "../services/native.js";
+import { googleKindOfMime, googleUrl, isGoogleAppsMime, parseGoogleLink } from "../services/native.js";
 import { readerLanguage, readerRegions } from "../services/language-pref.js";
 
 /** The region filter for the stage counts, which are raw SQL over an aliased items table. */
@@ -90,8 +91,9 @@ mapRouter.get("/subjob/:key", async (req, res) => {
   const [s] = await db.select({ id: subjobs.id, key: subjobs.key, name: subjobs.name, description: subjobs.description, stages: subjobs.stages, jobId: subjobs.jobId }).from(subjobs).where(eq(subjobs.key, String(req.params.key)));
   if (!s) { res.status(404).json({ error: "Not found" }); return; }
   const [j] = await db.select().from(jobs).where(eq(jobs.id, s.jobId));
-  const list = await itemsForSubjob(s.id, staff, await requestFilters(req));
-  res.json({ subjob: { ...s, stages: s.stages as StageKey[] }, job: j ? { id: j.id, key: j.key, name: j.name } : null, items: list });
+  const f = await requestFilters(req);
+  const list = await itemsForSubjob(s.id, staff, f);
+  res.json({ subjob: { ...s, stages: s.stages as StageKey[] }, job: j ? { id: j.id, key: j.key, name: j.name } : null, items: list, cards: await cardsForSubjob(s.key, f.regions) });
 });
 
 mapRouter.get("/item/:id", async (req, res) => {
@@ -101,7 +103,7 @@ mapRouter.get("/item/:id", async (req, res) => {
   if (!z.string().uuid().safeParse(req.params.id).success) { res.status(404).json({ error: "Not found" }); return; }
   // A resource linked to a Google file picks up an edit made there when it is opened, not only overnight.
   await freshenBriefly(String(req.params.id));
-  const [r] = await db.select({ ...itemSelect, authorName: sql<string | null>`coalesce(${itemMeta.displayAuthor}, ${items.authorName})`, publishedAt: sql<Date | null>`coalesce(${itemMeta.displayPublishedAt}, ${items.publishedAt})`, categories: items.categories, audiences: items.audiences, linkedDocs: items.linkedDocs, attachmentsFull: items.attachments, bodyHtml: items.bodyHtml, bodyText: items.bodyText, childPostIds: items.childPostIds, childItemIds: items.childItemIds, sourceKind: items.sourceKind, sourceId: items.sourceId, nativeKind: items.nativeKind, googleKind: items.googleKind, googleFileId: items.googleFileId, authorUserId: items.authorUserId, status: items.status, bodyMarkdown: items.bodyMarkdown, nativeAttachments: items.nativeAttachments, importedFrom: items.importedFrom, importError: items.importError }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id)).where(and(eq(items.id, String(req.params.id)), visibleWhere(staff)));
+  const [r] = await db.select({ ...itemSelect, authorName: sql<string | null>`coalesce(${itemMeta.displayAuthor}, ${items.authorName})`, publishedAt: sql<Date | null>`coalesce(${itemMeta.displayPublishedAt}, ${items.publishedAt})`, categories: items.categories, audiences: items.audiences, linkedDocs: items.linkedDocs, attachmentsFull: items.attachments, bodyHtml: items.bodyHtml, bodyText: items.bodyText, childPostIds: items.childPostIds, childItemIds: items.childItemIds, sourceKind: items.sourceKind, sourceId: items.sourceId, nativeKind: items.nativeKind, googleKind: items.googleKind, googleFileId: items.googleFileId, authorUserId: items.authorUserId, status: items.status, bodyMarkdown: items.bodyMarkdown, nativeAttachments: items.nativeAttachments, importedFrom: items.importedFrom, importedAt: items.importedAt, snapshotOf: items.snapshotOf, nativeModifiedAt: items.nativeModifiedAt, importError: items.importError }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id)).where(and(eq(items.id, String(req.params.id)), visibleWhere(staff)));
   if (!r) { res.status(404).json({ error: "Not found" }); return; }
   const pl = await db.select({ key: subjobs.key, name: subjobs.name, jobName: jobs.name, jobKey: jobs.key, isPrimary: placements.isPrimary }).from(placements).innerJoin(subjobs, eq(subjobs.id, placements.subjobId)).innerJoin(jobs, eq(jobs.id, subjobs.jobId)).where(eq(placements.itemId, r.id)).orderBy(desc(placements.isPrimary));
   const [votes] = await db.select({ yes: sql<number>`count(*) filter (where kind='helpful_yes')::int`, no: sql<number>`count(*) filter (where kind='helpful_no')::int` }).from(signals).where(eq(signals.itemId, r.id));
@@ -124,7 +126,11 @@ mapRouter.get("/item/:id", async (req, res) => {
     const bySource = await postsBySourceId(ids, staff);
     return { seriesId: sr.id, seriesTitle: sr.title, posts: ids.map((sid) => bySource.get(sid)).filter((x): x is NonNullable<typeof x> => !!x).map((x) => ({ id: x.id, title: x.title, current: x.id === r.id })) };
   }));
-  const seriesNav = [...connectedSeriesNav, ...nativeSeriesNav];
+  // A series inside a course (a series of series) also carries the course, so a lesson page can step across
+  // modules; a course's own contents carry each module's lessons.
+  const seriesNav = await Promise.all([...connectedSeriesNav, ...nativeSeriesNav].map(async (sn) => ({ ...sn, course: await courseHolding(sn.seriesId, staff) })));
+  const moduleParts = await seriesPartsWithTitles(contents.filter((c) => c.isSeries).map((c) => c.id), staff);
+  contents = contents.map((c) => (moduleParts.get(c.id)?.length ? { ...c, lessons: moduleParts.get(c.id) } : c));
   // Items with no stored HTML yet (indexed before full content landed) fall back to their plain text.
   const raw = r.bodyHtml ?? (r.bodyText ? `<p>${r.bodyText.split(/\n{2,}/).slice(0, 80).map((p) => p.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!))).join("</p><p>")}</p>` : "");
   // Files from Connected (streamed while it exists) and files in Drive are presented the same way.
@@ -145,8 +151,52 @@ mapRouter.get("/item/:id", async (req, res) => {
   const [myFlag] = req.wisdomUser ? await db.select({ id: itemFlags.id }).from(itemFlags).where(and(eq(itemFlags.itemId, r.id), eq(itemFlags.userId, req.wisdomUser.id), isNull(itemFlags.resolvedAt))).limit(1) : [];
   // The author's network profile, when the name belongs to exactly one person there.
   const authorPersonId = await personIdFor(author?.name ?? r.authorName);
-  res.json({ item: { ...toSummary(r as ItemRow), authorName: r.authorName, authorPersonId, reviewedAt: staff ? reviewed?.reviewedAt ?? null : null, reviewedBy: staff ? reviewed?.reviewedBy ?? null : null, flagged: !!myFlag, publishedAt: r.publishedAt, categories: r.categories, audiences: r.audiences, bodyHtml: libraryLinks(withoutVideo), primaryVideo: video, attachments, linkedDocs: r.linkedDocs.map((d) => ({ url: d.url, kind: d.kind, status: d.status })), contents, seriesNav, native: r.sourceKind === "native" ? { kind: r.nativeKind, googleKind: r.googleKind, googleFileId: r.googleFileId, status: r.status, author, imported: !!r.importedFrom } : null, // So a page with nothing on it can say whether the source is empty or the last import failed.
+  // Live or snapshot, in the reader's terms: a Google file Wisdom reads (edits there show up here), or a copy held
+  // in Wisdom (edited here; the source, if any, is no longer read). Staff also see where a copy came from and
+  // whether that source has changed since.
+  const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
+  const provenance = r.sourceKind !== "native" ? null
+    : r.nativeKind === "google" ? { mode: "live" as const, app: r.googleKind === "spreadsheets" ? "Google Sheets" : r.googleKind === "presentation" ? "Google Slides" : "Google Docs", at: iso(r.nativeModifiedAt) }
+    : r.nativeKind === "text" ? {
+        mode: r.snapshotOf || r.importedFrom ? ("snapshot" as const) : ("held" as const),
+        from: r.snapshotOf ? "a Google Doc" : r.importedFrom ? "the old Connected library" : null,
+        at: iso(r.snapshotOf?.copiedAt ?? r.importedAt),
+        ...(staff && r.snapshotOf ? { sourceUrl: r.snapshotOf.url, sourceChangedAt: r.snapshotOf.sourceChangedAt ?? null } : {}),
+      }
+    : r.nativeKind === "file" ? { mode: "file" as const, at: iso(r.importedAt ?? r.nativeModifiedAt) }
+    : null;
+  res.json({ item: { ...toSummary(r as ItemRow), authorName: r.authorName, authorPersonId, reviewedAt: staff ? reviewed?.reviewedAt ?? null : null, reviewedBy: staff ? reviewed?.reviewedBy ?? null : null, flagged: !!myFlag, publishedAt: r.publishedAt, categories: r.categories, audiences: r.audiences, bodyHtml: libraryLinks(withoutVideo), primaryVideo: video, attachments, linkedDocs: r.linkedDocs.map((d) => ({ url: d.url, kind: d.kind, status: d.status })), contents, seriesNav, provenance, native: r.sourceKind === "native" ? { kind: r.nativeKind, googleKind: r.googleKind, googleFileId: r.googleFileId, status: r.status, author, imported: !!r.importedFrom } : null, // So a page with nothing on it can say whether the source is empty or the last import failed.
     importError: staff ? r.importError ?? null : null }, placements: pl, votes: { yes: votes?.yes ?? 0, no: votes?.no ?? 0, mine: mine[0]?.kind ?? null } });
+});
+
+/**
+ * Which of these links the Library has, so a checklist step can open the Library's copy inside the
+ * app instead of sending people to Connected or Drive. Takes Connected post, series and question
+ * addresses and Google Docs, Sheets, Slides and Drive file links; answers { links: { [url]: { id, title } } }
+ * for the ones this reader can see. Anything else is left out.
+ */
+export function libraryRefOf(url: string): { kind: "post" | "series" | "question"; sourceId: number } | { googleFileId: string } | null {
+  const c = /^https?:\/\/connected\.wildflowerschools\.org\/(posts|series|questions)\/(\d+)/i.exec(url.trim());
+  if (c) return { kind: c[1]!.toLowerCase() === "posts" ? "post" : c[1]!.toLowerCase() === "series" ? "series" : "question", sourceId: Number(c[2]) };
+  const g = parseGoogleLink(url);
+  return g ? { googleFileId: g.id } : null;
+}
+mapRouter.post("/links", async (req, res) => {
+  const parsed = z.object({ urls: z.array(z.string().max(2000)).max(100) }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Send up to 100 links as urls" }); return; }
+  const staff = req.wisdomUser!.role === "staff";
+  const links: Record<string, { id: string; title: string }> = {};
+  await Promise.all([...new Set(parsed.data.urls)].map(async (url) => {
+    const ref = libraryRefOf(url);
+    if (!ref) return;
+    const match = "googleFileId" in ref
+      ? sql`${items.googleFileId} = ${ref.googleFileId}`
+      : sql`((${items.sourceKind} = ${ref.kind} and ${items.sourceId} = ${ref.sourceId}) or ${items.importedFrom} @> ${JSON.stringify(ref)}::jsonb)`;
+    const [r] = await getDb().select({ id: items.id, title: titleExpr }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id))
+      .where(and(match, visibleWhere(staff))).orderBy(sql`case when ${items.sourceKind} = 'native' then 0 else 1 end`, items.id).limit(1);
+    if (r) links[url] = { id: r.id, title: r.title };
+  }));
+  res.json({ links });
 });
 
 /** Resolve a Connected post/series/question id to the wfwisdom item (used for links inside imported content). */

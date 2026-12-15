@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { cardsFor } from "../services/cards.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import { env } from "../env.js";
 import { dropDuplicateByline, mergeAdjacentLists, stripContentTokens } from "../lib/html.js";
 import { logger } from "../logger.js";
 import { approveContribution, createNativeItem, declineContribution, detachToHeld, freshenBriefly, setPlacements, toGoogleDoc } from "../routes/native.js";
+import { expertMap } from "../services/experts.js";
 import { CurationError, applyMetaPatch, moveItem } from "../services/curation.js";
 import { RESOURCE_LIST, filterWhere, itemSelect, itemsByIds, itemsForSubjob, mostUsed, postsBySourceId, startHere, subjobItemCounts, toSummary, visibleWhere, type ItemRow } from "../services/items.js";
 import { googleKindOfMime, googleUrl, isGoogleAppsMime } from "../services/native.js";
@@ -155,7 +157,9 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
       catch (e) { logger.warn({ err: (e as Error).message }, "connector passage retrieval failed"); }
     }
     await getDb().insert(searchLog).values({ userId: user.id, query: q, rewritten: r.rewritten, mode: r.mode, resultCount: results.length, question: a.question, source: a.source === "map" ? "map" : "connector" });
-    return { data: { results: results.map(brief), passages, note: results.length ? undefined : "Nothing in the library matched. Try other words, or tell the person the library does not cover this and offer to send it to Foundation staff." }, detail: { results: results.length } };
+    // Knowledge kept as data (a state's licensing card and the like) that the question leads to.
+    const cards = (await cardsFor(a.question, reader.regions ?? [])).map((c) => ({ title: c.title, kind: c.label, about: c.description, link: `${base()}${c.href}`, ...(c.perState && !c.state ? { note: "Kept per state: the link asks the reader for their state." } : {}) }));
+    return { data: { results: results.map(brief), passages, ...(cards.length ? { cards } : {}), note: results.length || cards.length ? undefined : "Nothing in the library matched. Try other words, or tell the person the library does not cover this and offer to send it to Foundation staff." }, detail: { results: results.length } };
   }));
 
   server.registerTool("get_resource", {
@@ -230,6 +234,42 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
       features: ["kinds", "flag", "credit"],
       jobs: js.filter((j) => staff || (!j.hidden && !j.staffOnly)).map((j) => ({ key: j.key, name: j.name, description: j.description, ...(j.staffOnly ? { staff_only: true } : {}), ...(j.hidden ? { hidden: true } : {}),
         subjobs: ss.filter((s) => s.jobId === j.id).map((s) => ({ key: s.key, name: s.name, description: s.description, stages: s.stages, resources: counts.get(s.id) ?? 0 })) })),
+    } };
+  }));
+
+  server.registerTool("find_experts", {
+    title: "Find people who know a topic",
+    description: "Teacher leaders and Foundation staff who know a part of running a school, from Wisdom's Experts page: what they have written, questions they answered, resources they look after, and topics they offered to help with (\"done\": has done it; \"teach\": can walk someone through it). Give a topic in plain words (matched against the map's jobs and sub-jobs) or a person's name. Level runs 1 Seedling to 4 Wildflower.",
+    inputSchema: {
+      topic: z.string().max(120).optional().describe("A topic in plain words, such as budget, licensing or board meetings, or a job or sub-job key from browse_map."),
+      name: z.string().max(120).optional().describe("Part of a person's name, to see what they know."),
+      who: z.enum(["all", "tl", "staff"]).optional().describe("tl: teacher leaders only; staff: Foundation staff only."),
+    },
+    annotations: READ,
+  }, run("find_experts", async (a) => {
+    const { map } = await expertMap();
+    const names = new Map<string, string>();
+    for (const j of map.jobs) { names.set(j.key, j.name); for (const s of j.subjobs) names.set(s.key, `${j.name}: ${s.name}`); }
+    const t = (a.topic ?? "").trim().toLowerCase();
+    const keys = t ? [...names].filter(([k, n]) => k === t || n.toLowerCase().includes(t)).map(([k]) => k) : [];
+    if (t && !keys.length) throw new ToolError("No topic on the map matches that. Call browse_map to see the jobs and sub-jobs.");
+    const nm = (a.name ?? "").trim().toLowerCase();
+    const people = map.people
+      .filter((p) => !a.who || a.who === "all" || p.kind === a.who)
+      .filter((p) => !nm || p.name.toLowerCase().includes(nm))
+      .map((p) => ({ p, topics: (keys.length ? p.topics.filter((x) => keys.includes(x.key)) : p.topics).filter((x) => names.has(x.key)) }))
+      .filter((x) => x.topics.length)
+      .sort((x, y) => Math.max(...y.topics.map((z) => z.score)) - Math.max(...x.topics.map((z) => z.score)))
+      .slice(0, 25);
+    return { detail: { topic: a.topic ?? null, name: a.name ?? null }, data: {
+      topics: keys.map((k) => ({ key: k, name: names.get(k) })),
+      people: people.map(({ p, topics }) => ({
+        name: p.name, who: p.kind === "tl" ? "teacher leader" : p.kind === "staff" ? "Foundation staff" : "network", school: p.school, place: p.place,
+        totals: { written: p.totals.docs, answered: p.totals.answers, looks_after: p.totals.stewarded, topics_offered: p.totals.claims },
+        achievements: p.badges.map((b) => b.label),
+        topics: topics.slice(0, 6).map((x) => ({ topic: names.get(x.key), level: x.level, written: x.docs, answered: x.answers, looks_after: x.stewarded, offered: x.claim, note: x.note })),
+        link: `${site ? `${site}/library` : base()}/experts?person=${encodeURIComponent(p.key)}`,
+      })),
     } };
   }));
 

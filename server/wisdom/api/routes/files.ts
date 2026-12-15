@@ -26,12 +26,12 @@ filesRouter.get("/:contentId", async (req, res) => {
   const contentId = Number(req.params.contentId);
   if (!Number.isFinite(contentId)) { res.status(400).json({ error: "Bad id" }); return; }
   const db = getDb();
-  const [row] = await db.select({ kind: items.sourceKind, sourceId: items.sourceId }).from(items).where(and(isNull(items.removedAt), sql`${items.attachments} @> ${JSON.stringify([{ id: contentId }])}::jsonb`)).limit(1);
+  const [row] = await db.select({ kind: items.sourceKind, sourceId: items.sourceId, url: items.url }).from(items).where(and(isNull(items.removedAt), sql`${items.attachments} @> ${JSON.stringify([{ id: contentId }])}::jsonb`)).limit(1);
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
   let content: BfContent | undefined;
   try { content = (await freshItem(row.kind, row.sourceId)).contents?.find((c) => c.id === contentId); }
-  catch (e) { res.status(502).json({ error: `Connected did not answer: ${(e as Error).message}` }); return; }
-  if (!content?.content_url) { res.status(404).json({ error: "File not available" }); return; }
+  catch (e) { notReachable(req, res, 502, `Connected did not answer: ${(e as Error).message}`, row.url); return; }
+  if (!content?.content_url) { notReachable(req, res, 404, "File not available", row.url); return; }
   const headers: Record<string, string> = {};
   if (typeof req.headers.range === "string") headers.Range = req.headers.range;
   const upstream = await fetch(content.content_url, { headers, redirect: "follow" });
@@ -45,3 +45,17 @@ filesRouter.get("/:contentId", async (req, res) => {
   if (!upstream.body) { res.end(); return; }
   Readable.fromWeb(upstream.body as never).pipe(res);
 });
+
+/**
+ * A file that can't be fetched from Connected. Most requests come from a frame or picture on the
+ * resource's page, which would otherwise show raw JSON, so a page gets a short note and a link to
+ * the original on Connected; anything else still gets the JSON error.
+ */
+function notReachable(req: import("express5").Request, res: import("express5").Response, status: number, error: string, original: string | null) {
+  if (!req.accepts(["json", "html"]) || req.accepts(["json", "html"]) === "json") { res.status(status).json({ error }); return; }
+  const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  const link = original && /^https:\/\//.test(original) ? `<a href="${esc(original)}" target="_blank" rel="noopener noreferrer">Open it on Connected</a>` : "";
+  res.status(status).type("html").setHeader("cache-control", "no-store");
+  res.send(`<!doctype html><meta charset="utf-8"><style>body{font:15px/1.5 system-ui,sans-serif;color:#444;margin:24px}a{color:#0f8b8d}</style>
+<p>This file is still kept on Connected, and it can't be shown here right now.</p>${link ? `<p>${link}</p>` : ""}`);
+}
