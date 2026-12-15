@@ -76,3 +76,21 @@ every hour. Only an administrator may change a person's address to one on that l
 Completing a step, or choosing an option on a decision step, is refused with 409 while the step's milestone waits on
 earlier milestones that are not finished. The answer names them (`waiting_on`). This is the same data the "up next"
 status comes from. Taking a completion back is not affected, and steps completed before this rule stay as they are.
+
+## Changes through the Claude connector
+
+The connector's MyWildflower tools (`host.ts`, `registerConnectorTools`) can change things as the signed-in person. Each
+calls the same function as the REST route, so the rules above apply unchanged:
+
+- step changes (complete, uncomplete, choose an option, assign, unassign) and adding a team's own step go through
+  `api/workflow/service.ts` (`runStepAction`, `addStep`), which `routes/workflow.ts` also uses. Completing a step that is
+  already done, or choosing the option already chosen, changes nothing; choosing a different option once a decision is
+  made is refused with 409 (the site does not offer it either).
+- a person's own profile and a school's profile go through `api/directory.ts` (`updatePersonAs`, `updateSchoolAs`),
+  which `routes/writes.ts` also uses; the school's public contact details (website, phone, email, Facebook, Instagram,
+  Spanish About text) can now be set there too, and go on to Field Guide like the rest.
+- `mywildflower_next_steps` (`api/connector-actions.ts`) lists only milestones for which `waitingOn` (the check that
+  refuses completion) is empty.
+- demographics and home address (`platform/directory/own.ts`), qualifications (`platform/directory/qualifications.ts`)
+  and the school's staff team (`platform/directory/team.ts`) are kept in Field Guide; the REST routes for the first two
+  are under `/api/directory/`. Field Guide checks again who may change them.

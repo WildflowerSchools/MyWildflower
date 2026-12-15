@@ -21,6 +21,7 @@ export const userFromCookie = (req: Request, opts: Pick<MwOptions, "pool" | "jwt
   userFromRequest(req, opts as MwOptions).then((u) => u ?? userFromRequest(req, opts as MwOptions, authCookie(req)));
 export { createSchoolYearItems } from "./workflow/create";
 export * as connector from "./connector";
+export * as connectorActions from "./connector-actions";
 export type { Mail, MwOptions, PersonRow, UserRow } from "./types";
 
 /**

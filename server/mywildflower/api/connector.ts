@@ -25,13 +25,13 @@ export interface Me {
   name: string;
 }
 
-const rows = async (opts: MwOptions, sql: string, args: unknown[] = []): Promise<Row[]> => (await opts.pool.query(sql, args)).rows;
+export const rows = async (opts: MwOptions, sql: string, args: unknown[] = []): Promise<Row[]> => (await opts.pool.query(sql, args)).rows;
 const like = (s: string) => s.replace(/[\\%_]/g, "\\$&");
 const fullName = (p: Row) => [p.first_name, p.last_name].filter((s) => (s ?? "").trim()).join(" ");
 const place = (r: Row) => [r.city, r.state].filter((s) => (s ?? "").trim()).join(", ") || null;
-const day = (d: unknown) => (d == null ? null : d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
+export const day = (d: unknown) => (d == null ? null : d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
 const clamp = (n: unknown, fallback: number, max: number) => Math.min(Math.max(Math.trunc(Number(n)) || fallback, 1), max);
-const site = (opts: MwOptions, path: string) => `${opts.frontendUrl.replace(/\/$/, "")}${path}`;
+export const site = (opts: MwOptions, path: string) => `${opts.frontendUrl.replace(/\/$/, "")}${path}`;
 
 const ADDRESS = (type: string, alias: string) =>
   `LEFT JOIN LATERAL (SELECT city, state FROM addresses WHERE addressable_type = '${type}' AND addressable_id = ${alias}.id
@@ -155,7 +155,8 @@ export async function findSchools(opts: MwOptions, _me: Me, args: { query: strin
 // ---- checklists and the startup journey
 
 const WORKFLOWS = `SELECT w.id, w.external_identifier, w.current_phase, w.school_id, d.name, d.recurring,
-         s.external_identifier AS school_ext, s.name AS school_name, tm.temp_name AS team_name
+         s.external_identifier AS school_ext, s.name AS school_name, tm.temp_name AS team_name,
+         tm.ops_guide_id, tm.regional_growth_lead_id
     FROM workflow_instance_workflows w
     LEFT JOIN workflow_definition_workflows d ON d.id = w.definition_id
     LEFT JOIN schools s ON s.deleted_at IS NULL AND (s.id = w.school_id OR s.workflow_id = w.id)
@@ -165,7 +166,7 @@ const WORKFLOWS = `SELECT w.id, w.external_identifier, w.current_phase, w.school
 /** True for a workflow of a school the person acts for, or of a startup team they belong to or guide (access.ts). */
 const MINE = (person: string) => actsForWorkflowSql(person, "w.id");
 
-function describeWorkflow(opts: MwOptions, w: Row) {
+export function describeWorkflow(opts: MwOptions, w: Row) {
   const checklist = w.recurring === true;
   const path = !w.school_ext
     ? "/your-schools"
@@ -183,13 +184,13 @@ function describeWorkflow(opts: MwOptions, w: Row) {
   };
 }
 
-async function myWorkflows(opts: MwOptions, me: Me): Promise<Row[]> {
+export async function myWorkflows(opts: MwOptions, me: Me): Promise<Row[]> {
   if (me.personId == null) return [];
   return rows(opts, `${WORKFLOWS} AND ${MINE("$1::bigint")} ORDER BY w.id`, [me.personId]);
 }
 
 /** The workflow with this id, if the person may see it. */
-async function workflowFor(opts: MwOptions, me: Me, id: string): Promise<Row> {
+export async function workflowFor(opts: MwOptions, me: Me, id: string): Promise<Row> {
   const [w] = await rows(opts, `${WORKFLOWS} AND w.external_identifier = $1 AND ($2::boolean OR ${MINE("$3::bigint")})`, [
     String(id ?? "").trim(),
     me.isAdmin || me.isStaff === true,
@@ -203,12 +204,12 @@ async function workflowFor(opts: MwOptions, me: Me, id: string): Promise<Row> {
   return w;
 }
 
-const statusOf = (p: Row) =>
+export const statusOf = (p: Row) =>
   p.completion_status === FINISHED ? "done" : p.completion_status === STARTED ? "in progress" : p.dependency_cache === 1 ? "to do" : "up next";
 const ORDER = ["in progress", "to do", "up next", "done"];
 const STEPS_BY_DEFAULT = 60;
 
-async function processesOf(opts: MwOptions, workflowIds: number[]): Promise<Row[]> {
+export async function processesOf(opts: MwOptions, workflowIds: number[]): Promise<Row[]> {
   return rows(
     opts,
     `SELECT p.id, p.workflow_id, p.external_identifier, p.title, p.position, p.steps_count, p.completed_steps_count,
@@ -252,6 +253,15 @@ export async function mySchools(opts: MwOptions, me: Me) {
         );
   const workflows = await myWorkflows(opts, me);
   const processes = workflows.length ? await processesOf(opts, workflows.map((w) => w.id)) : [];
+  // The startup team's Wildflower support: its Operations Guide and Regional Growth Lead.
+  const guideIds = Array.from(new Set(workflows.flatMap((w) => [w.ops_guide_id, w.regional_growth_lead_id]).filter((id) => id != null)));
+  const guides = guideIds.length
+    ? new Map((await rows(opts, "SELECT id, external_identifier, first_name, last_name, email FROM people WHERE id = ANY($1) AND deleted_at IS NULL", [guideIds])).map((p) => [p.id, p]))
+    : new Map<number, Row>();
+  const guide = (id: number | null, role: string) => {
+    const p = id == null ? null : guides.get(id);
+    return p ? { role, name: fullName(p), email: p.email ?? null, link: site(opts, `/network/people/${p.external_identifier}`) } : null;
+  };
   return {
     person: me.name,
     schools: schools.map((s) => ({
@@ -264,6 +274,7 @@ export async function mySchools(opts: MwOptions, me: Me) {
     workflows: workflows.map((w) => ({
       ...describeWorkflow(opts, w),
       milestones: counts(processes.filter((p) => p.workflow_id === w.id)),
+      supportTeam: [guide(w.ops_guide_id, "Operations Guide"), guide(w.regional_growth_lead_id, "Regional Growth Lead")].filter(Boolean),
     })),
   };
 }
@@ -324,12 +335,15 @@ export async function getWorkflow(
       ? []
       : await rows(
           opts,
-          `SELECT s.id, s.process_id, coalesce(s.title, d.title) AS title, coalesce(s.kind, d.kind) AS kind,
+          `SELECT s.id, s.external_identifier, s.process_id, coalesce(s.title, d.title) AS title, coalesce(s.kind, d.kind) AS kind,
                   coalesce(s.completion_type, d.completion_type) AS completion_type,
-                  (SELECT coalesce(json_agg(json_build_object('name', concat_ws(' ', ap.first_name, ap.last_name),
-                                                              'person', sa.assignee_id, 'done', sa.completed_at IS NOT NULL) ORDER BY sa.id), '[]')
+                  (SELECT coalesce(json_agg(json_build_object('name', concat_ws(' ', ap.first_name, ap.last_name), 'id', ap.external_identifier,
+                                                              'person', sa.assignee_id, 'done', sa.completed_at IS NOT NULL,
+                                                              'option', (SELECT o.description FROM workflow_decision_options o WHERE o.id = sa.selected_option_id)) ORDER BY sa.id), '[]')
                      FROM workflow_instance_step_assignments sa LEFT JOIN people ap ON ap.id = sa.assignee_id
-                    WHERE sa.step_id = s.id) AS assignments
+                    WHERE sa.step_id = s.id) AS assignments,
+                  (SELECT coalesce(json_agg(json_build_object('id', o.external_identifier, 'text', o.description) ORDER BY o.created_at, o.id), '[]')
+                     FROM workflow_decision_options o WHERE d.id IS NOT NULL AND o.decision_id = d.id) AS options
              FROM workflow_instance_steps s
              LEFT JOIN workflow_definition_steps d ON d.id = s.definition_id AND d.deleted_at IS NULL
             WHERE s.deleted_at IS NULL AND s.process_id = ANY($1)
@@ -337,17 +351,22 @@ export async function getWorkflow(
           [ids],
         );
   const stepView = (s: Row) => {
-    const people: { name: string; person: number | null; done: boolean }[] = s.assignments;
+    const people: { name: string; id: string | null; person: number | null; done: boolean; option: string | null }[] = s.assignments;
     const mine = people.filter((a) => a.person != null && a.person === me.personId);
     // A step each person does for themselves counts as done only for the people who did it.
     const done = s.completion_type === "each_person" ? mine.some((a) => a.done) : people.some((a) => a.done);
     const others = people.filter((a) => !a.done && a.name).map((a) => a.name);
+    const decision = s.kind === "decision";
     return {
+      id: s.external_identifier,
       title: s.title,
       done,
-      decision: s.kind === "decision" ? true : undefined,
+      decision: decision ? true : undefined,
+      options: decision && !done && s.options.length ? s.options : undefined,
+      decided: decision ? (people.find((a) => a.done && a.option)?.option ?? undefined) : undefined,
       eachPersonDoesThis: s.completion_type === "each_person" ? true : undefined,
       assignedTo: others.length ? others : undefined,
+      assignees: people.length ? people.filter((a) => a.id).map((a) => ({ id: a.id, name: a.name, done: a.done })) : undefined,
       doneBy: people.filter((a) => a.done && a.name).map((a) => a.name).join(", ") || undefined,
     };
   };

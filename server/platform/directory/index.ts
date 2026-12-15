@@ -1,4 +1,5 @@
 // The directory's link to Field Guide, for MyWildflower administrators (directory/sync.ts says what it does).
+// Also the signed-in person's own profile and qualifications, which Field Guide keeps (own.ts, qualifications.ts).
 //   GET  /api/admin/directory-sync   how many directory people and schools are linked, edits waiting, the last runs
 //   POST /api/admin/directory-sync   { action: "link" | "refresh" | "send", dryRun?: boolean (default true), full?: boolean,
 //                                     schoolLinks?, personLinks?: { [MyWildflower id]: Field Guide id } (confirmed matches) }
@@ -10,6 +11,7 @@ import { currentUser } from "../auth";
 import { asSystem, asUser } from "../db";
 import { linkDirectory, refreshDirectory, sendDirectoryEdits, startDirectorySync } from "./sync";
 import { OwnProfileError, ownProfile, saveOwnProfile } from "./own";
+import { addMyQualification, archiveMyQualification, listMyQualifications, updateMyQualification } from "./qualifications";
 
 type Job = { action: string; dryRun: boolean; full: boolean; startedAt: string; state: "working" | "done" | "failed"; result?: unknown; message?: string };
 let job: Job | null = null; // one process; one run at a time
@@ -53,6 +55,11 @@ export function mountDirectory(app: Express): void {
   };
   app.get("/api/directory/own-profile", own((email) => ownProfile(email)));
   app.patch("/api/directory/own-profile", express.json({ limit: "50kb" }), own((email, req) => saveOwnProfile(email, req.body)));
+  // the signed-in person's own qualifications, kept in Field Guide (directory/qualifications.ts)
+  app.get("/api/directory/own-qualifications", own((email) => listMyQualifications(email)));
+  app.post("/api/directory/own-qualifications", express.json({ limit: "50kb" }), own((email, req) => addMyQualification(email, req.body)));
+  app.patch("/api/directory/own-qualifications/:qid", express.json({ limit: "50kb" }), own((email, req) => updateMyQualification(email, String(req.params.qid), req.body)));
+  app.post("/api/directory/own-qualifications/:qid/archive", own((email, req) => archiveMyQualification(email, String(req.params.qid))));
 
   app.get("/api/admin/directory-sync", async (req, res) => {
     try {
