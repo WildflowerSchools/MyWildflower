@@ -3,7 +3,8 @@
 // is where the facts come from:
 //
 //   link     gives each directory person and school its Field Guide id, by its Airtable id (which is Field Guide's
-//            legacy id), else, for a person, by their primary email in Field Guide. Nothing is linked twice.
+//            legacy id), else, for a person, by any email one Field Guide person holds, and for a school by its exact
+//            name (or a match staff confirmed). Nothing is linked twice.
 //   refresh  copies the facts Field Guide keeps onto the linked rows: names, phone, school name, contacts, About,
 //            status, opening and closing dates, classrooms. Only what changed since the last run, unless asked for all.
 //   edits    a change to one of those facts in MyWildflower is sent to Field Guide (directory_fg_writes), so the next
@@ -84,52 +85,98 @@ async function legacyReady(q: Q): Promise<boolean> {
 
 export interface LinkResult {
   dryRun: boolean;
-  people: { alreadyLinked: number; byAirtableId: number; byEmail: number; unmatched: number; takenByAnother: number };
-  schools: { alreadyLinked: number; byAirtableId: number; unmatched: number; takenByAnother: number };
+  people: { alreadyLinked: number; byAirtableId: number; byEmail: number; ambiguous: number; unmatched: number; takenByAnother: number;
+    /** MyWildflower id and name of each person Field Guide could not place, for staff to add or archive */
+    unmatchedList: Array<{ id: number; name: string }> };
+  schools: { alreadyLinked: number; byAirtableId: number; byName: number; byChoice: number; unmatched: number; takenByAnother: number;
+    /** a likely Field Guide school for an unmatched one (name starts the same way); linked only when chosen in schoolLinks */
+    proposals: Array<{ id: number; name: string; fgId: string; fgName: string }>;
+    unmatchedList: Array<{ id: number; name: string }> };
 }
 
-/** Give each directory person and school its Field Guide id. With dryRun, only count what would be linked. */
-export async function linkDirectory(opts: { dryRun?: boolean } = {}): Promise<LinkResult> {
+/** How names compare: case, accents, punctuation and extra spaces don't count. */
+export function nameKey(v: string | null | undefined): string {
+  return (v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/**
+ * Give each directory person and school its Field Guide id. With dryRun, only count what would be linked.
+ * People: Field Guide's match (POST /directory/match) places each by Airtable id, else by an email any one Field Guide
+ * person holds, primary or not. Many people were added to MyWildflower after the Airtable link stopped, so the email
+ * is what finds most of them. Schools: by Airtable id, else by a name that is exactly one Field Guide school's name or
+ * short name. A school whose name only starts like one is proposed, and linked only when listed in schoolLinks
+ * (MyWildflower school id to Field Guide school id), which staff confirm first.
+ */
+export async function linkDirectory(opts: { dryRun?: boolean; schoolLinks?: Record<string, string> } = {}): Promise<LinkResult> {
   const dryRun = opts.dryRun !== false;
-  const fgPeople = await allPages<FgPerson>("/directory/people", "people", {});
   const fgSchools = await allPages<FgSchool>("/directory/schools", "schools", {});
-  const personByLegacy = new Map(fgPeople.filter((p) => p.legacyAirtableId).map((p) => [p.legacyAirtableId!, p.id]));
-  const emailCount = new Map<string, number>();
-  for (const p of fgPeople) if (p.email) emailCount.set(p.email.toLowerCase(), (emailCount.get(p.email.toLowerCase()) ?? 0) + 1);
-  const personByEmail = new Map(fgPeople.filter((p) => p.email && emailCount.get(p.email.toLowerCase()) === 1).map((p) => [p.email!.toLowerCase(), p.id]));
+  const fgSchoolIds = new Set(fgSchools.map((s) => s.id));
   const schoolByLegacy = new Map(fgSchools.filter((s) => s.legacyAirtableId).map((s) => [s.legacyAirtableId!, s.id]));
+  const byNameKey = new Map<string, Set<string>>();
+  for (const s of fgSchools) for (const k of [nameKey(s.name), nameKey(s.shortName)]) if (k) byNameKey.set(k, new Set(Array.from(byNameKey.get(k) ?? []).concat(s.id)));
+  const fgName = new Map(fgSchools.map((s) => [s.id, s.name ?? s.shortName ?? s.id]));
 
   return asSystem(async (q) => {
     if (!(await legacyReady(q))) throw new Error("The directory's Field Guide link columns aren't in the database yet (sql/036).");
     const result: LinkResult = {
       dryRun,
-      people: { alreadyLinked: 0, byAirtableId: 0, byEmail: 0, unmatched: 0, takenByAnother: 0 },
-      schools: { alreadyLinked: 0, byAirtableId: 0, unmatched: 0, takenByAnother: 0 },
+      people: { alreadyLinked: 0, byAirtableId: 0, byEmail: 0, ambiguous: 0, unmatched: 0, takenByAnother: 0, unmatchedList: [] },
+      schools: { alreadyLinked: 0, byAirtableId: 0, byName: 0, byChoice: 0, unmatched: 0, takenByAnother: 0, proposals: [], unmatchedList: [] },
     };
-    const people = await q<{ id: number; airtable_id: string | null; email: string | null; fg_person_id: string | null }>(
-      `SELECT id, airtable_id, email, fg_person_id FROM mywildflower.people WHERE deleted_at IS NULL ORDER BY id`);
+    const people = await q<{ id: number; airtable_id: string | null; email: string | null; fg_person_id: string | null; name: string }>(
+      `SELECT id, airtable_id, email, fg_person_id, trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')) AS name
+         FROM mywildflower.people WHERE deleted_at IS NULL ORDER BY id`);
     const usedPeople = new Set(people.map((p) => p.fg_person_id).filter(Boolean));
-    for (const p of people) {
-      if (p.fg_person_id) { result.people.alreadyLinked++; continue; }
-      const legacy = p.airtable_id ? personByLegacy.get(p.airtable_id) : undefined;
-      const viaEmail = !legacy && p.email ? personByEmail.get(p.email.trim().toLowerCase()) : undefined;
-      const fgId = legacy ?? viaEmail;
-      if (!fgId) { result.people.unmatched++; continue; }
-      if (usedPeople.has(fgId)) { result.people.takenByAnother++; continue; }
-      usedPeople.add(fgId);
-      if (legacy) result.people.byAirtableId++; else result.people.byEmail++;
-      if (!dryRun) await q(`UPDATE mywildflower.people SET fg_person_id = $2 WHERE id = $1`, [p.id, fgId]);
+    const toMatch = people.filter((p) => !p.fg_person_id);
+    result.people.alreadyLinked = people.length - toMatch.length;
+    const placed = new Map<string, { id: string | null; how: string }>();
+    for (let i = 0; i < toMatch.length; i += 1000) {
+      const batch = toMatch.slice(i, i + 1000).map((p) => ({ ref: String(p.id), ...(p.airtable_id ? { legacyAirtableId: p.airtable_id } : {}),
+        ...(p.email?.trim() ? { email: p.email.trim() } : {}) }));
+      const r = await fieldGuide<{ people: Array<{ ref: string; id: string | null; how: string }> }>("POST", "/directory/match", { body: { people: batch } });
+      for (const m of r.people) placed.set(m.ref, m);
     }
-    const schools = await q<{ id: number; airtable_id: string | null; fg_school_id: string | null }>(
-      `SELECT id, airtable_id, fg_school_id FROM mywildflower.schools WHERE deleted_at IS NULL ORDER BY id`);
+    for (const p of toMatch) {
+      const m = placed.get(String(p.id));
+      if (!m?.id) {
+        if (m?.how === "ambiguous") result.people.ambiguous++; else result.people.unmatched++;
+        result.people.unmatchedList.push({ id: p.id, name: p.name });
+        continue;
+      }
+      if (usedPeople.has(m.id)) { result.people.takenByAnother++; continue; }
+      usedPeople.add(m.id);
+      if (m.how === "airtable_id") result.people.byAirtableId++; else result.people.byEmail++;
+      if (!dryRun) await q(`UPDATE mywildflower.people SET fg_person_id = $2 WHERE id = $1`, [p.id, m.id]);
+    }
+
+    const schools = await q<{ id: number; airtable_id: string | null; fg_school_id: string | null; name: string | null; short_name: string | null }>(
+      `SELECT id, airtable_id, fg_school_id, name, short_name FROM mywildflower.schools WHERE deleted_at IS NULL ORDER BY id`);
     const usedSchools = new Set(schools.map((s) => s.fg_school_id).filter(Boolean));
+    const chosen = opts.schoolLinks ?? {};
     for (const s of schools) {
       if (s.fg_school_id) { result.schools.alreadyLinked++; continue; }
-      const fgId = s.airtable_id ? schoolByLegacy.get(s.airtable_id) : undefined;
-      if (!fgId) { result.schools.unmatched++; continue; }
+      const label = s.name ?? s.short_name ?? String(s.id);
+      let fgId: string | undefined; let how: "byAirtableId" | "byName" | "byChoice" | undefined;
+      const choice = chosen[String(s.id)];
+      if (choice && fgSchoolIds.has(choice)) { fgId = choice; how = "byChoice"; }
+      else if (s.airtable_id && schoolByLegacy.has(s.airtable_id)) { fgId = schoolByLegacy.get(s.airtable_id); how = "byAirtableId"; }
+      else {
+        const exact = new Set([nameKey(s.name), nameKey(s.short_name)].filter(Boolean).flatMap((k) => Array.from(byNameKey.get(k) ?? [])));
+        if (exact.size === 1) { fgId = Array.from(exact)[0]; how = "byName"; }
+      }
+      if (!fgId || !how) {
+        result.schools.unmatched++;
+        result.schools.unmatchedList.push({ id: s.id, name: label });
+        const key = nameKey(s.name ?? s.short_name);
+        if (key.length >= 4) {
+          const starts = fgSchools.filter((f) => !usedSchools.has(f.id) && [nameKey(f.name), nameKey(f.shortName)].some((k) => k && (k.startsWith(key) || key.startsWith(k))));
+          if (starts.length === 1) result.schools.proposals.push({ id: s.id, name: label, fgId: starts[0]!.id, fgName: fgName.get(starts[0]!.id)! });
+        }
+        continue;
+      }
       if (usedSchools.has(fgId)) { result.schools.takenByAnother++; continue; }
       usedSchools.add(fgId);
-      result.schools.byAirtableId++;
+      result.schools[how]++;
       if (!dryRun) await q(`UPDATE mywildflower.schools SET fg_school_id = $2 WHERE id = $1`, [s.id, fgId]);
     }
     return result;
