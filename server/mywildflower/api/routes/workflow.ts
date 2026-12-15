@@ -262,7 +262,7 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
           });
           if (!found) return res.status(404).json(NOT_FOUND);
         } catch (err) {
-          if (err instanceof actions.NotAllowed) return res.status(err.status).json({ error: err.message });
+          if (err instanceof actions.NotAllowed) return res.status(err.status).json({ error: err.message, ...err.details });
           if (err instanceof Missing) return res.status(404).json(NOT_FOUND);
           throw err;
         }

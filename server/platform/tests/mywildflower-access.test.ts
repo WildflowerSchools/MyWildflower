@@ -1,4 +1,5 @@
-// MyWildflower: who may act for a school (server/mywildflower/api/access.ts). Needs a scratch database (never the app's); seeds its own small copy of the
+// MyWildflower: who may act for a school (server/mywildflower/api/access.ts) and milestones that wait on earlier
+// ones (workflow/actions.ts). Needs a scratch database (never the app's); seeds its own small copy of the
 // MyWildflower tables in a throwaway schema "mwaccess" and drops it at the end. No platform tables are needed.
 //   DATABASE_URL=... npx tsx server/platform/tests/mywildflower-access.test.ts
 import assert from "node:assert/strict";
@@ -185,6 +186,48 @@ try {
         throw new Error("rollback");
       }), /rollback/);
     }
+  });
+
+  await check("a milestone that waits on unfinished ones cannot be completed, and the answer names them", async () => {
+    const r = await call("PUT", "/v1/workflow/steps/st-a2/complete", "u-tla");
+    assert.equal(r.status, 409);
+    assert.match(r.body.error, /waits on earlier milestones.*Find your partners/);
+    assert.deepEqual(r.body.waiting_on, [{ id: "pr-a1", title: "Find your partners" }]);
+    const d = await call("PUT", "/v1/workflow/steps/st-a2d/select_option", "u-tla", { step: { selected_option_id: "opt-1" } });
+    assert.equal(d.status, 409);
+    const rows = (await pool.query("SELECT count(*)::int AS n FROM workflow_instance_step_assignments")).rows[0].n;
+    assert.equal(rows, 0, "nothing was saved");
+    const s = (await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier IN ('st-a2', 'st-a2d')")).rows;
+    assert.ok(s.every((x) => x.completed === false));
+    // Admins are held to the same order.
+    assert.equal((await call("PUT", "/v1/workflow/steps/st-a2/complete", "u-admin")).status, 409);
+  });
+
+  const me = (await user("u-tla")).person_id!;
+  const run = (ext: string, fn: (db: any, step: any) => Promise<void>) =>
+    transaction(opts, async (db) => fn(db, (await db.query("SELECT * FROM workflow_instance_steps WHERE external_identifier = $1", [ext])).rows[0]));
+
+  await check("once the earlier milestone is done, the waiting one opens and can be completed", async () => {
+    await run("st-a1", (db, step) => actions.completeStep(db, opts, step, me));
+    const p = (await pool.query("SELECT external_identifier, completion_status, dependency_cache FROM workflow_instance_processes WHERE workflow_id = 1 ORDER BY id")).rows;
+    assert.equal(p[0].completion_status, 3);
+    assert.equal(p[1].dependency_cache, 1);
+    await run("st-a2", (db, step) => actions.completeStep(db, opts, step, me));
+    assert.equal((await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier = 'st-a2'")).rows[0].completed, true);
+  });
+
+  await check("a stale 'up next' mark with nothing left to wait on does not block, and is corrected", async () => {
+    await pool.query("UPDATE workflow_instance_processes SET dependency_cache = NULL WHERE external_identifier = 'pr-a3'");
+    await run("st-a3", (db, step) => actions.completeStep(db, opts, step, me));
+    assert.equal((await pool.query("SELECT dependency_cache FROM workflow_instance_processes WHERE external_identifier = 'pr-a3'")).rows[0].dependency_cache, 1);
+  });
+
+  await check("taking a completion back is not affected by the waiting rule", async () => {
+    // Milestone 2 is reopened as waiting by hand (as if completed before the rule); its completed step stays and can be taken back.
+    await pool.query("UPDATE workflow_instance_processes SET completion_status = 2 WHERE external_identifier = 'pr-a1'");
+    await run("st-a2", (db, step) => actions.uncompleteStep(db, opts, step, me));
+    assert.equal((await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier = 'st-a2'")).rows[0].completed, false);
+    await assert.rejects(run("st-a2", (db, step) => actions.completeStep(db, opts, step, me)), /waits on earlier milestones/);
   });
 
   await check("the connector uses the same rule", async () => {

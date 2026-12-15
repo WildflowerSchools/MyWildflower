@@ -10,7 +10,8 @@ address of every person, the old list kept when Field Guide fails or answers wit
 
 `mywildflower-access.test.ts` runs the same way and needs no platform tables (it seeds its own MyWildflower tables in a
 throwaway schema). It covers who may act for a school (allowed and refused cases, including another school's record,
-checklist and steps), giving a step only to someone who may act for the school, the connector using the same rule, and staff-list addresses being set only by
+checklist and steps), giving a step only to someone who may act for the school, refusing to complete a step whose
+milestone waits on unfinished ones, the connector using the same rule, and staff-list addresses being set only by
 administrators.
 
 `testlogin.test.ts`, `retry.test.ts` and `modules.test.ts` run the same way. They cover the temporary

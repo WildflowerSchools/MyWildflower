@@ -8,7 +8,7 @@ import { FINISHED, OPEN_PHASE, PHASES, STARTED, STEP_INCREMENT, T, UNSTARTED } f
 
 /** A request the rules do not allow, reported to the caller with this status. */
 export class NotAllowed extends Error {
-  constructor(message: string, public status = 400) {
+  constructor(message: string, public status = 400, public details: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -93,8 +93,42 @@ async function completeProcess(db: Db, opts: MwOptions, process: Row) {
   }
 }
 
+/**
+ * The earlier milestones this one still waits on: those it depends on that are not finished. This is the data the
+ * "up next" status is kept from (dependency_cache, set in completeProcess), read directly.
+ */
+export async function waitingOn(db: Db, processId: number): Promise<Row[]> {
+  return (
+    await db.query(
+      `SELECT pre.external_identifier, pre.title FROM workflow_instance_dependencies dep
+         JOIN workflow_instance_processes pre ON pre.id = dep.prerequisite_workable_id AND pre.deleted_at IS NULL
+        WHERE dep.deleted_at IS NULL AND dep.workable_type = $1 AND dep.prerequisite_workable_type = $1
+          AND dep.workable_id = $2 AND pre.completion_status IS DISTINCT FROM $3
+        ORDER BY pre.position ASC NULLS LAST, pre.id`,
+      [T.process, processId, FINISHED],
+    )
+  ).rows;
+}
+
+/**
+ * A step can be completed (or a decision made) only once every earlier milestone its milestone waits on is finished.
+ * Steps completed before this rule stay as they are, and taking a completion back is not affected.
+ */
+async function requireReady(db: Db, opts: MwOptions, process: Row) {
+  const waits = await waitingOn(db, process.id);
+  if (waits.length) {
+    const names = waits.map((w) => w.title ?? "an earlier milestone");
+    throw new NotAllowed(`This milestone waits on earlier milestones that are not finished yet: ${names.join("; ")}.`, 409, {
+      waiting_on: waits.map((w) => ({ id: w.external_identifier, title: w.title })),
+    });
+  }
+  // Nothing left to wait on: make sure the status says so too ("to do", not "up next").
+  if (process.dependency_cache !== 1) await update(db, opts, "workflow_instance_processes", process.id, { dependency_cache: 1 });
+}
+
 export async function completeStep(db: Db, opts: MwOptions, step: Row, personId: number) {
   const process = await processOf(db, step);
+  await requireReady(db, opts, process);
   const assignment = await findOrCreateAssignment(db, opts, step, personId);
   if (assignment.completed_at == null) {
     await update(db, opts, "workflow_instance_step_assignments", assignment.id, { completed_at: ts(nowOf(opts)) });
@@ -125,6 +159,7 @@ export async function uncompleteStep(db: Db, opts: MwOptions, step: Row, personI
 }
 
 export async function selectOption(db: Db, opts: MwOptions, step: Row, personId: number, option: Row) {
+  await requireReady(db, opts, await processOf(db, step));
   const assignment = await findOrCreateAssignment(db, opts, step, personId);
   await update(db, opts, "workflow_instance_step_assignments", assignment.id, { selected_option_id: option.id });
   await completeStep(db, opts, step, personId);

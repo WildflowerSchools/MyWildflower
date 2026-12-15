@@ -70,3 +70,9 @@ For now this is a single server check, not Postgres row security as in `server/p
 Wildflower staff come from the host (`isStaff` in the options): the host checks the address against the staff list
 that `server/platform/staff.ts` copies from Field Guide (`GET /api/integrations/mywildflower/v1/staff`) at startup and
 every hour. Only an administrator may change a person's address to one on that list.
+
+## Milestones that wait on earlier ones
+
+Completing a step, or choosing an option on a decision step, is refused with 409 while the step's milestone waits on
+earlier milestones that are not finished. The answer names them (`waiting_on`). This is the same data the "up next"
+status comes from. Taking a completion back is not affected, and steps completed before this rule stay as they are.
