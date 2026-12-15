@@ -13,7 +13,7 @@ import { signIn } from "../auth";
 import { asSystem, type Q } from "../db";
 import { escapeHtml, sendMail } from "../mail";
 import { enqueue, sendSoon, servesOnBoard } from "./fieldguide";
-import { BoardError, cleanEmail, memberForInvite, type Actor } from "./service";
+import { BoardError, cleanEmail, inviteeOf, memberForInvite, type Actor } from "./service";
 
 const hash = (t: string) => createHash("sha256").update(t).digest("hex");
 const INVITE_DAYS = 7;
@@ -41,18 +41,30 @@ function letter(lines: { text: string; html: string }[], link: string, button: s
   };
 }
 
-/** Email a board member an invitation with a sign-in link (board managers only, from the web app). */
-export async function sendInvite(a: Actor, boardId: string, memberId: string, base: string) {
-  const m = await memberForInvite(a, boardId, memberId);
-  const token = await asSystem((q) => newToken(q, m.email, boardId, "invite"));
-  const link = `${base}/board/sign-in?token=${encodeURIComponent(token)}`;
+/** The invitation a board member gets: the same words for the preview (with the link masked) and the email. */
+export function inviteLetter(a: Actor, m: { email: string; name: string | null; boardName: string }, base: string, link: string) {
   const inviter = a.name || a.email;
   const body = letter([
     { text: `Hello${m.name ? ` ${m.name}` : ""},`, html: `Hello${m.name ? ` ${escapeHtml(m.name)}` : ""},` },
     { text: `${inviter} has added you to the board of ${m.boardName} in MyWildflower, where the board keeps its calendar, meetings, packets, minutes and resolutions.`, html: `${escapeHtml(inviter)} has added you to the board of <strong>${escapeHtml(m.boardName)}</strong> in MyWildflower, where the board keeps its calendar, meetings, packets, minutes and resolutions.` },
     { text: `The link below signs you in. It works once and lasts ${INVITE_DAYS} days; after that, ask for a new one at ${base}/board/sign-in.`, html: `The button below signs you in. It works once and lasts ${INVITE_DAYS} days; after that, ask for a new one at <a href="${escapeHtml(base)}/board/sign-in">${escapeHtml(base)}/board/sign-in</a>.` },
   ], link, "Open the board");
-  await sendMail({ to: m.email, subject: `You're invited to the ${m.boardName} board`, ...body });
+  return { to: m.email, subject: `You're invited to the ${m.boardName} board`, ...body };
+}
+
+/** What an invitation would send, without sending it or changing anything: for the connector's preview. */
+export async function invitePreview(a: Actor, boardId: string, memberId: string, base: string) {
+  const m = await inviteeOf(a, boardId, memberId);
+  const mail = inviteLetter(a, m, base, `${base}/board/sign-in?token=[one-time sign-in link]`);
+  return { member: m, email: { to: mail.to, subject: mail.subject, text: mail.text } };
+}
+
+/** Email a board member an invitation with a sign-in link (board managers only; the web app's Invite, and the connector after its preview). */
+export async function sendInvite(a: Actor, boardId: string, memberId: string, base: string) {
+  const m = await memberForInvite(a, boardId, memberId);
+  const token = await asSystem((q) => newToken(q, m.email, boardId, "invite"));
+  const link = `${base}/board/sign-in?token=${encodeURIComponent(token)}`;
+  await sendMail(inviteLetter(a, m, base, link));
   return { sent: true, email: m.email };
 }
 

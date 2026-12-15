@@ -13,6 +13,9 @@ import { applyChanges, ChangeError } from "@shared/facilities/changes";
 import { CONTENT } from "@shared/facilities/content";
 import { blankState, MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import * as svc from "../facilities/service";
+import * as deal from "../facilities/deal";
+import { LOI_STATUSES } from "@shared/facilities/letter";
+import { ConfirmationError, fingerprint, previewThenSend } from "../confirm";
 
 import { connectorContext, connectorModules, type ConnectorUser } from "./modules";
 export type { ConnectorUser } from "./modules";
@@ -37,6 +40,7 @@ async function run(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try { return await fn(); } catch (e: any) {
     if (e instanceof svc.FacilitiesError) return fail(e.message, e.extra);
     if (e instanceof ChangeError) return fail(e.message);
+    if (e instanceof ConfirmationError) return fail(e.message);
     console.error("connector tool failed:", e?.message ?? e);
     return fail("MyWildflower could not do that. Try again, or use the web app.");
   }
@@ -268,6 +272,79 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
     description: "Owners only. Turn on to let Wildflower Foundation staff (such as Amy Gips, facilities support) see the project for a check-in; they cannot change it. Confirm with the person first.",
     inputSchema: { project_id: projectId, share: z.boolean() },
   }, (a) => run(async () => ok(await svc.setWildflowerSharing(uid, a.project_id, a.share, "claude"))));
+
+  // ---------- the deal: letters of intent, lease documents and the question box (same functions as /api/facilities) ----------
+
+  server.registerTool("facilities_loi_list", {
+    title: "Letters of intent",
+    description: "Every saved version of the project's letter of intent to the landlord, newest first (the newest carries its status: " + LOI_STATUSES.join(", ") + "), with its Google Doc if one was made.",
+    inputSchema: { project_id: projectId }, annotations: { readOnlyHint: true },
+  }, ({ project_id }) => run(async () => ok({ lois: await deal.listLois(uid, project_id), link: webLink(base, project_id, "loi") })));
+
+  server.registerTool("facilities_loi_save", {
+    title: "Save a letter of intent",
+    description: "Owners and editors. Save the letter of intent as a new version (earlier versions are kept). Start from the toolkit's own letter (facilities_get_section loi) and keep its blanks for what the person hasn't decided. Read the letter back and get a yes first.",
+    inputSchema: { project_id: projectId, body: z.string().min(1).max(100_000).describe("The whole letter, plain text"), note: z.string().max(500).optional().describe("What changed in this version") },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  }, (a) => run(async () => ok({ lois: await deal.saveLoi(uid, a.project_id, { body: a.body, note: a.note }, "claude"), link: webLink(base, a.project_id, "loi") })));
+
+  server.registerTool("facilities_loi_status", {
+    title: "Where the letter of intent stands",
+    description: "Owners and editors. Set the newest letter's status: " + LOI_STATUSES.join(", ") + ". Only what the person tells you happened.",
+    inputSchema: { project_id: projectId, status: z.enum(LOI_STATUSES) },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  }, (a) => run(async () => ok({ lois: await deal.setLoiStatus(uid, a.project_id, a.status, "claude"), link: webLink(base, a.project_id, "loi") })));
+
+  server.registerTool("facilities_loi_google_doc", {
+    title: "Letter of intent as a Google Doc",
+    description: "Owners and editors. Make the newest letter an editable Google Doc, shared with the person (and with facilities support once the project is shared with Wildflower); Google sends no notification. If it already has one, that one is answered.",
+    inputSchema: { project_id: projectId },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, (a) => run(async () => ok({ lois: await deal.loiGoogleDoc(uid, a.project_id, "claude"), link: webLink(base, a.project_id, "loi") })));
+
+  server.registerTool("facilities_loi_share", {
+    title: "Send the letter of intent to facilities support (preview, then send)",
+    description: "Owners and editors. As \"Share with facilities support\": facilities support gets an email with the link so they see the letter before the landlord does, the letter moves from Draft to Sent to Wildflower, and the project is shared with Wildflower if it wasn't (only an owner can do that). Emails someone, so it takes two calls: first without confirmation_key (nothing is sent; it answers exactly who gets what and a confirmation_key that lasts 10 minutes), then, after the person says yes, again with that key. Refused if the key is missing, expired, used or someone else's, or the letter changed since the preview.",
+    inputSchema: { project_id: projectId, confirmation_key: z.string().max(200).optional().describe("Leave out to preview; the key from the preview to send") },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, (a) => run(async () => {
+    const p = await deal.loiSharePreview(uid, a.project_id);
+    return ok(await previewThenSend(user.id, a.confirmation_key, { action: "facilities_loi_share", record: a.project_id, version: fingerprint(p.version), preview: p.preview },
+      async () => ({ ...(await deal.shareLoiWithSupport(uid, a.project_id, "claude")), link: webLink(base, a.project_id, "loi") })));
+  }));
+
+  server.registerTool("facilities_documents", {
+    title: "The project's lease documents",
+    description: "Documents uploaded to the project (the landlord's letter or counter, the draft lease, the signed lease), each with its review: what changed from the school's offer, gaps against the lease checklist, the signed lease's key dates, and what to take to facilities support. Reviews support the person's decisions; they are not legal advice.",
+    inputSchema: { project_id: projectId }, annotations: { readOnlyHint: true },
+  }, ({ project_id }) => run(async () => ok({ documents: await deal.listDocuments(uid, project_id), link: webLink(base, project_id, "lease_checklist") })));
+
+  server.registerTool("facilities_upload_link", {
+    title: "A link to upload a lease document",
+    description: "Owners and editors, with reviews switched on. A tool call can't carry a file, so this gives a one-time link (one file, half an hour) for the person to open and pick the document from their device: the landlord's letter or counter (landlord_loi), the draft lease or the signed lease. It is added to the project as if uploaded there, and its review starts. Give the person the link; read the review afterwards with facilities_documents.",
+    inputSchema: { project_id: projectId, kind: z.enum(["landlord_loi", "draft_lease", "signed_lease"]) },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  }, (a) => run(async () => ok(await deal.createUploadLink(uid, a.project_id, a.kind, base))));
+
+  server.registerTool("facilities_ask", {
+    title: "Ask about the letter of intent or the lease",
+    description: "Ask the project's question box on step 6 (loi) or 7 (lease): it answers from facilities support's guidance, the toolkit and the project's own letter and uploaded documents, quoting them. High-stakes questions (personal guarantees, zoning, signing) are marked for facilities support, who read the questions on projects shared with Wildflower. Not legal advice. Ask only what the person asked.",
+    inputSchema: { project_id: projectId, step: z.enum(["loi", "lease"]), question: z.string().min(1).max(2000) },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, (a) => run(async () => ok(await deal.ask(uid, a.project_id, a.step, a.question, "claude"))));
+
+  server.registerTool("facilities_questions", {
+    title: "Questions asked on the project",
+    description: "The project's recent questions and answers (newest first), on one step or both, with which were marked for facilities support and which were flagged as not right.",
+    inputSchema: { project_id: projectId, step: z.enum(["loi", "lease"]).optional() }, annotations: { readOnlyHint: true },
+  }, (a) => run(async () => ok({ questions: await deal.listQuestions(uid, a.project_id, a.step) })));
+
+  server.registerTool("facilities_flag_answer", {
+    title: "Flag an answer as not right",
+    description: "Tell facilities support an answer from the question box wasn't right, with what the person said was wrong. Only when the person says so.",
+    inputSchema: { project_id: projectId, question_id: z.string().uuid(), flagged: z.boolean().optional().describe("false takes the flag back"), note: z.string().max(1000).optional() },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  }, (a) => run(async () => ok(await deal.flagAnswer(uid, a.project_id, a.question_id, a.flagged !== false, a.note ?? ""))));
 
   // Tools from the app's other modules (see ./modules.ts). One module failing must not take the rest down.
   const ctx = connectorContext(user, base);

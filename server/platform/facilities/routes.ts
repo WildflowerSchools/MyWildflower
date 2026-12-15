@@ -11,6 +11,42 @@ import * as deal from "./deal";
 
 export const facilitiesRouter = Router();
 
+// ---------- one-time upload links Claude hands out (deal.createUploadLink) ----------
+// The link is the permission (one file, half an hour, made for one signed-in person), so these come before the sign-in
+// check; the upload itself runs as that person, under the project's own rules.
+const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(title)}</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 20px;color:#1f2d2a"><h1 style="font-size:1.4rem">${escHtml(title)}</h1>${body}</body></html>`;
+const linkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
+facilitiesRouter.use("/upload", (_req, res, next) => { res.setHeader("cache-control", "no-store"); res.setHeader("referrer-policy", "no-referrer"); next(); });
+facilitiesRouter.get("/upload/:token", async (req, res) => {
+  try {
+    const t = await deal.uploadTicket(String(req.params.token));
+    if (!t) { res.status(410).type("html").send(page("This link has been used or has expired", "<p>Each link takes one file and lasts half an hour. Ask Claude for a new one.</p>")); return; }
+    res.type("html").send(page("Send a document to your facilities project", `<p>Project: <strong>${escHtml(t.projectName)}</strong><br>Document: <strong>${escHtml(t.kindName)}</strong></p>
+<form method="post" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:16px;margin-top:18px">
+<label for="file" style="font-weight:700">Choose the file (PDF, Word or text, up to 20 MB)</label>
+<input id="file" type="file" name="file" required>
+<button type="submit" style="align-self:flex-start;background:#137070;color:#fffdf8;border:0;font:inherit;font-weight:700;padding:10px 18px;border-radius:8px;cursor:pointer">Send</button>
+</form><p style="color:#566c66;font-size:.9rem">It is added to the project as if you uploaded it there, and its review starts.</p>`));
+  } catch (e: any) { console.error("facilities upload page failed:", e?.message ?? e); res.status(500).type("html").send(page("MyWildflower", "<p>Something went wrong. Ask Claude for a new link.</p>")); }
+});
+facilitiesRouter.post("/upload/:token", (req, res, next) => linkUpload.single("file")(req, res, (err: any) => {
+  if (err) { res.status(400).type("html").send(page("That didn't work", `<p>${err.code === "LIMIT_FILE_SIZE" ? "That file is larger than 20 MB." : "The upload didn't work. Please try again."}</p>`)); return; }
+  next();
+}), async (req, res) => {
+  const f = (req as any).file as { buffer: Buffer; originalname: string } | undefined;
+  if (!f) { res.status(400).type("html").send(page("No file was chosen", `<p><a href="">Go back and choose a file.</a></p>`)); return; }
+  try {
+    const d = await deal.uploadWithLink(String(req.params.token), f);
+    res.type("html").send(page("Sent", `<p><strong>${escHtml(d.filename)}</strong> is on your facilities project, and its review has started. You can go back to Claude.</p>`));
+  } catch (e: any) {
+    if (e instanceof svc.FacilitiesError) { res.status(e.status).type("html").send(page("That file could not be added", `<p>${escHtml(e.message)}</p>`)); return; }
+    console.error("facilities upload failed:", e?.message ?? e);
+    res.status(500).type("html").send(page("MyWildflower", "<p>Something went wrong. Ask Claude for a new link.</p>"));
+  }
+});
+
 facilitiesRouter.use((req, res, next) => {
   if (!currentUser(req)) { res.status(401).json({ message: "Sign in first." }); return; }
   next();

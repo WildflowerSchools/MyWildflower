@@ -1,18 +1,22 @@
 // Claude connector tools for the board tool. Same service calls (and the same database rules) as the
-// web app at /board. Claude prepares (agendas, packets, minutes drafts, resolution drafts, follow-ups);
-// the board decides. Claude never approves minutes, records a resolution as adopted, or sends invitations.
+// web app at /board. Claude prepares (agendas, packets, minutes drafts, resolution drafts, follow-ups) and helps set the
+// board up (people and their invitations, each invitation previewed first: ../confirm.ts). The board decides: approving
+// minutes, adopting a resolution, voting and recording a motion's outcome happen only in a board meeting in the web app.
+// No tool here can do them, and the service refuses them from Claude (service.ts, notThroughClaude).
 
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { OFFICERS, RESOLUTION_TEMPLATES, SKILLS } from "@shared/board/content";
 import type { ConnectorModule } from "../mcp/modules";
+import { ConfirmationError, fingerprint, previewThenSend } from "../confirm";
 import * as svc from "./service";
+import { invitePreview, sendInvite } from "./signin";
 
 const ok = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 1) }] });
 const fail = (message: string): CallToolResult => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ error: message }) }] });
 async function run(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try { return await fn(); } catch (e: any) {
-    if (e instanceof svc.BoardError) return fail(e.message);
+    if (e instanceof svc.BoardError || e instanceof ConfirmationError) return fail(e.message);
     console.error("board tool failed:", e?.message ?? e);
     return fail("MyWildflower could not do that. Try again, or use the board pages at /board.");
   }
@@ -24,7 +28,7 @@ const templateKeys = RESOLUTION_TEMPLATES.map((t) => t.key) as [string, ...strin
 
 export const boardConnectorModule: ConnectorModule = {
   name: "board",
-  instructions: `Board (a school's board of directors, at /board): the board's people, its school-year calendar of Wildflower's required decisions, meetings from agenda and packet to minutes, a resolutions log, follow-ups and key documents. Built on Wildflower's board guidance (Board Handbook, board member role description, Sensible Default Finance Roles, Secretary role, minutes and resolution samples), linked in board_guidance and on each item as a Library path. Start with board_list, then board_get for checks and what is due. Help prepare: build agendas with board_agenda_save (decisions need a written motion), draft minutes with board_minutes_draft then save them with board_meeting_save (minutesStatus "draft"), draft resolutions from templates with board_resolution_draft, track follow-ups. The board decides: never mark minutes approved or a resolution adopted, and never invite people; tell the person to do that in /board. Self-management: note who is "closest" to each decision; the board stays out of decisions that belong to the teacher leaders. Check every resolution against the school's own bylaws. Only act when the person asks.`,
+  instructions: `Board (a school's board of directors, at /board): the board's people, its school-year calendar of Wildflower's required decisions, meetings from agenda and packet to minutes, a resolutions log, follow-ups and key documents. Built on Wildflower's board guidance (Board Handbook, board member role description, Sensible Default Finance Roles, Secretary role, minutes and resolution samples), linked in board_guidance and on each item as a Library path. Start with board_list, then board_get for checks and what is due. Setting up: board_create (in the MyWildflower tools) starts the board for the person's school, linked to Field Guide; board_member_add adds a person without emailing them; board_member_invite emails their invitation in two calls, a preview (exactly who gets what, and a confirmation_key) and, after the person says yes, the send with that key. Help prepare: build agendas with board_agenda_save (decisions need a written motion), draft minutes with board_minutes_draft then save them with board_meeting_save (minutesStatus "draft"), draft resolutions from templates with board_resolution_draft, track follow-ups. The board decides: approving minutes, adopting a resolution, voting and recording a motion's outcome or vote count happen only in a board meeting in /board. No tool here can do them; tell the person to do it there. Self-management: note who is "closest" to each decision; the board stays out of decisions that belong to the teacher leaders. Check every resolution against the school's own bylaws. Only act when the person asks.`,
   register(server, ctx) {
     const actor = (): svc.Actor => ({ userId: ctx.user.id, email: ctx.user.email, source: "claude" });
     const link = (boardId: string, rest = "") => `${ctx.base}/board/${boardId}${rest}`;
@@ -102,17 +106,13 @@ export const boardConnectorModule: ConnectorModule = {
 
     server.registerTool("board_agenda_save", {
       title: "Add or change an agenda item",
-      description: "Without itemId, adds an item before the closing items. With itemId, changes it. Decision items need a motion (the exact words the board votes on) and should say who is closest to the decision. Outcomes and votes are recorded on the item after the meeting.",
+      description: "Without itemId, adds an item before the closing items. With itemId, changes it. Decision items need a motion (the exact words the board votes on) and should say who is closest to the decision. A motion's outcome, who moved and seconded it, recusals and the vote are recorded by the board in the meeting, in /board: this tool cannot record them.",
       inputSchema: {
         boardId: id, meetingId: id, itemId: id.optional(),
         section: z.enum(["opening", "consent", "report", "discussion", "decision", "closing"]).optional(),
         title: z.string().max(300).optional(), minutes: z.number().int().min(0).max(600).nullable().optional(), presenter: z.string().max(200).optional(),
         notes: z.string().max(20000).optional(), motion: z.string().max(5000).optional(), closest: z.string().max(500).optional(),
         position: z.number().int().min(0).optional(),
-        outcome: z.enum(["approved", "not_approved", "tabled", "discussed"]).nullable().optional(),
-        movedBy: z.string().max(200).optional(), secondedBy: z.string().max(200).optional(),
-        votesYes: z.number().int().min(0).max(50).nullable().optional(), votesNo: z.number().int().min(0).max(50).nullable().optional(),
-        votesAbstain: z.number().int().min(0).max(50).nullable().optional(), recused: z.string().max(500).optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     }, (a) => run(async () => {
@@ -205,7 +205,7 @@ export const boardConnectorModule: ConnectorModule = {
 
     server.registerTool("board_member_update", {
       title: "Update a board member's record",
-      description: `Board managers only. Change a person's officer role (${OFFICERS.join(", ")}), term dates, skills (${SKILLS.join(", ")}), conflict of interest disclosure date, signed commitments date, onboarding steps done, or notes. Adding people and inviting them happens in /board.`,
+      description: `Board managers only. Change a person's officer role (${OFFICERS.join(", ")}), term dates, skills (${SKILLS.join(", ")}), conflict of interest disclosure date, signed commitments date, onboarding steps done, or notes. Add people with board_member_add and email their invitation with board_member_invite (preview, then send with the confirmation key). Read back the change and get a yes first.`,
       inputSchema: {
         boardId: id, memberId: id, name: z.string().max(200).optional(), officer: z.enum(OFFICERS).nullable().optional(),
         termStart: day.nullable().optional(), termEnd: day.nullable().optional(), skills: z.array(z.enum(SKILLS)).optional(), roleNote: z.string().max(5000).optional(),
@@ -215,6 +215,34 @@ export const boardConnectorModule: ConnectorModule = {
     }, (a) => run(async () => {
       const { boardId, memberId, ...input } = a;
       return ok(await svc.updateMember(actor(), boardId, memberId, input));
+    }));
+
+    server.registerTool("board_member_add", {
+      title: "Add a person to the board",
+      description: "Board managers only. Add a director, a teacher leader or an advisor (not voting) to the board's people. Nobody is emailed: they are added as a prospect, and board_member_invite emails their invitation (preview first). If the address is already on the board, it is refused. Read back the name, address and role and get a yes first.",
+      inputSchema: {
+        boardId: id, email: z.string().email(), name: z.string().max(200).optional(),
+        kind: z.enum(["director", "teacher_leader", "advisor"]).optional().describe("Default director"),
+        officer: z.enum(OFFICERS).nullable().optional(), termStart: day.nullable().optional(), termEnd: day.nullable().optional(),
+        skills: z.array(z.enum(SKILLS)).optional(), notes: z.string().max(5000).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    }, (a) => run(async () => {
+      const { boardId, ...input } = a;
+      // As a prospect, so adding sends nothing; the invitation (board_member_invite) is previewed and confirmed first.
+      return ok({ member: await svc.addMember(actor(), boardId, { ...input, status: "prospect" }), next: "Nobody was emailed. To invite them, call board_member_invite to preview the invitation.", link: link(boardId, "?tab=people") });
+    }));
+
+    server.registerTool("board_member_invite", {
+      title: "Invite a board member (preview, then send)",
+      description: "Board managers only. Email a person on the board an invitation with a one-time sign-in link, as Invite in /board does. Two calls: first without confirmation_key, which sends nothing and answers exactly who gets what and a confirmation_key that lasts 10 minutes; show that to the person, and only after a clear yes call again with the same boardId, memberId and the key. The send is refused if the key is missing, expired, already used or someone else's, or if the person's record changed since the preview.",
+      inputSchema: { boardId: id, memberId: id, confirmation_key: z.string().max(200).optional().describe("Leave out to preview; the key from the preview to send") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, (a) => run(async () => {
+      const p = await invitePreview(actor(), a.boardId, a.memberId, ctx.base);
+      const version = fingerprint({ email: p.member.email, name: p.member.name, status: p.member.status, invitedAt: p.member.invitedAt, board: p.member.boardName });
+      return ok(await previewThenSend(ctx.user.id, a.confirmation_key, { action: "board_member_invite", record: `${a.boardId}:${a.memberId}`, version, preview: { emails: [p.email] } },
+        async () => ({ ...(await sendInvite(actor(), a.boardId, a.memberId, ctx.base)), link: link(a.boardId, "?tab=people") })));
     }));
   },
 };

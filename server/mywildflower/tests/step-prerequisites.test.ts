@@ -28,7 +28,7 @@ await setup.query(`SET search_path = ${SCHEMA};
     min_worktime int, max_worktime int, decision_question text, decision_question_es text, deleted_at timestamp);
   CREATE TABLE workflow_instance_workflows (id bigserial PRIMARY KEY, current_phase text, external_identifier text, deleted_at timestamp,
     created_at timestamp, updated_at timestamp);
-  CREATE TABLE workflow_instance_processes (id bigserial PRIMARY KEY, definition_id bigint, workflow_id bigint, position int, title text,
+  CREATE TABLE workflow_instance_processes (id bigserial PRIMARY KEY, external_identifier text, definition_id bigint, workflow_id bigint, position int, title text,
     steps_count int, completed_steps_count int DEFAULT 0, due_date date, completion_status int DEFAULT 0, dependency_cache int,
     started_at timestamp, completed_at timestamp, created_at timestamp, updated_at timestamp, deleted_at timestamp);
   CREATE TABLE workflow_instance_steps (id bigserial PRIMARY KEY, process_id bigint, definition_id bigint, external_identifier text, title text,
