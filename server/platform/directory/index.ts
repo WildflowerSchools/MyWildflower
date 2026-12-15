@@ -8,6 +8,7 @@ import express, { type Express, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import { asSystem, asUser } from "../db";
 import { linkDirectory, refreshDirectory, sendDirectoryEdits, startDirectorySync } from "./sync";
+import { OwnProfileError, ownProfile, saveOwnProfile } from "./own";
 
 type Job = { action: string; dryRun: boolean; full: boolean; startedAt: string; state: "working" | "done" | "failed"; result?: unknown; message?: string };
 let job: Job | null = null; // one process; one run at a time
@@ -39,6 +40,19 @@ async function status() {
 }
 
 export function mountDirectory(app: Express): void {
+  // the signed-in person's own demographic answers and home address, from Field Guide (directory/own.ts)
+  const own = (fn: (email: string, req: Request) => Promise<unknown>) => async (req: Request, res: Response) => {
+    const u = currentUser(req);
+    if (!u) { res.status(401).json({ message: "Sign in first." }); return; }
+    try { res.json(await fn(u.claims.email, req)); } catch (e: any) {
+      if (e instanceof OwnProfileError) { res.status(e.status).json({ message: e.message }); return; }
+      console.error("own profile failed:", e?.message ?? e);
+      res.status(502).json({ message: "Field Guide didn't answer. Please try again." });
+    }
+  };
+  app.get("/api/directory/own-profile", own((email) => ownProfile(email)));
+  app.patch("/api/directory/own-profile", express.json({ limit: "50kb" }), own((email, req) => saveOwnProfile(email, req.body)));
+
   app.get("/api/admin/directory-sync", async (req, res) => {
     try {
       if (!(await admin(req, res))) return;

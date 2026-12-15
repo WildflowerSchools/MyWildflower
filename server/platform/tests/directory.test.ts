@@ -61,6 +61,11 @@ setFieldGuideFetch((async (url: string, init: any) => {
   const fresh = <T extends { changedAt: string }>(list: T[]) => (since ? list.filter((r) => r.changedAt > since) : list);
   if (u.pathname === "/directory/people") return json({ people: fresh(fgPeople), next: null });
   if (u.pathname === "/directory/schools") return json({ schools: fresh(fgSchools), next: null });
+  if (u.pathname === "/people/lookup") return body.email === "nobody@dir.test" ? json({ error: "none", code: "person_not_found" }, 404) : json({ id: P1 });
+  if (u.pathname === `/people/${P1}/own-profile`) {
+    if (init?.headers?.["x-acting-for"] !== "ana@dir.test") return json({ error: "not yours", code: "not_own_record" }, 403);
+    return json(init?.method === "PATCH" ? { id: P1, changed: Object.keys(body) } : { id: P1, homeAddress: "1 Main St", demographics: [{ key: "lgbtqia", label: "LGBTQIA", multiple: false, options: ["Yes", "No"], value: null }] });
+  }
   if (refuse) return json({ error: "no", code: "not_at_school" }, 403);
   if (u.pathname.startsWith("/directory/schools/")) return json({ id: S1, changed: Object.keys(body) });
   if (u.pathname.startsWith("/people/")) return json(body.phone !== undefined
@@ -159,6 +164,17 @@ await check("a refused edit is marked failed, and a waiting school edit holds th
   await asSystem((q) => q(`INSERT INTO directory_fg_writes(kind, fg_id, changes, acting_for) VALUES('school', $1, '{"phone":"1"}', 'x@dir.test')`, [S1]));
   const r = await d.refreshDirectory({ dryRun: true, full: true });
   assert.equal(r.schools.heldForEdits, 1);
+});
+
+await check("your own profile comes from Field Guide, only for you", async () => {
+  const own = await import("../directory/own");
+  const mine = await own.ownProfile("ana@dir.test");
+  assert.equal(mine.found, true); assert.equal((mine as any).homeAddress, "1 Main St");
+  assert.deepEqual(await own.ownProfile("nobody@dir.test"), { connected: true, found: false });
+  await assert.rejects(own.ownProfile("ben@dir.test"), (e: any) => e.status === 403);
+  await own.saveOwnProfile("ana@dir.test", { answers: { lgbtqia: { values: ["No"] } }, homeAddress: "2 Elm St" });
+  assert.deepEqual(calls.filter((c) => c.method === "PATCH" && c.path.endsWith("/own-profile")).at(-1)?.body, { answers: { lgbtqia: { values: ["No"] } }, homeAddress: "2 Elm St" });
+  await assert.rejects(own.saveOwnProfile("ana@dir.test", { answers: { lgbtqia: "No" } }), (e: any) => e.status === 400);
 });
 
 console.log(`${n} directory checks passed`);
