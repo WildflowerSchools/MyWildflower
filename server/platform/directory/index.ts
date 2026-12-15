@@ -1,7 +1,7 @@
 // The directory's link to Field Guide, for MyWildflower administrators (directory/sync.ts says what it does).
 //   GET  /api/admin/directory-sync   how many directory people and schools are linked, edits waiting, the last runs
 //   POST /api/admin/directory-sync   { action: "link" | "refresh" | "send", dryRun?: boolean (default true), full?: boolean,
-//                                     schoolLinks?: { [MyWildflower school id]: Field Guide school id } (confirmed matches) }
+//                                     schoolLinks?, personLinks?: { [MyWildflower id]: Field Guide id } (confirmed matches) }
 // A run reads all of Field Guide's directory, which can take longer than one request may wait, so it runs in the
 // background and GET reports it. server/routes.ts calls mountDirectory(app) once, after setupPlatform(app).
 
@@ -61,21 +61,24 @@ export function mountDirectory(app: Express): void {
     } catch (e: any) { res.status(500).json({ message: e?.message ?? "failed" }); }
   });
 
-  app.post("/api/admin/directory-sync", express.json({ limit: "10kb" }), async (req, res) => {
+  app.post("/api/admin/directory-sync", express.json({ limit: "100kb" }), async (req, res) => {
     try {
       if (!(await admin(req, res))) return;
       const action = String(req.body?.action ?? "");
       if (!["link", "refresh", "send"].includes(action)) { res.status(400).json({ message: "action is link, refresh or send" }); return; }
       if (job?.state === "working") { res.status(409).json({ message: "A run is already going.", job }); return; }
       const dryRun = req.body?.dryRun !== false, full = req.body?.full === true;
-      const links = req.body?.schoolLinks;
-      const schoolLinks: Record<string, string> = {};
-      if (links && typeof links === "object") for (const [k, v] of Object.entries(links)) if (/^\d+$/.test(k) && typeof v === "string") schoolLinks[k] = v;
+      const pairs = (links: unknown) => {
+        const out: Record<string, string> = {};
+        if (links && typeof links === "object") for (const [k, v] of Object.entries(links)) if (/^\d+$/.test(k) && typeof v === "string") out[k] = v;
+        return out;
+      };
+      const schoolLinks = pairs(req.body?.schoolLinks), personLinks = pairs(req.body?.personLinks);
       job = { action, dryRun, full, startedAt: new Date().toISOString(), state: "working" };
       const run = job;
       void (async () => {
         try {
-          run.result = action === "link" ? await linkDirectory({ dryRun, schoolLinks })
+          run.result = action === "link" ? await linkDirectory({ dryRun, schoolLinks, personLinks })
             : action === "refresh" ? await refreshDirectory({ dryRun, full })
             : { sent: await sendDirectoryEdits() };
           run.state = "done";
