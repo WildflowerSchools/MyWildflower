@@ -5,6 +5,7 @@ import type { Row } from "../jsonapi";
 import { insert, newExternalId, nowOf, update, type Db } from "../records";
 import type { MwOptions } from "../types";
 import { FINISHED, OPEN_PHASE, PHASES, STARTED, STEP_INCREMENT, T, UNSTARTED } from "./data";
+import { queueStageGate } from "./stage-gates";
 
 /** A request the rules do not allow, reported to the caller with this status. */
 export class NotAllowed extends Error {
@@ -47,9 +48,11 @@ async function recount(db: Db, opts: MwOptions, process: Row): Promise<Row> {
   return update(db, opts, "workflow_instance_processes", process.id, { completed_steps_count: count, completion_status: status });
 }
 
-async function completeProcess(db: Db, opts: MwOptions, process: Row) {
+async function completeProcess(db: Db, opts: MwOptions, process: Row, personId: number | null) {
   const now = ts(nowOf(opts));
   await update(db, opts, "workflow_instance_processes", process.id, { completed_at: now, completion_status: FINISHED });
+  // A milestone that gates the school's stage asks Field Guide to move it (stage-gates.ts); never holds this up.
+  await queueStageGate(db, opts, process, personId, nowOf(opts).toISOString().slice(0, 10));
 
   // Processes waiting on this one become available once all they wait on is finished.
   const waiting = (
@@ -143,7 +146,7 @@ export async function completeStep(db: Db, opts: MwOptions, step: Row, personId:
   if (counted.completed_steps_count === 1) {
     await update(db, opts, "workflow_instance_processes", process.id, { started_at: ts(nowOf(opts)) });
   }
-  if (counted.completed_steps_count === counted.steps_count) await completeProcess(db, opts, counted);
+  if (counted.completed_steps_count === counted.steps_count) await completeProcess(db, opts, counted, personId);
 }
 
 export async function uncompleteStep(db: Db, opts: MwOptions, step: Row, personId: number) {
