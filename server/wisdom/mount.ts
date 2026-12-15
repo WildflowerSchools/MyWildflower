@@ -60,7 +60,7 @@ export interface MountLibraryOptions {
   /** Puts the Library's tools on the app's Claude connector. Left out, there are none. */
   connector?: {
     /** The app's registerConnectorModule. */
-    register: (m: { name: string; instructions?: string; register(server: McpServer, ctx: { subjectFor(p: "email"): Promise<string | null> }): void }) => void;
+    register: (m: { name: string; instructions?: string; register(server: McpServer, ctx: { subjectFor(p: "email"): Promise<string | null>; user?: { isStaff?: boolean } }): void }) => void;
     /** The site's address, for links, e.g. https://mywildflower.replit.app */
     base: string;
     /** A MyWildflower user by id, or null. */
@@ -157,13 +157,25 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
 /**
  * The tools Claude gets for the Library, with the same names the Wisdom connector used, so the
  * wisdom-* skills keep working: finding, reading, ratings, the person's stage, review guidance, logging
- * questions, contributing and flagging. The staff_ tools come later.
+ * questions, contributing and flagging. The staff_ tools are LIBRARY_STAFF_TOOLS below.
  */
 export const LIBRARY_TOOLS = [
   "search_wisdom", "get_resource", "browse_map", "whats_new", "my_profile", "set_my_stage",
   "rate_resource", "log_question", "list_review_types", "get_review_guide", "find_experts",
   // contributing and flagging: a teacher leader's contribution waits for staff review (staff's are published)
   "create_resource", "share_resource", "request_upload_link", "my_contributions", "flag_resource",
+] as const;
+
+/**
+ * The Library's staff tools on the connector: the questions queue, the gap report, curating, reviewing and placing
+ * resources, stewards, contributions waiting for review, and moving a resource between Wisdom and Google. Only for
+ * Wildflower staff, the people on Field Guide's staff list (server/platform/staff.ts): they are listed only when the
+ * connector's person is on it, and each call checks the person's MyWildflower address against it again.
+ */
+export const LIBRARY_STAFF_TOOLS = [
+  "staff_questions", "staff_update_question", "staff_gap_report", "staff_update_resource", "staff_review_list", "staff_people",
+  "staff_mark_reviewed", "staff_set_steward", "staff_move_resource", "staff_pending_contributions", "staff_review_contribution",
+  "staff_convert_to_google_doc", "staff_hold_in_wisdom",
 ] as const;
 
 /**
@@ -184,7 +196,7 @@ const LIBRARY_INSTRUCTIONS = `The Library (Wildflower Wisdom, inside MyWildflowe
 - Also: browse_map (the jobs a school does, and what the Library has for each), whats_new, list_review_types and get_review_guide (to review a draft against Wildflower's guidance), rate_resource, my_profile and set_my_stage.
 - Adding a resource: create_resource (text written in this conversation, as Markdown), share_resource (a Google Doc, Sheet, Slides or Drive file, by its link) or request_upload_link (a file on the person's device: give them the one-time link). Show the title and text, or the link, and get a yes before adding. A teacher leader's contribution goes to Foundation staff for review before it appears; my_contributions shows where each stands.
 - flag_resource tells Foundation staff a resource looks out of date, wrong or unclear. Call it only when the person says so, with what they said.
-- The staff tools are not available here yet.
+- Tools whose names start with staff_ appear only for Wildflower staff (people on Field Guide's staff list): the questions queue (staff_questions, staff_update_question), what the Library lacked (staff_gap_report), curating and reviewing resources (staff_update_resource, staff_review_list, staff_mark_reviewed, staff_set_steward, staff_people, staff_move_resource), contributions waiting for review (staff_pending_contributions, staff_review_contribution) and moving a resource between Wisdom and Google (staff_convert_to_google_doc, staff_hold_in_wisdom). They change what teacher leaders see: say what you are about to change and get a yes before calling one. The wisdom-curation skill covers this work.
 - Not every "how do I" question is for the Library. Using MyWildflower itself: mywildflower_app_help. What a state requires: Wildflower keeps State policy in Field Guide, and Wildflower staff and the person's Operations Guide can help. Who can help: the school's support team (mywildflower_my_schools), then find_experts. If nothing answers it, say so plainly and offer log_question with send_to_staff (Foundation staff see it), or feedback_send if the app itself is wrong; there is no automatic reply.`;
 
 type Captured = { config: Record<string, unknown>; handler: (args: unknown, extra: unknown) => Promise<unknown> };
@@ -201,13 +213,18 @@ function registerLibraryConnector(c: NonNullable<MountLibraryOptions["connector"
   setToolSite(c.base);
   // The tools' descriptions and input schemas are the same for everyone, so read them once.
   const shapes = toolsFor({ id: "00000000-0000-0000-0000-000000000000", email: "", name: "", role: "teacher_leader", resourceLanguage: "all", resourceRegions: [] } as unknown as SessionUser);
+  const staffTools = toolsFor({ id: "00000000-0000-0000-0000-000000000000", email: "", name: "", role: "staff", resourceLanguage: "all", resourceRegions: [] } as unknown as SessionUser);
   const fail = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
   c.register({
     name: "library",
     instructions: LIBRARY_INSTRUCTIONS,
     register(server, ctx) {
-      for (const name of LIBRARY_TOOLS) {
-        const shape = shapes.get(name);
+      // Staff tools are listed only for someone on the staff list (the connector's own check of the person's verified
+      // sign-in addresses); each call checks the MyWildflower account's address against the same list again.
+      const staffHere = ctx.user?.isStaff === true;
+      for (const name of [...LIBRARY_TOOLS, ...(staffHere ? LIBRARY_STAFF_TOOLS : [])]) {
+        const staffOnly = name.startsWith("staff_");
+        const shape = staffOnly ? staffTools.get(name) : shapes.get(name);
         if (!shape) continue;
         (server.registerTool as unknown as (n: string, cfg: unknown, h: (a: unknown, e: unknown) => Promise<unknown>) => void)(name, shape.config, async (args, extra) => {
           try {
@@ -215,6 +232,7 @@ function registerLibraryConnector(c: NonNullable<MountLibraryOptions["connector"
             const who = subject == null ? null : await c.identifyById(Number(subject));
             if (!who) return fail(`No MyWildflower account is tied to this sign-in. Sign in at ${c.base}/login with the email address MyWildflower knows, then connect again.`);
             if (!who.features.includes(LIBRARY_FEATURE)) return fail("The Library is in beta and is not turned on for this person yet. A MyWildflower administrator can turn it on under Admin > Beta access.");
+            if (staffOnly && who.isStaff !== true) return fail("This is a tool for Wildflower staff (people on Field Guide's staff list). It is not available to this account.");
             const user = await wisdomUserFor(who);
             if (!user) return fail("The Library could not find this person's account just now. Try again in a moment.");
             const tool = toolsFor(user).get(name);
