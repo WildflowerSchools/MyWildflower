@@ -96,25 +96,54 @@ if (!go) { console.log("\nNothing written. Add --go to make them."); process.exi
 if (FAMILIES.some((f) => f.accept) && !classroomId) fail("Make a classroom in TC first (the API can't), then run again.");
 
 const made: any[] = [];
+// Ways templates name the first parent: [first name, last name, email].
+const PARENT_STYLES: string[][] = (labels ? ["Parent1", "Parent 1", "Mother", "Parent", "Guardian1", "Guardian 1", "Father"] : ["mother", "parent1", "father", "parent"])
+  .map((p) => labels ? [`${p} Name.first`, `${p} Name.last`, `${p} Email`] : [`${p}_name.first`, `${p}_name.last`, `${p}_email`]);
+let parentStyle: string[] | null = null;
 const save = () => writeFileSync("tc-test-data-made.json", JSON.stringify({ tcSchool: school.name, at: new Date().toISOString(), made }, null, 2));
 const mdy = (iso: string) => { const [yy, mm, dd] = iso.split("-").map(Number); return `${mm}/${dd}/${yy}`; };
 for (const f of FAMILIES) {
   if (already.has(f.child[0])) continue;
-  // In the school's own form's style when its applications use labels ("Child Name", "Parent1 Email"), else in the style
-  // of TC's example (session id, dotted name parts). Dates M/D/YYYY, gender M or F.
+  // In the school's own form's style when its applications use labels ("Child Name"), else in the style of TC's example
+  // (session id, dotted name parts). Dates M/D/YYYY.
   const email = `${f.parent[0].toLowerCase()}.testparent@example.org`;
-  const fields: Record<string, string | number> = labels ? {
+  const child: Record<string, string | number> = labels ? {
     "Child Name.first": f.child[0], "Child Name.last": f.child[1], "Child Birth Date": mdy(f.born), "Child Gender": f.gender,
-    "Parent1 Name.first": f.parent[0], "Parent1 Name.last": f.parent[1], "Parent1 Email": email,
     ...(program ? { Program: program } : {}), ...(f.session ? { Session: f.session.name } : {}),
   } : {
     "child_name.first": f.child[0], "child_name.last": f.child[1], child_birth_date: mdy(f.born), child_gender: f.gender[0],
-    "mother_name.first": f.parent[0], "mother_name.last": f.parent[1], mother_email: email,
     ...(program ? { program } : {}), ...(f.session ? { session: Number(f.session.id) } : {}),
   };
+  // TC refuses (422, nothing made) any field name the template doesn't have, and templates name the parent differently.
+  // Try each way of naming the parent until TC takes one, then keep using it; with none, make the application without
+  // a parent. Any other unknown field is left out and said.
   let app: any;
-  try { app = await tc("POST", "online_applications.json", { fields, silence_notifications: true, ...(templateId ? { template_id: Number(templateId) } : {}) }); }
-  catch (e: any) { save(); fail(`${e.message}\nStopped at ${f.child.join(" ")}. What was made so far is in tc-test-data-made.json. Try --template <id> from the list above, or --program with the school's exact program name.`); }
+  const tries = parentStyle ? (parentStyle.length ? [parentStyle] : []) : PARENT_STYLES;
+  let attempts = 0;
+  const dropped = new Set<string>();
+  for (let i = 0; i <= tries.length && !app && attempts++ < 25; i++) {
+    const style = tries[i] ?? null;
+    const fields: Record<string, string | number> = { ...child, ...(style ? { [style[0]]: f.parent[0], [style[1]]: f.parent[1], [style[2]]: email } : {}) };
+    dropped.forEach((k) => delete fields[k]);
+    try {
+      app = await tc("POST", "online_applications.json", { fields, silence_notifications: true, ...(templateId ? { template_id: Number(templateId) } : {}) });
+      parentStyle = style ?? [];
+      if (dropped.size) console.log(`  left out fields the template doesn't have: ${Array.from(dropped).join(", ")}`);
+      if (!style) console.log("  the template takes none of the parent field names tried, so the application has no parent");
+    } catch (e: any) {
+      const unknown = /Unknown fields: ([^"]+?)\.?"/.exec(String(e.message));
+      if (!unknown) { save(); fail(`${e.message}\nStopped at ${f.child.join(" ")}. What was made so far is in tc-test-data-made.json.`); }
+      const names = unknown![1].split(/,\s*/);
+      const parentOnly = style && names.every((n) => style.includes(n));
+      if (!parentOnly) {
+        if (names.some((n) => /^child/i.test(n))) { save(); fail(`${e.message}\nTC refuses the child's own fields; send me this output. Stopped at ${f.child.join(" ")}.`); }
+        names.filter((n) => !(style ?? []).includes(n)).forEach((n) => dropped.add(n));
+        if (names.every((n) => !(style ?? []).includes(n))) i--; // retry the same parent style without the others
+      }
+      if (i >= tries.length) { save(); fail(`${e.message}\nStopped at ${f.child.join(" ")}.`); }
+    }
+  }
+  if (!app) { save(); fail(`TC took none of the tries for ${f.child.join(" ")}; send me this output.`); }
   const row: any = { application: app?.id ?? null, child: `${f.child.join(" ")}` };
   if (f.accept && app?.id) {
     try { row.childId = (await tc("POST", `online_applications/${app.id}/accept_application.json`, { classroom_id: Number(classroomId) }))?.child_id ?? null; }

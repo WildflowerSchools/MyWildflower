@@ -217,7 +217,7 @@ function guardianFrom(u: any) {
   if (u.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)) g.email = String(u.email).toLowerCase().slice(0, 320);
   return g;
 }
-function appGuardian(f: any, who: "mother" | "father" | "parent1" | "parent2") {
+function appGuardian(f: any, who: string) {
   const g: Record<string, string> = {};
   const n = nameOf(field(f, `${who}_name.first`) ?? field(f, `${who}_first_name`), field(f, `${who}_name.last`) ?? field(f, `${who}_last_name`)) ?? field(f, `${who}_name`);
   if (n) g.name = n.slice(0, 200);
@@ -228,7 +228,7 @@ function appGuardian(f: any, who: "mother" | "father" | "parent1" | "parent2") {
 
 /** The application's first two parents or guardians, whichever way the form names them. */
 function twoGuardians(f: any) {
-  const found = (["mother", "parent1", "father", "parent2"] as const).map((w) => appGuardian(f, w)).filter((g) => g.name || g.email);
+  const found = ["mother", "parent1", "parent_1", "guardian1", "guardian_1", "parent", "father", "parent2", "parent_2", "guardian2", "guardian_2"].map((w) => appGuardian(f, w)).filter((g) => g.name || g.email);
   return { g1: found[0] ?? {}, g2: found[1] ?? {} };
 }
 
