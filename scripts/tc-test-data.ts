@@ -6,6 +6,8 @@
 //   npx tsx scripts/tc-test-data.ts                 show what it would make, and the TC school's classrooms (writes nothing)
 //   npx tsx scripts/tc-test-data.ts --go            make them
 //   npx tsx scripts/tc-test-data.ts --go --classroom 1234   the TC classroom accepted children join (default: the first)
+//   --template 55     the application template, when the school has more than one (the dry run lists form templates)
+//   --program "Primary (3-6y): Full Day"   the program value (default: the one on the school's latest application)
 //
 // What TC's API lets it make: online applications (with notifications silenced), and accepting some of them into a
 // classroom, which makes the child and parent records in TC. TC's API can't make classrooms, sessions, observations,
@@ -62,6 +64,21 @@ console.log(`TC school: ${school.name} (id ${school.id})`);
 console.log(`Classrooms: ${classrooms.map((c) => `${c.name} [${c.level}] id ${c.id}`).join("; ") || "none"}`);
 console.log(`Sessions: ${sessions.map((s) => `${s.name}${s.current ? " (current)" : ""} id ${s.id}`).join("; ") || "none"}`);
 
+// What the school's own applications look like: field names (no values, except the program and session), so the made-up
+// ones match its form. TC's submit takes the form's field names; a wrong shape can come back as a 500.
+const apps: any[] = await tc("GET", "online_applications.json").catch(() => []);
+const latest = apps.length ? await tc("GET", `online_applications/${apps[apps.length - 1].id}.json`).catch(() => null) : null;
+const flat = (o: any, pre = ""): Record<string, unknown> => Object.entries(o ?? {}).reduce((acc, [k, v]) =>
+  (v && typeof v === "object" && !Array.isArray(v) ? { ...acc, ...flat(v, `${pre}${k}.`) } : { ...acc, [`${pre}${k}`]: v }), {} as Record<string, unknown>);
+const latestFields = flat(latest?.fields);
+console.log(`Applications already there: ${apps.length}. Latest one's fields: ${Object.keys(latestFields).join(", ") || "none to look at"}`);
+if (latest) console.log(`  its type: ${latest.type ?? "?"}, program: ${JSON.stringify(latestFields.program ?? null)}, session: ${JSON.stringify(latestFields.session ?? latestFields.session_id ?? null)}`);
+const templates: any[] = await tc("GET", "form_templates.json").catch(() => []);
+console.log(`Form templates: ${templates.map((t) => `${t.name} id ${t.id}`).join("; ") || "none"}`);
+const program = opt("--program") ?? (typeof latestFields.program === "string" ? latestFields.program : null);
+const templateId = opt("--template");
+const already = new Set(apps.filter((a) => String(a.last_name ?? "") === "Testkid").map((a) => String(a.first_name)));
+
 const y = new Date().getFullYear();
 const FAMILIES = [
   { child: ["Ada", "Testkid"], born: `${y - 4}-03-04`, gender: "Female", parent: ["Pat", "Testparent"], accept: true, session: current },
@@ -72,18 +89,24 @@ const FAMILIES = [
   { child: ["Fay", "Testkid"], born: `${y - 3}-08-30`, gender: "Female", parent: ["Ari", "Testparent"], accept: false, session: next ?? current },
 ];
 const classroomId = opt("--classroom") ?? (classrooms[0] ? String(classrooms[0].id) : null);
-for (const f of FAMILIES) console.log(`  ${go ? "making" : "would make"}: ${f.child.join(" ")} (born ${f.born}), parent ${f.parent.join(" ")} <${f.parent[0].toLowerCase()}.testparent@example.org>, ${f.accept ? `accepted into classroom ${classroomId ?? "?"}` : "left as Submitted"}${f.session ? `, session ${f.session.name}` : ""}`);
+for (const f of FAMILIES) if (already.has(f.child[0])) console.log(`  already in TC, skipped: ${f.child.join(" ")}`); else console.log(`  ${go ? "making" : "would make"}: ${f.child.join(" ")} (born ${f.born}), parent ${f.parent.join(" ")} <${f.parent[0].toLowerCase()}.testparent@example.org>, ${f.accept ? `accepted into classroom ${classroomId ?? "?"}` : "left as Submitted"}${f.session ? `, session ${f.session.name}` : ""}`);
 if (!go) { console.log("\nNothing written. Add --go to make them."); process.exit(0); }
 if (FAMILIES.some((f) => f.accept) && !classroomId) fail("Make a classroom in TC first (the API can't), then run again.");
 
 const made: any[] = [];
+const save = () => writeFileSync("tc-test-data-made.json", JSON.stringify({ tcSchool: school.name, at: new Date().toISOString(), made }, null, 2));
+const mdy = (iso: string) => { const [yy, mm, dd] = iso.split("-").map(Number); return `${mm}/${dd}/${yy}`; };
 for (const f of FAMILIES) {
-  const fields: Record<string, string> = {
-    "child_name.first": f.child[0], "child_name.last": f.child[1], child_birth_date: f.born, child_gender: f.gender,
+  if (already.has(f.child[0])) continue;
+  // The shape of TC's own example: session (its id), M/D/YYYY birth date, M or F, dotted name parts.
+  const fields: Record<string, string | number> = {
+    "child_name.first": f.child[0], "child_name.last": f.child[1], child_birth_date: mdy(f.born), child_gender: f.gender[0],
     "mother_name.first": f.parent[0], "mother_name.last": f.parent[1], mother_email: `${f.parent[0].toLowerCase()}.testparent@example.org`,
-    program: "Primary", ...(f.session ? { session_id: String(f.session.id) } : {}),
+    ...(program ? { program } : {}), ...(f.session ? { session: Number(f.session.id) } : {}),
   };
-  const app = await tc("POST", "online_applications.json", { fields, silence_notifications: true });
+  let app: any;
+  try { app = await tc("POST", "online_applications.json", { fields, silence_notifications: true, ...(templateId ? { template_id: Number(templateId) } : {}) }); }
+  catch (e: any) { save(); fail(`${e.message}\nStopped at ${f.child.join(" ")}. What was made so far is in tc-test-data-made.json. Try --template <id> from the list above, or --program with the school's exact program name.`); }
   const row: any = { application: app?.id ?? null, child: `${f.child.join(" ")}` };
   if (f.accept && app?.id) {
     try { row.childId = (await tc("POST", `online_applications/${app.id}/accept_application.json`, { classroom_id: Number(classroomId) }))?.child_id ?? null; }
@@ -92,6 +115,6 @@ for (const f of FAMILIES) {
   made.push(row);
   console.log(`  made ${JSON.stringify(row)}`);
 }
-writeFileSync("tc-test-data-made.json", JSON.stringify({ tcSchool: school.name, at: new Date().toISOString(), made }, null, 2));
+save();
 console.log("\nSaved the list to tc-test-data-made.json. Now press Sync now in Cloudflower's Families settings.");
 process.exit(0);

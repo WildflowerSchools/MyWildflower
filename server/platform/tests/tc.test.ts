@@ -31,7 +31,7 @@ const tc = {
   apps: [{ id: 801, state: "submitted", first_name: "Cy", last_name: "Park" }, { id: 802, state: "offered", first_name: "Di", last_name: "Ross" }] as any[],
   appFields: {
     801: { "child_name.first": "Cy", "child_name.last": "Park", child_birth_date: "2023-05-06", program: "Primary", "mother_name.first": "Mo", "mother_name.last": "Park", mother_email: "mo@park.test", session_id: 101 },
-    802: { child_name: { first: "Di", last: "Ross" }, child_birth_date: "2023-01-01", mother_email: "dr@ross.test", session_id: 101 },
+    802: { child_name: { first: "Di", last: "Ross" }, child_birth_date: "1/1/2023", mother_email: "dr@ross.test", session: 101 },
   } as Record<number, any>,
 };
 setTcFetch(async (url, init) => {
@@ -76,6 +76,8 @@ await check("helpers: class ages, school years, application states", () => {
   assert.equal(s.yearLabel("2027-01-05"), "2026-27");
   assert.deepEqual(["Submitted", "In Waitlist", "offered", "Accepted", "rejected", "withdrawn"].map(s.stageFor), ["applied", "waitlist", "accepted", "enrolled", "declined", "withdrawn"]);
   assert.equal(s.plainText("<p>a &amp; b</p><p>c</p>"), "a & b\nc");
+  assert.equal(s.dateOnly("5/1/2012"), "2012-05-01");
+  assert.equal(s.dateOnly("2012-05-01T00:00:00Z"), "2012-05-01");
 });
 
 await check("linking: the school's people with their own token; the token is kept encrypted and never shown", async () => {

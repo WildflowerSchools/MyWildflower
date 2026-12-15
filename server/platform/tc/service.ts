@@ -191,7 +191,13 @@ const field = (f: any, key: string): string | null => {
   return v == null || typeof v === "object" ? null : String(v).trim() || null;
 };
 const nameOf = (first: unknown, last: unknown) => [first, last].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ") || null;
-const dateOnly = (v: unknown) => (/^\d{4}-\d{2}-\d{2}/.test(String(v ?? "")) ? String(v).slice(0, 10) : null);
+/** A date as YYYY-MM-DD, from TC's ISO dates or the M/D/YYYY its application forms use. */
+export const dateOnly = (v: unknown) => {
+  const t = String(v ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+  return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : null;
+};
 const clip = (v: string | null, n: number) => (v == null ? null : v.slice(0, n));
 const sameKid = (aName: string, aBday: string | null, bName: string, bBday: string | null) =>
   aName.trim().toLowerCase() === bName.trim().toLowerCase() && (aBday ?? "") === (bBday ?? "");
@@ -289,7 +295,7 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
     const f = d?.fields ?? {};
     const name = nameOf(field(f, "child_name.first") ?? a.first_name, field(f, "child_name.last") ?? a.last_name);
     if (!name) return null;
-    const sessionId = Number(field(f, "session_id"));
+    const sessionId = Number(field(f, "session_id") ?? field(f, "session"));
     return {
       tcAppId: Number(a.id), name: name.slice(0, 200), stage: stageFor(d?.state ?? a.state), birthday: dateOnly(field(f, "child_birth_date")),
       gender: clip(field(f, "child_gender"), 60), program: clip(field(f, "program"), 200), session: sessionId ? label.get(sessionId) ?? null : null,
