@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { MailService } from "@sendgrid/mail";
 import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
+import { fieldGuide } from "../platform/fieldguide";
 import { z } from "zod";
 import { connector, createMyWildflowerRouter, createPool, featuresFor, userFromCookie, type Mail, type MwOptions } from "./api";
 
@@ -237,6 +238,8 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     sendMail: mailer(),
     storage: mwStorage,
     resizeImage: mwResize,
+    // Your Schools reads support assignments from Field Guide (FIELD_GUIDE_API_URL and its token in Secrets).
+    fieldGuide: (method, path, o) => fieldGuide(method, path, o),
     schoolYear: process.env.MW_SCHOOL_YEAR_START ? { start: Number(process.env.MW_SCHOOL_YEAR_START), end: Number(process.env.MW_SCHOOL_YEAR_START) + 1 } : undefined,
     // One sign-in for the whole app: a MyWildflower sign-in opens the shared session too.
     onSignIn: async (req, user, person) => {

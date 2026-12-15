@@ -523,6 +523,14 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
       (role) => role === "Teacher Leader" || role === "Emerging Teacher Leader"
     ) && !school.end_date;
 
+  // Your Schools lists the schools Field Guide says the person supports now.
+  // Support partners are Foundation staff, so the menu offers it to Wildflower
+  // staff addresses and to anyone tagged Ops Guide here; the page says so when
+  // Field Guide lists no schools for them.
+  const showYourSchools =
+    currentUser?.personRoleList?.includes("Ops Guide") ||
+    /@wildflowerschools\.org$/i.test(currentUser?.attributes?.email ?? "");
+
   const teacherLeaderSchools =
     currentUser?.attributes?.schools?.filter(isTeacherLeaderSchool) || [];
   const otherSchools =
@@ -615,7 +623,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                       <NavListItemText primary="Library" bold />
                     </NavListItemButton>
                   ) : null}
-                  {currentUser?.personRoleList?.includes("Ops Guide") ? (
+                  {showYourSchools ? (
                     <NavListItemButton
                       onClick={() => router.push("/your-schools")}
                       selected={router.pathname.includes("/your-schools")}
@@ -774,7 +782,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                           ? router.push(
                               `/school/${teacherLeaderSchools[0]?.id}`
                             )
-                          : currentUser?.personRoleList?.includes("Ops Guide")
+                          : showYourSchools
                           ? router.push("/your-schools")
                           : router.push("/network");
                       } else {

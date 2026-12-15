@@ -2,6 +2,7 @@ import { Router } from "express";
 import { newCtx, pageParams, paginationMeta, serialize, snake, type SerializeOptions } from "../jsonapi";
 import { SchoolRelationshipSerializer, SchoolSerializer } from "../serializers";
 import { lower, personByExt, schoolByExt, taggedWith } from "../store";
+import { supportedSchools } from "../supported";
 import type { MwOptions } from "../types";
 import { NOT_FOUND, present, wrap } from "./util";
 
@@ -46,6 +47,22 @@ export function schoolRoutes(opts: MwOptions): Router {
       );
       options.meta = paginationMeta(page, perPage, total);
       res.json(await serialize(SchoolSerializer, rows, ctx, options));
+    }),
+  );
+
+  // Your Schools: the schools the signed-in person supports now, by Field Guide's support assignments (supported.ts).
+  router.get(
+    "/supported",
+    wrap(async (req, res) => {
+      if (!opts.fieldGuide) return res.status(503).json({ message: "MyWildflower isn't connected to Field Guide yet." });
+      const user = req.mwUser!;
+      try {
+        res.json(await supportedSchools({ pool: opts.pool, fieldGuide: opts.fieldGuide }, { personId: user.person_id, email: user.email }));
+      } catch (e: any) {
+        if (typeof e?.status !== "number") throw e;
+        console.error("[mw] your schools: Field Guide:", e.message);
+        res.status(e.code === "not_configured" ? 503 : 502).json({ message: e.message || "Field Guide could not be reached." });
+      }
     }),
   );
 

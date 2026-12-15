@@ -34,3 +34,8 @@ toolkit: the letter of intent filled in from the toolkit (blanks kept and highli
 with facilities support (email captured), the Google Doc (a stand-in), the "facilities_ai" switch, uploaded documents and
 their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
 model is a stand-in: nothing reaches the network.
+
+`your-schools.test.ts` needs no database or network: `npx tsx server/platform/tests/your-schools.test.ts`. It covers Your
+Schools (server/mywildflower/api/supported.ts) with a stand-in Field Guide: only current support assignments count,
+every status and stage is listed, schools are found in MyWildflower by Field Guide id or Airtable id to link their
+dashboards, and a person already linked to Field Guide skips the match.
