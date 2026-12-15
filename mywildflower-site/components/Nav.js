@@ -604,17 +604,6 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                     </NavListItemIcon>
                     <NavListItemText primary="Network" bold />
                   </NavListItemButton>
-                  {hasFeature(currentUser, "library") ? (
-                    <NavListItemButton
-                      onClick={() => router.push("/library")}
-                      selected={router.pathname.startsWith("/library")}
-                    >
-                      <NavListItemIcon>
-                        <Icon type="bookOpen" />
-                      </NavListItemIcon>
-                      <NavListItemText primary="Wisdom" bold />
-                    </NavListItemButton>
-                  ) : null}
                   {currentUser?.personRoleList?.includes("Ops Guide") ? (
                     <NavListItemButton
                       onClick={() => router.push("/your-schools")}
@@ -624,6 +613,35 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                         <Icon type="buildingHouse" />
                       </NavListItemIcon>
                       <NavListItemText primary="Your Schools" bold />
+                    </NavListItemButton>
+                  ) : null}
+
+                  {/* New tools still in beta: facilities toolkit (its own app at /facilities) and Wisdom */}
+                  <Typography
+                    variant="bodySmall"
+                    lightened
+                    bold
+                    sx={{ display: "block", px: 2, pt: 2, pb: 0.5 }}
+                  >
+                    New tools (beta)
+                  </Typography>
+                  <NavListItemButton
+                    onClick={() => window.location.assign("/facilities")}
+                  >
+                    <NavListItemIcon>
+                      <Icon type="buildingHouse" />
+                    </NavListItemIcon>
+                    <NavListItemText primary="Facilities" bold />
+                  </NavListItemButton>
+                  {hasFeature(currentUser, "library") ? (
+                    <NavListItemButton
+                      onClick={() => router.push("/library")}
+                      selected={router.pathname.startsWith("/library")}
+                    >
+                      <NavListItemIcon>
+                        <Icon type="bookOpen" />
+                      </NavListItemIcon>
+                      <NavListItemText primary="Wisdom" bold />
                     </NavListItemButton>
                   ) : null}
                 </>
