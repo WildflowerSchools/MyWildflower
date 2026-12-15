@@ -145,6 +145,62 @@ const NavListItemIcon = styled(ListItemIcon)`
   padding-left: 8px;
 `;
 
+// "New tools (beta)": the facilities toolkit (its own app at /facilities) and Wisdom, indented under a
+// heading. In admin mode it also holds the beta switches and the app feedback queue.
+const NewToolsSection = ({ router, showWisdom, admin = false }) => (
+  <>
+    <Typography
+      variant="bodySmall"
+      lightened
+      bold
+      sx={{ display: "block", px: 2, pt: 2, pb: 0.5 }}
+    >
+      New tools (beta)
+    </Typography>
+    <Box sx={{ pl: 2 }}>
+      {showWisdom ? (
+        <NavListItemButton
+          onClick={() => router.push("/library")}
+          selected={router.pathname.startsWith("/library")}
+        >
+          <NavListItemIcon>
+            <Icon type="bookOpen" />
+          </NavListItemIcon>
+          <NavListItemText primary="Wisdom" bold />
+        </NavListItemButton>
+      ) : null}
+      <NavListItemButton onClick={() => window.location.assign("/facilities")}>
+        <NavListItemIcon>
+          <Icon type="buildingHouse" />
+        </NavListItemIcon>
+        <NavListItemText primary="Facilities" bold />
+      </NavListItemButton>
+      {admin ? (
+        <>
+          <NavListItemButton
+            onClick={() => router.push("/admin/beta")}
+            selected={router.pathname === "/admin/beta"}
+          >
+            <NavListItemIcon>
+              <Icon type="toggle" />
+            </NavListItemIcon>
+            <NavListItemText primary="Beta access" bold />
+          </NavListItemButton>
+          <NavListItemButton
+            onClick={() => router.push("/admin/feedback")}
+            selected={router.pathname === "/admin/feedback"}
+          >
+            <NavListItemIcon>
+              <Icon type="inbox" />
+            </NavListItemIcon>
+            <NavListItemText primary="App feedback queue" bold />
+          </NavListItemButton>
+        </>
+      ) : null}
+    </Box>
+  </>
+);
+
 const WorkflowNavItems = ({
   school,
   workflowId,
@@ -593,7 +649,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                   <Icon type="dotsVertical" variant="lightened" />
                 </Box>
               </NavListItemButton>
-              {!router.asPath.includes("/admin") && (
+              {!router.asPath.startsWith("/admin") && (
                 <>
                   <NavListItemButton
                     onClick={() => router.push("/network")}
@@ -616,39 +672,15 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                     </NavListItemButton>
                   ) : null}
 
-                  {/* New tools still in beta: facilities toolkit (its own app at /facilities) and Wisdom */}
-                  <Typography
-                    variant="bodySmall"
-                    lightened
-                    bold
-                    sx={{ display: "block", px: 2, pt: 2, pb: 0.5 }}
-                  >
-                    New tools (beta)
-                  </Typography>
-                  <NavListItemButton
-                    onClick={() => window.location.assign("/facilities")}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="buildingHouse" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Facilities" bold />
-                  </NavListItemButton>
-                  {hasFeature(currentUser, "library") ? (
-                    <NavListItemButton
-                      onClick={() => router.push("/library")}
-                      selected={router.pathname.startsWith("/library")}
-                    >
-                      <NavListItemIcon>
-                        <Icon type="bookOpen" />
-                      </NavListItemIcon>
-                      <NavListItemText primary="Wisdom" bold />
-                    </NavListItemButton>
-                  ) : null}
+                  <NewToolsSection
+                    router={router}
+                    showWisdom={hasFeature(currentUser, "library")}
+                  />
                 </>
               )}
 
               {/* Roadmap and feedback queue: program staff and administrators (outside admin mode) */}
-              {roadmapAccess?.canView && (!isAdmin || !router.asPath.includes("/admin")) && (
+              {roadmapAccess?.canView && (!isAdmin || !router.asPath.startsWith("/admin")) && (
                 <>
                   <NavListItemButton
                     onClick={() => router.push("/roadmap")}
@@ -674,7 +706,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
               )}
 
               {/* Admin Navigation */}
-              {isAdmin && router.asPath.includes("/admin") && (
+              {isAdmin && router.asPath.startsWith("/admin") && (
                 <>
                   <Divider
                     sx={{ my: 2, borderColor: theme.color.neutral.lightened }}
@@ -718,24 +750,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                     </NavListItemIcon>
                     <NavListItemText primary="People" bold />
                   </NavListItemButton>
-                  <NavListItemButton
-                    onClick={() => router.push("/admin/feedback")}
-                    selected={router.pathname === "/admin/feedback"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="inbox" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Feedback" bold />
-                  </NavListItemButton>
-                  <NavListItemButton
-                    onClick={() => router.push("/admin/beta")}
-                    selected={router.pathname === "/admin/beta"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="toggle" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Beta access" bold />
-                  </NavListItemButton>
+                  <NewToolsSection router={router} showWisdom admin />
                 </>
               )}
               <Divider
@@ -787,7 +802,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                 {isAdmin ? (
                   <NavListItemButton
                     onClick={() => {
-                      if (router.asPath.includes("/admin")) {
+                      if (router.asPath.startsWith("/admin")) {
                         teacherLeaderSchools.length > 0
                           ? router.push(
                               `/school/${teacherLeaderSchools[0]?.id}`
@@ -804,7 +819,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                     <NavListItemIcon>
                       <Icon
                         type={
-                          router.asPath.includes("/admin")
+                          router.asPath.startsWith("/admin")
                             ? "buildingHouse"
                             : "data"
                         }
@@ -813,7 +828,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                     </NavListItemIcon>
                     <NavListItemText
                       primary={
-                        router.asPath.includes("/admin")
+                        router.asPath.startsWith("/admin")
                           ? "Switch to Platform"
                           : "Switch to Admin"
                       }
@@ -843,7 +858,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
             />
 
             <NavList>
-              {!router.asPath.includes("/admin") && (
+              {!router.asPath.startsWith("/admin") && (
                 <>
                   {teacherLeaderSchools.length > 0 &&
                     teacherLeaderSchools.map((school, i) => (
@@ -885,7 +900,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
             <Grid item xs={12}>
               <img src={logo} style={{ height: "32px" }} />
             </Grid>
-            {router.asPath.includes("/admin") ? null : (
+            {router.asPath.startsWith("/admin") ? null : (
               <Grid item xs={12}>
                 <Link href="mailto:support@wildflowerschools.org?subject=My Wildflower Feedback">
                   <Card variant="lightened" size="small" hoverable>

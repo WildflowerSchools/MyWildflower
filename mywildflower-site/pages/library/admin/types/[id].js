@@ -13,7 +13,7 @@ import Markdown from "@components/library/Markdown";
 import { fullDate } from "@lib/library";
 import { staffApi } from "@lib/libraryStaff";
 
-const MODELS = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"];
+const MODELS = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 
 function EditTab({ f, setF, original, jobs, onSaved }) {
   const [note, setNote] = useState("");

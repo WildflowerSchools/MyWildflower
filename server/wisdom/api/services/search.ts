@@ -57,6 +57,19 @@ export function titleCoverage(query: string, title: string): number {
 }
 
 /** A keyword candidate: its rank over the whole document, and its rank over the title alone. */
+/**
+ * Items whose every place on the map is in the Archive job. Search and answers leave them out: an archived item
+ * stays readable from the Archive, but it should not come up as a current answer. Searching from inside the
+ * Archive job (the hint says "archive") still finds them.
+ */
+async function archivedOnly(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await getDb().select({ itemId: placements.itemId, archived: sql<boolean>`bool_and(${jobs.key} = 'archive')` })
+    .from(placements).innerJoin(subjobs, eq(subjobs.id, placements.subjobId)).innerJoin(jobs, eq(jobs.id, subjobs.jobId))
+    .where(inArray(placements.itemId, ids)).groupBy(placements.itemId);
+  return new Set(rows.filter((r) => r.archived).map((r) => r.itemId));
+}
+
 type FtsRow = { id: string; rank: number; titleRank: number };
 
 /**
@@ -121,6 +134,7 @@ export async function search(query: string, opts: { staff: boolean; limit?: numb
   }
   // Semantic hits are filtered here rather than in the vector index, so the filter row applies to every path.
   const map = await itemsByIds(ranked.map((r) => r.itemId), opts.staff, reader);
+  if (jobKey !== "archive") for (const id of await archivedOnly([...map.keys()])) map.delete(id);
   const inJob = new Set<string>();
   if (jobKey && ranked.length) {
     const rows = await db.select({ itemId: placements.itemId }).from(placements).innerJoin(subjobs, eq(subjobs.id, placements.subjobId)).innerJoin(jobs, eq(jobs.id, subjobs.jobId)).where(and(eq(jobs.key, jobKey), inArray(placements.itemId, ranked.map((r) => r.itemId))));
@@ -151,6 +165,7 @@ export async function retrievePassages(question: string, staff: boolean, k = 8):
   let hits: { itemId: string; chunkId: string }[] = [];
   if (vectorCount() > 0) { const { vectors } = await embed([question], s.embeddingModel); const v = vectors[0]; if (v) hits = searchVectors(v, k * 2); }
   const map = await itemsByIds(hits.map((h) => h.itemId), staff);
+  for (const id of await archivedOnly([...map.keys()])) map.delete(id);
   const chosen = hits.filter((h) => map.has(h.itemId)).slice(0, k);
   if (!chosen.length) return [];
   const chunks = await db.select({ id: itemChunks.id, text: itemChunks.text }).from(itemChunks).where(inArray(itemChunks.id, chosen.map((c) => c.chunkId)));
