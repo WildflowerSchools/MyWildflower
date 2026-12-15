@@ -279,3 +279,31 @@ export async function visibleParts(series: { id: string; childPostIds: number[] 
     ...(s.childItemIds ?? []).filter((id) => seen.has(id)),
   ]]));
 }
+
+/** Each series' visible parts with their titles, in order. */
+export async function seriesPartsWithTitles(seriesIds: string[], staff: boolean): Promise<Map<string, { id: string; title: string }[]>> {
+  const out = new Map<string, { id: string; title: string }[]>();
+  if (!seriesIds.length) return out;
+  const db = getDb();
+  const rows = await db.select({ id: items.id, childPostIds: items.childPostIds, childItemIds: items.childItemIds }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id)).where(and(inArray(items.id, seriesIds), visibleWhere(staff)));
+  const parts = await visibleParts(rows, staff);
+  const ids: string[] = [...new Set([...parts.values()].flat())];
+  const titles = ids.length ? new Map((await db.select({ id: items.id, title: titleExpr }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id)).where(inArray(items.id, ids))).map((t) => [t.id, t.title])) : new Map<string, string>();
+  for (const [sid, list] of parts) out.set(sid, list.map((id: string) => ({ id, title: titles.get(id) ?? "Untitled" })));
+  return out;
+}
+
+/**
+ * A course: a series whose parts are themselves series (modules). Nesting stops there: a module's parts are
+ * shown as lessons, whatever they are. Returns the course that holds this series as a module, with every
+ * module and its lessons in order, so a lesson page can say "Module 2 of 6" and step across modules.
+ */
+export async function courseHolding(seriesId: string, staff: boolean): Promise<{ id: string; title: string; modules: { id: string; title: string; parts: { id: string; title: string }[] }[] } | null> {
+  const db = getDb();
+  const [course] = await db.select({ id: items.id, title: titleExpr }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id))
+    .where(and(sql`(${items.sourceKind} = 'series' or ${items.nativeKind} = 'series')`, visibleWhere(staff), sql`${items.childItemIds} @> ${JSON.stringify([seriesId])}::jsonb`)).limit(1);
+  if (!course) return null;
+  const top = (await seriesPartsWithTitles([course.id], staff)).get(course.id) ?? [];
+  const sub = await seriesPartsWithTitles(top.map((m) => m.id), staff);
+  return { id: course.id, title: course.title, modules: top.map((m) => ({ ...m, parts: sub.get(m.id) ?? [] })) };
+}

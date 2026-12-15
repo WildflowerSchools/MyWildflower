@@ -20,6 +20,11 @@ export function newCtx(opts: MwOptions, params: Record<string, unknown> = {}): C
   return { opts, params, memo: new Map() };
 }
 
+/** Who is looking, for serializers that show some fields only to the person themself or to administrators. */
+export function viewerParams(req: { mwUser?: { person_id: number | null; is_admin: boolean | null } }): Record<string, unknown> {
+  return { viewer: req.mwUser?.person_id ?? null, viewerIsAdmin: Boolean(req.mwUser?.is_admin) };
+}
+
 export function memo<T>(ctx: Ctx, key: string, load: () => Promise<T>): Promise<T> {
   let hit = ctx.memo.get(key) as Promise<T> | undefined;
   if (!hit) {

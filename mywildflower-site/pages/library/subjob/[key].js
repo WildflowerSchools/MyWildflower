@@ -6,6 +6,7 @@ import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
 import LibraryFilters from "@components/library/LibraryFilters";
 import { ItemGrid } from "@components/library/ItemCard";
+import KnowledgeCards from "@components/library/KnowledgeCards";
 import { useLibraryFilters, filterKey } from "@lib/libraryFilters";
 import { libraryApi } from "@lib/library";
 
@@ -42,6 +43,7 @@ const Subjob = () => {
       {sj ? (
         <>
           <LibraryFilters ready={ready} />
+          <KnowledgeCards cards={data.cards} />
           <ItemGrid items={data.items} context={{ from: "map", subjob: sj.key }} empty="No resources placed here yet." seriesAs="group" />
         </>
       ) : null}

@@ -2,7 +2,7 @@ import { and, eq, getDb, inArray, indexRuns, itemChunks, itemMeta, items, placem
 import { Bloomfire, type BfContent, type BfItem } from "../lib/bloomfire.js";
 import { extractText } from "../lib/extract.js";
 import { fetchGoogleDocText } from "../lib/google-docs.js";
-import { refreshNativeItems } from "./native.js";
+import { checkSnapshotSources, refreshNativeItems } from "./native.js";
 import { isImporting } from "./import-connected.js";
 import { buildBodyHtml, stripContentTokens } from "../lib/html.js";
 import { stripSeriesPrefix } from "../lib/titles.js";
@@ -159,6 +159,7 @@ export async function runReindex(triggeredBy: string, opts: { full?: boolean; li
       await flush(stats);
       // native items that live in Google: pick up edits made there
       try { const refreshed = await refreshNativeItems(log); changedIds.push(...refreshed); } catch (e) { log(`native refresh failed: ${(e as Error).message}`); }
+      try { await checkSnapshotSources(log); } catch (e) { log(`snapshot source check failed: ${(e as Error).message}`); }
       // chunk + embed changed items (and anything missing embeddings)
       const missing = await db.select({ id: items.id }).from(items).where(sql`${items.removedAt} is null and ${items.status} = 'published' and not exists (select 1 from ${itemChunks} c where c.item_id = ${items.id} and c.embedding is not null)`);
       const toEmbed = [...new Set([...changedIds, ...missing.map((m) => m.id)])];

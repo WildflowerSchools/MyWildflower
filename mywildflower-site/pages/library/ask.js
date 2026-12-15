@@ -1,5 +1,6 @@
-// Ask the Library: a conversation whose answers come only from Library content and cite the resources
-// they drew on. The asker can let staff review the exchange and offer it as a shared example; below are
+// Questions: a conversation whose answers come only from Wisdom content and cite the resources they drew
+// on, with more resources on the topic and the people who know it (their Experts profiles) beside each.
+// The asker can let staff review the exchange and offer it as a shared example; below are
 // approved examples from others and the asker's own earlier questions.
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
@@ -18,17 +19,19 @@ import {
   AccordionDetails,
   Chip,
   Skeleton,
+  Avatar,
 } from "@mui/material";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Card, Typography, Link, Icon } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
+import KnowledgeCards from "@components/library/KnowledgeCards";
 import { libraryApi, fullDate } from "@lib/library";
 
 const newId = () =>
   typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
-        (c ^ (Math.random() * 16) >> (c / 4)).toString(16)
+        (c ^ ((Math.random() * 16) >> (c / 4))).toString(16),
       );
 
 function Cites({ citations, from }) {
@@ -42,6 +45,81 @@ function Cites({ citations, from }) {
           </Link>
         </li>
       ))}
+    </Stack>
+  );
+}
+
+const KIND = { tl: "Teacher leader", staff: "Foundation staff", other: "Network" };
+
+/** Below an answer: more documents on the topic, and people to talk to (their Experts profiles). */
+function Related({ related, experts, cards }) {
+  if (!related?.length && !experts?.length && !cards?.length) return null;
+  return (
+    <Stack spacing={1.5} sx={{ mt: 2 }}>
+      {cards?.length ? <KnowledgeCards cards={cards} compact /> : null}
+      {related?.length ? (
+        <Stack spacing={0.5}>
+          <Typography variant="bodySmall" bold>
+            More in Wisdom
+          </Typography>
+          <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 3 }}>
+            {related.map((r) => (
+              <li key={r.itemId}>
+                <Link
+                  href={`/library/item/${r.itemId}`}
+                  onClick={() => libraryApi.click(r.itemId, { from: "chat_related" })}
+                >
+                  <Typography variant="bodySmall">{r.title}</Typography>
+                </Link>
+              </li>
+            ))}
+          </Stack>
+        </Stack>
+      ) : null}
+      {experts?.length ? (
+        <Stack spacing={0.75}>
+          <Typography variant="bodySmall" bold>
+            People who know this
+          </Typography>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {experts.map((p) => (
+              <Link key={p.key} href={`/library/experts?person=${encodeURIComponent(p.key)}`}>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  sx={{
+                    px: 1.25,
+                    py: 0.75,
+                    borderRadius: 2,
+                    border: 1,
+                    borderColor: "divider",
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <Avatar src={p.image || undefined} sx={{ width: 28, height: 28, fontSize: 12 }}>
+                    {p.name
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((w) => w[0])
+                      .join("")
+                      .toUpperCase()}
+                  </Avatar>
+                  <Stack spacing={0}>
+                    <Typography variant="bodySmall" bold>
+                      {p.name}
+                    </Typography>
+                    <Typography variant="bodyMini" lightened>
+                      {[KIND[p.kind], p.topics.map((t) => t.name).join(", ")].filter(Boolean).join(" · ")}
+                    </Typography>
+                  </Stack>
+                </Stack>
+              </Link>
+            ))}
+          </Stack>
+        </Stack>
+      ) : null}
     </Stack>
   );
 }
@@ -103,10 +181,17 @@ const Ask = () => {
     if (typeof router.query.q === "string" && !q) setQ(router.query.q);
   }, [router.query.q]);
 
-  const loadMine = () => libraryApi.myQuestions().then((d) => setMine(d.questions)).catch(() => setMine([]));
+  const loadMine = () =>
+    libraryApi
+      .myQuestions()
+      .then((d) => setMine(d.questions))
+      .catch(() => setMine([]));
   useEffect(() => {
     if (!ready) return;
-    libraryApi.sharedQuestions().then((d) => setExamples(d.examples)).catch(() => setExamples([]));
+    libraryApi
+      .sharedQuestions()
+      .then((d) => setExamples(d.examples))
+      .catch(() => setExamples([]));
     loadMine();
   }, [ready]);
 
@@ -123,8 +208,26 @@ const Ask = () => {
     setError(null);
     setPending(true);
     try {
-      const r = await libraryApi.ask({ conversationId: convo, question, history, staffReview, share, shareAttribution });
-      setMsgs((m) => [...m, { role: "assistant", content: r.answer, citations: r.citations, covered: r.covered }]);
+      const r = await libraryApi.ask({
+        conversationId: convo,
+        question,
+        history,
+        staffReview,
+        share,
+        shareAttribution,
+      });
+      setMsgs((m) => [
+        ...m,
+        {
+          role: "assistant",
+          content: r.answer,
+          citations: r.citations,
+          covered: r.covered,
+          related: r.related,
+          experts: r.experts,
+          cards: r.cards,
+        },
+      ]);
       loadMine();
     } catch (e) {
       setError({ status: e.status, message: e.message });
@@ -142,18 +245,12 @@ const Ask = () => {
   return (
     <LibraryPage
       tab="ask"
-      heading="Ask the Library"
-      intro="Answers come only from what is in the Library and cite the resources they drew on. When it does not cover something, it says so."
+      heading="Ask a question"
+      intro="Ask in your own words. You get an answer drawn from Wisdom's documents with links to the ones it used, more documents on the topic, and the people in the network who know it best."
       search={false}
     >
       <Card>
         <Stack spacing={2}>
-          {!msgs.length ? (
-            <Typography variant="bodyRegular" lightened>
-              Ask anything an emerging team asks. For example: “What are the requirements for a lease guaranty?”, “How do
-              the first four board meetings go?”, “Do we need a nepotism policy?”
-            </Typography>
-          ) : null}
           {msgs.map((m, i) => (
             <Box
               key={i}
@@ -170,6 +267,7 @@ const Ask = () => {
                 {m.content}
               </Typography>
               <Cites citations={m.citations} from="chat" />
+              <Related related={m.related} experts={m.experts} cards={m.cards} />
             </Box>
           ))}
           {pending ? <Skeleton variant="rounded" height={64} /> : null}
@@ -210,7 +308,9 @@ const Ask = () => {
           </form>
           <Stack spacing={0}>
             <FormControlLabel
-              control={<Checkbox size="small" checked={staffReview} onChange={(e) => setStaffReview(e.target.checked)} />}
+              control={
+                <Checkbox size="small" checked={staffReview} onChange={(e) => setStaffReview(e.target.checked)} />
+              }
               label={
                 <Typography variant="bodySmall">
                   Let Wildflower Foundation partners review this question and answer to improve the Library
@@ -219,7 +319,11 @@ const Ask = () => {
             />
             <FormControlLabel
               control={<Checkbox size="small" checked={share} onChange={(e) => setShare(e.target.checked)} />}
-              label={<Typography variant="bodySmall">Share this question on this page as an example of what people are asking</Typography>}
+              label={
+                <Typography variant="bodySmall">
+                  Share this question on this page as an example of what people are asking
+                </Typography>
+              }
             />
             {share ? (
               <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: 4 }} flexWrap="wrap" useFlexGap>

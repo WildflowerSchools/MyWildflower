@@ -497,7 +497,7 @@ function Resolutions({ h, id, canEdit }: P) {
   const list = useLoad(() => api.resolutions(id), [id]);
   const meetings = useLoad(() => api.meetings(id), [id]);
   const { act, error, clear } = useAct(list.reload);
-  const [tpl, setTpl] = useState(""); const [meetingId, setMeetingId] = useState("");
+  const [tpl, setTpl] = useState(() => new URLSearchParams(window.location.search).get("resolution") ?? ""); const [meetingId, setMeetingId] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const shown = (list.data ?? []).filter((r) => !q || `${r.number} ${r.title} ${r.body}`.toLowerCase().includes(q.toLowerCase()));
@@ -508,11 +508,11 @@ function Resolutions({ h, id, canEdit }: P) {
       {canEdit && g ? (
         <Card title="Draft a resolution" intro="Start from one of the Library's samples, then fill in every [bracket]. Check it against your bylaws. Adding it to a meeting puts it on that agenda as a decision.">
           <div className="grid gap-2 sm:grid-cols-[1fr_14rem_auto]">
-            <select className={input} value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Your own words</option>{g.resolutionTemplates.map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</select>
+            <select className={input} value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Your own words</option>{g.resolutionGroups.map((grp) => <optgroup key={grp.key} label={grp.title}>{g.resolutionTemplates.filter((t) => t.group === grp.key).map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</optgroup>)}</select>
             <select className={input} value={meetingId} onChange={(e) => setMeetingId(e.target.value)}><option value="">Not on a meeting yet</option>{(meetings.data ?? []).filter((m) => m.status === "planned").reverse().map((m) => <option key={m.id} value={m.id}>{fmtDate(m.meetsOn)} {m.title}</option>)}</select>
             <button className={btn} onClick={() => act(async () => { const r = await api.draftResolution(id, tpl ? { templateKey: tpl, meetingId: meetingId || null } : { title: "New resolution", body: "RESOLVED, that ", meetingId: meetingId || null }); setOpen(r.id); })}>Draft</button>
           </div>
-          {template ? <p className="mt-2 text-xs text-[#566c66]">When: {template.when} {template.libraryPath ? <a className="underline" href={template.libraryPath} target="_blank" rel="noreferrer">Library sample</a> : null}</p> : null}
+          {template ? <p className="mt-2 text-xs text-[#566c66]">When: {template.when} {template.dated ? <span className="text-[#8A5A00]">{template.dated} </span> : null}<a className="underline" href={template.cardPath} target="_blank" rel="noreferrer">See it in Wisdom</a></p> : null}
         </Card>
       ) : null}
       <Card title="Resolutions log" right={<input className={`${input} w-56`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />}>
@@ -623,6 +623,9 @@ function Settings({ h, id, reload }: P) {
   const setTemplate = (t: TemplateItem[] | null) => save({ agendaTemplate: t });
   const current = h.members.filter((m) => m.status === "active" || m.status === "invited");
   const publicUrl = b.publicSlug ? `${window.location.origin}/board/public/${b.publicSlug}` : null;
+  // Field Guide keeps these for a linked board; change them there (through Wildflower), not here.
+  const fg = (k: string) => (b.fromFieldGuide ?? []).includes(k);
+  const fgHelp = (k: string) => (fg(k) ? "From Field Guide. Ask Wildflower (Support@) to change it." : undefined);
   return (
     <>
       <Err msg={error} onClose={clear} />
@@ -630,12 +633,12 @@ function Settings({ h, id, reload }: P) {
       <Card title="The school">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Board name"><Text value={b.name} onSave={(v) => save({ name: v })} /></Field>
-          <Field label="School name"><Text value={b.schoolName} onSave={(v) => save({ schoolName: v })} /></Field>
-          <Field label="State"><Text value={b.state} onSave={(v) => save({ state: v || null })} placeholder="MN" /></Field>
-          <Field label="Stage"><Select value={b.stage} options={[["new", "Starting a new school"], ["open", "Open"]] as const} onChange={(v) => v && save({ stage: v })} /></Field>
+          <Field label="School name" help={fgHelp("schoolName")}>{fg("schoolName") ? <Fixed v={b.schoolName} /> : <Text value={b.schoolName} onSave={(v) => save({ schoolName: v })} />}</Field>
+          <Field label="State" help={fgHelp("state")}>{fg("state") ? <Fixed v={b.state} /> : <Text value={b.state} onSave={(v) => save({ state: v || null })} placeholder="MN" />}</Field>
+          <Field label="Stage" help={fgHelp("stage")}>{fg("stage") ? <Fixed v={b.stage === "open" ? "Open" : "Starting a new school"} /> : <Select value={b.stage} options={[["new", "Starting a new school"], ["open", "Open"]] as const} onChange={(v) => v && save({ stage: v })} />}</Field>
           <Field label="Kind"><Select value={b.kind} options={[["independent", "Independent"], ["charter", "Charter"]] as const} onChange={(v) => v && save({ kind: v })} /></Field>
-          <Field label="First school year open" help="The year it started, e.g. 2026 for 2026-27"><Num value={b.firstSchoolYear} min={2000} max={2100} onSave={(v) => save({ firstSchoolYear: v })} /></Field>
-          <Field label="Fiscal year starts in month"><Num value={b.fiscalYearStartMonth} min={1} max={12} onSave={(v) => v && save({ fiscalYearStartMonth: v })} /></Field>
+          <Field label="First school year open" help={fgHelp("firstSchoolYear") ?? "The year it started, e.g. 2026 for 2026-27"}>{fg("firstSchoolYear") ? <Fixed v={b.firstSchoolYear} /> : <Num value={b.firstSchoolYear} min={2000} max={2100} onSave={(v) => save({ firstSchoolYear: v })} />}</Field>
+          <Field label="Fiscal year starts in month" help={fgHelp("fiscalYearStartMonth")}>{fg("fiscalYearStartMonth") ? <Fixed v={b.fiscalYearStartMonth} /> : <Num value={b.fiscalYearStartMonth} min={1} max={12} onSave={(v) => v && save({ fiscalYearStartMonth: v })} />}</Field>
           <Field label="Insurance renews in month"><Num value={b.insuranceRenewalMonth} min={1} max={12} onSave={(v) => save({ insuranceRenewalMonth: v })} /></Field>
           <div className="flex flex-col gap-2 pt-5 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" checked={b.hasAudit} onChange={(e) => save({ hasAudit: e.target.checked })} /> Has an audit</label>
@@ -703,4 +706,9 @@ function Settings({ h, id, reload }: P) {
       </Card>
     </>
   );
+}
+
+/** A setting shown, not edited: it comes from Field Guide. */
+function Fixed({ v }: { v: string | number | null }) {
+  return <div className="py-1.5 text-sm">{v ?? "Not set in Field Guide"}</div>;
 }

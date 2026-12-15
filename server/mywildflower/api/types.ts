@@ -1,5 +1,6 @@
 import type { Request } from "express";
 import type { Pool } from "pg";
+import type { Row } from "./jsonapi";
 
 export interface Mail {
   to: string | string[];
@@ -54,6 +55,11 @@ export interface MwOptions {
   onSignOut?: (req: Request, user: UserRow) => Promise<void> | void;
   /** Called when an account is removed, so the host app can end that person's sessions everywhere. */
   onUserRemoved?: (email: string) => Promise<void> | void;
+  /**
+   * Called after a directory person or school is saved, with the row before and after, so the host app can send the
+   * facts Field Guide keeps to Field Guide. Must not throw.
+   */
+  onDirectoryEdited?: (o: { table: "people" | "schools"; before: Row; after: Row; actingFor: string }) => Promise<void> | void;
   /** Email domains (lower case) that only an admin may change a person's address to. */
   protectedEmailDomains?: string[];
   now?: () => Date;

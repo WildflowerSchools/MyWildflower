@@ -380,6 +380,29 @@ export async function refreshNativeItem(itemId: string, by = "system"): Promise<
   return { changed, status: "ok" };
 }
 
+/**
+ * Nightly: for copies held in Wisdom, look at the Google Doc they were copied from and note when it has changed
+ * since the copy (staff then see "the source has changed" on the resource). The copy itself is never touched.
+ */
+export async function checkSnapshotSources(log: (m: string) => void): Promise<number> {
+  const db = getDb();
+  const rows = await db.select({ id: items.id, snapshotOf: items.snapshotOf }).from(items).where(and(eq(items.sourceKind, "native"), sql`${items.snapshotOf}->>'googleFileId' is not null`, sql`${items.removedAt} is null`));
+  let changed = 0;
+  for (const r of rows) {
+    const src = r.snapshotOf!;
+    try {
+      const meta = await driveMeta(src.googleFileId!);
+      const at = meta?.modifiedTime ? new Date(meta.modifiedTime) : null;
+      const base = new Date(src.sourceModifiedAt ?? src.copiedAt);
+      const moved = at && at.getTime() > base.getTime() + 60_000 ? at.toISOString() : null;
+      if (moved && moved !== src.sourceChangedAt) changed++;
+      await db.update(items).set({ snapshotOf: { ...src, sourceChangedAt: moved ?? src.sourceChangedAt ?? null, checkedAt: new Date().toISOString() } }).where(eq(items.id, r.id));
+    } catch (e) { logger.warn({ err: (e as Error).message, itemId: r.id }, "snapshot source check failed"); }
+  }
+  if (rows.length) log(`checked the sources of ${rows.length} held copies; ${changed} newly changed`);
+  return changed;
+}
+
 /** Nightly: pick up edits made in Google. Returns the ids whose content changed (they need re-embedding). */
 export async function refreshNativeItems(log: (m: string) => void): Promise<string[]> {
   const db = getDb();

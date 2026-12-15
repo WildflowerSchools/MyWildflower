@@ -6,6 +6,7 @@ import { requireUser } from "../auth.js";
 import { search } from "../services/search.js";
 import { labelParts, parseTypes, RESOURCE_LIST } from "../services/items.js";
 import { answer } from "../services/chat.js";
+import { cardsFor } from "../services/cards.js";
 import { listMyQuestions, listSharedExamples } from "../services/questions.js";
 import { readerLanguage, readerRegions } from "../services/language-pref.js";
 import { checkChatAllowed, LimitError } from "../services/limits.js";
@@ -26,7 +27,7 @@ searchRouter.get("/", async (req, res) => {
   const q = String(req.query.q ?? "").trim().slice(0, 300);
   const language: ResourceLanguage = isResourceLanguage(req.query.lang) ? req.query.lang : await readerLanguage(req.wisdomUser!.id);
   const regions: string[] = req.query.regions !== undefined ? parseRegionFilter(req.query.regions) : await readerRegions(req.wisdomUser!.id);
-  if (q.length < 2) { res.json({ query: q, rewritten: null, mode: "keyword", results: [], language, regions }); return; }
+  if (q.length < 2) { res.json({ query: q, rewritten: null, mode: "keyword", results: [], cards: [], language, regions }); return; }
   const types = parseTypes(req.query.types);
   const r = await search(q, { staff: req.wisdomUser!.role === "staff", limit: types.length ? 30 : 12, userId: req.wisdomUser!.id, language, regions });
   // Mirrors typeWhere: a resource list answers to its own filter rather than to "Series".
@@ -34,13 +35,13 @@ searchRouter.get("/", async (req, res) => {
   // A part found by the search stands for its series: the series card is left out, the part says where it belongs.
   r.results = await labelParts(r.results, req.wisdomUser!.role === "staff", { dropSeriesWithParts: true });
   await getDb().insert(searchLog).values({ userId: req.wisdomUser!.id, query: q, rewritten: r.rewritten, mode: r.mode, resultCount: r.results.length });
-  res.json({ ...r, language, regions });
+  res.json({ ...r, cards: await cardsFor(q, regions), language, regions });
 });
 searchRouter.post("/chat", async (req, res) => {
   const body = chatSchema.parse(req.body);
   try { await checkChatAllowed(req.wisdomUser!.id); } catch (e) { if (e instanceof LimitError) { res.status(429).json({ error: e.message, code: e.code }); return; } throw e; }
   const r = await answer(req.wisdomUser!.id, body.conversationId, body.question, body.history, req.wisdomUser!.role === "staff", { staffReview: body.staffReview, share: body.share, shareAttribution: body.shareAttribution });
-  res.json(r);
+  res.json({ ...r, cards: await cardsFor(body.question, await readerRegions(req.wisdomUser!.id)) });
 });
 /** The signed-in user's own earlier questions, newest first. */
 searchRouter.get("/chat/mine", async (req, res) => {
