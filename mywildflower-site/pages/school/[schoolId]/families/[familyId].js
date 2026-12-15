@@ -104,7 +104,7 @@ export default function Family() {
   const billing = (year) => board.settings?.billing?.[year] || null;
   const names = [family.guardianName, family.guardian2Name].filter(Boolean).map((n) => n.toLowerCase());
   const familyGifts = (gifts || []).filter((g) => names.some((n) => (g.fromName || "").toLowerCase().includes(n) || n.includes((g.fromName || "").toLowerCase())));
-  const tc = board.settings?.admissions === "transparent_classroom";
+  const tc = board.settings?.usesTc || board.settings?.admissions === "transparent_classroom";
 
   const body = {
     overview: (
@@ -254,7 +254,7 @@ export default function Family() {
             <Typography variant="bodySmall">
               {tc
                 ? <>Connect your Transparent Classroom in <Link href={`/school/${schoolId}/families?tab=settings`}>Families settings</Link> and each child's observations, lessons and conference reports show here.</>
-                : "Most Wildflower schools keep these in Transparent Classroom. If yours does, choose it in School settings and connect it, and they show here."}
+                : "Most Wildflower schools keep these in Transparent Classroom. If yours does, say so and connect it in Families settings, and they show here."}
             </Typography>
           </Section>
         ) : null}

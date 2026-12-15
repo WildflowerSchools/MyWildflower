@@ -111,7 +111,7 @@ export default function Families() {
     >
       {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
       {tab === "admissions" ? <WaitNotice schoolId={schoolId} area="enrollment" /> : null}
-      {board?.settings?.admissions === "transparent_classroom" && tab !== "settings" ? <TcSyncBar schoolId={schoolId} onSynced={load} /> : null}
+      {(board?.settings?.usesTc || board?.settings?.admissions === "transparent_classroom") && tab !== "settings" ? <TcSyncBar schoolId={schoolId} onSynced={load} /> : null}
       {tab === "settings" ? <AreaSettings area="families" schoolId={schoolId} /> : !board ? <Skeleton height={300} /> : tab === "students" ? (
         <StudentsTab schoolId={schoolId} re={re} seats={seats} onPct={setPct} familyOf={familyOf} />
       ) : tab === "admissions" ? (

@@ -87,7 +87,7 @@ const CHILD = `id, school_key AS "schoolKey", stage, child_name AS "childName", 
   (tc_child_id IS NOT NULL OR tc_application_id IS NOT NULL) AS "fromTc", tc_classroom AS "tcClassroom"`;
 const SETTINGS = `school_key AS "schoolKey", school_name AS "schoolName", slug, accepting, sessions, programs, intro,
   notify_email AS "notifyEmail", ask_equity AS "askEquity", charter, admissions, admissions_other AS "admissionsOther",
-  after_submit_url AS "afterSubmitUrl", stage_weights AS "stageWeights", billing, form_docs AS "formDocs", updated_at AS "updatedAt"`;
+  after_submit_url AS "afterSubmitUrl", uses_tc AS "usesTc", stage_weights AS "stageWeights", billing, form_docs AS "formDocs", updated_at AS "updatedAt"`;
 
 export async function mustBeAtSchool(q: Q, schoolKey: string) {
   const ok = await q<{ ok: boolean }>("SELECT $1 IN (SELECT wf_my_school_keys()) AS ok", [schoolKey]);
@@ -121,12 +121,13 @@ export async function saveSettings(p: Person, schoolKey: string, b: any) {
     const after = text(b.afterSubmitUrl, 1000);
     if (after && !/^https:\/\/\S{3,}$/.test(after)) throw new EnrollmentError(400, "The page after applying needs a full web address starting with https://");
     const row = await q(`INSERT INTO enrollment_settings(school_key, school_name, slug, accepting, sessions, programs, intro, notify_email, ask_equity, charter,
-          admissions, admissions_other, after_submit_url)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          admissions, admissions_other, after_submit_url, uses_tc)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CASE WHEN $11 = 'transparent_classroom' THEN true END)
         ON CONFLICT (school_key) DO UPDATE SET school_name = coalesce(EXCLUDED.school_name, enrollment_settings.school_name),
           accepting = EXCLUDED.accepting, sessions = EXCLUDED.sessions, programs = EXCLUDED.programs, intro = EXCLUDED.intro,
           notify_email = EXCLUDED.notify_email, ask_equity = EXCLUDED.ask_equity, charter = EXCLUDED.charter,
           admissions = EXCLUDED.admissions, admissions_other = EXCLUDED.admissions_other, after_submit_url = EXCLUDED.after_submit_url,
+          uses_tc = CASE WHEN EXCLUDED.admissions = 'transparent_classroom' THEN true ELSE enrollment_settings.uses_tc END,
           updated_at = now()
         RETURNING ${SETTINGS}`,
       [schoolKey, name, slugFrom(name), admissions === null || admissions === "mywildflower" ? Boolean(b.accepting) : false, strList(b.sessions), strList(b.programs),

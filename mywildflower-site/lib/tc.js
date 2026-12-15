@@ -8,7 +8,9 @@ const k = encodeURIComponent;
 
 export const tcApi = {
   status: (school) => req(`/schools/${k(school)}`),
-  connect: (school, token, tcSchoolId) => req(`/schools/${k(school)}/token`, json("POST", { token, tcSchoolId })),
+  setUses: (school, usesTc) => req(`/schools/${k(school)}/uses`, json("PUT", { usesTc })),
+  // { token } or { email, password }, and tcSchoolId when the token opens several TC schools
+  connect: (school, access) => req(`/schools/${k(school)}/token`, json("POST", access)),
   sync: (school) => req(`/schools/${k(school)}/sync`, { method: "POST" }),
   disconnect: (school) => req(`/schools/${k(school)}`, { method: "DELETE" }),
   academics: (childId) => req(`/children/${childId}/academics`),

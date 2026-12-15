@@ -1,5 +1,5 @@
-// Families settings: where families apply (Transparent Classroom, MyWildflower's own application page, or something
-// else) and the enrollment forms the school uses. Shown in Families > Settings and School settings > Families.
+// Families settings: whether the school uses Transparent Classroom (and its connection), where families apply
+// (Transparent Classroom, MyWildflower's own application page, or something else) and the enrollment forms the school uses. Shown in Families > Settings and School settings > Families.
 import { useEffect, useState } from "react";
 import { Alert, FormControlLabel, Radio, RadioGroup, Skeleton, Switch, TextField } from "@mui/material";
 import { Card, Stack, Typography, Button, Link, Icon } from "@ui";
@@ -14,7 +14,7 @@ const SYSTEMS = [
   {
     value: "transparent_classroom",
     label: "Transparent Classroom",
-    about: "Families apply and enroll in Transparent Classroom. Connect it below and your students, families and applications show in Families.",
+    about: "Families apply and enroll in Transparent Classroom. Its applications show in Families once Transparent Classroom is connected above.",
   },
   {
     value: "mywildflower",
@@ -88,11 +88,6 @@ function Applications({ schoolId, raw, onSaved }) {
           <TextField label="Which system?" value={s.admissionsOther} onChange={set("admissionsOther")} />
         ) : null}
 
-        {raw?.admissions === "transparent_classroom" ? <TcConnect schoolId={schoolId} /> : null}
-        {s.admissions === "transparent_classroom" && raw?.admissions !== "transparent_classroom" ? (
-          <Typography variant="bodySmall" lightened>Save, then connect your Transparent Classroom here.</Typography>
-        ) : null}
-
         {mw ? (
           <Stack spacing={3} sx={{ borderTop: "1px solid #EEE", pt: 3 }}>
             <Typography variant="bodyRegular" bold>Your application page</Typography>
@@ -145,6 +140,7 @@ export default function FamiliesSettings({ schoolId }) {
   if (!raw) return <Skeleton height={300} />;
   return (
     <Stack spacing={4}>
+      <TcConnect schoolId={schoolId} onChange={(t) => setRaw((x) => (x.usesTc === t.usesTc ? x : { ...x, usesTc: t.usesTc }))} />
       <Applications schoolId={schoolId} raw={raw} onSaved={(r) => setRaw((x) => ({ ...x, ...r }))} />
       <Stack spacing={2}>
         <Stack direction="row" spacing={2} alignItems="center">
