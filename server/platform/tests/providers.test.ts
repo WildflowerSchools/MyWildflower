@@ -25,12 +25,13 @@ const all = [
   provider(3, "Example Payroll Co", [svc("payroll", "Payroll")], { kind: "organization", organizationName: "Example Payroll Co", personName: null }),
 ];
 
-let down = false; let reads = 0;
+let down = false; let empty = false; let reads = 0;
 process.env.FIELD_GUIDE_API_URL = "https://fieldguide.test";
 process.env.WFTLS_MYWILDFLOWER_API_TOKEN = "test-token";
 setFieldGuideFetch((async (url: string) => {
   reads++;
   if (down) return new Response("busy", { status: 503 });
+  if (empty) return new Response(JSON.stringify({ providers: [], next: null }), { status: 200, headers: { "content-type": "application/json" } });
   const u = new URL(url);
   const after = u.searchParams.get("after");
   // two pages, to check every page is read
@@ -54,6 +55,18 @@ await check("shows the last copy when Field Guide is down", async () => {
   assert.equal(got.providers.length, 3);
   assert.equal(got.stale, true);
   down = false;
+});
+
+await check("an empty list from Field Guide is asked for again after a few minutes, not kept for an hour", async () => {
+  await asSystem((q) => q("DELETE FROM provider_cache"));
+  s.resetProviders(); empty = true;
+  assert.equal((await s.loadProviders()).providers.length, 0);
+  empty = false;
+  const realNow = Date.now;
+  Date.now = () => realNow() + 6 * 60 * 1000;
+  try {
+    assert.equal((await s.loadProviders()).providers.length, 3);
+  } finally { Date.now = realNow; }
 });
 
 await check("groups by service and says when the facts were last checked", () => {

@@ -102,7 +102,9 @@ export async function loadProviders(opts: { refresh?: boolean } = {}): Promise<{
     const cached = await fromCache().catch(() => null);
     if (cached) memory = { ...cached, stale: false };
   }
-  const fresh = memory && Date.now() - memory.fetchedAt < FRESH_MS && !memory.stale;
+  // an empty list is asked for again after a few minutes, not kept for an hour: Field Guide may not be loaded yet
+  const freshFor = memory && memory.providers.length ? FRESH_MS : RETRY_MS;
+  const fresh = memory && Date.now() - memory.fetchedAt < freshFor && !memory.stale;
   if ((!fresh && (!memory || Date.now() - lastAttempt > RETRY_MS)) || opts.refresh) {
     if (fieldGuideConfigured()) {
       lastAttempt = Date.now();
@@ -116,7 +118,7 @@ export async function loadProviders(opts: { refresh?: boolean } = {}): Promise<{
       })();
       try {
         // a search waits for Field Guide only when there is nothing to show yet
-        if (memory && !opts.refresh) loading.catch((e) => console.error("providers not read from Field Guide:", (e as Error).message));
+        if (memory?.providers.length && !opts.refresh) loading.catch((e) => console.error("providers not read from Field Guide:", (e as Error).message));
         else await loading;
       } catch (e) {
         if (!memory) throw e;
