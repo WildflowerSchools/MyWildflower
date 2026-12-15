@@ -51,4 +51,9 @@ covers the MyWildflower tools that change things: each refuses another school's 
 completing a step is refused while its milestone waits; next steps lists only milestones the server would accept (and
 completes them to prove it); a decision, the team's own step, the profile and school profile; the school team and the
 person's qualifications through a stand-in Field Guide (only their own record, as themselves); app feedback sent once;
-app help; and which Library tools the connector exposes.
+app help; and which Library tools the connector exposes. It also covers the administrator tools (refused for everyone
+else), the Library's staff tools (listed only for staff, refused at call time otherwise), the two-step preview and send
+(board invitations and the letter of intent: made-up, used, expired, someone else's and out-of-date keys refused, the web
+paths without a key), that no tool approves minutes, adopts, votes or records an outcome, school facts and the staffing
+check (own school only), state rules and providers, starting a board, and the stage requests a finished milestone sends
+to Field Guide (once per request key, and never holding up the milestone). It cleans up the board and project it makes.
