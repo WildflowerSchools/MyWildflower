@@ -79,7 +79,24 @@ const program = opt("--program") ?? (typeof (latestFields.program ?? latestField
 const labels = Object.keys(latestFields).some((k) => /^Child Name\./.test(k));
 console.log(`Field style: ${labels ? "the school's labels (Child Name, Parent1 Email, ...)" : "TC's example (child_name, mother_email, ...)"}`);
 const templateId = opt("--template");
-const already = new Set(apps.filter((a) => String(a.last_name ?? "") === "Testkid").map((a) => String(a.first_name)));
+// Test applications already in TC, by the child's first name. TC's list doesn't always carry names, so read the newest
+// applications' details (the test ones are recent).
+async function findTestkids() {
+  const list: any[] = await tc("GET", "online_applications.json").catch(() => []);
+  const found = new Map<string, { id: number; state: string }>();
+  const recent = list.filter((a) => a && Number(a.id)).sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 30);
+  for (const a of recent) {
+    const d = await tc("GET", `online_applications/${Number(a.id)}.json`).catch(() => null);
+    const ff = flat(d?.fields);
+    const last = String(ff["Child Name.last"] ?? ff["child_name.last"] ?? a.last_name ?? "");
+    const first = String(ff["Child Name.first"] ?? ff["child_name.first"] ?? a.first_name ?? "");
+    if (last === "Testkid" && first && !found.has(first)) found.set(first, { id: Number(a.id), state: String(d?.state ?? a.state ?? "") });
+  }
+  return found;
+}
+const existing = await findTestkids();
+const already = new Set(existing.keys());
+existing.forEach((v, k) => console.log(`  found in TC: ${k} Testkid, application ${v.id}, ${v.state || "state unknown"}`));
 
 const y = new Date().getFullYear();
 const FAMILIES = [
@@ -96,6 +113,18 @@ if (!go) { console.log("\nNothing written. Add --go to make them."); process.exi
 if (FAMILIES.some((f) => f.accept) && !classroomId) fail("Make a classroom in TC first (the API can't), then run again.");
 
 const made: any[] = [];
+// Test applications already there that should be accepted and aren't yet: accept them now (nothing new is made for them).
+for (const f of FAMILIES) {
+  const e = existing.get(f.child[0]);
+  if (!e) continue;
+  const row: any = { application: e.id, child: f.child.join(" "), state: e.state };
+  if (f.accept && /submitted|waitlist|offered/i.test(e.state)) {
+    try { const r = await tc("POST", `online_applications/${e.id}/accept_application.json`, { classroom_id: Number(classroomId) }); row.accepted = true; row.childId = r?.child_id ?? r?.child?.id ?? null; }
+    catch (err: any) { row.acceptError = err.message; }
+  }
+  made.push(row);
+  console.log(`  already there ${JSON.stringify(row)}`);
+}
 // Ways templates name the first parent: [first name, last name, email].
 const PARENT_STYLES: string[][] = (labels ? ["Parent1", "Parent 1", "Mother", "Parent", "Guardian1", "Guardian 1", "Father"] : ["mother", "parent1", "father", "parent"])
   .map((p) => labels ? [`${p} Name.first`, `${p} Name.last`, `${p} Email`] : [`${p}_name.first`, `${p}_name.last`, `${p}_email`]);
@@ -118,15 +147,17 @@ for (const f of FAMILIES) {
   // Try each way of naming the parent until TC takes one, then keep using it; with none, make the application without
   // a parent. Any other unknown field is left out and said.
   let app: any;
+  let done = false;
   const tries = parentStyle ? (parentStyle.length ? [parentStyle] : []) : PARENT_STYLES;
   let attempts = 0;
   const dropped = new Set<string>();
-  for (let i = 0; i <= tries.length && !app && attempts++ < 25; i++) {
+  for (let i = 0; i <= tries.length && !done && attempts++ < 25; i++) {
     const style = tries[i] ?? null;
     const fields: Record<string, string | number> = { ...child, ...(style ? { [style[0]]: f.parent[0], [style[1]]: f.parent[1], [style[2]]: email } : {}) };
     dropped.forEach((k) => delete fields[k]);
     try {
       app = await tc("POST", "online_applications.json", { fields, silence_notifications: true, ...(templateId ? { template_id: Number(templateId) } : {}) });
+      done = true; // TC took it (its reply can be empty): never post this family again
       parentStyle = style ?? [];
       if (dropped.size) console.log(`  left out fields the template doesn't have: ${Array.from(dropped).join(", ")}`);
       if (!style) console.log("  the template takes none of the parent field names tried, so the application has no parent");
@@ -143,10 +174,15 @@ for (const f of FAMILIES) {
       if (i >= tries.length) { save(); fail(`${e.message}\nStopped at ${f.child.join(" ")}.`); }
     }
   }
-  if (!app) { save(); fail(`TC took none of the tries for ${f.child.join(" ")}; send me this output.`); }
-  const row: any = { application: app?.id ?? null, child: `${f.child.join(" ")}` };
-  if (f.accept && app?.id) {
-    try { row.childId = (await tc("POST", `online_applications/${app.id}/accept_application.json`, { classroom_id: Number(classroomId) }))?.child_id ?? null; }
+  if (!done) { save(); fail(`TC took none of the tries for ${f.child.join(" ")}; send me this output.`); }
+  let appId = Number(app?.id ?? app?.online_application?.id ?? app?.data?.id) || null;
+  if (!appId) {
+    console.log(`  TC's reply had no application id (${app === null ? "empty reply" : `keys: ${Object.keys(app ?? {}).join(", ")}`}); looking it up`);
+    appId = (await findTestkids()).get(f.child[0])?.id ?? null;
+  }
+  const row: any = { application: appId, child: `${f.child.join(" ")}` };
+  if (f.accept && appId) {
+    try { const r = await tc("POST", `online_applications/${appId}/accept_application.json`, { classroom_id: Number(classroomId) }); row.accepted = true; row.childId = r?.child_id ?? r?.child?.id ?? null; }
     catch (e: any) { row.acceptError = e.message; }
   }
   made.push(row);
