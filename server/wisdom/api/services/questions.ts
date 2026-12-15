@@ -61,7 +61,7 @@ export async function listStaffQuestions(opts: { reviewed: ReviewedFilter; share
   return {
     total: Number(totals[0]?.total ?? 0),
     questions: rows.map((r) => ({
-      ...toMine(r.turn), askerName: r.askerName, askerEmail: r.askerEmail,
+      ...toMine(r.turn), askerName: r.askerName, askerEmail: r.askerEmail, model: r.turn.model,
       reviewedBy: r.turn.reviewedBy, reviewedAt: iso(r.turn.reviewedAt),
       shareDecidedBy: r.turn.shareDecidedBy, shareDecidedAt: iso(r.turn.shareDecidedAt),
       notes: notes.get(r.turn.id) ?? [],
@@ -75,7 +75,7 @@ export async function getStaffQuestion(id: string): Promise<StaffQuestion | null
   if (!r) return null;
   const notes = await notesFor([id]);
   return {
-    ...toMine(r.turn), askerName: r.askerName, askerEmail: r.askerEmail,
+    ...toMine(r.turn), askerName: r.askerName, askerEmail: r.askerEmail, model: r.turn.model,
     reviewedBy: r.turn.reviewedBy, reviewedAt: iso(r.turn.reviewedAt),
     shareDecidedBy: r.turn.shareDecidedBy, shareDecidedAt: iso(r.turn.shareDecidedAt),
     notes: notes.get(id) ?? [],

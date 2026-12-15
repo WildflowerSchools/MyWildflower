@@ -8,7 +8,7 @@ import { useLibraryAccess } from "@components/library/LibraryPage";
 import { useStaffGet, useAction } from "@components/library/StaffKit";
 import { staffApi } from "@lib/libraryStaff";
 
-const MODELS = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"];
+const MODELS = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 const Grid = ({ children }) => <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>{children}</Box>;
 
 const Settings = () => {
@@ -64,7 +64,7 @@ const Settings = () => {
                 {sel("embeddingModel", "Embeddings", ["text-embedding-3-small", "text-embedding-3-large"])}
               </Grid>
               <Typography variant="bodySmall" lightened>
-                Each material type can override the model and effort. Changing the embedding model needs a full re-index.
+                Each material type can override the model and effort. Changing the embedding model needs a full re-index. The Claude models need the ANTHROPIC_API_KEY secret; embeddings always use OpenAI. Each review, answer and draft records the model that ran it.
               </Typography>
             </Stack>
           </Card>

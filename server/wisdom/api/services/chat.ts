@@ -1,6 +1,6 @@
 import { chatTurns, getDb } from "../../db/index.js";
 import type { AskOptions } from "../../shared/index.js";
-import { costUsd, respondJson } from "../lib/openai.js";
+import { respondJson } from "../lib/openai.js";
 import { getSettings } from "../settings.js";
 import { expertsForItems } from "./experts.js";
 import { retrievePassages } from "./search.js";
@@ -17,10 +17,10 @@ export async function answer(userId: string, conversationId: string, question: s
   const r = await respondJson<{ answer: string; covered: boolean; used: number[] }>({ model: s.chatModel, system: SYSTEM, user, schema: SCHEMA, effort: "low", maxOutput: 600, timeoutMs: 60_000 });
   const cited = [...new Set(r.data.used)].map((n) => passages[n - 1]).filter((p): p is NonNullable<typeof p> => !!p).map((p) => ({ itemId: p.itemId, title: p.title, url: p.url }));
   const uniq = cited.filter((c, i, a) => a.findIndex((x) => x.itemId === c.itemId) === i);
-  const cost = costUsd(s.chatModel, r.usage);
+  const cost = r.cost;
   // What the asker ticked on the Ask page rides along with the turn; a shared question starts as pending
   // so nothing reaches the public examples before staff approve it.
-  await getDb().insert(chatTurns).values({ userId, conversationId, question, answer: r.data.answer, citations: uniq, covered: r.data.covered, model: s.chatModel, usage: r.usage as unknown as Record<string, number>, costUsd: cost.toFixed(6),
+  await getDb().insert(chatTurns).values({ userId, conversationId, question, answer: r.data.answer, citations: uniq, covered: r.data.covered, model: r.model, usage: r.usage as unknown as Record<string, number>, costUsd: cost.toFixed(6),
     staffReviewRequested: options.staffReview, shareRequested: options.share, shareAttribution: options.shareAttribution, shareStatus: options.share ? "pending" : "none" });
   // Map [n] references to the citation list order
   const numberMap = new Map<number, number>(); uniq.forEach((c, i) => { r.data.used.forEach((n) => { if (passages[n - 1]?.itemId === c.itemId) numberMap.set(n, i + 1); }); });

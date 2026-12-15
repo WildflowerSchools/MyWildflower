@@ -14,6 +14,7 @@ export const env = {
   get googleClientId() { return process.env.GOOGLE_CLIENT_ID ?? ""; },
   get googleClientSecret() { return process.env.GOOGLE_CLIENT_SECRET ?? ""; },
   get openaiKey() { return process.env.OPENAI_API_KEY ?? ""; },
+  get anthropicKey() { return process.env.ANTHROPIC_API_KEY ?? ""; },
   get bloomfireKey() { return process.env.BLOOMFIRE_API_KEY ?? ""; },
   get bloomfireEmail() { return process.env.BLOOMFIRE_LOGIN_EMAIL ?? ""; },
   get bloomfireBase() { return (process.env.BLOOMFIRE_BASE_URL ?? "https://connected.wildflowerschools.org").replace(/\/$/, ""); },

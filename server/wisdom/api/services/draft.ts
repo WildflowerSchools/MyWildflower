@@ -44,7 +44,7 @@ Connected resources you may mention by name if useful: ${res.map((r) => r.title)
   try {
     const r = await respond({ model: s.assistModel, system, user, maxOutput: 3000, timeoutMs: 120_000 });
     const text = r.text.trim();
-    await db.update(draftGenerations).set({ charCount: text.length, usage: r.usage as unknown as Record<string, number>, costUsd: r.cost.toFixed(5) }).where(eq(draftGenerations.id, row!.id));
+    await db.update(draftGenerations).set({ model: r.model, charCount: text.length, usage: r.usage as unknown as Record<string, number>, costUsd: r.cost.toFixed(5) }).where(eq(draftGenerations.id, row!.id));
     return { text, usedSchool: school.count };
   } catch (e) {
     await db.update(draftGenerations).set({ error: (e as Error).message.slice(0, 400) }).where(eq(draftGenerations.id, row!.id));
