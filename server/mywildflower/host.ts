@@ -15,11 +15,12 @@ import { resolve } from "node:path";
 import { MailService } from "@sendgrid/mail";
 import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
+import { isStaffEmail } from "../platform/staff";
 import { STATES as STATE_NAMES, TOPICS as STATE_CARD_TOPICS } from "../platform/statecards/service";
 import { providerCards } from "../platform/providers/service";
 import { resolutionCardSource } from "../platform/board/cards";
 import { z } from "zod";
-import { connector, createMyWildflowerRouter, createPool, featuresFor, userFromCookie, type Mail, type MwOptions } from "./api";
+import { connector, connectorActions, createMyWildflowerRouter, createPool, featuresFor, userFromCookie, type Mail, type MwOptions } from "./api";
 
 /** Paths that belong to the rest of the app (and to Vite while developing); everything else is MyWildflower's. */
 const HOST_PREFIXES = [
@@ -191,6 +192,18 @@ export async function signOutMyWildflower(req: Request, res: Response): Promise<
   for (const name of ["auth", "workflowId", "phase", "isOg"]) res.clearCookie(name, { path: "/" });
 }
 
+/**
+ * Wildflower staff: the address is on Field Guide's staff list (server/platform/staff.ts), the one definition used
+ * across the app. MyWildflower's sign-in proves the address, so its user's email is checked against the list.
+ */
+async function isWildflowerStaff(email: string): Promise<boolean> {
+  try {
+    return await isStaffEmail(email);
+  } catch {
+    return false; // no staff list on this host yet
+  }
+}
+
 export async function mountMyWildflower(app: Express): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
   const sessionSecret = process.env.SESSION_SECRET;
@@ -235,7 +248,15 @@ export async function mountMyWildflower(app: Express): Promise<void> {
   const fixedSchoolYear = process.env.MW_SCHOOL_YEAR_START
     ? { start: Number(process.env.MW_SCHOOL_YEAR_START), end: Number(process.env.MW_SCHOOL_YEAR_START) + 1 }
     : undefined;
-  const api = createMyWildflowerRouter({
+  // A finished Startup Journey milestone that gates a stage is sent on to Field Guide (platform/journey/stage.ts).
+  const stage = await import("../platform/journey/stage");
+  stage.setStageSchoolResolver(async (workflowId) => (await pool.query(
+    "SELECT s.fg_school_id FROM workflow_instance_workflows w JOIN schools s ON s.deleted_at IS NULL AND (s.id = w.school_id OR s.workflow_id = w.id) WHERE w.id = $1 AND s.fg_school_id IS NOT NULL ORDER BY s.id LIMIT 1",
+    [workflowId],
+  )).rows[0]?.fg_school_id ?? null);
+  stage.startStageSync();
+  const onStageGateQueued = () => stage.sendStageSoon();
+  const mwOptions: MwOptions = {
     pool,
     jwtSecret,
     frontendUrl: base,
@@ -259,16 +280,21 @@ export async function mountMyWildflower(app: Express): Promise<void> {
       r.res?.clearCookie?.("connect.sid");
     },
     protectedEmailDomains: (process.env.MW_PROTECTED_EMAIL_DOMAINS || "wildflowerschools.org").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
+    // Staff may act for every school (api/access.ts).
+    isStaff: isWildflowerStaff,
+    onStageGateQueued,
     onUserRemoved: async (email) => void (await signOutEverywhere(email)),
     // Directory facts Field Guide keeps go there (platform/directory/sync.ts).
     onDirectoryEdited: async (o) => {
       const { directoryEdited } = await import("../platform/directory/sync");
       await directoryEdited(o);
     },
-  });
+  };
+  const api = createMyWildflowerRouter(mwOptions);
   app.use("/mw", api);
   await mountLibraryModule(app, pool, jwtSecret, base);
-  await registerConnectorTools({ pool, frontendUrl: base } as MwOptions);
+  // The connector's tools use the same options, so their changes follow the same rules and hooks as the site's.
+  await registerConnectorTools(mwOptions);
   // The host's own sign-out (/api/logout) also ends the MyWildflower sign-in.
   (platformAuth as any).onSignOut?.(signOutMyWildflower);
 
@@ -283,12 +309,39 @@ export async function mountMyWildflower(app: Express): Promise<void> {
   console.log(`[mw] MyWildflower mounted: API at ${base}/mw${site ? ", website at /" : ""}`);
 }
 
+/** What Claude is told about MyWildflower's tools: what they are, the rules for changing things, and where to send a question. */
+const MW_INSTRUCTIONS = [
+  "MyWildflower: the Wildflower network directory, each school's checklists and startup journey, the person's own profile, and their school's profile and staff team.",
+  "Reading: mywildflower_find_person and mywildflower_find_school search the directory. For anything about the person's own school, call mywildflower_my_schools first: it lists their schools, the ids of their open school checklist and school startup journey, and their startup team's Operations Guide and Regional Growth Lead. mywildflower_next_steps says what to work on now (only milestones nothing is waiting on, with what each unlocks, its open steps and their documents). mywildflower_open_checklist_items lists what is not done; mywildflower_get_workflow gives a whole checklist or journey with step and option ids. Milestone statuses: done; in progress; to do (can be started now); up next (waits on earlier milestones). Link the pages you relied on.",
+  "Changing things: mywildflower_complete_step, mywildflower_reopen_step, mywildflower_choose_option, mywildflower_assign_step, mywildflower_unassign_step and mywildflower_add_step change checklist steps; mywildflower_update_my_profile, mywildflower_update_my_demographics and the my_qualification tools change the person's own records; mywildflower_update_school_profile, mywildflower_add_school_staff and mywildflower_change_school_staff change their school's. Rules for every change:",
+  "- Read back exactly what you will change (which step, school or record, and the new values) and get a clear yes before calling the tool. One yes covers only what you read back.",
+  "- Never mark a step done, or make a decision, that the person did not tell you is done or decided. Never guess values the person did not give.",
+  "- MyWildflower checks every change itself. If it refuses (another school's record, a milestone waiting on earlier ones, a rule in Field Guide), tell the person plainly what it said and what would let it go through. Do not try another way around it.",
+  "- Each result has the changed record and a link to its page; give the link.",
+  "School facts, staffing, state rules and providers: mywildflower_get_school_facts reads what Field Guide holds about the person's school (with each fact's status and source); mywildflower_save_school_facts records new values and mywildflower_decide_school_facts marks them decided (read back first, as for any change). Adopting a fact as the board's resolution happens only in a board meeting in the app. mywildflower_staffing_check checks a classroom's staff against the state's child care staffing rules. mywildflower_state_rules gives what a state requires (licensing, quality rating, nonprofit filings, child care staffing), with the sources. mywildflower_find_providers finds service providers Wildflower schools have used. Each works only for the person's own schools.",
+  "Starting a board: board_create sets up the board for the person's school. Members are added with board_member_add and invited with board_member_invite.",
+  "Anything that emails other people (inviting a school or a board member, sharing a letter of intent) works in two steps: call the tool without a confirmation_key to get a preview (who gets what), show the person exactly that, and only after their yes call it again with the confirmation_key from the preview. The key is good for 10 minutes, for this person and this preview only; if anything changed, preview again.",
+  "Administrators only (MyWildflower administrators; everyone else is refused): mywildflower_admin_set_feature turns a beta feature on or off for one person, mywildflower_admin_invite_school invites a new school's teacher leader, mywildflower_admin_start_checklist starts a checklist or journey for a school, mywildflower_admin_directory_sync checks or runs the directory sync with Field Guide. Checklist and journey definitions are changed only in the web app.",
+  "Approving minutes, adopting a resolution and voting happen only in a board meeting in the app (/board), never through Claude. No tool does them; say so and give the link.",
+  "Help router: when someone asks how to do something, sort the question first.",
+  "- Doing the work of a school (budgets, enrollment, hiring, licensing, governance): the Library, search_wisdom (when the Library is on for them).",
+  "- Using MyWildflower itself (where something is, what a status means, inviting a partner, the board tool, the facilities toolkit, connecting Claude, what Claude can do): mywildflower_app_help.",
+  "- What a state requires (licensing, quality rating, nonprofit filings, child care staffing): mywildflower_state_rules, and quote its sources. For anything it does not cover (subsidies, charter law), Wildflower staff and the person's Operations Guide can help; say so rather than answering from general knowledge.",
+  "- Who can help: the school's support team from mywildflower_my_schools (Operations Guide, Regional Growth Lead), then find_experts for people who know the topic.",
+  "- Something broken, or a question nothing here answers: say plainly that you could not answer it, then offer feedback_send (about the app; MyWildflower's administrators read it) or log_question (about school work; Foundation staff read it). Say who will see it, and that there is no automatic reply.",
+].join("\n");
+
+let libraryLinksOf: ((mwUserId: number) => Promise<connectorActions.LibraryLinks | undefined>) | null = null;
+
 /**
- * Read-only MyWildflower tools on the host's Claude connector. The host hands each call the
- * signed-in person; their MyWildflower account is the "email" sign-in's subject (the user id
- * passed to signIn above). Does nothing on a host without the connector hook.
+ * MyWildflower's tools on the host's Claude connector. The host hands each call the signed-in person; their
+ * MyWildflower account is the "email" sign-in's subject (the user id passed to signIn above). Does nothing on a host
+ * without the connector hook. Every change goes through the same function as the site's REST route
+ * (api/connector-actions.ts, platform/directory), so the server's rules hold whatever Claude asks.
+ *
+ * Exported for the tests (server/platform/tests/mywildflower-tools.test.ts); mountMyWildflower calls it.
  */
-async function registerConnectorTools(opts: MwOptions) {
+export async function registerConnectorTools(opts: MwOptions) {
   let platform: any;
   try {
     platform = await import("../platform");
@@ -297,18 +350,28 @@ async function registerConnectorTools(opts: MwOptions) {
     return;
   }
   if (typeof platform.registerConnectorModule !== "function") return;
+  const own = await import("../platform/directory/own");
+  const quals = await import("../platform/directory/qualifications");
+  const team = await import("../platform/directory/team");
+  const { FieldGuideError } = await import("../platform/fieldguide");
+  const { ConfirmationError } = await import("../platform/confirm");
+  const { FeatureError } = await import("./api/features");
+  const { registerMoreTools } = await import("./connector-tools");
+  const { searchHelp } = await import("./help");
 
   const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+  // Changes that add or alter a record but never delete one. A retry of these does not double anything (see each tool).
+  const change = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+  const site = (path: string) => `${opts.frontendUrl.replace(/\/$/, "")}${path}`;
+  const myPage = async (me: connector.Me) => {
+    if (me.personId == null) return site("/settings");
+    const r = await opts.pool.query("SELECT external_identifier FROM people WHERE id = $1", [me.personId]);
+    return r.rows[0] ? site(`/network/people/${r.rows[0].external_identifier}`) : site("/settings");
+  };
+
   platform.registerConnectorModule({
     name: "mywildflower",
-    instructions:
-      "MyWildflower (read-only): the Wildflower network directory and each school's checklists. " +
-      "mywildflower_find_person and mywildflower_find_school search the directory. " +
-      "For questions about a person's own school, call mywildflower_my_schools first: it lists their schools and the ids of their " +
-      "open school checklist and school startup journey. mywildflower_open_checklist_items lists what is not done yet; " +
-      "mywildflower_get_workflow gives a whole checklist or journey, with what is done, what can be started now and what comes later. " +
-      "Milestone statuses: done; in progress; to do (can be started now); up next (waits on earlier milestones). " +
-      "Nothing can be changed through these tools: to mark work done, give the link to the page. Link the pages you relied on.",
+    instructions: MW_INSTRUCTIONS,
     register(server: any, ctx: any) {
       const tool = <A>(
         name: string,
@@ -316,8 +379,9 @@ async function registerConnectorTools(opts: MwOptions) {
         description: string,
         inputSchema: Record<string, z.ZodTypeAny>,
         run: (me: connector.Me, args: A) => Promise<unknown>,
+        annotations: Record<string, boolean> = readOnly,
       ) =>
-        server.registerTool(name, { title, description, inputSchema, annotations: readOnly }, async (args: A) => {
+        server.registerTool(name, { title, description, inputSchema, annotations }, async (args: A) => {
           const fail = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
           try {
             const subject = await ctx.subjectFor("email");
@@ -326,10 +390,18 @@ async function registerConnectorTools(opts: MwOptions) {
             return { content: [{ type: "text", text: JSON.stringify(await run(me, args)) }] };
           } catch (err) {
             if (err instanceof connector.ConnectorError) return fail(err.message);
+            if (err instanceof own.OwnProfileError || err instanceof team.TeamError) return fail(`Field Guide refused this: ${err.message}`);
+            if (err instanceof ConfirmationError || err instanceof FeatureError) return fail(err.message);
+            if (err instanceof FieldGuideError && !err.retryable) return fail(`Field Guide refused this: ${err.message}${err.code && err.code !== "error" ? ` (${err.code})` : ""}. Nothing was changed.`);
+            if (err instanceof FieldGuideError) return fail(`Field Guide could not do this just now (${err.message}). Nothing was changed; try again later.`);
             console.error(`[mw] ${name} failed:`, err);
             return fail("MyWildflower could not answer just now. Try again in a moment.");
           }
         });
+      const libraryFor = async (me: connector.Me) => (libraryLinksOf ? libraryLinksOf(me.userId) : undefined);
+      const email = () => String(ctx.user.email ?? "");
+
+      // ---- reading
 
       tool<{ query: string; limit?: number }>(
         "mywildflower_find_person",
@@ -348,7 +420,7 @@ async function registerConnectorTools(opts: MwOptions) {
       tool<Record<string, never>>(
         "mywildflower_my_schools",
         "My schools and checklists",
-        "The signed-in person's schools and the checklists they can open (open school checklist, school startup journey), each with its id, a count of milestones by status and a link. Call this first for any question about the person's own school.",
+        "The signed-in person's schools and the checklists they can open (open school checklist, school startup journey), each with its id, a count of milestones by status, the startup team's Operations Guide and Regional Growth Lead, and a link. Call this first for any question about the person's own school.",
         {},
         (me) => connector.mySchools(opts, me),
       );
@@ -366,7 +438,7 @@ async function registerConnectorTools(opts: MwOptions) {
       tool<{ workflow_id: string; phase?: string; status?: string; include_steps?: boolean }>(
         "mywildflower_get_workflow",
         "Whole checklist or journey",
-        "Every milestone of one open school checklist or school startup journey, in order, with its status, phase, categories, dates, the unfinished milestones it waits on, and its steps (done or not, who is assigned). Use it to say what is complete, what comes next and what comes later. Only for the person's own schools and teams (admins: any).",
+        "Every milestone of one open school checklist or school startup journey, in order, with its status, phase, categories, dates, the unfinished milestones it waits on, and its steps (id, done or not, a decision's options with their ids, who is on it). Use it to say what is complete, what comes next and what comes later, and for the ids the step tools need. Only for the person's own schools and teams (admins and staff: any).",
         {
           workflow_id: z.string().describe("Id of the checklist or journey, from mywildflower_my_schools"),
           phase: z.string().optional().describe("Only this phase: visioning, planning, startup or open"),
@@ -375,6 +447,267 @@ async function registerConnectorTools(opts: MwOptions) {
         },
         (me, args) => connector.getWorkflow(opts, me, args),
       );
+      tool<{ school_id?: string; workflow_id?: string; limit?: number }>(
+        "mywildflower_next_steps",
+        "What to do next",
+        "The few best things to work on now at the person's school(s): milestones in progress, then ones ready to start, earliest due first, and only ones nothing is waiting on (MyWildflower would accept completing their steps). Each with why (due date, and the milestones finishing it lets start), its open steps with ids, each step's documents, and the Library's copy of a document when the Library has it.",
+        {
+          school_id: z.string().optional().describe("Only this school (id from mywildflower_my_schools)"),
+          workflow_id: z.string().optional().describe("Only this checklist or journey"),
+          limit: z.number().int().min(1).max(15).optional().describe("How many milestones (default 5)"),
+        },
+        async (me, args) => connectorActions.nextSteps(opts, me, args, await libraryFor(me)),
+      );
+      tool<{ question?: string }>(
+        "mywildflower_app_help",
+        "Help using MyWildflower",
+        "Short help articles about using MyWildflower itself: where things are, what checklist statuses mean, working on steps and decisions, inviting a partner, profiles and qualifications, the school's team, the Library, the facilities toolkit, the board tool, connecting Claude and what Claude can and cannot do. Also says what this person may do (their schools and roles, whether they are Wildflower staff or an administrator, whether the Library is on). Not for how to run a school: that is the Library.",
+        { question: z.string().max(500).optional().describe("The person's question in their own words. Leave out to list the articles.") },
+        async (me, args) => {
+          const found = searchHelp(args.question);
+          const schools = await connector.mySchools(opts, me);
+          const features = await featuresFor(opts.pool, me.userId).catch(() => [] as string[]);
+          return {
+            articles: found.matches.map((a) => ({ title: a.title, text: a.body })),
+            otherArticles: found.titles.filter((t) => !found.matches.some((m) => m.title === t)),
+            note: found.matches.length || !args.question ? undefined : "No help article matches. If this is about running a school, try the Library (search_wisdom); if the app seems wrong, offer feedback_send.",
+            you: {
+              name: me.name,
+              schools: schools.schools.map((s) => ({ name: s.name, yourRoles: s.yourRoles, link: s.link })),
+              supportTeam: schools.workflows.flatMap((w) => w.supportTeam),
+              wildflowerStaff: me.isStaff === true || undefined,
+              administrator: me.isAdmin || undefined,
+              library: features.includes("library") ? "on" : "off (a MyWildflower administrator can turn it on under Admin > Beta access)",
+              boardTool: features.includes("board") ? "on" : "off",
+              canChange: me.isAdmin || me.isStaff
+                ? "Every school's checklists and profiles (as Wildflower staff or an administrator)."
+                : "Only the schools listed here where they are a teacher leader or on the startup team, and their own profile.",
+            },
+          };
+        },
+      );
+
+      // ---- checklist and journey steps
+
+      const stepTool = (
+        name: string,
+        title: string,
+        description: string,
+        which: connectorActions.StepChange,
+        schema: Record<string, z.ZodTypeAny>,
+      ) =>
+        tool<{ step_id: string; option_id?: string; person_id?: string }>(
+          name, title, description, { step_id: z.string().describe("The step's id, from mywildflower_get_workflow or mywildflower_next_steps"), ...schema },
+          async (me, args) => connectorActions.changeStep(opts, me, which, args, await libraryFor(me)),
+          change,
+        );
+      stepTool(
+        "mywildflower_complete_step",
+        "Mark a step done",
+        "Mark one checklist or startup-journey step complete for the signed-in person, as \"Mark task complete\" does. Only when the person has told you it is done, after reading the step back and getting a yes. Refused while the step's milestone waits on earlier milestones (the error names them), and for another school's steps. Completing a step already done changes nothing.",
+        "complete",
+        {},
+      );
+      stepTool(
+        "mywildflower_reopen_step",
+        "Mark a step not done",
+        "Take back the signed-in person's completion of a step (\"Mark incomplete\"). Refused once the whole milestone is finished.",
+        "uncomplete",
+        {},
+      );
+      stepTool(
+        "mywildflower_choose_option",
+        "Make a decision",
+        "Record the person's choice on a decision step (\"Make final decision\"): it completes the step. Read back the question and the option, and get a yes; a decision is not easily changed afterwards. Choosing the option already chosen changes nothing; a different option once decided is refused (Wildflower support changes decisions).",
+        "select_option",
+        { option_id: z.string().describe("The option's id, from the step's options") },
+      );
+      stepTool(
+        "mywildflower_assign_step",
+        "Put someone on a step",
+        "Put a person on a step (\"Add to my to do list\" or \"Assign to\"). Without person_id it is the signed-in person. The person must be someone who may act for the school (its teacher leaders or startup team); others are refused. Doing it twice changes nothing.",
+        "assign",
+        { person_id: z.string().optional().describe("The person's id from the school's people (mywildflower_find_school) or the step's assignees") },
+      );
+      stepTool(
+        "mywildflower_unassign_step",
+        "Take someone off a step",
+        "Take a person off a step (\"Remove from to do list\").",
+        "unassign",
+        { person_id: z.string().describe("The assignee's id, from the step's assignees") },
+      );
+      tool<{ milestone_id: string; title: string; description?: string; each_person?: boolean }>(
+        "mywildflower_add_step",
+        "Add the team's own step",
+        "Add a step of the team's own to one of its milestones, after the milestone's other steps. Read back the title and milestone and get a yes. If a step with the same title is already on the milestone, it is answered instead of adding a second.",
+        {
+          milestone_id: z.string().describe("The milestone's id, from mywildflower_get_workflow"),
+          title: z.string().trim().min(1).max(250),
+          description: z.string().max(5000).optional(),
+          each_person: z.boolean().optional().describe("true when each person on the team must do it themselves (default: one person finishing it finishes it)"),
+        },
+        (me, args) => connectorActions.addStep(opts, me, args),
+        change,
+      );
+
+      // ---- the person's own records
+
+      const profileShape: Record<string, z.ZodTypeAny> = {
+        first_name: z.string().max(100).optional(), last_name: z.string().max(100).optional(),
+        email: z.string().email().optional().describe("Only an administrator may change an address to a Wildflower staff address"),
+        phone: z.string().max(50).optional(), pronouns: z.string().max(50).optional(), pronouns_other: z.string().max(100).optional(),
+        primary_language: z.string().max(100).optional(), primary_language_other: z.string().max(100).optional(), preferred_language: z.string().max(100).optional(),
+        about: z.string().max(5000).optional(), montessori_certified: z.boolean().optional(), montessori_certified_year: z.number().int().min(1900).max(2100).optional(),
+        city: z.string().max(100).optional(), state: z.string().max(100).optional(),
+      };
+      tool<Record<string, unknown>>(
+        "mywildflower_update_my_profile",
+        "Change my directory profile",
+        "Change the signed-in person's own directory profile (as on their profile page): name, email, phone, pronouns, languages, About text, Montessori certification, city and state. Only the fields given change. Read the new values back and get a yes. Name and phone go on to Field Guide (a name change waits for Wildflower staff there).",
+        profileShape,
+        async (me, args) => connectorActions.updateMyProfile(opts, me, args as any),
+        change,
+      );
+      tool<Record<string, never>>(
+        "mywildflower_get_my_demographics",
+        "My demographics and home address",
+        "The signed-in person's own demographic answers (each with its key, label, options and current answer) and home address, kept in Field Guide and shown only to them. Read before changing, for the keys and options.",
+        {},
+        async (me) => ({ ...(await own.ownProfile(email())), link: await myPage(me) }),
+      );
+      tool<{ answers?: Record<string, unknown>; homeAddress?: string | null }>(
+        "mywildflower_update_my_demographics",
+        "Change my demographics or home address",
+        "Change the signed-in person's own demographic answers or home address in Field Guide (the \"About you\" card). answers is keyed by the keys mywildflower_get_my_demographics gives: { values: [...] } from the options, or { declined: true }. homeAddress null clears it. These are sensitive: change only what the person asked, read it back and get a yes. Only ever the person's own record.",
+        {
+          answers: z.record(z.union([z.object({ values: z.array(z.string().max(200)).max(20) }), z.object({ declined: z.literal(true) })])).optional(),
+          homeAddress: z.string().max(1000).nullable().optional(),
+        },
+        async (me, args) => ({ ...(await own.saveOwnProfile(email(), args)), link: await myPage(me) }),
+        change,
+      );
+      tool<Record<string, never>>(
+        "mywildflower_list_my_qualifications",
+        "My qualifications",
+        "The signed-in person's own qualifications from Field Guide: Montessori credentials (read only) and the others they reported (each with its id and updatedAt).",
+        {},
+        async (me) => ({ ...(await quals.listMyQualifications(email())), link: await myPage(me) }),
+      );
+      const qualShape: Record<string, z.ZodTypeAny> = {
+        kind: z.string().max(80).optional().describe("The kind of qualification, as Field Guide names it (for example degree, certificate, training, first_aid_cpr)"),
+        title: z.string().max(300).optional(), code: z.string().max(80).optional(), stateCode: z.string().max(10).optional(),
+        fieldOfStudy: z.string().max(200).optional(), issuer: z.string().max(300).optional(),
+        credits: z.number().optional(), creditUnit: z.enum(["semester", "quarter"]).optional(), hours: z.number().optional(),
+        status: z.string().max(50).optional(), issuedOn: z.string().max(10).optional().describe("YYYY-MM-DD"), expiresOn: z.string().max(10).optional().describe("YYYY-MM-DD"),
+        note: z.string().max(2000).optional(),
+      };
+      tool<Record<string, unknown>>(
+        "mywildflower_add_my_qualification",
+        "Add a qualification of mine",
+        "Report one of the signed-in person's own qualifications to Field Guide (kept as self-reported; staff may check it). Needs kind and title. Read it back and get a yes. Pass a new request_key for each new qualification; the same key again returns the same row instead of adding a second.",
+        { ...qualShape, request_key: z.string().min(1).max(200).describe("Any id for this qualification, so a retry does not add it twice") },
+        async (me, args) => {
+          const { request_key, ...body } = args as Record<string, unknown>;
+          return { ...(await quals.addMyQualification(email(), { ...body, requestKey: request_key })), link: await myPage(me) };
+        },
+        change,
+      );
+      tool<Record<string, unknown>>(
+        "mywildflower_update_my_qualification",
+        "Correct a qualification of mine",
+        "Correct one of the signed-in person's own qualifications. expected_updated_at is the updatedAt from mywildflower_list_my_qualifications; if someone saved it since, Field Guide refuses and you read again. Montessori credentials cannot be changed here.",
+        { qualification_id: z.string().max(80), expected_updated_at: z.string().max(40), ...qualShape },
+        async (me, args) => {
+          const { qualification_id, expected_updated_at, ...body } = args as Record<string, unknown>;
+          return { ...(await quals.updateMyQualification(email(), String(qualification_id), { ...body, expectedUpdatedAt: expected_updated_at })), link: await myPage(me) };
+        },
+        change,
+      );
+      tool<{ qualification_id: string }>(
+        "mywildflower_archive_my_qualification",
+        "Put away a qualification of mine",
+        "Put away one of the signed-in person's own qualifications (Field Guide keeps it; nothing is deleted). Read back which one and get a yes.",
+        { qualification_id: z.string().max(80) },
+        async (me, args) => ({ ...(await quals.archiveMyQualification(email(), args.qualification_id)), link: await myPage(me) }),
+        change,
+      );
+
+      // ---- the school
+
+      tool<Record<string, unknown>>(
+        "mywildflower_update_school_profile",
+        "Change my school's profile",
+        "Change a school's profile for someone who may act for it (its teacher leaders and startup team; Wildflower staff): About text (English, Spanish), website, phone, email, Facebook, Instagram, anticipated open date, opened on, enrollment, classrooms, ages served (the whole list) and city and state. Only the fields given change. Contact details and About text go on to Field Guide. Name, status and affiliation are kept by Wildflower staff and are not changed here. Read the new values back and get a yes.",
+        {
+          school_id: z.string().describe("The school's id, from mywildflower_my_schools"),
+          about: z.string().max(10000).optional(), about_es: z.string().max(10000).optional(),
+          website: z.string().max(500).optional(), phone: z.string().max(50).optional(), email: z.string().email().optional(),
+          facebook: z.string().max(500).optional(), instagram: z.string().max(500).optional(),
+          expected_start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Anticipated open date, YYYY-MM-DD"),
+          opened_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          max_enrollment: z.number().int().min(0).max(10000).optional(), num_classrooms: z.number().int().min(0).max(100).optional(),
+          ages_served: z.array(z.string().max(60)).max(20).optional().describe("Replaces the whole list"),
+          city: z.string().max(100).optional(), state: z.string().max(100).optional(),
+        },
+        (me, args) => connectorActions.updateSchoolProfile(opts, me, args as any),
+        change,
+      );
+      tool<{ school_id: string }>(
+        "mywildflower_get_school_team",
+        "My school's staff team",
+        "The school's staff team from Field Guide: everyone with a school role, current first, each with roleId, personId, name, email, role, startedOn, endedOn. Field Guide shows it to the school's current teacher leaders only.",
+        { school_id: z.string().describe("The school's id, from mywildflower_my_schools") },
+        async (me, args) => {
+          const s = await connectorActions.schoolInFieldGuide(opts, me, args.school_id);
+          return { ...(await team.schoolTeam(s.fgSchoolId, s.email)), school: { id: s.ext, name: s.name }, link: site(`/school/${s.ext}`) };
+        },
+      );
+      tool<{ school_id: string; person_id?: string; first_name?: string; last_name?: string; email?: string; phone?: string; role: string; started_on?: string; request_key?: string }>(
+        "mywildflower_add_school_staff",
+        "Add someone to my school's staff",
+        "Add a staff member to the school's team in Field Guide: classroom staff, a fellow or other. Give person_id for someone already tied to the school, or their name (and email if known). If they already hold the role, the current row is answered instead of a second. Teacher leader roles cannot be added or changed here: Field Guide refuses them and Wildflower records them. The school's current teacher leaders only. Read back and get a yes.",
+        {
+          school_id: z.string(),
+          person_id: z.string().max(80).optional().describe("Field Guide person id from mywildflower_get_school_team"),
+          first_name: z.string().max(100).optional(), last_name: z.string().max(100).optional(), email: z.string().email().optional(), phone: z.string().max(50).optional(),
+          role: z.enum(team.STAFF_ROLES),
+          started_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          request_key: z.string().max(100).optional().describe("Any id for this addition, so a retry does not add it twice"),
+        },
+        async (me, args) => {
+          const s = await connectorActions.schoolInFieldGuide(opts, me, args.school_id);
+          const body = args.person_id
+            ? { personId: args.person_id, role: args.role, startedOn: args.started_on }
+            : { person: { firstName: String(args.first_name ?? ""), lastName: args.last_name, email: args.email, phone: args.phone }, role: args.role, startedOn: args.started_on };
+          return { staff: await team.addSchoolStaff(s.fgSchoolId, s.email, body, args.request_key), school: { id: s.ext, name: s.name }, link: site(`/school/${s.ext}`) };
+        },
+        change,
+      );
+      tool<{ school_id: string; role_id: string; role?: string; started_on?: string; ended_on?: string | null }>(
+        "mywildflower_change_school_staff",
+        "Change or end a staff role",
+        "Change a staff member's role or dates on the school's team in Field Guide, or end the role when they leave (ended_on; nothing is deleted). The role must be on this school's team. Teacher leader roles are refused (Wildflower records them). The school's current teacher leaders only. Read back and get a yes.",
+        {
+          school_id: z.string(),
+          role_id: z.string().max(80).describe("roleId from mywildflower_get_school_team"),
+          role: z.enum(team.STAFF_ROLES).optional(),
+          started_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          ended_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe("The last day in the role; null reopens it"),
+        },
+        async (me, args) => {
+          const s = await connectorActions.schoolInFieldGuide(opts, me, args.school_id);
+          const body: Record<string, unknown> = {};
+          if (args.role !== undefined) body.role = args.role;
+          if (args.started_on !== undefined) body.startedOn = args.started_on;
+          if (args.ended_on !== undefined) body.endedOn = args.ended_on;
+          if (!Object.keys(body).length) throw new connector.ConnectorError("Nothing to change: give role, started_on or ended_on.");
+          return { staff: await team.changeSchoolStaff(s.fgSchoolId, s.email, args.role_id, body), school: { id: s.ext, name: s.name }, link: site(`/school/${s.ext}`) };
+        },
+        change,
+      );
+
+      // ---- administrators, school facts, staffing, state rules, providers and the school's board (connector-tools.ts)
+      registerMoreTools({ tool, readOnly, change, opts, ctx, site });
     },
   });
   console.log("[mw] connector tools registered");
@@ -410,15 +743,8 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
     if (r.status === "Open") return "open";
     return r.current_phase && ["visioning", "planning", "startup"].includes(r.current_phase) ? r.current_phase : null;
   };
-  // Wildflower staff (Wisdom's Staff tab): a wildflowerschools.org address (only administrators can set
-  // one) or someone on Field Guide's program staff list. Administrators are staff too (see Wisdom's auth).
-  const isWildflowerStaff = async (email: string): Promise<boolean> => {
-    if (/@wildflowerschools\.org$/i.test(email)) return true;
-    try {
-      const { rows } = await pool.query("SELECT 1 FROM platform.program_staff WHERE lower(email) = lower($1) LIMIT 1", [email]);
-      return rows.length > 0;
-    } catch { return false; } // no roadmap tables on this host
-  };
+  // Wildflower staff (Wisdom's Staff tab): someone on Field Guide's staff list (isWildflowerStaff above).
+  // Administrators are staff too (see Wisdom's auth).
   const person = async (u: { id: number; email: string; is_admin: boolean | null; person_id: number | null }) => {
     const { rows } = await pool.query<{ first_name: string | null; last_name: string | null }>(
       "SELECT first_name, last_name FROM people WHERE id = $1",
@@ -512,6 +838,17 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
       } : undefined,
     });
     if (!mounted) notFound();
+    else {
+      // The Library's copy of a step's documents, for the connector's next-steps tool (when the Library is on for the person).
+      const { libraryLinksFor } = await import("../wisdom/mount");
+      libraryLinksOf = async (mwUserId) => {
+        const { rows } = await pool.query("SELECT id, email, is_admin, person_id FROM users WHERE id = $1 AND deleted_at IS NULL", [mwUserId]);
+        if (!rows[0]) return undefined;
+        const who = await person(rows[0]);
+        if (!who.features.includes("library")) return undefined;
+        return (urls: string[]) => libraryLinksFor(who, urls, base);
+      };
+    }
   } catch (err) {
     console.error("[wisdom] the Library could not be mounted:", (err as Error).message);
     notFound();

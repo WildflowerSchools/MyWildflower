@@ -93,7 +93,7 @@ const TaskPage = ({ MilestoneId, MilestoneTitle }) => {
             </Grid>
           </Grid>
           <StyledTaskHeader downplayed={isUpNext}>
-            <Task task={task} notNavigable isNext={true} />
+            <Task task={task} notNavigable waitsOnEarlier={isUpNext} />
           </StyledTaskHeader>
         </Stack>
 

@@ -12,7 +12,9 @@ import { fileRoutes } from "./routes/files";
 import { definitionRoutes } from "./routes/definition";
 import { requireAdmin } from "./auth/middleware";
 import { featureAdminRoutes } from "./features";
-export { featuresFor, requireFeature } from "./features";
+export { featuresFor, requireFeature, setFeatureFor, FeatureError } from "./features";
+export { inviteSchool, createWorkflowForSchool, CreateError } from "./workflow/create";
+export { ssjInviteMail, newWorkflowMail } from "./mail";
 
 export { createPool } from "./db";
 import { authCookie, userFromRequest } from "./auth/middleware";
@@ -21,6 +23,7 @@ export const userFromCookie = (req: Request, opts: Pick<MwOptions, "pool" | "jwt
   userFromRequest(req, opts as MwOptions).then((u) => u ?? userFromRequest(req, opts as MwOptions, authCookie(req)));
 export { createSchoolYearItems } from "./workflow/create";
 export * as connector from "./connector";
+export * as connectorActions from "./connector-actions";
 export type { Mail, MwOptions, PersonRow, UserRow } from "./types";
 
 /**
