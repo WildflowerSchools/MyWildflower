@@ -59,6 +59,26 @@ export const showSchools = {
   },
 };
 
+// Your Schools: the schools the signed-in person supports now, by Field Guide's
+// support assignments. Errors are thrown (with the server's message) so the page
+// can say what went wrong instead of loading forever.
+export const supportedSchools = {
+  key: "/v1/schools/supported",
+  fetcher: () =>
+    schoolsApi
+      .get("/supported", getAuthHeader())
+      .then((response) => response.data)
+      .catch((error) => {
+        if (error.response?.status === 401) {
+          wildflowerApi.handleErrors(error);
+        }
+        throw new Error(
+          error.response?.data?.message ||
+            "Your schools couldn't be loaded. Try again in a minute."
+        );
+      }),
+};
+
 // DEPRECATED for showSchool
 async function show(id, params = {}) {
   return schoolsApi.get(`/${id}`, params);

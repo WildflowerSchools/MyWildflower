@@ -1,162 +1,84 @@
-import { useEffect } from "react";
 import { useRouter } from "next/router";
+import useSWR from "swr";
 import moment from "moment";
 import Skeleton from "@mui/material/Skeleton";
 
-import { useUserContext } from "@lib/useUserContext";
 import useAuth from "@lib/utils/useAuth";
-import useSchools from "@hooks/useSchools";
+import { supportedSchools } from "@api/schools";
 import PhaseChip from "../../components/PhaseChip";
 import {
   PageContainer,
   Grid,
   Typography,
-  Avatar,
   Card,
   Stack,
-  AvatarGroup,
   Button,
   Icon,
 } from "@ui";
 
+// The order the groups are shown in (the server names each school's group).
+const PHASES = [
+  "Visioning",
+  "Planning",
+  "Startup",
+  "Open",
+  "Paused",
+  "Closing",
+  "Other",
+];
+
+// Every school the person supports now, by Field Guide's support assignments
+// (any status or stage), grouped by where the school is.
 const YourSchools = () => {
-  const { currentUser } = useUserContext();
-
-  const { data: schools, isLoading } = useSchools({
-    person_id: currentUser?.id,
-    role: "Ops Guide",
-    serialization_fields: [
-      "status",
-      "currentPhase",
-      "name",
-      "tempLocation",
-      "expectedStartDate",
-      "activePartners",
-      "id",
-    ],
-  });
-
-  // useEffect(() => {
-  //   console.log({ schools });
-  // }, [schools, isLoading]);
-
-  //set grouped teams by phase
-  const visioningTeams = schools?.data.filter(
-    (school) =>
-      school.attributes.currentPhase === "visioning" &&
-      school.attributes.status !== "Abandoned" &&
-      school.attributes.status !== "Paused"
-  );
-  const planningTeams = schools?.data.filter(
-    (school) =>
-      school.attributes.currentPhase === "planning" &&
-      school.attributes.status !== "Abandoned" &&
-      school.attributes.status !== "Paused"
-  );
-  const startupTeams = schools?.data.filter(
-    (school) =>
-      school.attributes.currentPhase === "startup" &&
-      school.attributes.status !== "Abandoned" &&
-      school.attributes.status !== "Paused"
-  );
-
   useAuth("/login");
+  const { data, error } = useSWR(supportedSchools.key, supportedSchools.fetcher);
+  const isLoading = !data && !error;
+  const schools = data?.schools ?? [];
+  const groups = PHASES.map((phase) => ({
+    phase,
+    schools: schools.filter((s) => s.phase === phase),
+  })).filter((g) => g.schools.length);
 
   return (
     <PageContainer title="Your Schools">
       <Grid container spacing={16}>
         <Grid item xs={12}>
-          <Grid container>
-            <Grid item xs={12}>
+          <Stack spacing={6}>
+            {isLoading ? (
               <Stack spacing={6}>
-                {isLoading ? (
-                  <Stack spacing={6}>
-                    <Skeleton width={120} height={48} />
-                    <Stack spacing={3}>
-                      {Array.from({ length: 5 }, (_, j) => (
-                        <Skeleton key={j} height={64} m={0} variant="rounded" />
-                      ))}
-                    </Stack>
-                  </Stack>
-                ) : visioningTeams.length ? (
-                  <Stack spacing={6}>
-                    <Grid item>
-                      <PhaseChip phase="Visioning" size="large" />
-                    </Grid>
-                    <Stack spacing={3} id="visioning-stack">
-                      {visioningTeams?.map((v, i) => (
-                        <SchoolCard
-                          key={i}
-                          name={v.attributes.name}
-                          location={v.attributes.tempLocation}
-                          openDate={v.attributes.expectedStartDate}
-                          team={v.attributes.activePartners}
-                          schoolId={v.id}
-                        />
-                      ))}
-                    </Stack>
-                  </Stack>
-                ) : null}
-
-                {isLoading ? (
-                  <Stack spacing={6}>
-                    <Skeleton width={120} height={48} />
-                    <Stack spacing={3}>
-                      {Array.from({ length: 5 }, (_, j) => (
-                        <Skeleton key={j} height={64} m={0} variant="rounded" />
-                      ))}
-                    </Stack>
-                  </Stack>
-                ) : planningTeams.length ? (
-                  <Stack spacing={6}>
-                    <Grid item>
-                      <PhaseChip phase="Planning" size="large" />
-                    </Grid>
-                    <Stack spacing={3}>
-                      {planningTeams?.map((p, i) => (
-                        <SchoolCard
-                          key={i}
-                          name={p.attributes.name}
-                          location={p.attributes.tempLocation}
-                          openDate={p.attributes.expectedStartDate}
-                          team={p.attributes.activePartners}
-                          schoolId={p.id}
-                        />
-                      ))}
-                    </Stack>
-                  </Stack>
-                ) : null}
-                {isLoading ? (
-                  <Stack spacing={6}>
-                    <Skeleton width={120} height={48} />
-                    <Stack spacing={3}>
-                      {Array.from({ length: 5 }, (_, j) => (
-                        <Skeleton key={j} height={64} m={0} variant="rounded" />
-                      ))}
-                    </Stack>
-                  </Stack>
-                ) : startupTeams.length ? (
-                  <Stack spacing={6}>
-                    <Grid item>
-                      <PhaseChip phase="Startup" size="large" />
-                    </Grid>
-                    <Stack spacing={3}>
-                      {startupTeams?.map((s, i) => (
-                        <SchoolCard
-                          key={i}
-                          name={s.attributes.name}
-                          location={s.attributes.tempLocation}
-                          openDate={s.attributes.expectedStartDate}
-                          team={s.attributes.activePartners}
-                          schoolId={s.id}
-                        />
-                      ))}
-                    </Stack>
-                  </Stack>
-                ) : null}
+                <Skeleton width={120} height={48} />
+                <Stack spacing={3}>
+                  {Array.from({ length: 5 }, (_, j) => (
+                    <Skeleton key={j} height={64} m={0} variant="rounded" />
+                  ))}
+                </Stack>
               </Stack>
-            </Grid>
-          </Grid>
+            ) : null}
+            {error ? (
+              <Typography variant="bodyRegular" lightened>
+                {error.message}
+              </Typography>
+            ) : null}
+            {groups.map((g) => (
+              <Stack spacing={6} key={g.phase}>
+                <Grid item>
+                  <PhaseChip phase={g.phase} size="large" />
+                </Grid>
+                <Stack spacing={3}>
+                  {g.schools.map((s) => (
+                    <SchoolCard key={s.fieldGuideId} school={s} />
+                  ))}
+                </Stack>
+              </Stack>
+            ))}
+            {data && !schools.length ? (
+              <Typography variant="bodyRegular" lightened>
+                {data.inFieldGuide
+                  ? "Field Guide doesn't list you as a current support partner for any school."
+                  : "Field Guide has no record matching your account, so there are no schools to show. Ask Wildflower to check your email address in Field Guide."}
+              </Typography>
+            ) : null}
+          </Stack>
         </Grid>
       </Grid>
     </PageContainer>
@@ -165,47 +87,41 @@ const YourSchools = () => {
 
 export default YourSchools;
 
-const SchoolCard = ({ name, location, team, openDate, schoolId }) => {
+const supportWords = (support) =>
+  support
+    .map(
+      (a) =>
+        [a.type, a.subType].filter(Boolean).join(", ") +
+        (a.isPrimary ? " (primary)" : "")
+    )
+    .join("; ");
+
+const SchoolCard = ({ school }) => {
   const router = useRouter();
-  const handleSetActiveTeam = (schoolId) => {
-    router.push(`/school/${schoolId}/`);
-  };
+  const opened = school.openedOn && school.status !== "emerging";
+  const date = opened ? school.openedOn : school.projectedOpenOn;
 
   return (
     <Card size="small">
       <Grid container alignItems="center" spacing={6}>
         <Grid item xs={12} sm={6}>
-          <Stack
-            spacing={3}
-            direction="row"
-            alignItems="center"
-            sx={{ width: "85%" }}
-          >
-            <Stack sx={{ width: "100%" }}>
-              <Typography
-                variant="bodyLarge"
-                bold
-                noWrap
-                sx={{ width: "100%" }}
-              >
-                {name}
-              </Typography>
-
-              <Stack direction="row" spacing={3}>
-                <Stack direction="row" alignItems="center" spacing={1}>
-                  <Icon type="map" variant="lightened" size="small" />
-                  <Typography variant="bodyRegular" lightened>
-                    {location ? location : "Location TBD"}
-                  </Typography>
-                </Stack>
-                <Stack direction="row" alignItems="center" spacing={1}>
-                  <Icon type="calendar" variant="lightened" size="small" />
-
-                  <Typography variant="bodyRegular" lightened>
-                    Open Date{" "}
-                    {openDate ? moment(openDate).format("MMMM D, YYYY") : "TBD"}
-                  </Typography>
-                </Stack>
+          <Stack sx={{ width: "85%" }}>
+            <Typography variant="bodyLarge" bold noWrap sx={{ width: "100%" }}>
+              {school.name}
+            </Typography>
+            <Stack direction="row" spacing={3}>
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <Icon type="map" variant="lightened" size="small" />
+                <Typography variant="bodyRegular" lightened>
+                  {school.location || "Location TBD"}
+                </Typography>
+              </Stack>
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <Icon type="calendar" variant="lightened" size="small" />
+                <Typography variant="bodyRegular" lightened>
+                  {opened ? "Opened" : "Open Date"}{" "}
+                  {date ? moment(date).format("MMMM D, YYYY") : "TBD"}
+                </Typography>
               </Stack>
             </Stack>
           </Stack>
@@ -213,46 +129,31 @@ const SchoolCard = ({ name, location, team, openDate, schoolId }) => {
         <Grid item xs={12} sm={6}>
           <Grid container alignItems="center">
             <Grid item flex={1}>
-              <Stack spacing={3} direction="row">
-                <AvatarGroup>
-                  {team &&
-                    team?.map((t, i) => (
-                      <Avatar
-                        size="sm"
-                        src={t.data.attributes?.imageUrl}
-                        key={i}
-                      />
-                    ))}
-                </AvatarGroup>
-                <Stack>
-                  <span>
-                    <Typography variant="bodyRegular">
-                      {team &&
-                        team?.map((t, i) => (
-                          <span key={i}>
-                            {t.data.attributes.firstName}{" "}
-                            {t.data.attributes.lastName}{" "}
-                            {i !== team.length - 1 ? "and " : null}
-                          </span>
-                        ))}
-                    </Typography>
-                  </span>
-                  <Typography variant="bodySmall" lightened>
-                    Emerging Teacher Leaders
-                  </Typography>
-                </Stack>
+              <Stack>
+                <Typography variant="bodyRegular">
+                  {supportWords(school.support) || "Support"}
+                </Typography>
+                <Typography variant="bodySmall" lightened>
+                  Your support role
+                </Typography>
               </Stack>
             </Grid>
             <Grid item>
-              <Button
-                variant="text"
-                small
-                onClick={() => handleSetActiveTeam(schoolId)}
-              >
-                <Typography variant="bodyRegular" bold>
-                  View
+              {school.link ? (
+                <Button
+                  variant="text"
+                  small
+                  onClick={() => router.push(school.link)}
+                >
+                  <Typography variant="bodyRegular" bold>
+                    View
+                  </Typography>
+                </Button>
+              ) : (
+                <Typography variant="bodySmall" lightened>
+                  Not in MyWildflower yet
                 </Typography>
-              </Button>
+              )}
             </Grid>
           </Grid>
         </Grid>

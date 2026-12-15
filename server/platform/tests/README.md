@@ -45,6 +45,11 @@ with facilities support (email captured), the Google Doc (a stand-in), the "faci
 their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
 model is a stand-in: nothing reaches the network.
 
+`your-schools.test.ts` needs no database or network: `npx tsx server/platform/tests/your-schools.test.ts`. It covers Your
+Schools (server/mywildflower/api/supported.ts) with a stand-in Field Guide: only current support assignments count,
+every status and stage is listed, schools are found in MyWildflower by Field Guide id or Airtable id to link their
+dashboards, and a person already linked to Field Guide skips the match.
+
 `mywildflower-tools.test.ts` runs the same way. It applies the platform SQL, adds a minimal `public.users` table if there
 is none, and seeds its own MyWildflower tables in a throwaway schema. Through a real MCP client against the connector it
 covers the MyWildflower tools that change things: each refuses another school's records and works on the person's own;
