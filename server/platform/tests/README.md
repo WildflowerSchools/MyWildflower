@@ -44,3 +44,11 @@ toolkit: the letter of intent filled in from the toolkit (blanks kept and highli
 with facilities support (email captured), the Google Doc (a stand-in), the "facilities_ai" switch, uploaded documents and
 their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
 model is a stand-in: nothing reaches the network.
+
+`mywildflower-tools.test.ts` runs the same way. It applies the platform SQL, adds a minimal `public.users` table if there
+is none, and seeds its own MyWildflower tables in a throwaway schema. Through a real MCP client against the connector it
+covers the MyWildflower tools that change things: each refuses another school's records and works on the person's own;
+completing a step is refused while its milestone waits; next steps lists only milestones the server would accept (and
+completes them to prove it); a decision, the team's own step, the profile and school profile; the school team and the
+person's qualifications through a stand-in Field Guide (only their own record, as themselves); app feedback sent once;
+app help; and which Library tools the connector exposes.
