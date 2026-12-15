@@ -5,9 +5,10 @@
  *
  * Who may see what:
  *  - the directory (people and schools) is open to every signed-in person, as on the site;
- *  - a checklist or startup journey is shown only to people of that school, members and guides
- *    of that startup team, and admins.
+ *  - a checklist or startup journey is shown only to people who may act for its school (access.ts:
+ *    its teacher leaders, its startup team and that team's guides), and to admins and Wildflower staff.
  */
+import { actsForEverySchool, actsForWorkflowSql } from "./access";
 import type { MwOptions } from "./types";
 import { FINISHED, STARTED, T } from "./workflow/data";
 
@@ -19,6 +20,8 @@ export interface Me {
   userId: number;
   personId: number | null;
   isAdmin: boolean;
+  /** Wildflower staff (the host's staff list). */
+  isStaff?: boolean;
   name: string;
 }
 
@@ -48,7 +51,9 @@ export async function connectorUser(opts: MwOptions, userId: number): Promise<Me
     [userId],
   );
   if (!u) return null;
-  return { userId: u.id, personId: u.person_id ?? null, isAdmin: u.is_admin === true, name: fullName(u) || u.email };
+  const isAdmin = u.is_admin === true;
+  const isStaff = !isAdmin && (await actsForEverySchool(opts, { email: u.email, is_admin: false }));
+  return { userId: u.id, personId: u.person_id ?? null, isAdmin, isStaff, name: fullName(u) || u.email };
 }
 
 // ---- directory
@@ -157,15 +162,8 @@ const WORKFLOWS = `SELECT w.id, w.external_identifier, w.current_phase, w.school
     LEFT JOIN ssj_teams tm ON tm.workflow_id = w.id AND tm.deleted_at IS NULL
    WHERE w.deleted_at IS NULL`;
 
-/** True for a workflow of one of the person's schools, or of a startup team they belong to or guide. */
-const MINE = (person: string) => `(
-  EXISTS (SELECT 1 FROM school_relationships sr JOIN schools ms ON ms.id = sr.school_id AND ms.deleted_at IS NULL
-           WHERE sr.person_id = ${person} AND sr.deleted_at IS NULL AND sr.end_date IS NULL
-             AND (ms.id = w.school_id OR ms.workflow_id = w.id))
-  OR EXISTS (SELECT 1 FROM ssj_teams t WHERE t.workflow_id = w.id AND t.deleted_at IS NULL
-              AND (t.ops_guide_id = ${person} OR t.regional_growth_lead_id = ${person}
-                   OR EXISTS (SELECT 1 FROM ssj_team_members m WHERE m.ssj_team_id = t.id AND m.person_id = ${person}
-                               AND m.status = 'active' AND m.deleted_at IS NULL))))`;
+/** True for a workflow of a school the person acts for, or of a startup team they belong to or guide (access.ts). */
+const MINE = (person: string) => actsForWorkflowSql(person, "w.id");
 
 function describeWorkflow(opts: MwOptions, w: Row) {
   const checklist = w.recurring === true;
@@ -187,14 +185,14 @@ function describeWorkflow(opts: MwOptions, w: Row) {
 
 async function myWorkflows(opts: MwOptions, me: Me): Promise<Row[]> {
   if (me.personId == null) return [];
-  return rows(opts, `${WORKFLOWS} AND ${MINE("$1")} ORDER BY w.id`, [me.personId]);
+  return rows(opts, `${WORKFLOWS} AND ${MINE("$1::bigint")} ORDER BY w.id`, [me.personId]);
 }
 
 /** The workflow with this id, if the person may see it. */
 async function workflowFor(opts: MwOptions, me: Me, id: string): Promise<Row> {
-  const [w] = await rows(opts, `${WORKFLOWS} AND w.external_identifier = $1 AND ($2::boolean OR ${MINE("$3")})`, [
+  const [w] = await rows(opts, `${WORKFLOWS} AND w.external_identifier = $1 AND ($2::boolean OR ${MINE("$3::bigint")})`, [
     String(id ?? "").trim(),
-    me.isAdmin,
+    me.isAdmin || me.isStaff === true,
     me.personId,
   ]);
   if (!w) {

@@ -55,3 +55,18 @@ For the Replit Agent run that integrates it. Nothing here changes `/facilities`,
   requests are far smaller.
 - Emails use SendGrid with the sender in `MW_MAIL_FROM` (default `admin@wildflowerschools.org`),
   which must be a verified sender in the SendGrid account.
+
+## Who may act for a school
+
+`api/access.ts` holds one check, used by every route that changes a school, its school relationships or partner
+invitations, by every step action (complete, uncomplete, reorder, choose an option, assign, unassign, add a step) and by
+every read of a checklist or startup journey (and by the connector's lookups). A person may act for a school when they
+are a current Teacher Leader or Emerging Teacher Leader there, an active member of its startup team or that team's ops
+guide or regional growth lead, a MyWildflower administrator, or Wildflower staff. Anyone else gets 403 with
+`{ "error": ... }`. A person given a step must also be someone who may act for that school.
+
+For now this is a single server check, not Postgres row security as in `server/platform`; that is the plan for later.
+
+Wildflower staff come from the host (`isStaff` in the options): the host checks the address against the staff list
+that `server/platform/staff.ts` copies from Field Guide (`GET /api/integrations/mywildflower/v1/staff`) at startup and
+every hour. Only an administrator may change a person's address to one on that list.

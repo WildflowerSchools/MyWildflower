@@ -1,4 +1,5 @@
 /** Changes to steps: the services under app/services/workflow/instance in the Rails app. */
+import { personMayActForWorkflow } from "../access";
 import { ts } from "../db";
 import type { Row } from "../jsonapi";
 import { insert, newExternalId, nowOf, update, type Db } from "../records";
@@ -130,17 +131,11 @@ export async function selectOption(db: Db, opts: MwOptions, step: Row, personId:
 }
 
 export async function assignStep(db: Db, opts: MwOptions, step: Row, person: Row) {
-  // Rails only checked that the person belongs to some school or startup team.
-  const belongs = await one(
-    db,
-    `SELECT 1 WHERE EXISTS (SELECT 1 FROM school_relationships WHERE person_id = $1 AND deleted_at IS NULL)
-        OR EXISTS (SELECT 1 FROM ssj_team_members WHERE person_id = $1 AND status = 'active' AND deleted_at IS NULL)`,
-    [person.id],
-  );
-  if (!belongs) {
-    throw new NotAllowed(`Person email ${person.email} cannot be assigned to this step because not part of the team/school`);
-  }
   const process = await processOf(db, step);
+  // The person given the step must be someone who may act for this school themselves (access.ts).
+  if (!(await personMayActForWorkflow(opts, db, person.id, process.workflow_id))) {
+    throw new NotAllowed(`Person email ${person.email} cannot be assigned to this step because not part of the team/school`, 403);
+  }
   await findOrCreateAssignment(db, opts, step, person.id);
   if (step.assigned !== true) await update(db, opts, "workflow_instance_steps", step.id, { assigned: true });
   if (process.completion_status !== STARTED) {
@@ -148,19 +143,9 @@ export async function assignStep(db: Db, opts: MwOptions, step: Row, person: Row
   }
 }
 
-export async function unassignStep(db: Db, opts: MwOptions, step: Row, assignee: Row, actor: Row) {
+/** Takes a person off a step. The route has already checked that the person doing it may act for the school (access.ts). */
+export async function unassignStep(db: Db, opts: MwOptions, step: Row, assignee: Row) {
   const process = await processOf(db, step);
-  // The person taking someone off a step must belong to the team or school that owns the workflow.
-  const team = await one(db, "SELECT id FROM ssj_teams WHERE workflow_id = $1 AND deleted_at IS NULL ORDER BY id LIMIT 1", [process.workflow_id]);
-  const member = team
-    ? await one(db, "SELECT 1 FROM ssj_team_members WHERE ssj_team_id = $1 AND person_id = $2 AND deleted_at IS NULL LIMIT 1", [team.id, actor.id])
-    : await one(
-        db,
-        `SELECT 1 FROM school_relationships sr JOIN schools s ON s.id = sr.school_id AND s.deleted_at IS NULL
-          WHERE s.workflow_id = $1 AND sr.person_id = $2 AND sr.deleted_at IS NULL LIMIT 1`,
-        [process.workflow_id, actor.id],
-      );
-  if (!member) throw new NotAllowed(`${actor.email} cannot unassign step ${step.external_identifier}`);
 
   await db.query("DELETE FROM workflow_instance_step_assignments WHERE step_id = $1 AND assignee_id = $2", [step.id, assignee.id]);
   // Kept as Rails had it: the "assigned" mark is cleared only while other people remain on the step.
