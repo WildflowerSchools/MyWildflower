@@ -118,7 +118,7 @@ const Questions = () => {
   }, [ready, reviewed, share, page]);
   const p = data?.pagination;
   return (
-    <StaffPage section="questions" title="Questions" blurb="Questions appear here when the asker ticks “let staff review this” or offers to share it.">
+    <StaffPage section="questions" title="User questions" blurb="Questions appear here when the asker ticks “let staff review this” or offers to share it.">
       <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
         <ChoiceRow label="Review state" value={reviewed} onChange={setReviewed} options={[["all", "All"], ["unreviewed", "Unreviewed"], ["reviewed", "Reviewed"]]} />
         <ChoiceRow label="Sharing" value={share} onChange={setShare} options={[["all", "All"], ["pending", "Waiting on approval"], ["approved", "Approved"], ["rejected", "Rejected"]]} />

@@ -39,7 +39,7 @@ const Settings = () => {
   );
   const save = () =>
     act.run(async () => {
-      const { staffDomain, ...rest } = form; // MyWildflower administrators are Library staff; the domain is not used here
+      const { staffDomain, ...rest } = form; // Wildflower staff are decided by the host; the domain is not used here
       await staffApi.put("/settings", rest);
       await q.reload();
       setSaved(true);

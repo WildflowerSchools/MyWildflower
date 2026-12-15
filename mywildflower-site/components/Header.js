@@ -39,7 +39,7 @@ const Header = ({ title, toggleNavOpen }) => {
 
   const { t } = useTranslation("common");
 
-  const adminView = isAdmin && router.asPath.includes("/admin") ? true : false;
+  const adminView = isAdmin && router.asPath.startsWith("/admin") ? true : false;
 
   return (
     <AppBar
