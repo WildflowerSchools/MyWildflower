@@ -75,7 +75,7 @@ export async function runReview(submissionId: string): Promise<void> {
   try {
     const built = await buildSystemPrompt(sub.typeId, sub.draftText, { userId: sub.userId });
     const r = await respondJson<ReviewResult>({ model, effort, maxOutput: s.maxReviewOutputTokens, system: built.system, user: `Here is the draft submitted as a '${built.typeName}'. Review it.\n\n---\n${sub.draftText}\n---`, schema: REVIEW_SCHEMA, timeoutMs: 300_000 });
-    await db.update(submissions).set({ status: "done", review: r.data, verdict: r.data.verdict, usage: r.usage as unknown as Record<string, number>, costUsd: r.cost.toFixed(5), completedAt: new Date(), basePromptVersion: built.baseVersion }).where(eq(submissions.id, submissionId));
+    await db.update(submissions).set({ status: "done", model: r.model, review: r.data, verdict: r.data.verdict, usage: r.usage as unknown as Record<string, number>, costUsd: r.cost.toFixed(5), completedAt: new Date(), basePromptVersion: built.baseVersion }).where(eq(submissions.id, submissionId));
   } catch (e) {
     const msg = e instanceof OpenAIError ? e.message : (e as Error).message;
     logger.error({ err: msg, submissionId }, "review failed");

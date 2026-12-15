@@ -49,6 +49,7 @@ function Question({ it, onChange }) {
           {it.askerName} &lt;{it.askerEmail}&gt; · {fullDate(it.createdAt)}
           {share.requested ? ` · asked to share ${share.attribution === "name" ? "with their name" : "anonymously"}` : ""}
           {it.covered === false ? " · the Library did not cover this" : ""}
+          {it.model ? ` · answered by ${it.model}` : ""}
         </Typography>
         <Typography variant="bodySmall" sx={{ whiteSpace: "pre-wrap", bgcolor: "action.hover", p: 1.5, borderRadius: 1 }}>
           {it.answer || "No answer was recorded."}
