@@ -40,18 +40,18 @@ export async function logout(_req: Request, res: Response): Promise<void> { res.
  * In MyWildflower, people sign in with their MyWildflower account, not Google. The host hands this
  * module a function that reads the signed-in MyWildflower user from the request (see ../mount.ts).
  * Each MyWildflower user gets a Wisdom user row, matched by email so the history of people who used
- * the old Wisdom site (questions, ratings, language choices) carries over. Staff means a MyWildflower
- * administrator.
+ * the old Wisdom site (questions, ratings, language choices) carries over. Staff means Wildflower
+ * staff (the host decides: program staff and administrators).
  */
 /** schoolStage: where the person's school is in the journey (see the host), the Library's default stage. */
-export interface MwIdentity { mwUserId: number; email: string; name: string; isAdmin: boolean; schoolStage?: string | null }
+export interface MwIdentity { mwUserId: number; email: string; name: string; isAdmin: boolean; isStaff?: boolean; schoolStage?: string | null }
 let identify: ((req: Request) => Promise<MwIdentity | null>) | null = null;
 export function setIdentify(fn: (req: Request) => Promise<MwIdentity | null>): void { identify = fn; }
 
 /** The Wisdom user row for a MyWildflower person, made or refreshed (matched by email). */
 export async function wisdomUserFor(who: MwIdentity): Promise<SessionUser | null> {
   const email = who.email.toLowerCase();
-  const role = who.isAdmin ? "staff" : "teacher_leader";
+  const role = who.isAdmin || who.isStaff ? "staff" : "teacher_leader";
   const [u] = await getDb().insert(users).values({ googleSub: `mw:${who.mwUserId}`, email, name: who.name || email, role, lastLoginAt: new Date() })
     .onConflictDoUpdate({ target: users.email, set: { name: who.name || email, role, lastLoginAt: new Date() } })
     .returning({ id: users.id, email: users.email, name: users.name, role: users.role, resourceLanguage: users.resourceLanguage, resourceRegions: users.resourceRegions });

@@ -181,12 +181,13 @@ export function libraryRefOf(url: string): { kind: "post" | "series" | "question
   const g = parseGoogleLink(url);
   return g ? { googleFileId: g.id } : null;
 }
-mapRouter.post("/links", async (req, res) => {
-  const parsed = z.object({ urls: z.array(z.string().max(2000)).max(100) }).safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: "Send up to 100 links as urls" }); return; }
-  const staff = req.wisdomUser!.role === "staff";
+/**
+ * The Library's resource for each link it holds (a Connected post, series or question, or a Google file), by link.
+ * The site's checklist steps use it (POST /map/links) and so does the connector's next-steps tool, through the host.
+ */
+export async function libraryLinks(urls: string[], staff: boolean): Promise<Record<string, { id: string; title: string }>> {
   const links: Record<string, { id: string; title: string }> = {};
-  await Promise.all([...new Set(parsed.data.urls)].map(async (url) => {
+  await Promise.all([...new Set(urls)].slice(0, 100).map(async (url) => {
     const ref = libraryRefOf(url);
     if (!ref) return;
     const match = "googleFileId" in ref
@@ -196,7 +197,13 @@ mapRouter.post("/links", async (req, res) => {
       .where(and(match, visibleWhere(staff))).orderBy(sql`case when ${items.sourceKind} = 'native' then 0 else 1 end`, items.id).limit(1);
     if (r) links[url] = { id: r.id, title: r.title };
   }));
-  res.json({ links });
+  return links;
+}
+
+mapRouter.post("/links", async (req, res) => {
+  const parsed = z.object({ urls: z.array(z.string().max(2000)).max(100) }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Send up to 100 links as urls" }); return; }
+  res.json({ links: await libraryLinks(parsed.data.urls, req.wisdomUser!.role === "staff") });
 });
 
 /** Resolve a Connected post/series/question id to the wfwisdom item (used for links inside imported content). */

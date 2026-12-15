@@ -7,6 +7,7 @@
 import { Router, type Express, type NextFunction, type Request, type Response } from "express";
 import { platformReady } from "../index";
 import { currentUser } from "../auth";
+import { isStaffUser } from "../staff";
 import { GROUPS, lastCheckedYear, loadProviders, providerGroups, type Provider } from "./service";
 
 const card = (p: Provider) => ({ ...p, groups: providerGroups(p), lastCheckedYear: lastCheckedYear(p) });
@@ -26,7 +27,7 @@ export function mountProviders(app: Express): void {
   router.get("/", async (req, res) => {
     const user = signedIn(req, res); if (!user) return;
     try {
-      const got = await loadProviders({ refresh: req.query.refresh === "1" && user.isStaff });
+      const got = await loadProviders({ refresh: req.query.refresh === "1" && (await isStaffUser(user.dbUserId)) });
       const providers = got.providers.map(card).sort((a, b) => a.name.localeCompare(b.name));
       res.set("Cache-Control", "private, no-store").json({
         providers, fetchedAt: got.fetchedAt, stale: got.stale,
@@ -37,7 +38,7 @@ export function mountProviders(app: Express): void {
   router.get("/:id", async (req, res) => {
     const user = signedIn(req, res); if (!user) return;
     try {
-      const got = await loadProviders({ refresh: req.query.refresh === "1" && user.isStaff });
+      const got = await loadProviders({ refresh: req.query.refresh === "1" && (await isStaffUser(user.dbUserId)) });
       const p = got.providers.find((x) => x.id === String(req.params.id));
       if (!p) { res.status(404).json({ message: "That provider isn't listed any more." }); return; }
       res.set("Cache-Control", "private, no-store").json({ provider: card(p), fetchedAt: got.fetchedAt, stale: got.stale });

@@ -403,6 +403,20 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
     subjob_keys: z.array(z.string().max(120)).max(6).optional().describe("Staff only. Sub-job keys from browse_map to place it under; the first is its main place."),
     stages: z.array(z.enum(STAGE_KEYS)).max(5).optional().describe("Staff only. The stages of the School Startup Journey it is for."),
   };
+  /**
+   * A retried call must not add the same resource twice: the person's own contribution with this title (and, for a
+   * Google file, this file) added in the last hour is answered instead of a second one.
+   */
+  const sameContribution = async (title: string | undefined, url?: string) => {
+    const conds = [eq(items.sourceKind, "native"), eq(items.authorUserId, user.id), sql`${items.removedAt} is null`, sql`${items.publishedAt} > now() - interval '1 hour'`];
+    if (url) { const g = /\/d\/([\w-]{10,})/.exec(url)?.[1]; if (!g) return null; conds.push(eq(items.googleFileId, g)); }
+    else if (title) conds.push(sql`lower(${items.title}) = lower(${title.trim()})`);
+    else return null;
+    const [r] = await getDb().select({ id: items.id, status: items.status }).from(items).where(and(...conds)).limit(1);
+    return r ?? null;
+  };
+  const already = (r: { id: string; status: string | null }) => ({ id: r.id, status: r.status, already_added: true, note: "This was already added a moment ago; it was not added again.", ...(r.status === "published" ? { link: link(r.id) } : {}) });
+
   /** Checks the keys exist before anything is created, so a typo does not leave a published resource nowhere on the map. */
   const checkSubjobs = async (keys: string[] | undefined) => {
     if (!keys?.length) return;
@@ -429,6 +443,8 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
     },
     annotations: WRITE,
   }, run("create_resource", async (a) => {
+    const dup = await sameContribution(a.title);
+    if (dup) return { detail: { id: dup.id, again: true }, data: already(dup) };
     if (staff) await checkSubjobs(a.subjob_keys);
     let created: { id: string };
     try { created = await createNativeItem({ kind: "text", title: a.title, description: a.description ?? null, bodyMarkdown: a.body_markdown, materialTypeKey: a.review_type_key ?? null, note: a.note ?? null, status: staff ? "published" : "pending", authorUserId: user.id, by: actor }); }
@@ -449,6 +465,8 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
     },
     annotations: { ...WRITE, openWorldHint: true },
   }, run("share_resource", async (a) => {
+    const dup = await sameContribution(undefined, a.url);
+    if (dup) return { detail: { id: dup.id, again: true }, data: already(dup) };
     if (staff) await checkSubjobs(a.subjob_keys);
     let created: { id: string };
     // createNativeItem explains itself in words meant for the person (a private file, a link that is not Google's).
@@ -468,7 +486,8 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
     },
     annotations: WRITE,
   }, run("request_upload_link", async (a) => {
-    const r = await createUploadLink(user.id, base(), { ...(a.title ? { title: a.title } : {}), ...(a.description ? { description: a.description } : {}), ...(a.note ? { note: a.note } : {}), ...(a.review_type_key ? { materialTypeKey: a.review_type_key } : {}) });
+    // Inside MyWildflower the upload pages are served under /library-api (mount.ts); on Wisdom's own site, at its root.
+    const r = await createUploadLink(user.id, site ? `${site}/library-api` : base(), { ...(a.title ? { title: a.title } : {}), ...(a.description ? { description: a.description } : {}), ...(a.note ? { note: a.note } : {}), ...(a.review_type_key ? { materialTypeKey: a.review_type_key } : {}) });
     return { data: { upload_link: r.link, good_for_minutes: r.minutes, files: "One file, up to 25 MB. Word, PowerPoint and Excel files become Google Docs, Slides and Sheets.", after: staff ? "It is published when it arrives. Find it with my_contributions and place it with staff_move_resource." : "It goes to Foundation staff for review when it arrives." } };
   }));
 

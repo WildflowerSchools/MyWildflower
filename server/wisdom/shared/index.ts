@@ -111,7 +111,7 @@ export interface MyQuestion { id: string; question: string; answer: string | nul
 export interface SharedExample { id: string; question: string; answer: string | null; citations: Citation[]; askerName: string | null; createdAt: string }
 export interface QuestionNote { id: string; body: string; authorName: string; createdAt: string }
 /** A question in the staff Questions queue. */
-export interface StaffQuestion extends MyQuestion { askerName: string; askerEmail: string; reviewedBy: string | null; reviewedAt: string | null; shareDecidedBy: string | null; shareDecidedAt: string | null; notes: QuestionNote[] }
+export interface StaffQuestion extends MyQuestion { askerName: string; askerEmail: string; model: string | null; reviewedBy: string | null; reviewedAt: string | null; shareDecidedBy: string | null; shareDecidedAt: string | null; notes: QuestionNote[] }
 export interface StaffQuestionListResult { questions: StaffQuestion[]; pagination: { page: number; limit: number; total: number; pageCount: number } }
 
 /**

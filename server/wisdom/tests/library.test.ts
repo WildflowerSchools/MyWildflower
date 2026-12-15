@@ -27,7 +27,7 @@ const pub = (await db.query("select to_regclass('public.items') t")).rows[0].t;
 ok(pub === null, "nothing created in public");
 
 // One sample resource placed in the first sub-job.
-const [{ id: subjob, key: subKey }] = (await db.query("select id, key from wisdom.subjobs order by key limit 1")).rows;
+const [{ id: subjob, key: subKey }] = (await db.query("select id, key from wisdom.subjobs where key not like 'archive.%' order by key limit 1")).rows;
 const [{ id: item }] = (await db.query(`insert into wisdom.items (source_kind, source_id, title, description, url, body_html, body_text, has_text, language)
   values ('native', 990001, 'Board meeting minutes template', 'A template for minutes', 'https://example.org/x', '<p>Use this for board minutes.</p>', 'Use this for board minutes.', true, 'en') returning id`)).rows;
 await db.query("insert into wisdom.placements (item_id, subjob_id, is_primary, source) values ($1, $2, true, 'staff')", [item, subjob]);
@@ -53,6 +53,13 @@ ok(s === 200 && JSON.stringify(b).includes("Use this for board minutes."), "reso
 ok((await get("/map/item/not-a-resource", "tess"))[0] === 404, "resource page: a malformed id is not found, not an error");
 [s, b] = await get(`/search?q=${encodeURIComponent("board minutes")}`, "tess");
 ok(s === 200 && JSON.stringify(b).includes("Board meeting minutes template"), `keyword search finds it (${s})`);
+// An item placed only in the Archive is left out of search (it is still readable from the Archive).
+const [{ id: oldItem }] = (await db.query(`insert into wisdom.items (source_kind, source_id, title, description, url, body_html, body_text, has_text, language)
+  values ('native', 990009, 'Board minutes guide from 2019', 'Old guide', 'https://example.org/old', '<p>Old board minutes guide.</p>', 'Old board minutes guide.', true, 'en') returning id`)).rows;
+const [{ id: archiveSub }] = (await db.query("select s.id from wisdom.subjobs s join wisdom.jobs j on j.id = s.job_id where j.key = 'archive' order by s.key limit 1")).rows;
+await db.query("insert into wisdom.placements (item_id, subjob_id, is_primary, source) values ($1, $2, true, 'staff')", [oldItem, archiveSub]);
+[s, b] = await get(`/search?q=${encodeURIComponent("board minutes guide 2019")}`, "tess");
+ok(s === 200 && !JSON.stringify(b).includes("Board minutes guide from 2019"), "search leaves out an item that is only in the Archive");
 // A series holding that resource: search shows the part (labelled with its series), not the series too.
 const [{ id: seriesId }] = (await db.query(`insert into wisdom.items (source_kind, source_id, native_kind, title, description, url, body_html, body_text, has_text, language, child_item_ids)
   values ('native', 990002, 'series', 'Board minutes series', 'Everything on board minutes', 'https://example.org/s', '<p>Board minutes, start to finish.</p>', 'Board minutes, start to finish.', true, 'en', $1::jsonb) returning id`, [JSON.stringify([item, "00000000-0000-0000-0000-000000000000"])])).rows;
@@ -230,7 +237,7 @@ ok(s === 200, "staff: questions");
 const tools = new Map<string, any>();
 const asWho = (subject: string | null) => ({ subjectFor: async () => subject });
 mod.register({ registerTool: (n: string, cfg: any, h: any) => tools.set(n, { cfg, h }) }, asWho("2"));
-ok(mod.name === "library" && tools.size === 11 && tools.has("search_wisdom") && tools.has("find_experts") && !tools.has("staff_people") && !tools.has("create_resource"), `connector: reader tools only (${[...tools.keys()].join(", ")})`);
+ok(mod.name === "library" && tools.size === 16 && tools.has("search_wisdom") && tools.has("find_experts") && tools.has("create_resource") && tools.has("flag_resource") && ![...tools.keys()].some((n) => n.startsWith("staff_")), `connector: reader, contribution and flag tools, no staff tools (${[...tools.keys()].join(", ")})`);
 const call = async (subject: string | null, name: string, args: unknown) => {
   const t = new Map<string, any>();
   mod.register({ registerTool: (n: string, _c: any, h: any) => t.set(n, h) }, asWho(subject));
@@ -247,6 +254,23 @@ ok(r.isError && r.content[0].text.includes("No MyWildflower account"), "connecto
 r = await call("2", "rate_resource", { id: item, helpful: true });
 const [{ n: sig }] = (await db.query("select count(*)::int n from wisdom.signals s join wisdom.users u on u.id = s.user_id where u.email = 'tess@x.org'")).rows;
 ok(!r.isError && sig > 0, "connector: rating recorded for the right person");
+r = await call("2", "flag_resource", { id: item, note: "The dates are old" });
+const [{ n: flags }] = (await db.query("select count(*)::int n from wisdom.item_flags f join wisdom.users u on u.id = f.user_id where u.email = 'tess@x.org' and f.note = 'The dates are old'")).rows;
+ok(!r.isError && flags === 1, "connector: flag_resource records the reader's flag");
+{
+  const body = "# Pickup plan\n\nHow families pick up children at the end of the day, step by step, with a sample note home.";
+  const first = await call("2", "create_resource", { title: "Pickup plan", body_markdown: body });
+  const again = await call("2", "create_resource", { title: "Pickup plan", body_markdown: body });
+  const a = JSON.parse(first.content[0].text), b = JSON.parse(again.content[0].text);
+  ok(!first.isError && a.status === "pending" && b.already_added === true && b.id === a.id, "connector: create_resource from a teacher leader waits for review, and a retry does not add it twice");
+  const mine = JSON.parse((await call("2", "my_contributions", {})).content[0].text);
+  ok(mine.contributions.some((c: any) => c.id === a.id && c.status === "pending"), "connector: my_contributions shows it");
+  const up = JSON.parse((await call("2", "request_upload_link", { title: "Pickup map" })).content[0].text);
+  ok(typeof up.upload_link === "string" && up.upload_link.startsWith("https://mw.example/library-api/upload/"), "connector: the upload link is under /library-api");
+  const page = await fetch(base + "/upload/" + up.upload_link.split("/upload/")[1]);
+  ok(page.status === 200 && (await page.text()).includes("Send a file"), "upload page: opens without a sign-in");
+  ok((await fetch(base + "/upload/not-a-token")).status === 410, "upload page: an unknown link is refused");
+}
 
 // Checklist steps ask which of their links the Library has.
 await db.query("insert into wisdom.items (source_kind, source_id, title, url, google_file_id, language) values ('post', 4401234, 'Hiring guide', 'https://connected.wildflowerschools.org/posts/4401234', null, 'en'), ('native', 990077, 'Budget template', 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit', '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', 'en')");

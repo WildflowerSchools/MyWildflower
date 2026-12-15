@@ -56,6 +56,7 @@ const Activity = () => {
                   {c.question} <Chip size="small" color={c.covered === false ? "warning" : "success"} variant="outlined" label={c.covered === false ? "not covered" : "answered"} />{" "}
                   <Typography component="span" variant="bodySmall" lightened>
                     · {fullDate(c.createdAt)}
+                    {c.model ? ` · ${c.model}` : ""}
                   </Typography>
                 </Typography>
               </li>
