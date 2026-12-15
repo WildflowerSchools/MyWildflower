@@ -53,9 +53,9 @@ const fgPeople = [person(P1, "recANA", "ana.new@dir.test", { firstName: "Ana", l
 const school = (id: string, legacy: string, extra: object) => ({ id, legacyAirtableId: legacy, name: null, shortName: null, status: "emerging", overallStatus: null,
   participation: null, website: null, phone: null, email: null, facebook: null, instagram: null, about: null, aboutSpanish: null, openedOn: null,
   closedOn: null, classroomCount: null, archived: false, changedAt: T0, ...extra });
-const fgSchools = [school(S1, "recS1", { name: "Dir New Name", status: "open", openedOn: "2025-08-15", website: "https://s1.test" }),
+const fgSchools = [school(S1, "recS1", { name: "Dir New", shortName: "Dir New", longName: "Dir New Name", status: "open", openedOn: "2025-08-15", website: "https://s1.test" }),
   school(S2, "recS2", { name: "Dir Left", status: "disaffiliated", participation: "former" }),
-  school(S3, null as any, { name: "Dir Éxact Name" }), school(S4, null as any, { name: "Dir Prefix Montessori", shortName: "Dir Prefix Mont" })];
+  school(S3, null as any, { name: "Dir Exact", longName: "Dir Éxact Name" }), school(S4, null as any, { name: "Dir Prefix Montessori", shortName: "Dir Prefix Mont" })];
 // Field Guide's match: Airtable id, else any one person's email (Dee's MyWildflower email is not her primary one there)
 const fgEmails: Record<string, string> = { "ana.new@dir.test": P1, "ben@dir.test": P2, "cy@dir.test": P3, "dee.old@dir.test": P4 };
 
@@ -156,7 +156,7 @@ await check("copies Field Guide's facts, leaves email alone, and marks a school 
   const ana = await row("people", ids.ana!);
   assert.equal(ana.last_name, "New"); assert.equal(ana.phone, "555-0101"); assert.equal(ana.email, "ana@dir.test");
   const s1 = await row("schools", ids.s1!);
-  assert.equal(s1.name, "Dir New Name"); assert.equal(s1.status, "Open"); assert.equal(s1.website, "https://s1.test");
+  assert.equal(s1.name, "Dir New Name"); assert.equal(s1.short_name, "Dir New"); assert.equal(s1.status, "Open"); assert.equal(s1.website, "https://s1.test");
   assert.equal(s1.opened_on.toISOString().slice(0, 10), "2025-08-15");
   const s2 = await row("schools", ids.s2!);
   assert.equal(s2.status, "Disaffiliated"); assert.equal(s2.affiliated, false);
