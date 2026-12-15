@@ -1,6 +1,5 @@
 /** Creating and changing people, schools and school relationships. */
 import { Router, type Request } from "express";
-import { mayActForSchool, NOT_YOUR_SCHOOL } from "../access";
 import { requireAdmin } from "../auth/middleware";
 import { ts } from "../db";
 import { newCtx, serialize, viewerParams, type Row } from "../jsonapi";
@@ -12,7 +11,7 @@ import { PersonSerializer, SchoolRelationshipSerializer, SchoolSerializer } from
 import { ROLES, personByExt, schoolByExt, schoolPeopleWithRole } from "../store";
 import type { Mail, MwOptions, PersonRow, UserRow } from "../types";
 import { SCHOOL_INCLUDE } from "./schools";
-import { Refused, updatePersonAs, updateSchoolAs } from "../directory";
+import { attach } from "./files";
 import { NOT_FOUND, wrap } from "./util";
 
 const obj = (v: unknown): Row => (v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {});
@@ -43,6 +42,15 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
     user.person_id == null
       ? null
       : ((await opts.pool.query("SELECT * FROM people WHERE id = $1 AND deleted_at IS NULL", [user.person_id])).rows[0] ?? null);
+  /** Tell the host a directory row was saved (it sends Field Guide's facts there). A failure there never fails the save. */
+  const directoryEdited = async (table: "people" | "schools", before: Row, after: Row, actingFor: string) => {
+    if (!opts.onDirectoryEdited || !after) return;
+    try {
+      await opts.onDirectoryEdited({ table, before, after, actingFor });
+    } catch (err) {
+      console.error("[mw] onDirectoryEdited failed", err);
+    }
+  };
   const inviterOf = async (req: Request) => {
     const user = req.mwUser!;
     return { email: user.email, name: rec.userName(await personOfUser(user)) };
@@ -73,10 +81,26 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
   );
 
   const updatePerson = wrap(async (req, res) => {
+    const person = await personByExt(ctx(), String(req.params.id));
+    if (!person) return res.status(404).json(NOT_FOUND);
+    const me = req.mwUser!;
+    if (me.person_id !== person.id && !me.is_admin) return res.status(401).json({ status: 401, message: "Must be signed in" });
+    // Nobody checks that a person owns a new address, so only an admin may move someone to an
+    // address in a domain the host app treats as proof of who they are (for example staff).
+    const newEmail = String(obj(req.body?.person).email ?? "").trim().toLowerCase();
+    const domain = newEmail.split("@")[1] ?? "";
+    if (!me.is_admin && newEmail && newEmail !== String(person.email ?? "").toLowerCase() && (opts.protectedEmailDomains ?? []).includes(domain)) {
+      return res.status(422).json({ errors: [`Email at ${domain} can only be set by an administrator`] });
+    }
     try {
-      await updatePersonAs(opts, req.mwUser!, String(req.params.id), obj(req.body?.person));
+      const after = await rec.transaction(opts, async (db) => {
+        const saved = await rec.updatePerson(db, opts, person, obj(req.body?.person));
+        await attach(db, opts, "Person", person.id, "profile_image", obj(req.body?.person).profile_image);
+        return saved;
+      });
+      await directoryEdited("people", person, after, me.email);
     } catch (err) {
-      if (err instanceof Refused) return res.status(err.status).json(err.body);
+      if (err instanceof Invalid) return res.status(422).json({ errors: err.messages });
       throw err;
     }
     res.json(await serialize(PersonSerializer, await personByExt(ctx(), String(req.params.id)), newCtx(opts, viewerParams(req))));
@@ -131,7 +155,6 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
         const person = await personByExt(ctx(), String(params.person_id ?? ""));
         if (!school) throw new Error("Couldn't find School");
         if (!person) throw new Error("Couldn't find Person");
-        if (!(await mayActForSchool(opts, req.mwUser, school.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
         out = await rec.transaction(opts, async (db) => {
           const sr = await rec.createRelationship(db, opts, school, person, pick(params, SR_COLUMNS.filter((c) => c !== "name")));
           if (Array.isArray(params.role_list)) await rec.setTags(db, opts, "SchoolRelationship", sr.id, "roles", params.role_list);
@@ -150,7 +173,6 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
   const updateSr = wrap(async (req, res) => {
     const sr = await findSr(String(req.params.id));
     if (!sr) return res.status(404).json(NOT_FOUND);
-    if (!(await mayActForSchool(opts, req.mwUser, sr.school_id))) return res.status(403).json(NOT_YOUR_SCHOOL);
     const params = obj(req.body?.school_relationship);
     await rec.transaction(opts, async (db) => {
       const updated = await rec.update(db, opts, "school_relationships", sr.id, pick(params, SR_COLUMNS));
@@ -168,7 +190,6 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
     wrap(async (req, res) => {
       const sr = await findSr(String(req.params.id));
       if (!sr) return res.status(404).json(NOT_FOUND);
-      if (!(await mayActForSchool(opts, req.mwUser, sr.school_id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       await rec.transaction(opts, async (db) => {
         await db.query("UPDATE school_relationships SET deleted_at = $2 WHERE id = $1", [sr.id, ts(rec.nowOf(opts))]);
         await rec.touchRelationshipOwners(db, opts, sr);
@@ -179,16 +200,25 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
 
   // ---------------- schools ----------------
   const schools = Router();
+  const SCHOOL_COLUMNS = [
+    "name", "about", "opened_on", "status", "expected_start_date", "governance_type", "max_enrollment",
+    "num_classrooms", "charter_string", "directory_visible", "affiliated", "affiliation_date",
+  ];
 
   const updateSchool = wrap(async (req, res) => {
-    let saved: Row;
-    try {
-      saved = await updateSchoolAs(opts, req.mwUser, String(req.params.id), obj(req.body?.school));
-    } catch (err) {
-      if (err instanceof Refused) return res.status(err.status).json(err.body);
-      throw err;
-    }
-    res.json(await serialize(SchoolSerializer, await schoolByExt(ctx(), saved.external_identifier), ctx()));
+    const school = await schoolByExt(ctx(), String(req.params.id));
+    if (!school) return res.status(404).json(NOT_FOUND);
+    const params = obj(req.body?.school);
+    const after = await rec.transaction(opts, async (db) => {
+      const saved = await rec.update(db, opts, "schools", school.id, pick(params, SCHOOL_COLUMNS));
+      if (Array.isArray(params.ages_served_list)) await rec.setTags(db, opts, "School", school.id, "ages_served", params.ages_served_list);
+      if (params.address_attributes) await rec.saveAddress(db, opts, "School", school.id, obj(params.address_attributes));
+      await attach(db, opts, "School", school.id, "logo_image", params.logo_image);
+      await attach(db, opts, "School", school.id, "banner_image", params.banner_image);
+      return saved;
+    });
+    await directoryEdited("schools", school, after, req.mwUser?.email ?? "");
+    res.json(await serialize(SchoolSerializer, await schoolByExt(ctx(), school.external_identifier), ctx()));
   });
   // SSJ::InviteSchool: a new emerging school, its team and startup journey, and the founders' invitations.
   schools.post(
@@ -256,7 +286,6 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
     wrap(async (req, res) => {
       const school = await schoolByExt(ctx(), String(req.params.school_id));
       if (!school) return res.status(404).json(NOT_FOUND);
-      if (!(await mayActForSchool(opts, req.mwUser, school.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       const p = pick(obj(req.body?.person), ["email", "first_name", "last_name", "end_date"]);
       const srParams = req.body?.school_relationship ? pick(obj(req.body.school_relationship), ["title", "start_date", "end_date"]) : null;
       let out: { user: UserRow; person: Row };
@@ -298,7 +327,6 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       const school = await schoolByExt(ctx(), String(req.params.school_id));
       const person = await personByExt(ctx(), String(obj(req.body?.person).id ?? ""));
       if (!school || !person) return res.status(404).json(NOT_FOUND);
-      if (!(await mayActForSchool(opts, req.mwUser, school.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       let user: UserRow;
       try {
         if (!school.status) throw new Error("School must have status");
@@ -319,7 +347,6 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       const body = obj(req.body?.person);
       const person = await personByExt(ctx(), String(body.id ?? ""));
       if (!school || !person) return res.status(404).json(NOT_FOUND);
-      if (!(await mayActForSchool(opts, req.mwUser, school.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
       try {
         const user = await rec.transaction(opts, (db) => rec.removePartner(db, opts, person, school, body.end_date ? String(body.end_date).slice(0, 10) : null));
         await removed(user);

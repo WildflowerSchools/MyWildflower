@@ -100,14 +100,6 @@ async function need(q: Q, boardId: string, level: "view" | "edit" | "manage"): P
   if (!ok) throw new BoardError(403, level === "manage" ? "Only a board manager can do that." : role === "staff" ? "Wildflower staff can read a shared board, not change it." : "You can read this board, not change it.");
   return role;
 }
-/**
- * Approving minutes, adopting (or failing or rescinding) a resolution, casting votes and recording a motion's outcome
- * happen only in a board meeting, in the web app (Matt, Dec 15 2026). Claude never does them, whatever it is asked.
- */
-export const BOARD_DECIDES = "Approving minutes, adopting a resolution, voting and recording a motion's outcome happen only in a board meeting, in the board pages at /board, never through Claude. Nothing was changed.";
-function notThroughClaude(a: Actor) {
-  if (a.source !== "web") throw new BoardError(403, BOARD_DECIDES);
-}
 async function log(q: Q, a: Actor, boardId: string, action: string, detail?: unknown) {
   await q("INSERT INTO board_events(board_id, user_id, who, source, action, detail) VALUES ($1, $2, $3, $4, $5, $6)",
     [boardId, a.userId, a.name || a.email, a.source, action, detail === undefined ? null : JSON.stringify(detail)]);
@@ -791,7 +783,6 @@ export async function updateMeeting(a: Actor, boardId: string, meetingId: string
   if (!isId(meetingId)) throw new BoardError(404, "No such meeting on this board.");
   const cols = meetingColumns(input);
   if (cols.minutes_status === "approved" && !opts.allowApprove) throw new BoardError(403, "Minutes are approved by the board, in the web app, once it has voted on them.");
-  if (cols.minutes_status === "approved") notThroughClaude(a);
   const action = await run(a.userId, async (q) => {
     await need(q, boardId, "edit");
     const [before] = await q("SELECT * FROM board_meetings WHERE id = $1 AND board_id = $2", [meetingId, boardId]);
@@ -860,8 +851,6 @@ export interface AgendaInput {
 /** Add an agenda item (no id) or change one. Outcomes and votes are recorded on the same item. */
 export async function saveAgendaItem(a: Actor, boardId: string, meetingId: string, input: AgendaInput) {
   if (!isId(meetingId)) throw new BoardError(404, "No such meeting on this board.");
-  // What the board decided and how it voted is recorded in the meeting, in the web app.
-  if ((["outcome", "movedBy", "secondedBy", "votesYes", "votesNo", "votesAbstain", "recused"] as const).some((k) => input[k] !== undefined)) notThroughClaude(a);
   const cols = {
     position: int(input.position, "Position", 0, 100000) ?? undefined,
     section: oneOf(input.section, "Section", ["opening", "consent", "report", "discussion", "decision", "closing"] as const),
@@ -982,7 +971,6 @@ async function votesFor(q: Q, itemIds: string[]): Promise<Record<string, { membe
  * the vote back. The item's yes, no and abstain counts follow the votes cast. Web app only: a member votes, not Claude.
  */
 export async function castVote(a: Actor, boardId: string, kind: string, itemId: string, vote: unknown) {
-  notThroughClaude(a);
   if (kind !== "agenda" && kind !== "resolution") throw new BoardError(404, "Votes are on agenda items and resolutions.");
   if (!isId(itemId)) throw new BoardError(404, "No such item on this board.");
   const v = vote === null || vote === "" ? null : oneOf(vote, "Vote", ["yes", "no", "abstain"] as const);
@@ -1048,7 +1036,6 @@ export async function saveResolution(a: Actor, boardId: string, input: { id?: un
 
 /** Record what the board did with a resolution. Web app only: the board's vote, not Claude's. */
 export async function decideResolution(a: Actor, boardId: string, id: string, input: { status?: unknown; adoptedOn?: unknown; votesYes?: unknown; votesNo?: unknown; votesAbstain?: unknown }) {
-  notThroughClaude(a);
   if (!isId(id)) throw new BoardError(404, "No such resolution.");
   const status = oneOf(input.status, "Status", ["adopted", "failed", "rescinded", "draft"] as const);
   if (!status) throw new BoardError(400, "Say whether it was adopted, failed or rescinded.");
@@ -1179,19 +1166,6 @@ export async function deleteDocument(a: Actor, boardId: string, id: string) {
     if (!rows.length) throw new BoardError(404, "No such document.");
     await log(q, a, boardId, `removed the document "${rows[0].title}"`);
     return { deleted: true };
-  });
-}
-
-/** For previewing an invitation: the member and the board, if the person may invite (managers only). Changes nothing. */
-export async function inviteeOf(a: Actor, boardId: string, memberId: string) {
-  if (!isId(memberId)) throw new BoardError(404, "No such person on this board.");
-  return run(a.userId, async (q) => {
-    await need(q, boardId, "manage");
-    const [m] = await q("SELECT m.id, m.email, m.name, m.status, m.invited_at, b.name AS board_name, b.archived_at FROM board_members m JOIN board_boards b ON b.id = m.board_id WHERE m.id = $1 AND m.board_id = $2", [memberId, boardId]);
-    if (!m) throw new BoardError(404, "No such person on this board.");
-    if (m.archived_at) throw new BoardError(400, "This board is archived.");
-    if (m.status === "former") throw new BoardError(400, "This person has left the board. Change their status first.");
-    return { id: m.id as string, email: m.email as string, name: m.name as string | null, status: m.status as string, invitedAt: m.invited_at ? new Date(m.invited_at).toISOString() : null, boardName: m.board_name as string };
   });
 }
 

@@ -5,7 +5,6 @@
 
 import assert from "node:assert/strict";
 import { asSystem, migratePlatform } from "../db";
-import { setFieldGuideFetch } from "../fieldguide";
 import * as r from "../roadmap/service";
 import * as f from "../feedback/service";
 
@@ -28,18 +27,10 @@ await asSystem(async (q) => {
   }
 });
 
-// The staff list comes from Field Guide (a stand-in here; see staff.test.ts for the copy itself).
-process.env.FIELD_GUIDE_API_URL = "https://fieldguide.test";
-process.env.WFTLS_MYWILDFLOWER_API_TOKEN = "test-token";
-let fgStaff: unknown[] = [];
-setFieldGuideFetch((async () => new Response(JSON.stringify({ staff: fgStaff }), { status: 200, headers: { "content-type": "application/json" } })) as any);
-await asSystem((q) => q("DELETE FROM program_staff"));
-
-await check("only administrators update the staff list", () => rejects(r.syncProgramStaff(staff), /Only MyWildflower administrators/, 403));
-await check("an empty staff list from Field Guide is refused", () => rejects(r.syncProgramStaff(admin), /empty/, 502));
-await check("admin copies the staff list from Field Guide", async () => {
-  fgStaff = [{ personId: "7", name: "Staff Member", emails: ["Staff.Member@wildflowerschools.org"] }];
-  const s = await r.syncProgramStaff(admin);
+await check("only administrators update the staff list", () => rejects(r.syncProgramStaff(staff, [{ email: "x@y.org" }]), /Only MyWildflower administrators/, 403));
+await check("an empty staff list is refused", () => rejects(r.syncProgramStaff(admin, []), /empty/, 400));
+await check("admin syncs the staff list", async () => {
+  const s = await r.syncProgramStaff(admin, [{ email: "Staff.Member@wildflowerschools.org", fgUserId: "7" }]);
   assert.equal(s.count, 1);
 });
 await check("access", async () => {
@@ -89,8 +80,7 @@ await check("comments: only the author or an admin deletes", async () => {
   assert.deepEqual(await r.deleteComment(admin, c.id), { deleted: true });
 });
 await check("leaving the staff list ends access", async () => {
-  fgStaff = [{ personId: "8", name: "Someone Else", emails: ["someone.else@wildflowerschools.org"] }];
-  await r.syncProgramStaff(admin);
+  await r.syncProgramStaff(admin, [{ email: "someone.else@wildflowerschools.org" }]);
   await rejects(r.listItems(staff), /program staff/, 403);
 });
 

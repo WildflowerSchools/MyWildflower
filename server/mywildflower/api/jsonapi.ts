@@ -66,6 +66,8 @@ export interface SerializeOptions {
 }
 
 export const camel = (key: string) => key.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+/** The reverse of camel: "currentPhase" -> "current_phase". Clients name sparse fields the way responses spell them. */
+export const snake = (key: string) => key.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 
 const idOf = (s: Serializer, row: Row) => String(s.id ? s.id(row) : row.external_identifier);
 

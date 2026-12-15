@@ -5,8 +5,8 @@
 // One sign-in for the whole app. The primary way in is the app's email sign-in (MyWildflower's password
 // or emailed link, at EMAIL_LOGIN_PATH), which calls signIn() once it has checked the person. Google
 // sign-in is optional: it turns on only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set, with
-// https://<domain>/api/auth/google/callback as a redirect URI. Wildflower staff are the people on Field Guide's
-// staff list (./staff.ts), by a verified sign-in address (checked in Postgres by wf_is_staff()).
+// https://<domain>/api/auth/google/callback as a redirect URI. A person with a verified
+// wildflowerschools.org address is Foundation staff (checked in Postgres by wf_is_staff()).
 // Needs SESSION_SECRET.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -65,9 +65,8 @@ export interface Identity {
 }
 
 /**
- * Find or create the app user for a signed-in identity, and record the identity. Wildflower staff are the
- * people on Field Guide's staff list by a verified address (Postgres checks this in wf_is_staff()); isStaff
- * here is that answer at sign-in, for showing the right screens. Access checks ask Postgres each time.
+ * Find or create the app user for a signed-in identity, and record the identity. Foundation staff are
+ * people whose verified address is at wildflowerschools.org (Postgres checks this in wf_is_staff()).
  */
 export async function upsertIdentity(p: Identity): Promise<SessionUser> {
   const email = p.email.toLowerCase();
@@ -79,22 +78,18 @@ export async function upsertIdentity(p: Identity): Promise<SessionUser> {
     : await storage.upsertUser(profile);
   const domain = p.provider === "google" ? (p.hostedDomain ?? null) : p.emailVerified ? email.split("@")[1] ?? null : null;
   const hd = domain ? domain.toLowerCase() : null;
-  const isStaff = await asSystem(async (q) => {
-    await q(
-      `INSERT INTO platform_identities(provider, subject, user_id, email, email_verified, hosted_domain, name, last_login_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, now())
-       ON CONFLICT (provider, subject) DO UPDATE SET user_id = EXCLUDED.user_id, email = EXCLUDED.email,
-         email_verified = EXCLUDED.email_verified, hosted_domain = EXCLUDED.hosted_domain, name = EXCLUDED.name, last_login_at = now()`,
-      [p.provider, p.subject, user.id, email, p.emailVerified, hd, p.name ?? null],
-    );
-    const [s] = await q<{ ok: boolean }>("SELECT wf_is_staff_user($1::uuid) AS ok", [user.id]);
-    return s?.ok === true;
-  });
+  await asSystem((q) => q(
+    `INSERT INTO platform_identities(provider, subject, user_id, email, email_verified, hosted_domain, name, last_login_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+     ON CONFLICT (provider, subject) DO UPDATE SET user_id = EXCLUDED.user_id, email = EXCLUDED.email,
+       email_verified = EXCLUDED.email_verified, hosted_domain = EXCLUDED.hosted_domain, name = EXCLUDED.name, last_login_at = now()`,
+    [p.provider, p.subject, user.id, email, p.emailVerified, hd, p.name ?? null],
+  ));
   return {
     dbUserId: user.id,
     claims: { sub: `${p.provider}:${p.subject}`, email, first_name: p.givenName, last_name: p.familyName, profile_image_url: p.picture },
     expires_at: Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400,
-    isStaff,
+    isStaff: p.emailVerified && hd === "wildflowerschools.org",
   };
 }
 

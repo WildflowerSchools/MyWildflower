@@ -4,7 +4,6 @@
 // As in service.ts, every read and write runs as the signed-in person and Postgres decides what they may do
 // (sql/034_facilities_deal_tools.sql). A model call never runs inside a database transaction.
 
-import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import mammoth from "mammoth";
 import { asSystem, asUser, type Q } from "../db";
@@ -167,99 +166,20 @@ export async function shareLoiWithSupport(userId: string, projectId: string, sou
     return { name: p.name, school: p.state.prework1.schoolName, version: last.n as number, doc: last.google_doc_url as string | null, from: me?.email ?? "", lois: (await q(`${LOI_SELECT} WHERE l.project_id = $1 ORDER BY l.n DESC`, [projectId])).map(loiOf) };
   });
   let emailed = false;
-  const mail = supportMail(projectId, done);
-  if (mail) {
+  const to = supportEmail();
+  if (to) {
+    const link = `${baseUrl()}/facilities/${projectId}?step=loi`;
+    const what = `${done.school || done.name}: letter of intent, version ${done.version}`;
     try {
-      await sendMail(mail);
+      await sendMail({
+        to, subject: `Letter of intent to review: ${done.school || done.name}`,
+        text: `${done.from} sent you a letter of intent to look at before it goes to the landlord.\n\n${what}\n${link}${done.doc ? `\nGoogle Doc: ${done.doc}` : ""}\n`,
+        html: `<p>${escapeHtml(done.from)} sent you a letter of intent to look at before it goes to the landlord.</p><p>${escapeHtml(what)}<br><a href="${escapeHtml(link)}">Open it in MyWildflower</a>${done.doc ? `<br><a href="${escapeHtml(done.doc)}">Open the Google Doc</a>` : ""}</p>`,
+      });
       emailed = true;
     } catch (e) { console.warn(`[facilities] could not email facilities support: ${(e as Error).message}`); }
   }
   return { lois: done.lois, shareWithWildflower: true, emailed };
-}
-
-/** The email facilities support gets when a letter is shared with them. Null when no address is set. */
-function supportMail(projectId: string, done: { name: string; school: string; version: number; doc: string | null; from: string }) {
-  const to = supportEmail();
-  if (!to) return null;
-  const link = `${baseUrl()}/facilities/${projectId}?step=loi`;
-  const what = `${done.school || done.name}: letter of intent, version ${done.version}`;
-  return {
-    to, subject: `Letter of intent to review: ${done.school || done.name}`,
-    text: `${done.from} sent you a letter of intent to look at before it goes to the landlord.\n\n${what}\n${link}${done.doc ? `\nGoogle Doc: ${done.doc}` : ""}\n`,
-    html: `<p>${escapeHtml(done.from)} sent you a letter of intent to look at before it goes to the landlord.</p><p>${escapeHtml(what)}<br><a href="${escapeHtml(link)}">Open it in MyWildflower</a>${done.doc ? `<br><a href="${escapeHtml(done.doc)}">Open the Google Doc</a>` : ""}</p>`,
-  };
-}
-
-/**
- * What "Share with facilities support" would do, without doing it: the email facilities support would get, whether
- * the project would also be shared with Wildflower, and the letter's status change. For the connector's preview.
- */
-export async function loiSharePreview(userId: string, projectId: string) {
-  const r = await run(userId, async (q) => {
-    const p = await project(q, projectId);
-    mustEdit(p, "share the letter");
-    const [last] = await q("SELECT id, n, status, google_doc_url, updated_at FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
-    if (!last) throw new FacilitiesError("Save a letter of intent first.", 409);
-    if (!p.share && p.role !== "owner") throw new FacilitiesError("This project isn't shared with Wildflower yet, and only an owner can turn that on. Ask an owner to press this button.", 403);
-    const [me] = await q<{ email: string }>("SELECT wf_facilities_person($1, wf_me()) AS email", [projectId]);
-    return { p, last, from: me?.email ?? "" };
-  });
-  const mail = supportMail(projectId, { name: r.p.name, school: r.p.state.prework1.schoolName, version: r.last.n, doc: r.last.google_doc_url, from: r.from });
-  return {
-    version: { loi: r.last.id as string, n: r.last.n as number, status: r.last.status as string, doc: r.last.google_doc_url as string | null, shared: r.p.share, at: new Date(r.last.updated_at ?? 0).toISOString() },
-    preview: {
-      emails: mail ? [{ to: mail.to, subject: mail.subject, text: mail.text }] : [],
-      alsoSharesProjectWithWildflower: !r.p.share || undefined,
-      letterStatusBecomes: r.last.status === "Draft" ? "Sent to Wildflower" : undefined,
-      note: mail ? undefined : "No facilities support address is set, so nobody would be emailed.",
-    },
-  };
-}
-
-// ---------- sending a document from the person's device (through Claude) ----------
-
-const UPLOAD_MINUTES = 30;
-const tokenHash = (t: string) => createHash("sha256").update(t).digest("hex");
-
-/** A one-time link to upload one document to this project, for a person who may upload there now. */
-export async function createUploadLink(userId: string, projectId: string, kind: string, base: string): Promise<{ upload_link: string; good_for_minutes: number; kind: DocKind }> {
-  if (!KINDS.includes(kind as DocKind)) throw new FacilitiesError("That isn't a kind of document the toolkit keeps.");
-  await run(userId, async (q) => {
-    const p = await project(q, projectId);
-    mustEdit(p, "upload a document");
-    await mustHaveAi(q);
-  });
-  const token = randomBytes(24).toString("base64url");
-  await asSystem((q) => q("INSERT INTO facilities_upload_links (hash, user_id, project_id, kind, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5::int))",
-    [tokenHash(token), userId, projectId, kind, UPLOAD_MINUTES]));
-  return { upload_link: `${base.replace(/\/$/, "")}/api/facilities/upload/${token}`, good_for_minutes: UPLOAD_MINUTES, kind: kind as DocKind };
-}
-
-/** The link's details if it can still be used: whose it is, the project and the kind of document. */
-export async function uploadTicket(token: string) {
-  const [t] = await asSystem((q) => q(`SELECT l.user_id, l.project_id, l.kind, p.name AS project_name FROM facilities_upload_links l JOIN facilities_projects p ON p.id = l.project_id
-    WHERE l.hash = $1 AND l.used_at IS NULL AND l.expires_at > now()`, [tokenHash(token)]));
-  return t ? { userId: t.user_id as string, projectId: t.project_id as string, kind: t.kind as DocKind, projectName: t.project_name as string, kindName: KIND_NAME[t.kind as DocKind] } : null;
-}
-
-/**
- * Use a link: the file is added as its person, under the project's own rules (as if uploaded on the page), and its
- * review starts. The link is claimed first so a double submit adds one document; it is given back if the file fails.
- */
-export async function uploadWithLink(token: string, file: { buffer: Buffer; originalname: string }): Promise<Doc> {
-  const t = await uploadTicket(token);
-  if (!t) throw new FacilitiesError("This link has been used or has expired. Ask Claude for a new one.", 410);
-  const [claimed] = await asSystem((q) => q("UPDATE facilities_upload_links SET used_at = now() WHERE hash = $1 AND used_at IS NULL RETURNING hash", [tokenHash(token)]));
-  if (!claimed) throw new FacilitiesError("This link has been used or has expired. Ask Claude for a new one.", 410);
-  try {
-    const name = Buffer.from(file.originalname, "latin1").toString("utf8");
-    const d = await addDocument(t.userId, t.projectId, t.kind, name, await textOf(file.buffer, name), "claude");
-    await asSystem((q) => q("UPDATE facilities_upload_links SET document_id = $2 WHERE hash = $1", [tokenHash(token), d.id]));
-    return startReview(t.userId, t.projectId, d.id, "claude");
-  } catch (e) {
-    await asSystem((q) => q("UPDATE facilities_upload_links SET used_at = NULL WHERE hash = $1 AND document_id IS NULL", [tokenHash(token)]));
-    throw e;
-  }
 }
 
 /** The newest version as an editable Google Doc, shared with the person who asked (and facilities support once the project is shared). */

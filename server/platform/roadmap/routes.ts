@@ -8,8 +8,8 @@
 //   DELETE /api/roadmap/comments/:commentId my own comment (administrators: any)
 //   POST   /api/roadmap                     add an item (administrators)
 //   PATCH  /api/roadmap/:id                 { area?, title?, summary?, priority?, status?, sortOrder? } (administrators)
-//   GET    /api/roadmap/program-staff       the Wildflower staff list followed from Field Guide (administrators)
-//   PUT    /api/roadmap/program-staff       copy the staff list from Field Guide now (administrators)
+//   GET    /api/roadmap/program-staff       the program staff list followed from Field Guide (administrators)
+//   PUT    /api/roadmap/program-staff       { people: [{ email, fgUserId?, name? }] } replaces it (administrators)
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
@@ -37,7 +37,7 @@ const person = (req: Request): svc.Person => {
 
 roadmapRouter.get("/access", handle((req) => svc.access(uid(req))));
 roadmapRouter.get("/program-staff", handle((req) => svc.listProgramStaff(uid(req))));
-roadmapRouter.put("/program-staff", handle((req) => svc.syncProgramStaff(uid(req))));
+roadmapRouter.put("/program-staff", handle((req) => svc.syncProgramStaff(uid(req), req.body?.people)));
 roadmapRouter.delete("/comments/:commentId", handle((req) => svc.deleteComment(uid(req), req.params.commentId)));
 roadmapRouter.get("/", handle((req) => svc.listItems(uid(req))));
 roadmapRouter.post("/", handle((req) => svc.createItem(uid(req), req.body ?? {}), 201));

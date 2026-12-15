@@ -1,18 +1,8 @@
 These run against a real Postgres (not the app's database), as a non-superuser that owns the database,
 like Neon's owner role. Seed a `users` table with tl1@school.org, tl2@other.org and
-staff.member@wildflowerschools.org, plus matching `platform_identities` rows, then:
-`DATABASE_URL=... npx tsx server/platform/tests/service.test.ts` and `connector.test.ts`. Wildflower staff are the
-people on the staff list (`platform.program_staff`); the tests that need a staff member put staff.member on it.
-
-`staff.test.ts` runs the same way. It covers the Wildflower staff list copied from Field Guide (a stand-in): every
-address of every person, the old list kept when Field Guide fails or answers with an empty list, `wf_is_staff()` and
-`wf_is_program_staff()` reading the list, facilities sharing with Wildflower, and the state card refresh being staff only.
-
-`mywildflower-access.test.ts` runs the same way and needs no platform tables (it seeds its own MyWildflower tables in a
-throwaway schema). It covers who may act for a school (allowed and refused cases, including another school's record,
-checklist and steps), giving a step only to someone who may act for the school, refusing to complete a step whose
-milestone waits on unfinished ones, the connector using the same rule, and staff-list addresses being set only by
-administrators.
+staff.member@wildflowerschools.org, plus matching `platform_identities` rows (the staff member's with hosted_domain
+wildflowerschools.org), then: `DATABASE_URL=... npx tsx server/platform/tests/service.test.ts` and
+`connector.test.ts`.
 
 `testlogin.test.ts`, `retry.test.ts` and `modules.test.ts` run the same way. They cover the temporary
 test sign-in (off whenever real sign-in is configured), the startup retry when the database is not
@@ -45,15 +35,7 @@ with facilities support (email captured), the Google Doc (a stand-in), the "faci
 their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
 model is a stand-in: nothing reaches the network.
 
-`mywildflower-tools.test.ts` runs the same way. It applies the platform SQL, adds a minimal `public.users` table if there
-is none, and seeds its own MyWildflower tables in a throwaway schema. Through a real MCP client against the connector it
-covers the MyWildflower tools that change things: each refuses another school's records and works on the person's own;
-completing a step is refused while its milestone waits; next steps lists only milestones the server would accept (and
-completes them to prove it); a decision, the team's own step, the profile and school profile; the school team and the
-person's qualifications through a stand-in Field Guide (only their own record, as themselves); app feedback sent once;
-app help; and which Library tools the connector exposes. It also covers the administrator tools (refused for everyone
-else), the Library's staff tools (listed only for staff, refused at call time otherwise), the two-step preview and send
-(board invitations and the letter of intent: made-up, used, expired, someone else's and out-of-date keys refused, the web
-paths without a key), that no tool approves minutes, adopts, votes or records an outcome, school facts and the staffing
-check (own school only), state rules and providers, starting a board, and the stage requests a finished milestone sends
-to Field Guide (once per request key, and never holding up the milestone). It cleans up the board and project it makes.
+`your-schools.test.ts` needs no database or network: `npx tsx server/platform/tests/your-schools.test.ts`. It covers Your
+Schools (server/mywildflower/api/supported.ts) with a stand-in Field Guide: only current support assignments count,
+every status and stage is listed, schools are found in MyWildflower by Field Guide id or Airtable id to link their
+dashboards, and a person already linked to Field Guide skips the match.

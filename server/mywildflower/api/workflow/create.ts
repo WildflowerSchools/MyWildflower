@@ -10,7 +10,7 @@ import * as rec from "../records";
 import { insert, newExternalId, nowOf, today, update, type Db } from "../records";
 import { ROLES } from "../store";
 import type { MwOptions, UserRow } from "../types";
-import { FINISHED, T } from "./data";
+import { T } from "./data";
 
 /** A request that cannot be carried out, reported with this status. */
 export class CreateError extends Error {
@@ -137,20 +137,6 @@ export async function createDependencyInstance(db: Db, opts: MwOptions, dep: Row
     definition_id: dep.id, workflow_id: workflowId, workable_type: T.process, workable_id: workable.id,
     prerequisite_workable_type: T.process, prerequisite_workable_id: prerequisite.id,
   });
-  // Keep the "up next" mark in step with what the milestone now waits on, so its status agrees with the rule that
-  // refuses completing a step of a milestone that waits on unfinished ones (actions.ts, requireReady).
-  const unmet = await first(
-    db,
-    `SELECT 1 FROM workflow_instance_dependencies d
-       JOIN workflow_instance_processes pre ON pre.id = d.prerequisite_workable_id AND pre.deleted_at IS NULL
-      WHERE d.deleted_at IS NULL AND d.workable_type = $1 AND d.prerequisite_workable_type = $1 AND d.workable_id = $2
-        AND pre.completion_status IS DISTINCT FROM $3 LIMIT 1`,
-    [T.process, workable.id, FINISHED],
-  );
-  const cache = unmet ? 0 : 1;
-  if (workable.dependency_cache !== cache && !(cache === 0 && workable.dependency_cache == null)) {
-    await update(db, opts, "workflow_instance_processes", workable.id, { dependency_cache: cache });
-  }
 }
 
 /** The instance of a definition process in this workflow, looking back through earlier versions of the definition. */

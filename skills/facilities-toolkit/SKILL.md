@@ -29,7 +29,7 @@ Work through them in order, but meet the team where they are.
 2. **Screen each address** (`search`): CDFI map, zoning call, size and rough cost. Steer the team away from spaces that need a hearing, variance or rezoning.
 3. **Visit and check** (`visit`, `renovations`): rate the 10 checks, ask the building department and licensing office, get at least two contractor quotes that separate required work from nice-to-haves.
 4. **Can we afford this space** (`afford`): enter the landlord's offer, pick the space at the top, read the year-by-year result and the message. Say plainly that the school's budget decides, and offer to look at their budget with them.
-5. **Make an offer** (`loi`): the toolkit's offer terms and the one thing to push on. Tell the team to start from the sample LOI (its link is in the section) and to send the draft to Wildflower facilities support before the landlord. The letter itself: `facilities_loi_list` and `facilities_loi_save` keep it, `facilities_loi_google_doc` makes it a Google Doc to edit, `facilities_loi_status` records draft, sent, countered or signed, and `facilities_loi_share` sends it to facilities support (two steps: preview who gets what, then send with the `confirmation_key` only after the team's yes).
+5. **Make an offer** (`loi`): the toolkit's offer terms and the one thing to push on. Tell the team to start from the sample LOI (its link is in the section) and to send the draft to Wildflower facilities support before the landlord.
 6. **Review the lease** (`lease_checklist`): go clause by clause against the 16 terms, deal-breakers first. Quote the lease's own words for each, say whether it meets the checklist, and give proposed language for each gap. Record each item's status. Say what the lawyer, contractor or licensing office still has to confirm. This review is preparation, not legal advice; the school's lawyer reviews the lease and the board approves it.
 7. **After signing** (`after_sign`): record the key dates. Say the renewal notice deadline out loud, and remind the team when it is less than a year away.
 
@@ -53,11 +53,6 @@ Amy Gips (facilities support) should see the work at four points. Suggest it at 
 2. Before sending or signing a letter of intent. Facilities support should be part of landlord negotiations from here.
 3. Before the board approves the lease.
 4. Any time rent gets hard, the landlord sends a notice, or the school is thinking of moving or growing.
-
-## Documents and questions
-
-- `facilities_documents` lists a project's documents and their review. `facilities_upload_link` gives a link, good for 30 minutes and one file, for the person to upload a lease, quote or floor plan themselves; Claude never handles the file.
-- `facilities_ask` sends a question to facilities support; `facilities_questions` lists the answers; `facilities_flag_answer` flags one that did not help.
 
 ## Sharing and changes
 

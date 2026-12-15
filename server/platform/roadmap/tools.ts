@@ -20,7 +20,7 @@ const areaCodes = svc.AREAS.map((a) => a.code) as unknown as [string, ...string[
 
 export const roadmapConnectorModule: ConnectorModule = {
   name: "roadmap",
-  instructions: `Roadmap (Wildflower program staff and MyWildflower administrators only): roadmap_list and roadmap_get read the WildflowerOS roadmap, one item per capability (codes like A2 follow the plan's areas), with up and down votes, comments and linked app feedback. roadmap_vote and roadmap_comment act as the person you are working for: only when they ask. Administrators can also add and change items (roadmap_save), link a feedback note to an item (feedback_update with roadmapItemId), and copy the Wildflower staff list from Field Guide now (roadmap_sync_program_staff; it is also copied every hour).`,
+  instructions: `Roadmap (Wildflower program staff and MyWildflower administrators only): roadmap_list and roadmap_get read the WildflowerOS roadmap, one item per capability (codes like A2 follow the plan's areas), with up and down votes, comments and linked app feedback. roadmap_vote and roadmap_comment act as the person you are working for: only when they ask. Administrators can also add and change items (roadmap_save), link a feedback note to an item (feedback_update with roadmapItemId), and replace the program staff list with Field Guide's program_staff users (roadmap_sync_program_staff).`,
   register(server, ctx) {
     const link = (id: string) => `${ctx.base}/roadmap?id=${id}`;
     server.registerTool("roadmap_list", {
@@ -68,10 +68,12 @@ export const roadmapConnectorModule: ConnectorModule = {
       return ok({ ...item, link: link(item.id) });
     }));
     server.registerTool("roadmap_sync_program_staff", {
-      title: "Update the staff list from Field Guide",
-      description: "Administrators only. Copies the list of Wildflower staff (everyone with an active central service row in Field Guide; they can see the roadmap and the feedback queue) from Field Guide now. It is also copied every hour. If Field Guide cannot be reached or answers with an empty list, nothing changes. Returns who was added and removed.",
-      inputSchema: {},
+      title: "Update program staff from Field Guide",
+      description: "Administrators only. Replaces the list of Wildflower program staff (who can see the roadmap and the feedback queue) with Field Guide's users whose role is program_staff. Pass the whole list; an empty list is refused. Returns who was added and removed.",
+      inputSchema: {
+        people: z.array(z.object({ email: z.string().email(), fgUserId: z.string().max(100).optional(), name: z.string().max(200).optional() })).min(1).max(500),
+      },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
-    }, () => run(async () => ok(await svc.syncProgramStaff(ctx.user.id))));
+    }, (a) => run(async () => ok(await svc.syncProgramStaff(ctx.user.id, a.people))));
   },
 };

@@ -62,16 +62,6 @@ export interface MwOptions {
   onDirectoryEdited?: (o: { table: "people" | "schools"; before: Row; after: Row; actingFor: string }) => Promise<void> | void;
   /** Email domains (lower case) that only an admin may change a person's address to. */
   protectedEmailDomains?: string[];
-  /**
-   * Whether this address belongs to Wildflower staff (the host's staff list). Staff may act for every school
-   * (see access.ts), and only an admin may change a person's address to one on the list. Without it nobody is staff.
-   */
-  isStaff?: (email: string) => Promise<boolean>;
-  /**
-   * Called when a finished Startup Journey milestone has queued a stage request for Field Guide
-   * (workflow/stage-gates.ts), so the host can send it once the change is committed. Must not throw.
-   */
-  onStageGateQueued?: () => void;
   now?: () => Date;
   /**
    * Where uploaded images are kept. `read` answers null for a missing key. Existing files keep the
@@ -86,6 +76,11 @@ export interface MwOptions {
   resizeImage?: (body: Buffer, width: number) => Promise<Buffer>;
   /** Given long-running work started by a request (publishing a workflow version), so the host or a test can wait for it. */
   background?: (work: Promise<unknown>) => void;
+  /**
+   * Optional: calls Field Guide's API for MyWildflower (the host passes server/platform/fieldguide.ts). Used by Your
+   * Schools (supported.ts) to read support assignments. Without it that page says Field Guide isn't connected.
+   */
+  fieldGuide?: <T = any>(method: "GET" | "POST", path: string, opts?: { body?: unknown }) => Promise<T>;
   /** The school year the yearly open-school checklist is dated in. Defaults to 2025-2026, as in the Rails code. */
   schoolYear?: { start: number; end: number };
 }

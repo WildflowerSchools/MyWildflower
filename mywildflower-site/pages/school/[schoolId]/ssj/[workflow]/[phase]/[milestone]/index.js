@@ -66,9 +66,6 @@ const MilestonePage = ({ FakeMilestoneTasks }) => {
     );
 
   const hasPrerequisites = milestonePrerequisites?.length > 0;
-  // The milestone waits on earlier ones that are not done: the server refuses completing its steps, so the buttons are off.
-  const isWaiting =
-    milestoneAttributes?.status !== "done" && (isUpNext || hasPrerequisites);
 
   const milestoneRelationships = milestone?.relationships?.steps?.data;
 
@@ -82,7 +79,7 @@ const MilestonePage = ({ FakeMilestoneTasks }) => {
     <PageContainer title={school?.data.attributes.name}>
       <Stack spacing={12}>
         <Stack spacing={8}>
-          {hasPrerequisites && isWaiting && (
+          {hasPrerequisites && isUpNext && (
             <Card variant="primaryOutlined" data-cy="hold-up-milestone-card">
               <Grid container spacing={6}>
                 <Grid item xs={12}>
@@ -215,7 +212,7 @@ const MilestonePage = ({ FakeMilestoneTasks }) => {
                       key={t.id}
                       task={t}
                       isLast={i + 1 === sortedMilestoneTasks.length}
-                      waitsOnEarlier={isWaiting}
+                      isNext={isUpNext}
                       handleCompleteMilestone={handleCompleteMilestone}
                       categories={milestone.attributes.categories}
                     />
