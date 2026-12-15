@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { MailService } from "@sendgrid/mail";
 import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
+import { isStaffEmail } from "../platform/staff";
 import { STATES as STATE_NAMES, TOPICS as STATE_CARD_TOPICS } from "../platform/statecards/service";
 import { providerCards } from "../platform/providers/service";
 import { resolutionCardSource } from "../platform/board/cards";
@@ -191,6 +192,18 @@ export async function signOutMyWildflower(req: Request, res: Response): Promise<
   for (const name of ["auth", "workflowId", "phase", "isOg"]) res.clearCookie(name, { path: "/" });
 }
 
+/**
+ * Wildflower staff: the address is on Field Guide's staff list (server/platform/staff.ts), the one definition used
+ * across the app. MyWildflower's sign-in proves the address, so its user's email is checked against the list.
+ */
+async function isWildflowerStaff(email: string): Promise<boolean> {
+  try {
+    return await isStaffEmail(email);
+  } catch {
+    return false; // no staff list on this host yet
+  }
+}
+
 export async function mountMyWildflower(app: Express): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
   const sessionSecret = process.env.SESSION_SECRET;
@@ -259,6 +272,8 @@ export async function mountMyWildflower(app: Express): Promise<void> {
       r.res?.clearCookie?.("connect.sid");
     },
     protectedEmailDomains: (process.env.MW_PROTECTED_EMAIL_DOMAINS || "wildflowerschools.org").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
+    // Staff may act for every school (api/access.ts).
+    isStaff: isWildflowerStaff,
     onUserRemoved: async (email) => void (await signOutEverywhere(email)),
     // Directory facts Field Guide keeps go there (platform/directory/sync.ts).
     onDirectoryEdited: async (o) => {
@@ -268,7 +283,7 @@ export async function mountMyWildflower(app: Express): Promise<void> {
   });
   app.use("/mw", api);
   await mountLibraryModule(app, pool, jwtSecret, base);
-  await registerConnectorTools({ pool, frontendUrl: base } as MwOptions);
+  await registerConnectorTools({ pool, frontendUrl: base, isStaff: isWildflowerStaff } as MwOptions);
   // The host's own sign-out (/api/logout) also ends the MyWildflower sign-in.
   (platformAuth as any).onSignOut?.(signOutMyWildflower);
 
@@ -410,15 +425,8 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
     if (r.status === "Open") return "open";
     return r.current_phase && ["visioning", "planning", "startup"].includes(r.current_phase) ? r.current_phase : null;
   };
-  // Wildflower staff (Wisdom's Staff tab): a wildflowerschools.org address (only administrators can set
-  // one) or someone on Field Guide's program staff list. Administrators are staff too (see Wisdom's auth).
-  const isWildflowerStaff = async (email: string): Promise<boolean> => {
-    if (/@wildflowerschools\.org$/i.test(email)) return true;
-    try {
-      const { rows } = await pool.query("SELECT 1 FROM platform.program_staff WHERE lower(email) = lower($1) LIMIT 1", [email]);
-      return rows.length > 0;
-    } catch { return false; } // no roadmap tables on this host
-  };
+  // Wildflower staff (Wisdom's Staff tab): someone on Field Guide's staff list (isWildflowerStaff above).
+  // Administrators are staff too (see Wisdom's auth).
   const person = async (u: { id: number; email: string; is_admin: boolean | null; person_id: number | null }) => {
     const { rows } = await pool.query<{ first_name: string | null; last_name: string | null }>(
       "SELECT first_name, last_name FROM people WHERE id = $1",
