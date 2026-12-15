@@ -10,8 +10,8 @@
 // sql/016_enrollment.sql); the link with its token is read and written only by the server (sql/029).
 
 import { asSystem, asUser, type Q } from "../db";
-import { mustBeAtSchool, EnrollmentError, STAGE_LABEL, type Person, type Stage } from "../enrollment/service";
-import { Tc, TcError, eachLimited, networkTokenSet } from "./client";
+import { mustBeAtSchool, slugFrom, EnrollmentError, STAGE_LABEL, type Person, type Stage } from "../enrollment/service";
+import { Tc, TcError, authenticate, eachLimited, networkTokenSet } from "./client";
 import { canKeepTokens, open, seal } from "./crypto";
 
 export { TcError };
@@ -38,9 +38,13 @@ async function isAdmin(p: Person) {
 /* ---------- the link ---------- */
 
 export async function status(p: Person, schoolKey: string) {
-  await atSchool(p, schoolKey);
+  const usesTc = await asUser(p.userId, async (q) => {
+    await mustBeAtSchool(q, schoolKey);
+    return (await q<{ u: boolean | null }>("SELECT uses_tc AS u FROM enrollment_settings WHERE school_key = $1", [schoolKey]))[0]?.u ?? null;
+  });
   const l = await readLink(schoolKey);
   return {
+    usesTc: l ? true : usesTc,
     connected: !!l,
     tcSchoolName: l?.tc_school_name ?? null,
     how: l ? (l.token_enc ? "school_token" : "wildflower") : null,
@@ -52,25 +56,61 @@ export async function status(p: Person, schoolKey: string) {
   };
 }
 
-/** A school connects with its own TC API token (an administrator's, from their TC profile). */
+/** Does the school use TC? Saying no also stops reading from it (the children already copied stay). */
+export async function setUses(p: Person, schoolKey: string, b: any) {
+  if (typeof b?.usesTc !== "boolean") throw new TcError(400, "Say yes or no.");
+  await asUser(p.userId, async (q) => {
+    await mustBeAtSchool(q, schoolKey);
+    await q(`INSERT INTO enrollment_settings (school_key, slug, uses_tc) VALUES ($1, $2, $3)
+      ON CONFLICT (school_key) DO UPDATE SET uses_tc = EXCLUDED.uses_tc, updated_at = now()`, [schoolKey, slugFrom(null), b.usesTc]);
+  });
+  if (!b.usesTc) await asSystem((q) => q("DELETE FROM tc_links WHERE school_key = $1", [schoolKey]));
+  return status(p, schoolKey);
+}
+
+// Signing in to TC from here: a few tries per person, then a pause, so this can't be used to guess passwords.
+const tries = new Map<string, number[]>();
+function limitTries(userId: string) {
+  const now = Date.now();
+  const recent = (tries.get(userId) ?? []).filter((t) => now - t < 15 * 60_000);
+  if (recent.length >= 5) throw new TcError(429, "Too many sign-in tries. Wait 15 minutes, or paste the API token instead.");
+  recent.push(now); tries.set(userId, recent);
+  if (tries.size > 5000) tries.clear();
+}
+
+/**
+ * A school connects with its own TC access: either an API token it pastes, or a TC administrator's email and password,
+ * which MyWildflower sends to TC once to get that person's API token. Only the token is kept (encrypted).
+ */
 export async function connectOwn(p: Person, schoolKey: string, b: any) {
   await atSchool(p, schoolKey);
-  const token = String(b?.token ?? "").trim();
-  if (!/^[A-Za-z0-9_\-]{10,200}$/.test(token)) throw new TcError(400, "Paste the API token from your Transparent Classroom profile.");
   if (!canKeepTokens()) throw new TcError(503, "MyWildflower can't keep Transparent Classroom tokens yet. Ask Wildflower to connect your school.");
+  let token = String(b?.token ?? "").trim();
+  let signedInSchool: number | null = null;
+  if (!token && (b?.email || b?.password)) {
+    const email = String(b.email ?? "").trim(), password = String(b.password ?? "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) throw new TcError(400, "Enter the email you sign in to Transparent Classroom with.");
+    if (!password || password.length > 200) throw new TcError(400, "Enter your Transparent Classroom password.");
+    limitTries(p.userId);
+    ({ token, schoolId: signedInSchool } = await authenticate(email, password));
+  }
+  if (!/^[A-Za-z0-9_\-]{10,200}$/.test(token)) throw new TcError(400, "Sign in with your Transparent Classroom email and password, or paste your school's API token.");
   const schools = await new Tc({ token }).get<any[]>("schools.json");
   const list = (Array.isArray(schools) ? schools : []).map((s) => ({ id: Number(s.id), name: String(s.name ?? "") })).filter((s) => s.id > 0);
   if (!list.length) throw new TcError(400, "That token doesn't open any Transparent Classroom school.");
-  const pick = b?.tcSchoolId ? list.find((s) => s.id === Number(b.tcSchoolId)) : list.length === 1 ? list[0] : null;
+  const pick = b?.tcSchoolId ? list.find((s) => s.id === Number(b.tcSchoolId))
+    : list.length === 1 ? list[0] : list.find((s) => s.id === signedInSchool) ?? null;
   if (!pick) {
     if (b?.tcSchoolId) throw new TcError(400, "That token doesn't open the school you chose.");
-    return { choose: list };
+    return { choose: list }; // several schools: ask which, then the same sign-in or token comes back with tcSchoolId
   }
   await asSystem((q) => q(`INSERT INTO tc_links (school_key, tc_school_id, tc_school_name, token_enc, linked_by)
       VALUES ($1, $2, $3, $4, $5)
       ON CONFLICT (school_key) DO UPDATE SET tc_school_id = EXCLUDED.tc_school_id, tc_school_name = EXCLUDED.tc_school_name,
         token_enc = EXCLUDED.token_enc, linked_by = EXCLUDED.linked_by, linked_at = now(), sync_error = NULL`,
     [schoolKey, pick.id, pick.name.slice(0, 300), seal(token), p.email]));
+  await asUser(p.userId, (q) => q(`INSERT INTO enrollment_settings (school_key, slug, uses_tc) VALUES ($1, $2, true)
+    ON CONFLICT (school_key) DO UPDATE SET uses_tc = true, updated_at = now()`, [schoolKey, slugFrom(null)]));
   return status(p, schoolKey);
 }
 

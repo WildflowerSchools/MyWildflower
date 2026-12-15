@@ -65,6 +65,29 @@ export class Tc {
   }
 }
 
+/**
+ * Sign in to TC once with a school administrator's email and password, for their API token (TC's authenticate.json).
+ * The password goes to TC and nowhere else: it is not kept or logged.
+ */
+export async function authenticate(email: string, password: string): Promise<{ token: string; schoolId: number | null }> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 30_000);
+  let r: Awaited<ReturnType<Fetch>>;
+  try {
+    r = await doFetch(`${base()}/authenticate.json`, {
+      headers: { Authorization: `Basic ${Buffer.from(`${email}:${password}`, "utf8").toString("base64")}`, Accept: "application/json" },
+      signal: ctl.signal,
+    });
+  } catch { throw new TcError(502, "Transparent Classroom couldn't be reached. Try again in a few minutes."); }
+  finally { clearTimeout(timer); }
+  if (r.status === 401 || r.status === 403) throw new TcError(400, "Transparent Classroom didn't accept that email and password.");
+  if (!r.ok) throw new TcError(502, `Transparent Classroom said no (${r.status}).`);
+  const u = await r.json().catch(() => null);
+  const token = typeof u?.api_token === "string" ? u.api_token.trim() : "";
+  if (!token) throw new TcError(502, "Transparent Classroom signed you in but sent no API token. Paste the token instead.");
+  return { token, schoolId: Number(u?.school_id) > 0 ? Number(u.school_id) : null };
+}
+
 /** Run fn over items, a few at a time. */
 export async function eachLimited<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);

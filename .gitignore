@@ -12,3 +12,4 @@ mywildflower-site/.next
 *.tsbuildinfo
 attached_assets/
 scripts/mw-dev-admin.ts
+tc-test-data-made.json

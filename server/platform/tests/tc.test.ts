@@ -38,6 +38,11 @@ setTcFetch(async (url, init) => {
   calls.push({ url, headers: init.headers });
   const u = new URL(url), path = u.pathname.replace(/^\/api\/v1\//, "");
   const ok = (body: any) => ({ ok: true, status: 200, json: async () => body, text: async () => "" });
+  if (path === "authenticate.json") {
+    const [em, pw] = Buffer.from(String(init.headers.Authorization ?? "").replace(/^Basic /, ""), "base64").toString("utf8").split(":");
+    return em === "admin@acorn.test" && pw === "right-password" ? ok({ id: 1, email: em, api_token: "school-token-abcdef", school_id: 11 })
+      : { ok: false, status: 401, json: async () => ({}), text: async () => "no" };
+  }
   const token = init.headers["X-TransparentClassroomToken"];
   if (token === "bad-token-0000000") return { ok: false, status: 401, json: async () => ({}), text: async () => "no" };
   if (path === "schools.json") return ok(token === "school-token-abcdef" ? [tc.schools[0]] : tc.schools);
@@ -76,7 +81,7 @@ await check("helpers: class ages, school years, application states", () => {
 await check("linking: the school's people with their own token; the token is kept encrypted and never shown", async () => {
   await rejects(s.status(other, "sup-a"), /people at this school/, 403);
   assert.equal((await s.status(tl, "sup-a")).connected, false);
-  await rejects(s.connectOwn(tl, "sup-a", { token: "x" }), /Paste the API token/, 400);
+  await rejects(s.connectOwn(tl, "sup-a", { token: "x" }), /paste your school.s API token/, 400);
   await rejects(s.connectOwn(tl, "sup-a", { token: "bad-token-0000000" }), /refused/, 502);
   const st = await s.connectOwn(tl, "sup-a", { token: "school-token-abcdef" });
   assert.equal(st.connected, true);
@@ -87,6 +92,30 @@ await check("linking: the school's people with their own token; the token is kep
   assert.match(row.token_enc, /^v1\./);
   assert.ok(!row.token_enc.includes("school-token"));
   await asSystem(async (q) => { await q("SET LOCAL ROLE wf_app"); await rejects(q("SELECT * FROM tc_links"), /permission denied/); });
+});
+
+await check("uses TC is its own answer; signing in to TC keeps only the token; no unlinks", async () => {
+  await rejects(s.setUses(other, "sup-a", { usesTc: true }), /people at this school/, 403);
+  await rejects(s.setUses(tl, "sup-a", { usesTc: "yes" }), /yes or no/, 400);
+  await s.disconnect(tl, "sup-a");
+  assert.equal((await s.setUses(tl, "sup-a", { usesTc: true })).usesTc, true);
+  const settings = (await e.getBoard(tl, "sup-a")).settings;
+  assert.equal(settings.usesTc, true);
+  assert.equal(settings.admissions, null, "using TC says nothing about admissions");
+  await rejects(s.connectOwn(tl, "sup-a", { email: "admin@acorn.test", password: "wrong" }), /didn't accept/, 400);
+  const st = await s.connectOwn(tl, "sup-a", { email: "admin@acorn.test", password: "right-password" });
+  assert.equal(st.connected, true);
+  assert.equal(st.tcSchoolName, "Acorn Montessori");
+  assert.ok(!JSON.stringify(st).includes("school-token") && !JSON.stringify(st).includes("right-password"));
+  const row = (await asSystem((q) => q("SELECT * FROM tc_links WHERE school_key = 'sup-a'")))[0];
+  assert.ok(!JSON.stringify(row).includes("right-password"));
+  for (let i = 0; i < 3; i++) await s.connectOwn(tl, "sup-a", { email: "admin@acorn.test", password: "wrong" }).catch(() => {});
+  await rejects(s.connectOwn(tl, "sup-a", { email: "admin@acorn.test", password: "right-password" }), /Too many/, 429);
+  const no = await s.setUses(tl, "sup-a", { usesTc: false });
+  assert.equal(no.usesTc, false);
+  assert.equal(no.connected, false);
+  await s.connectOwn(tl, "sup-a", { token: "school-token-abcdef" });
+  assert.equal((await s.status(tl, "sup-a")).usesTc, true, "connecting says yes");
 });
 
 await check("Wildflower's account: administrators only, and only a school in the network", async () => {
