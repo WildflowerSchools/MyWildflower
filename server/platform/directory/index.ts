@@ -1,6 +1,7 @@
 // The directory's link to Field Guide, for MyWildflower administrators (directory/sync.ts says what it does).
 //   GET  /api/admin/directory-sync   how many directory people and schools are linked, edits waiting, the last runs
-//   POST /api/admin/directory-sync   { action: "link" | "refresh" | "send", dryRun?: boolean (default true), full?: boolean }
+//   POST /api/admin/directory-sync   { action: "link" | "refresh" | "send", dryRun?: boolean (default true), full?: boolean,
+//                                     schoolLinks?: { [MyWildflower school id]: Field Guide school id } (confirmed matches) }
 // A run reads all of Field Guide's directory, which can take longer than one request may wait, so it runs in the
 // background and GET reports it. server/routes.ts calls mountDirectory(app) once, after setupPlatform(app).
 
@@ -67,11 +68,14 @@ export function mountDirectory(app: Express): void {
       if (!["link", "refresh", "send"].includes(action)) { res.status(400).json({ message: "action is link, refresh or send" }); return; }
       if (job?.state === "working") { res.status(409).json({ message: "A run is already going.", job }); return; }
       const dryRun = req.body?.dryRun !== false, full = req.body?.full === true;
+      const links = req.body?.schoolLinks;
+      const schoolLinks: Record<string, string> = {};
+      if (links && typeof links === "object") for (const [k, v] of Object.entries(links)) if (/^\d+$/.test(k) && typeof v === "string") schoolLinks[k] = v;
       job = { action, dryRun, full, startedAt: new Date().toISOString(), state: "working" };
       const run = job;
       void (async () => {
         try {
-          run.result = action === "link" ? await linkDirectory({ dryRun })
+          run.result = action === "link" ? await linkDirectory({ dryRun, schoolLinks })
             : action === "refresh" ? await refreshDirectory({ dryRun, full })
             : { sent: await sendDirectoryEdits() };
           run.state = "done";

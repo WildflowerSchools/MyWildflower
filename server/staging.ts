@@ -43,6 +43,8 @@ const WRITE_HOSTS = ["localhost", "127.0.0.1", "::1", "storage.googleapis.com", 
   // Gusto's demo (test) host: its sign-in shares the API host, and a demo company holds no real payroll
   "api.gusto-demo.com"];
 const WRITE_HOST_SUFFIXES = [".neon.tech", ".replit.dev", ".repl.co"];
+// Field Guide lookups that send their question in a POST body (so emails stay out of URLs and logs) and change nothing.
+const READ_ONLY_POSTS = ["/api/integrations/mywildflower/v1/directory/match", "/api/integrations/mywildflower/v1/people/lookup"];
 
 export function writeAllowed(url: string, method: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const m = method.toUpperCase();
@@ -50,6 +52,7 @@ export function writeAllowed(url: string, method: string, env: NodeJS.ProcessEnv
   let host: string;
   try { host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch { return true; } // a relative URL is our own
   if (WRITE_HOSTS.includes(host) || WRITE_HOST_SUFFIXES.some((s) => host.endsWith(s))) return true;
+  if (m === "POST" && READ_ONLY_POSTS.includes(new URL(url).pathname)) return true;
   const extra = list(env.STAGING_ALLOW_HOSTS);
   return extra.some((h) => host === h || host.endsWith(`.${h}`));
 }
