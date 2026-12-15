@@ -1,0 +1,10 @@
+# The board tool
+keywords: board, board of directors, meetings, agenda, minutes, resolutions, attendance, rsvp, calendar, officers
+
+The board tool (`/board`) holds a school board's year: meetings planned ahead, agendas, who plans to come and who came,
+minutes, resolutions, follow-ups, members and documents. It is in beta and turned on per person. Teacher leaders and
+board members see the same calendar, meetings and minutes. Board members can sign in with an emailed link.
+
+The board decides: minutes are approved and resolutions adopted by the board's vote, recorded in the web app. A board
+linked to its school in Field Guide sends changes to members, officers, approved minutes and adopted resolutions there.
+A board can choose to share with Wildflower, so Foundation staff can read it.
