@@ -22,8 +22,8 @@ const Submissions = () => {
   return (
     <StaffPage
       section="submissions"
-      title="Draft log"
-      blurb="Every draft submitted for feedback, with who sent it. Use it to follow up with teams and to see where review prompts need tuning. Contributed drafts are ones the writer offered as examples."
+      title="AI draft reviews"
+      blurb="Every draft sent for AI feedback, with who sent it and the model that reviewed it. Use it to follow up with teams and to see where review prompts need tuning. Contributed drafts are ones the writer offered as examples."
     >
       {error ? <Alert severity="error">{error}</Alert> : null}
       {!data && !error ? <Skeleton variant="rounded" height={240} /> : null}

@@ -198,7 +198,7 @@ const Curation = () => {
     setPage(0);
   };
   return (
-    <StaffPage section="curation" title="Curation" blurb="How items rank: hidden beats everything, then pinned position, then Essential, then Staff pick, then the computed score. Overrides survive every refresh.">
+    <StaffPage section="curation" title="Curation" blurb="Set the order items appear in on the map. A hidden item never shows. The rest go in this order: pinned items in their pinned spot, then items marked Essential, then Staff picks, then everything else by its helpfulness score. Your settings here stay in place when the library refreshes.">
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
         <TextField
           size="small"

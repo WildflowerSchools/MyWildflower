@@ -1,11 +1,11 @@
 // A list of providers in Wisdom: /library/providers/coaches, /consultants or /vendors. Filter by service and state.
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
-import { Stack, Skeleton, Alert, MenuItem, Select, TextField } from "@mui/material";
+import { Stack, Box, Skeleton, Alert, MenuItem, Select, TextField } from "@mui/material";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Typography } from "@ui";
 import LibraryPage, { useLibraryAccess } from "@components/library/LibraryPage";
-import { ProviderSummary } from "@components/library/ProviderCard";
+import { ProviderSummary, checkedDay } from "@components/library/ProviderCard";
 import { providersApi } from "@lib/providers";
 import { rememberedState } from "@lib/stateCards";
 
@@ -18,6 +18,7 @@ export default function ProvidersPage() {
   const [service, setService] = useState("");
   const [state, setState] = useState("");
   const [words, setWords] = useState("");
+  const [sort, setSort] = useState("name");
   useEffect(() => setState(rememberedState() || ""), []);
   useEffect(() => {
     if (ready)
@@ -43,6 +44,10 @@ export default function ProvidersPage() {
     }
     return true;
   });
+  // Name A to Z, or the most recently checked first (cards never checked go last).
+  shown.sort((a, b) =>
+    sort === "checked" ? (checkedDay(b) || "").localeCompare(checkedDay(a) || "") || a.name.localeCompare(b.name) : a.name.localeCompare(b.name)
+  );
   return (
     <LibraryPage heading={g?.title || "Providers"} intro={g?.description}>
       <Stack spacing={2}>
@@ -69,6 +74,10 @@ export default function ProvidersPage() {
                   </MenuItem>
                 ))}
               </Select>
+              <Select size="small" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
+                <MenuItem value="name">Sort by name</MenuItem>
+                <MenuItem value="checked">Most recently checked</MenuItem>
+              </Select>
               <Typography variant="bodySmall" lightened>
                 {shown.length} of {inGroup.length}
               </Typography>
@@ -76,11 +85,11 @@ export default function ProvidersPage() {
             <Typography variant="bodySmall" lightened>
               Providers who list no states work anywhere, often online. Listing is not an endorsement: check references and agree terms in writing.
             </Typography>
-            <Stack spacing={1}>
+            <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" } }}>
               {shown.map((p) => (
                 <ProviderSummary key={p.id} provider={p} />
               ))}
-            </Stack>
+            </Box>
           </>
         ) : null}
       </Stack>

@@ -17,9 +17,9 @@ export const STAFF_SECTIONS = [
   { key: "contributions", label: "Shared materials", href: "/library/admin/contributions" },
   { key: "review", label: "Review list", href: "/library/admin/review" },
   { key: "retirement", label: "Dated items", href: "/library/admin/retirement" },
-  { key: "questions", label: "Questions", href: "/library/admin/questions" },
+  { key: "questions", label: "User questions", href: "/library/admin/questions" },
   { key: "types", label: "Material types", href: "/library/admin/types" },
-  { key: "submissions", label: "Draft log", href: "/library/admin/submissions" },
+  { key: "submissions", label: "AI draft reviews", href: "/library/admin/submissions" },
   { key: "activity", label: "Activity", href: "/library/admin/activity" },
   { key: "settings", label: "Settings", href: "/library/admin/settings" },
 ];
@@ -37,7 +37,7 @@ export default function StaffPage({ section, title, blurb, crumbs = [], children
   return (
     <LibraryPage tab="staff" search={false} crumbs={crumbs.length ? [{ label: "Staff", href: "/library/admin" }, ...crumbs] : []}>
       {!loaded ? null : !staff ? (
-        <Alert severity="info">These pages are for Wildflower Foundation staff (MyWildflower administrators).</Alert>
+        <Alert severity="info">These pages are for Wildflower staff.</Alert>
       ) : (
         <>
           <Tabs

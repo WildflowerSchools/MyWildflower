@@ -29,7 +29,7 @@ export default function ProviderPage() {
       <Stack spacing={2}>
         {error ? <Alert severity="error">{error}</Alert> : null}
         {!provider && !error ? <Skeleton variant="rounded" height={400} /> : null}
-        {provider ? <ProviderCard provider={provider} /> : null}
+        {provider ? <ProviderCard provider={provider} showName={false} /> : null}
       </Stack>
     </LibraryPage>
   );
