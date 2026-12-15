@@ -25,7 +25,7 @@ const d = await import("../directory/sync");
 const P1 = "11111111-1111-4111-8111-111111111111", P2 = "22222222-2222-4222-8222-222222222222", P3 = "33333333-3333-4333-8333-333333333333";
 const S1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", S2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const S3 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", S4 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-const P4 = "44444444-4444-4444-8444-444444444444";
+const P4 = "44444444-4444-4444-8444-444444444444", P5 = "55555555-5555-4555-8555-555555555555";
 const ids: Record<string, number> = {};
 await asSystem(async (q) => {
   await q("DELETE FROM directory_fg_writes"); await q("DELETE FROM directory_sync_state");
@@ -36,6 +36,8 @@ await asSystem(async (q) => {
     ["cy", "INSERT INTO mywildflower.people(email, first_name, last_name) VALUES('cy@dir.test', 'Cy', 'C') RETURNING id", []],
     ["dee", "INSERT INTO mywildflower.people(email, first_name, last_name) VALUES('dee.old@dir.test', 'Dee', 'D') RETURNING id", []],
     ["zed", "INSERT INTO mywildflower.people(email, first_name, last_name) VALUES('zed@dir.test', 'Zed', 'Z') RETURNING id", []],
+    ["eve", "INSERT INTO mywildflower.people(email, first_name, last_name) VALUES('eve.home@dir.test', 'Évé', 'Eden') RETURNING id", []],
+    ["ana2", "INSERT INTO mywildflower.people(email, first_name, last_name, airtable_id) VALUES('ana.two@dir.test', 'Ana', 'Old', 'recANA') RETURNING id", []],
     ["s1", "INSERT INTO mywildflower.schools(name, status, airtable_id) VALUES('Dir Old Name', 'Emerging', 'recS1') RETURNING id", []],
     ["s2", "INSERT INTO mywildflower.schools(name, status, airtable_id) VALUES('Dir Left', 'Open', 'recS2') RETURNING id", []],
     ["s3", "INSERT INTO mywildflower.schools(name, status) VALUES('Dir Exact  Name', 'Emerging') RETURNING id", []],
@@ -47,7 +49,7 @@ const T0 = "2026-12-14T10:00:00.000Z", T1 = "2026-12-14T11:00:00.000Z";
 const person = (id: string, legacy: string | null, email: string | null, extra: object = {}) => ({ id, legacyAirtableId: legacy, firstName: "First",
   middleName: null, lastName: "Last", preferredName: null, email, phone: null, archived: false, changedAt: T0, ...extra });
 const fgPeople = [person(P1, "recANA", "ana.new@dir.test", { firstName: "Ana", lastName: "New", phone: "555-0101", pronouns: ["they/them"] }), person(P2, null, "ben@dir.test", { firstName: "Ben", lastName: "B" }),
-  person(P3, null, "cy@dir.test", { firstName: "Cy", lastName: "C", pronouns: ["she/her"] })];
+  person(P3, null, "cy@dir.test", { firstName: "Cy", lastName: "C", pronouns: ["she/her"] }), person(P5, null, null, { firstName: "Eve", lastName: "Eden" })];
 const school = (id: string, legacy: string, extra: object) => ({ id, legacyAirtableId: legacy, name: null, shortName: null, status: "emerging", overallStatus: null,
   participation: null, website: null, phone: null, email: null, facebook: null, instagram: null, about: null, aboutSpanish: null, openedOn: null,
   closedOn: null, classroomCount: null, archived: false, changedAt: T0, ...extra });
@@ -115,6 +117,9 @@ await check("a dry run of linking counts and changes nothing", async () => {
   // a school with no Airtable id links by its exact name (case, accents, spaces aside); one that only starts the same way is proposed
   assert.equal(r.schools.byName, 1);
   assert.deepEqual(r.schools.proposals.filter((x) => x.id === ids.s4).map((x) => x.fgId), [S4]);
+  // a person Field Guide can't place by id or email is proposed by the same name; a second row for one person is a duplicate
+  assert.deepEqual(r.people.proposals.filter((x) => x.id === ids.eve).map((x) => x.fgId), [P5]);
+  assert.deepEqual(r.people.duplicates.filter((x) => x.id === ids.ana2).map((x) => x.sameAsMyWildflowerId), [ids.ana]);
   assert.equal((await row("people", ids.ana!)).fg_person_id, null);
 });
 
@@ -126,11 +131,15 @@ await check("links by Airtable id, then by an email held by one person (any case
   assert.equal((await row("people", ids.dee!)).fg_person_id, P4); // by a Field Guide email that isn't the primary one
   assert.equal((await row("schools", ids.s3!)).fg_school_id, S3);
   assert.equal((await row("schools", ids.s4!)).fg_school_id, null); // only proposed
-  const chosen = await d.linkDirectory({ dryRun: false, schoolLinks: { [String(ids.s4)]: S4, "999999": S1 } });
+  assert.equal((await row("people", ids.eve!)).fg_person_id, null); // only proposed
+  assert.equal((await row("people", ids.ana2!)).fg_person_id, null); // a duplicate stays unlinked
+  const chosen = await d.linkDirectory({ dryRun: false, schoolLinks: { [String(ids.s4)]: S4, "999999": S1 }, personLinks: { [String(ids.eve)]: P5 } });
   assert.equal(chosen.schools.byChoice, 1);
+  assert.equal(chosen.people.byChoice, 1);
+  assert.equal((await row("people", ids.eve!)).fg_person_id, P5);
   assert.equal((await row("schools", ids.s4!)).fg_school_id, S4);
   const again = await d.linkDirectory({ dryRun: false });
-  assert.equal(again.people.byAirtableId + again.people.byEmail + again.schools.byName + again.schools.byChoice, 0);
+  assert.equal(again.people.byAirtableId + again.people.byEmail + again.schools.byName + again.schools.byChoice + again.people.byChoice, 0);
 });
 
 await check("a dry run of the copy counts the changes and writes nothing", async () => {

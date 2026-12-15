@@ -83,14 +83,21 @@ async function legacyReady(q: Q): Promise<boolean> {
   return r?.ok === true;
 }
 
+type Proposal = { id: number; name: string; fgId: string; fgName: string };
+type Duplicate = { id: number; name: string; fgId: string; fgName: string; sameAsMyWildflowerId: number };
 export interface LinkResult {
   dryRun: boolean;
-  people: { alreadyLinked: number; byAirtableId: number; byEmail: number; ambiguous: number; unmatched: number; takenByAnother: number;
+  people: { alreadyLinked: number; byAirtableId: number; byEmail: number; byChoice: number; ambiguous: number; unmatched: number; takenByAnother: number;
+    /** a Field Guide directory person with the same first and last name; linked only when chosen in personLinks */
+    proposals: Proposal[];
+    /** rows that are the same Field Guide person as another MyWildflower row: duplicates inside MyWildflower */
+    duplicates: Duplicate[];
     /** MyWildflower id and name of each person Field Guide could not place, for staff to add or archive */
     unmatchedList: Array<{ id: number; name: string }> };
   schools: { alreadyLinked: number; byAirtableId: number; byName: number; byChoice: number; unmatched: number; takenByAnother: number;
-    /** a likely Field Guide school for an unmatched one (name starts the same way); linked only when chosen in schoolLinks */
-    proposals: Array<{ id: number; name: string; fgId: string; fgName: string }>;
+    /** a likely Field Guide school for an unmatched one (the names start the same way); linked only when chosen in schoolLinks */
+    proposals: Proposal[];
+    duplicates: Duplicate[];
     unmatchedList: Array<{ id: number; name: string }> };
 }
 
@@ -99,34 +106,62 @@ export function nameKey(v: string | null | undefined): string {
   return (v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+/** The Field Guide schools whose name starts like this one (or this one like theirs), keeping only the closest. */
+function closestSchools(key: string, fgSchools: FgSchool[]): FgSchool[] {
+  if (key.length < 4) return [];
+  let best: FgSchool[] = []; let bestLen = 0;
+  for (const f of fgSchools) {
+    for (const k of [nameKey(f.name), nameKey(f.shortName)]) {
+      if (!k || !(k.startsWith(key) || key.startsWith(k))) continue;
+      const len = Math.min(k.length, key.length);
+      if (len > bestLen) { best = [f]; bestLen = len; } else if (len === bestLen && !best.includes(f)) best.push(f);
+    }
+  }
+  return best;
+}
+
 /**
  * Give each directory person and school its Field Guide id. With dryRun, only count what would be linked.
  * People: Field Guide's match (POST /directory/match) places each by Airtable id, else by an email any one Field Guide
- * person holds, primary or not. Many people were added to MyWildflower after the Airtable link stopped, so the email
- * is what finds most of them. Schools: by Airtable id, else by a name that is exactly one Field Guide school's name or
- * short name. A school whose name only starts like one is proposed, and linked only when listed in schoolLinks
- * (MyWildflower school id to Field Guide school id), which staff confirm first.
+ * person holds, primary or not. Schools: by Airtable id, else by a name that is exactly one Field Guide school's name or
+ * short name. What is left gets a proposal where a name points to one Field Guide record (a person's same first and
+ * last name; a school whose name starts the same way); a proposal is linked only when staff list it in personLinks or
+ * schoolLinks (MyWildflower id to Field Guide id). A row whose Field Guide record another MyWildflower row already
+ * holds is listed as a duplicate, and is not linked.
  */
-export async function linkDirectory(opts: { dryRun?: boolean; schoolLinks?: Record<string, string> } = {}): Promise<LinkResult> {
+export async function linkDirectory(opts: { dryRun?: boolean; schoolLinks?: Record<string, string>; personLinks?: Record<string, string> } = {}): Promise<LinkResult> {
   const dryRun = opts.dryRun !== false;
   const fgSchools = await allPages<FgSchool>("/directory/schools", "schools", {});
+  const fgPeople = await allPages<FgPerson>("/directory/people", "people", {});
   const fgSchoolIds = new Set(fgSchools.map((s) => s.id));
+  const fgPersonIds = new Set(fgPeople.map((p) => p.id));
   const schoolByLegacy = new Map(fgSchools.filter((s) => s.legacyAirtableId).map((s) => [s.legacyAirtableId!, s.id]));
   const byNameKey = new Map<string, Set<string>>();
   for (const s of fgSchools) for (const k of [nameKey(s.name), nameKey(s.shortName)]) if (k) byNameKey.set(k, new Set(Array.from(byNameKey.get(k) ?? []).concat(s.id)));
-  const fgName = new Map(fgSchools.map((s) => [s.id, s.name ?? s.shortName ?? s.id]));
+  const schoolName = new Map(fgSchools.map((s) => [s.id, s.name ?? s.shortName ?? s.id]));
+  const personKey = (first: string | null | undefined, last: string | null | undefined) => `${nameKey(first)}|${nameKey(last)}`;
+  const peopleByName = new Map<string, FgPerson[]>();
+  for (const p of fgPeople) {
+    for (const first of Array.from(new Set([p.firstName, p.preferredName].filter(Boolean)))) {
+      const k = personKey(first, p.lastName);
+      if (!peopleByName.get(k)?.includes(p)) peopleByName.set(k, [...(peopleByName.get(k) ?? []), p]);
+    }
+  }
+  const personName = new Map(fgPeople.map((p) => [p.id, `${p.firstName ?? ""} ${p.lastName ?? ""}`.trim()]));
 
   return asSystem(async (q) => {
     if (!(await legacyReady(q))) throw new Error("The directory's Field Guide link columns aren't in the database yet (sql/036).");
     const result: LinkResult = {
       dryRun,
-      people: { alreadyLinked: 0, byAirtableId: 0, byEmail: 0, ambiguous: 0, unmatched: 0, takenByAnother: 0, unmatchedList: [] },
-      schools: { alreadyLinked: 0, byAirtableId: 0, byName: 0, byChoice: 0, unmatched: 0, takenByAnother: 0, proposals: [], unmatchedList: [] },
+      people: { alreadyLinked: 0, byAirtableId: 0, byEmail: 0, byChoice: 0, ambiguous: 0, unmatched: 0, takenByAnother: 0, proposals: [], duplicates: [], unmatchedList: [] },
+      schools: { alreadyLinked: 0, byAirtableId: 0, byName: 0, byChoice: 0, unmatched: 0, takenByAnother: 0, proposals: [], duplicates: [], unmatchedList: [] },
     };
-    const people = await q<{ id: number; airtable_id: string | null; email: string | null; fg_person_id: string | null; name: string }>(
-      `SELECT id, airtable_id, email, fg_person_id, trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')) AS name
-         FROM mywildflower.people WHERE deleted_at IS NULL ORDER BY id`);
-    const usedPeople = new Set(people.map((p) => p.fg_person_id).filter(Boolean));
+
+    // ---- people
+    const people = await q<{ id: number; airtable_id: string | null; email: string | null; fg_person_id: string | null; first_name: string | null; last_name: string | null }>(
+      `SELECT id, airtable_id, email, fg_person_id, first_name, last_name FROM mywildflower.people WHERE deleted_at IS NULL ORDER BY id`);
+    const personHolder = new Map<string, number>();
+    for (const p of people) if (p.fg_person_id) personHolder.set(p.fg_person_id, p.id);
     const toMatch = people.filter((p) => !p.fg_person_id);
     result.people.alreadyLinked = people.length - toMatch.length;
     const placed = new Map<string, { id: string | null; how: string }>();
@@ -136,48 +171,70 @@ export async function linkDirectory(opts: { dryRun?: boolean; schoolLinks?: Reco
       const r = await fieldGuide<{ people: Array<{ ref: string; id: string | null; how: string }> }>("POST", "/directory/match", { body: { people: batch } });
       for (const m of r.people) placed.set(m.ref, m);
     }
+    const leftPeople: typeof toMatch = [];
     for (const p of toMatch) {
-      const m = placed.get(String(p.id));
-      if (!m?.id) {
-        if (m?.how === "ambiguous") result.people.ambiguous++; else result.people.unmatched++;
-        result.people.unmatchedList.push({ id: p.id, name: p.name });
+      const label = `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim();
+      const choice = opts.personLinks?.[String(p.id)];
+      const m = choice && fgPersonIds.has(choice) ? { id: choice, how: "choice" } : placed.get(String(p.id));
+      if (!m?.id) { if (m?.how === "ambiguous") result.people.ambiguous++; leftPeople.push(p); continue; }
+      const holder = personHolder.get(m.id);
+      if (holder !== undefined) {
+        result.people.takenByAnother++;
+        result.people.duplicates.push({ id: p.id, name: label, fgId: m.id, fgName: personName.get(m.id) ?? label, sameAsMyWildflowerId: holder });
         continue;
       }
-      if (usedPeople.has(m.id)) { result.people.takenByAnother++; continue; }
-      usedPeople.add(m.id);
-      if (m.how === "airtable_id") result.people.byAirtableId++; else result.people.byEmail++;
+      personHolder.set(m.id, p.id);
+      if (m.how === "choice") result.people.byChoice++; else if (m.how === "airtable_id") result.people.byAirtableId++; else result.people.byEmail++;
       if (!dryRun) await q(`UPDATE mywildflower.people SET fg_person_id = $2 WHERE id = $1`, [p.id, m.id]);
     }
+    for (const p of leftPeople) {
+      const label = `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim() || "(no name)";
+      result.people.unmatched++;
+      result.people.unmatchedList.push({ id: p.id, name: label });
+      const same = peopleByName.get(personKey(p.first_name, p.last_name)) ?? [];
+      if (same.length !== 1 || !nameKey(p.first_name) || !nameKey(p.last_name)) continue;
+      const fg = same[0]!; const holder = personHolder.get(fg.id);
+      if (holder !== undefined) result.people.duplicates.push({ id: p.id, name: label, fgId: fg.id, fgName: personName.get(fg.id)!, sameAsMyWildflowerId: holder });
+      else result.people.proposals.push({ id: p.id, name: label, fgId: fg.id, fgName: personName.get(fg.id)! });
+    }
 
+    // ---- schools
     const schools = await q<{ id: number; airtable_id: string | null; fg_school_id: string | null; name: string | null; short_name: string | null }>(
       `SELECT id, airtable_id, fg_school_id, name, short_name FROM mywildflower.schools WHERE deleted_at IS NULL ORDER BY id`);
-    const usedSchools = new Set(schools.map((s) => s.fg_school_id).filter(Boolean));
-    const chosen = opts.schoolLinks ?? {};
+    const schoolHolder = new Map<string, number>();
+    for (const s of schools) if (s.fg_school_id) schoolHolder.set(s.fg_school_id, s.id);
+    const leftSchools: typeof schools = [];
     for (const s of schools) {
       if (s.fg_school_id) { result.schools.alreadyLinked++; continue; }
       const label = s.name ?? s.short_name ?? String(s.id);
       let fgId: string | undefined; let how: "byAirtableId" | "byName" | "byChoice" | undefined;
-      const choice = chosen[String(s.id)];
+      const choice = opts.schoolLinks?.[String(s.id)];
       if (choice && fgSchoolIds.has(choice)) { fgId = choice; how = "byChoice"; }
       else if (s.airtable_id && schoolByLegacy.has(s.airtable_id)) { fgId = schoolByLegacy.get(s.airtable_id); how = "byAirtableId"; }
       else {
         const exact = new Set([nameKey(s.name), nameKey(s.short_name)].filter(Boolean).flatMap((k) => Array.from(byNameKey.get(k) ?? [])));
         if (exact.size === 1) { fgId = Array.from(exact)[0]; how = "byName"; }
       }
-      if (!fgId || !how) {
-        result.schools.unmatched++;
-        result.schools.unmatchedList.push({ id: s.id, name: label });
-        const key = nameKey(s.name ?? s.short_name);
-        if (key.length >= 4) {
-          const starts = fgSchools.filter((f) => !usedSchools.has(f.id) && [nameKey(f.name), nameKey(f.shortName)].some((k) => k && (k.startsWith(key) || key.startsWith(k))));
-          if (starts.length === 1) result.schools.proposals.push({ id: s.id, name: label, fgId: starts[0]!.id, fgName: fgName.get(starts[0]!.id)! });
-        }
+      if (!fgId || !how) { leftSchools.push(s); continue; }
+      const holder = schoolHolder.get(fgId);
+      if (holder !== undefined) {
+        result.schools.takenByAnother++;
+        result.schools.duplicates.push({ id: s.id, name: label, fgId, fgName: schoolName.get(fgId) ?? label, sameAsMyWildflowerId: holder });
         continue;
       }
-      if (usedSchools.has(fgId)) { result.schools.takenByAnother++; continue; }
-      usedSchools.add(fgId);
+      schoolHolder.set(fgId, s.id);
       result.schools[how]++;
       if (!dryRun) await q(`UPDATE mywildflower.schools SET fg_school_id = $2 WHERE id = $1`, [s.id, fgId]);
+    }
+    for (const s of leftSchools) {
+      const label = s.name ?? s.short_name ?? String(s.id);
+      result.schools.unmatched++;
+      result.schools.unmatchedList.push({ id: s.id, name: label });
+      const close = closestSchools(nameKey(s.name ?? s.short_name), fgSchools);
+      if (close.length !== 1) continue;
+      const fg = close[0]!; const holder = schoolHolder.get(fg.id);
+      if (holder !== undefined) result.schools.duplicates.push({ id: s.id, name: label, fgId: fg.id, fgName: schoolName.get(fg.id)!, sameAsMyWildflowerId: holder });
+      else result.schools.proposals.push({ id: s.id, name: label, fgId: fg.id, fgName: schoolName.get(fg.id)! });
     }
     return result;
   });
