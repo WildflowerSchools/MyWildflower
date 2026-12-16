@@ -10,6 +10,13 @@
 //                            not unknown (Field Guide's rule everywhere).
 //   GET  /directory/schools  those schools' name, status, stage, place and dates, and their Airtable id, which finds the
 //                            school in MyWildflower (or schools.fg_school_id where linked) so it can link to its dashboard.
+//
+// Schools that started their journey in MyWildflower (SSJ::InviteSchool, workflow/create.ts) have neither id: they were
+// never in Airtable, the directory link can't place them by name, and their MyWildflower name is a placeholder built
+// from the partners' first names ("Lisa-Elizabeth-school") while Field Guide names them after their teacher leaders
+// ("Lisa Newsome and Elizabeth Warwick"). Those are found among the person's own MyWildflower schools only (the ones in
+// their menu, not yet linked to Field Guide), by the school's people's names or the placeholder's names appearing in
+// Field Guide's name, and only where one school and one Field Guide school point at each other and at nothing else.
 
 import type { Pool } from "pg";
 
@@ -71,6 +78,80 @@ async function fieldGuidePerson(pool: Pick<Pool, "query">, fg: FieldGuideCall, p
   return isUuid(id) ? id : null;
 }
 
+/** How names compare: case, accents, punctuation and extra spaces don't count (as directory/sync.ts nameKey). */
+export function nameKey(v: string | null | undefined): string {
+  return (v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+/** Words that say nothing about which school this is. */
+const GENERIC = new Set(["school", "schools", "montessori", "the", "and", "emerging", "wildflower", "academy", "house", "children", "childrens"]);
+/** The telling words of a name: no short words (state codes, "s"), numbers (ages, "3-6") or generic words. */
+export function nameWords(v: string | null | undefined): string[] {
+  return nameKey(v).split(" ").filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !GENERIC.has(w));
+}
+
+interface OwnSchool { ext: string; names: string[]; people: Array<{ first: string[]; last: string[] }> }
+
+/**
+ * How strongly a MyWildflower school and a Field Guide school look like the same school: the same name; each of the
+ * school's current people whose first (or preferred) and last name are both in Field Guide's name; every telling word
+ * of the MyWildflower name (a placeholder's partner first names) in Field Guide's name. 0 is no sign at all.
+ */
+export function nameScore(mw: OwnSchool, fgName: string | null): number {
+  const key = nameKey(fgName);
+  if (!key) return 0;
+  const words = new Set(nameWords(fgName));
+  let score = 0;
+  if (mw.names.some((n) => nameKey(n) === key)) score += 100;
+  for (const p of mw.people) if (p.last.length && p.last.every((w) => words.has(w)) && p.first.some((f) => words.has(f))) score += 10;
+  const own = Array.from(new Set(mw.names.flatMap(nameWords)));
+  if (own.length && own.every((w) => words.has(w))) score += 1;
+  return score;
+}
+
+/**
+ * Field Guide schools (by id) found among the person's own MyWildflower schools that aren't linked to Field Guide yet,
+ * each to the MyWildflower external id. A pair counts only when each is the other's single best match.
+ */
+async function ownSchoolsByName(pool: Pick<Pool, "query">, personId: number, fgSchools: FgDirectorySchool[], taken: Set<string>) {
+  const out = new Map<string, string>();
+  const { rows } = await pool.query(
+    `SELECT s.external_identifier, s.name, to_jsonb(s) ->> 'short_name' AS short_name,
+            p.first_name, p.last_name, to_jsonb(p) ->> 'preferred_name' AS preferred_name
+       FROM school_relationships mine
+       JOIN schools s ON s.id = mine.school_id AND s.deleted_at IS NULL
+       LEFT JOIN school_relationships sr ON sr.school_id = s.id AND sr.person_id <> mine.person_id AND sr.deleted_at IS NULL AND sr.end_date IS NULL
+       LEFT JOIN people p ON p.id = sr.person_id AND p.deleted_at IS NULL
+      WHERE mine.person_id = $1 AND mine.deleted_at IS NULL AND mine.end_date IS NULL
+        AND to_jsonb(s) ->> 'fg_school_id' IS NULL
+      ORDER BY s.id, sr.id`,
+    [personId],
+  );
+  const own = new Map<string, OwnSchool>();
+  for (const r of rows) {
+    if (!r.external_identifier || taken.has(r.external_identifier)) continue;
+    const school: OwnSchool = own.get(r.external_identifier) ?? { ext: r.external_identifier, names: [r.name, r.short_name].filter(Boolean), people: [] };
+    own.set(r.external_identifier, school);
+    const last = nameWords(r.last_name);
+    const first = [r.first_name, r.preferred_name].flatMap(nameWords);
+    if (last.length && first.length) school.people.push({ first, last });
+  }
+  if (!own.size) return out;
+
+  const scores = fgSchools.map((f) => Array.from(own.values()).map((c) => nameScore(c, f.name)));
+  const ownList = Array.from(own.values());
+  // the single best of a list, or -1 when nothing scores or the best is tied
+  const single = (xs: number[]) => {
+    const top = Math.max(0, ...xs);
+    return top > 0 && xs.filter((x) => x === top).length === 1 ? xs.indexOf(top) : -1;
+  };
+  fgSchools.forEach((f, i) => {
+    const j = single(scores[i]!);
+    if (j < 0 || single(scores.map((row) => row[j]!)) !== i) return;
+    out.set(f.id, ownList[j]!.ext);
+  });
+  return out;
+}
+
 export async function supportedSchools(
   deps: { pool: Pick<Pool, "query">; fieldGuide: FieldGuideCall },
   me: { personId: number | null; email: string | null },
@@ -106,8 +187,20 @@ export async function supportedSchools(
     if (r.airtable_id && !byLegacy.has(r.airtable_id)) byLegacy.set(r.airtable_id, r.external_identifier);
   }
 
+  const linked = new Map<string, string>();
+  for (const s of live) {
+    const id = byFg.get(s.id) ?? (s.legacyAirtableId ? byLegacy.get(s.legacyAirtableId) : undefined);
+    if (id) linked.set(s.id, id);
+  }
+  const unlinked = live.filter((s) => !linked.has(s.id));
+  if (unlinked.length) {
+    const taken = new Set(linked.values());
+    const found = await ownSchoolsByName(deps.pool, me.personId, unlinked, taken);
+    found.forEach((id, fgId) => linked.set(fgId, id));
+  }
+
   const schools = live.map((s): SupportedSchool => {
-    const id = byFg.get(s.id) ?? (s.legacyAirtableId ? byLegacy.get(s.legacyAirtableId) : undefined) ?? null;
+    const id = linked.get(s.id) ?? null;
     return {
       id,
       fieldGuideId: s.id,
