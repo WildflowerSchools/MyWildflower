@@ -198,6 +198,14 @@ const field = (f: any, key: string): string | null => {
   const v = flatFields(f)[key];
   return v == null || typeof v === "object" ? null : String(v).trim() || null;
 };
+/** "M"/"F"/"male" -> "Male"/"Female"; anything else as given. */
+export const genderOf = (v: unknown): string | null => {
+  const t = String(v ?? "").trim();
+  if (/^m(ale)?$/i.test(t)) return "Male";
+  if (/^f(emale)?$/i.test(t)) return "Female";
+  return t ? t.slice(0, 60) : null;
+};
+const STAGE_RANK: Record<string, number> = { enrolled: 5, accepted: 4, waitlist: 3, applied: 2, declined: 1, withdrawn: 1 };
 const nameOf = (first: unknown, last: unknown) => [first, last].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ") || null;
 /** A date as YYYY-MM-DD, from TC's ISO dates or the M/D/YYYY its application forms use. */
 export const dateOnly = (v: unknown) => {
@@ -266,8 +274,16 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
   };
 
   // Sessions: this year's (TC marks it current) and the next one that starts after today.
-  const sessions = (await tc.get<any[]>("sessions.json")).filter((s) => !s.inactive);
-  const label = new Map<number, string | null>(sessions.map((s) => [Number(s.id), yearLabel(s.start_date)]));
+  const allSessions = await tc.get<any[]>("sessions.json");
+  const sessions = allSessions.filter((s) => !s.inactive);
+  const label = new Map<number, string | null>(allSessions.map((s) => [Number(s.id), yearLabel(s.start_date)]));
+  const labelByName = new Map<string, string | null>(allSessions.map((s) => [String(s.name ?? "").trim().toLowerCase(), yearLabel(s.start_date)]));
+  // An application names its session by id, or (forms that use labels) by the session's name, such as "2026-27".
+  const sessionOf = (v: string | null) => {
+    if (!v) return null;
+    if (/^\d+$/.test(v)) return label.get(Number(v)) ?? null;
+    return labelByName.get(v.toLowerCase()) ?? (/^\d{4}-\d{2}$/.test(v) ? v : null);
+  };
   const current = sessions.filter((s) => s.current);
   const next = sessions.filter((s) => !s.current && String(s.start_date ?? "") > todayStr)
     .sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)))[0];
@@ -280,7 +296,7 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
     for (const c of rows) {
       const id = Number(c.id), name = nameOf(c.first_name, c.last_name);
       if (!id || !name || kids.has(id)) continue; // a child in this year's and next year's sessions counts for this year
-      kids.set(id, { tcId: id, name: name.slice(0, 200), birthday: dateOnly(c.birth_date), gender: clip(c.gender ? String(c.gender) : null, 60),
+      kids.set(id, { tcId: id, name: name.slice(0, 200), birthday: dateOnly(c.birth_date), gender: genderOf(c.gender),
         language: clip(c.dominant_language ? String(c.dominant_language) : null, 100), parentIds: (c.parent_ids ?? []).map(Number),
         classroomIds: c.classroom_ids, session: sessionLabel });
     }
@@ -303,27 +319,68 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
     const f = d?.fields ?? {};
     const name = nameOf(field(f, "child_name.first") ?? a.first_name, field(f, "child_name.last") ?? a.last_name);
     if (!name) return null;
-    const sessionId = Number(field(f, "session_id") ?? field(f, "session"));
     return {
       tcAppId: Number(a.id), name: name.slice(0, 200), stage: stageFor(d?.state ?? a.state), birthday: dateOnly(field(f, "child_birth_date")),
-      gender: clip(field(f, "child_gender"), 60), program: clip(field(f, "program"), 200), session: sessionId ? label.get(sessionId) ?? null : null,
+      gender: genderOf(field(f, "child_gender")), program: clip(field(f, "program"), 200), session: sessionOf(field(f, "session_id") ?? field(f, "session")),
       ...twoGuardians(f),
     };
   })).filter(Boolean) as { tcAppId: number; name: string; stage: string; birthday: string | null; gender: string | null; program: string | null; session: string | null; g1: any; g2: any }[];
 
+  // A family can send one application per program: one child, one row. Keep the furthest-along application (the newest
+  // when level), and remember the others so their rows from earlier syncs fold into it.
+  const keyOf = (name: string, bday: string | null) => `${name.trim().toLowerCase()}|${bday ?? ""}`;
+  const best = new Map<string, (typeof apps)[number]>();
+  for (const a of apps) {
+    const k = keyOf(a.name, a.birthday), b = best.get(k);
+    if (!b || (STAGE_RANK[a.stage] ?? 0) > (STAGE_RANK[b.stage] ?? 0) || ((STAGE_RANK[a.stage] ?? 0) === (STAGE_RANK[b.stage] ?? 0) && a.tcAppId > b.tcAppId)) best.set(k, a);
+  }
+  const keptApps = Array.from(best.values());
+  const extraApps = apps.filter((a) => best.get(keyOf(a.name, a.birthday)) !== a).map((a) => ({ id: a.tcAppId, keep: best.get(keyOf(a.name, a.birthday))!.tcAppId }));
+
+  // A child TC made from an accepted application can sit in a classroom without being in a session yet: look in the
+  // classrooms for those children only.
+  const kidKeys = new Set(Array.from(kids.values()).map((k) => keyOf(k.name, k.birthday)));
+  const waiting = new Map(keptApps.filter((a) => a.stage === "enrolled" && !kidKeys.has(keyOf(a.name, a.birthday))).map((a) => [keyOf(a.name, a.birthday), a]));
+  if (waiting.size) {
+    for (const cid of Array.from(classrooms.keys())) {
+      const rows = await tc.all<any>("children.json", { classroom_id: cid }).catch(() => [] as any[]);
+      for (const c of rows) {
+        const id = Number(c.id), name = nameOf(c.first_name, c.last_name);
+        if (!id || !name || kids.has(id)) continue;
+        const a = waiting.get(keyOf(name, dateOnly(c.birth_date)));
+        if (!a) continue;
+        kids.set(id, { tcId: id, name: name.slice(0, 200), birthday: dateOnly(c.birth_date), gender: genderOf(c.gender),
+          language: clip(c.dominant_language ? String(c.dominant_language) : null, 100), parentIds: (c.parent_ids ?? []).map(Number),
+          classroomIds: c.classroom_ids ?? [cid], session: a.session ?? nowLabel });
+      }
+    }
+  }
+
   // Write as the person syncing: the enrollment rules decide what they may change.
-  return asUser(p.userId, async (q) => {
+  const done = await asUser(p.userId, async (q) => {
     const rows = await q<{ id: string; tc_child_id: string | null; tc_application_id: string | null; child_name: string; birthday: string | null; stage: string; session: string | null }>(
       `SELECT id, tc_child_id, tc_application_id, child_name, birthday::text, stage, session FROM enrollment_children
         WHERE school_key = $1 AND (tc_child_id IS NOT NULL OR tc_application_id IS NOT NULL)`, [schoolKey]);
     const byChild = new Map(rows.filter((r) => r.tc_child_id).map((r) => [Number(r.tc_child_id), r]));
     const byApp = new Map(rows.filter((r) => r.tc_application_id).map((r) => [Number(r.tc_application_id), r]));
-    const out = { students: 0, incoming: 0, applications: 0, added: 0, leftTc: 0 };
+    const out = { students: 0, incoming: 0, applications: 0, added: 0, leftTc: 0, merged: 0 };
+
+    // Rows an earlier sync made for a second application of the same child: the kept application takes one over, and the
+    // rest go, unless the school has added something to them (notes, forms, tuition).
+    const gone: string[] = [];
+    for (const x of extraApps) {
+      const r = byApp.get(x.id);
+      if (!r || r.tc_child_id) continue;
+      if (!byApp.has(x.keep)) {
+        await q("UPDATE enrollment_children SET tc_application_id = $2 WHERE id = $1", [r.id, x.keep]);
+        byApp.delete(x.id); r.tc_application_id = String(x.keep); byApp.set(x.keep, r);
+      } else gone.push(r.id);
+    }
     const event = (id: string, kind: string, detail: string) =>
       q("INSERT INTO enrollment_events(child_id, by_email, kind, detail) VALUES ($1, $2, $3, $4)", [id, TC_WHO, kind, detail.slice(0, 4000)]);
 
     // Applications first, so a child TC made from an accepted application takes over that application's row.
-    for (const a of apps) {
+    for (const a of keptApps) {
       out.applications++;
       let row = byApp.get(a.tcAppId);
       if (!row && a.stage === "enrolled") {
@@ -336,7 +393,7 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
             session, program, guardian1, guardian2) VALUES ($1, $2, 'transparent_classroom', $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb) RETURNING id`,
           [schoolKey, a.stage === "enrolled" ? "accepted" : a.stage, a.tcAppId, a.name, a.gender, a.birthday, a.session, a.program, JSON.stringify(a.g1), JSON.stringify(a.g2)]))[0].id;
         await event(id, "created", "Application in Transparent Classroom");
-        const r = { id, tc_child_id: null, tc_application_id: String(a.tcAppId), child_name: a.name, birthday: a.birthday, stage: a.stage, session: a.session };
+        const r = { id, tc_child_id: null, tc_application_id: String(a.tcAppId), child_name: a.name, birthday: a.birthday, stage: a.stage === "enrolled" ? "accepted" : a.stage, session: a.session };
         rows.push(r); byApp.set(a.tcAppId, r); out.added++;
         continue;
       }
@@ -385,8 +442,17 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
         out.leftTc++;
       }
     }
-    return out;
+    return { out, gone };
   });
+  // The duplicate rows (the person syncing works at this school: checked above). Only rows TC made that nobody has added to.
+  if (done.gone.length) {
+    const removed = await asSystem((q) => q<{ id: string }>(`DELETE FROM enrollment_children c WHERE c.school_key = $1 AND c.id = ANY($2::uuid[])
+        AND c.came_from = 'transparent_classroom' AND c.tc_child_id IS NULL AND coalesce(c.notes, '') = ''
+        AND NOT EXISTS (SELECT 1 FROM enrollment_forms f WHERE f.child_id = c.id)
+        AND NOT EXISTS (SELECT 1 FROM enrollment_tuition t WHERE t.child_id = c.id) RETURNING c.id`, [schoolKey, done.gone]));
+    done.out.merged = removed.length;
+  }
+  return done.out;
 }
 
 /* ---------- academics, read from TC each time ---------- */

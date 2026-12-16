@@ -26,6 +26,7 @@ const tc = {
           { id: 502, first_name: "Ben", last_name: "Ng", birth_date: "2024-11-02", parent_ids: [703], classroom_ids: [2] }],
     101: [{ id: 501, first_name: "Ada", last_name: "Lovelace", birth_date: "2022-03-04", parent_ids: [701, 702], classroom_ids: [1] }],
   } as Record<number, any[]>,
+  inClassroom: {} as Record<number, any[]>,
   parents: [{ id: 701, first_name: "Pat", last_name: "Lovelace", email: "Pat@Fam.test" }, { id: 702, first_name: "Sam", last_name: "Lovelace", email: "sam@fam.test" },
             { id: 703, first_name: "Jo", last_name: "Ng", email: "jo@ng.test" }],
   apps: [{ id: 801, state: "submitted", first_name: "Cy", last_name: "Park" }, { id: 802, state: "offered", first_name: "Di", last_name: "Ross" }] as any[],
@@ -48,7 +49,8 @@ setTcFetch(async (url, init) => {
   if (path === "schools.json") return ok(token === "school-token-abcdef" ? [tc.schools[0]] : tc.schools);
   if (path === "classrooms.json") return ok(tc.classrooms);
   if (path === "sessions.json") return ok(tc.sessions);
-  if (path === "children.json") return ok(Number(u.searchParams.get("page")) > 1 ? [] : tc.children[Number(u.searchParams.get("session_id"))] ?? []);
+  if (path === "children.json") return ok(Number(u.searchParams.get("page")) > 1 ? [] : u.searchParams.get("classroom_id")
+    ? tc.inClassroom[Number(u.searchParams.get("classroom_id"))] ?? [] : tc.children[Number(u.searchParams.get("session_id"))] ?? []);
   if (path === "users.json") return ok(Number(u.searchParams.get("page")) > 1 ? [] : tc.parents);
   if (path === "online_applications.json") return ok(tc.apps);
   const app = /^online_applications\/(\d+)\.json$/.exec(path);
@@ -78,6 +80,7 @@ await check("helpers: class ages, school years, application states", () => {
   assert.equal(s.plainText("<p>a &amp; b</p><p>c</p>"), "a & b\nc");
   assert.equal(s.dateOnly("5/1/2012"), "2012-05-01");
   assert.equal(s.dateOnly("2012-05-01T00:00:00Z"), "2012-05-01");
+  assert.deepEqual(["M", "f", "Female", "", "Nonbinary"].map(s.genderOf), ["Male", "Female", "Female", null, "Nonbinary"]);
 });
 
 await check("linking: the school's people with their own token; the token is kept encrypted and never shown", async () => {
@@ -139,7 +142,7 @@ await check("sync: current and incoming children, parents, applications; nobody 
   calls.length = 0;
   const r = await s.sync(tl, "sup-a", today);
   assert.ok(calls.every((c) => c.headers["X-TransparentClassroomToken"] === "school-token-abcdef" && !c.headers["X-TransparentClassroomSchoolId"]));
-  assert.deepEqual(r.counts, { students: 2, incoming: 0, applications: 2, added: 4, leftTc: 0 });
+  assert.deepEqual(r.counts, { students: 2, incoming: 0, applications: 2, added: 4, leftTc: 0, merged: 0 });
   const b = await e.getBoard(tl, "sup-a");
   const by = (name: string) => b.children.find((c: any) => c.childName === name);
   assert.equal(by("Ada Lovelace").stage, "enrolled");
@@ -197,13 +200,41 @@ await check("academics: read from TC for the school's people only, as plain text
   assert.deepEqual(await s.academics(tl, own.id), { inTc: false });
 });
 
+await check("one row per child across a family's applications; sessions by name; an accepted child in a classroom only", async () => {
+  // Two applications for one child (one per program), and rows an earlier sync made for each.
+  const eve = (id: number, program: string) => ({ "Child Name": { first: "Eve", last: "Stone" }, "Child Birth Date": "3/3/2023", "Child Gender": "F", Program: program, Session: "2027-28" });
+  tc.apps.push({ id: 804, state: "submitted" }, { id: 805, state: "submitted" }, { id: 806, state: "Accepted" });
+  tc.appFields[804] = eve(804, "Primary half day");
+  tc.appFields[805] = eve(805, "Primary full day");
+  tc.appFields[806] = { "Child Name": { first: "Fin", last: "Lake" }, "Child Birth Date": "2/2/2022", Session: "2026-27" };
+  tc.inClassroom[1] = [{ id: 506, first_name: "Fin", last_name: "Lake", birth_date: "2022-02-02", parent_ids: [703] }];
+  await asSystem(async (q) => {
+    for (const id of [804, 805]) await q(`INSERT INTO enrollment_children (school_key, stage, came_from, tc_application_id, child_name, birthday)
+      VALUES ('sup-a', 'applied', 'transparent_classroom', $1, 'Eve Stone', '2023-03-03')`, [id]);
+  });
+  const r = await s.sync(tl, "sup-a", today);
+  assert.equal(r.counts.merged, 1);
+  const b = await e.getBoard(tl, "sup-a");
+  const eves = b.children.filter((c: any) => c.childName === "Eve Stone");
+  assert.equal(eves.length, 1, "one row for Eve");
+  assert.equal(eves[0].program, "Primary full day");
+  assert.equal(eves[0].session, "2027-28");
+  assert.equal((await e.getChild(tl, eves[0].id)).child.childGender, "Female");
+  const fin = b.children.find((c: any) => c.childName === "Fin Lake");
+  assert.equal(fin.stage, "enrolled");
+  assert.equal(fin.session, "2026-27");
+  assert.equal(fin.guardianName, "Jo Ng");
+  await s.sync(tl, "sup-a", today);
+  assert.equal((await e.getBoard(tl, "sup-a")).children.filter((c: any) => ["Eve Stone", "Fin Lake"].includes(c.childName)).length, 2, "a second sync adds nobody");
+});
+
 await check("a TC error is kept on the link and shown; unlinking keeps the children", async () => {
   await asSystem((q) => q("UPDATE tc_links SET token_enc = 'v1.bad.bad.bad' WHERE school_key = 'sup-a'"));
   await rejects(s.sync(tl, "sup-a", today), /Paste it again/, 409);
   assert.match((await s.status(tl, "sup-a")).syncError, /Paste it again/);
   await s.disconnect(tl, "sup-a");
   assert.equal((await s.status(tl, "sup-a")).connected, false);
-  assert.equal((await e.getBoard(tl, "sup-a")).children.length, 5);
+  assert.equal((await e.getBoard(tl, "sup-a")).children.length, 7);
 });
 
 console.log(`\n${n} passed`);
