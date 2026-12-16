@@ -389,6 +389,42 @@ await check("another board's meeting can't be borrowed", async () => {
   await rejects(b.saveAgendaItem(tlA, boardId, om.meeting.id, { title: "x" }), /No such meeting/, 404);
 });
 
+// A drafted resolution is put on a meeting from the Resolutions page or the meeting page; its agenda item follows it.
+await check("resolutions: put a draft on a meeting, move it, take it off", async () => {
+  const m1 = await b.createMeeting(tlA, boardId, { meetsOn: "2027-04-15", defaultAgenda: true });
+  const m2 = await b.createMeeting(tlA, boardId, { meetsOn: "2027-05-20", defaultAgenda: false });
+  const items = async (mid: string) => (await b.getMeeting(tl, boardId, mid)).agenda.filter((x) => x.resolutionId);
+  const r = await b.saveResolution(tlA, boardId, { title: "Move me", body: "RESOLVED, that we move." });
+  assert.equal(r.meetingId, null);
+  const on1 = await b.saveResolution(tlA, boardId, { id: r.id, meetingId: m1.meeting.id });
+  assert.equal(on1.meetingId, m1.meeting.id);
+  const [i1] = await items(m1.meeting.id);
+  assert.equal(i1.section, "decision");
+  assert.match(i1.motion, /Move me/);
+  // Before the closing items of the default agenda.
+  const agenda1 = (await b.getMeeting(tl, boardId, m1.meeting.id)).agenda;
+  assert.ok(agenda1.findIndex((x) => x.id === i1.id) < agenda1.findIndex((x) => x.section === "closing"));
+  assert.deepEqual((await b.getMeeting(tl, boardId, m1.meeting.id)).resolutions.map((x) => x.id), [r.id]);
+  // Moving: off the first meeting's agenda, onto the second's; a new title follows.
+  await b.saveResolution(tlA, boardId, { id: r.id, meetingId: m2.meeting.id, title: "Moved" });
+  assert.equal((await items(m1.meeting.id)).length, 0);
+  const [i2] = await items(m2.meeting.id);
+  assert.match(i2.title, /Moved/);
+  // Taking the agenda item off takes the resolution off the meeting.
+  await b.deleteAgendaItem(tlA, boardId, m2.meeting.id, i2.id);
+  assert.equal((await b.listResolutions(tl, boardId)).find((x) => x.id === r.id)!.meetingId, null);
+  // Not on an archived meeting, nor another board's.
+  await b.archiveMeeting(tlA, boardId, m1.meeting.id, true);
+  await rejects(b.saveResolution(tlA, boardId, { id: r.id, meetingId: m1.meeting.id }), /No such meeting/, 404);
+  const other = await b.createBoard(tlA, { name: "Test board Aspen" });
+  const om = await b.createMeeting(tlA, other.board.id, { meetsOn: "2027-03-01", defaultAgenda: false });
+  await rejects(b.saveResolution(tlA, boardId, { title: "x", body: "RESOLVED, x.", meetingId: om.meeting.id }), /No such meeting/, 404);
+  // Deleting a draft takes its agenda item with it.
+  await b.saveResolution(tlA, boardId, { id: r.id, meetingId: m2.meeting.id });
+  await b.deleteResolution(tlA, boardId, r.id);
+  assert.equal((await items(m2.meeting.id)).length, 0);
+});
+
 await check("documents: links only, policies with review dates", async () => {
   await rejects(b.saveDocument(tlA, boardId, { title: "Bylaws", url: "http://x.org" }), /https/, 400);
   await b.saveDocument(tlA, boardId, { kind: "bylaws", title: "Bylaws", url: "https://drive.google.com/x" });

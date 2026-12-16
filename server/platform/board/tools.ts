@@ -176,7 +176,7 @@ export const boardConnectorModule: ConnectorModule = {
 
     server.registerTool("board_resolution_draft", {
       title: "Draft a resolution",
-      description: `Draft a resolution from a template (fill in every [bracket] with the person) or from your own text, or change a draft (resolutionId). With meetingId it also goes on that meeting's agenda as a decision. Templates: ${RESOLUTION_TEMPLATES.map((t) => `${t.key} (${t.title})`).join("; ")}. The board adopts it in /board.`,
+      description: `Draft a resolution from a template (fill in every [bracket] with the person) or from your own text, or change a draft (resolutionId). With meetingId it goes on that meeting's agenda as a decision (a planned meeting); on a draft, a new meetingId moves it and its agenda item there, and null takes it off its meeting. Templates: ${RESOLUTION_TEMPLATES.map((t) => `${t.key} (${t.title})`).join("; ")}. The board adopts it in /board.`,
       inputSchema: {
         boardId: id, resolutionId: id.optional(), templateKey: z.enum(templateKeys).optional(), title: z.string().max(300).optional(),
         body: z.string().max(50000).optional(), method: z.enum(["meeting", "written_consent"]).optional(), meetingId: id.nullable().optional(),
