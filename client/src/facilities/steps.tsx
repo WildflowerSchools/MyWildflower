@@ -5,6 +5,7 @@ import type { Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
 import { MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import { DocReviews, LoiLetter, QuestionBox } from "./deal";
+import { CityGuideCard, OtherSchoolsCard, ShareTermsCard } from "./round2";
 import { Badge, Card, Grid, Label, Linkify, Note, NumField, SelectField, Stat, TextField, money, num, pct, toneOf } from "./ui";
 
 export interface StepProps { s: FacilitiesState; c: Computed; canEdit: boolean; set: (c: any) => void; removeRow: (list: string, i: number) => void }
@@ -153,7 +154,6 @@ export function Prework2({ s, c, set, canEdit, removeRow }: StepProps) {
       <Card title="Licensing rules in your state" intro={<Intro sec={P} />}>
         <div className="mb-4 space-y-2 text-sm">
           <div className="flex flex-wrap gap-3">{P.links.map((l: any, k: number) => <a key={k} className="text-[#137070] underline" href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}</div>
-          <Note>{P.aiGuideNote}</Note>
           <details className="rounded-lg border border-[#cbdad4] p-3"><summary className="cursor-pointer font-semibold">What to say when you call the licensing office</summary><p className="mt-2 text-[#566c66]">{P.licensingCall}</p></details>
           <p className="text-[#566c66]">{P.connectNote}</p>
         </div>
@@ -169,6 +169,7 @@ export function Prework2({ s, c, set, canEdit, removeRow }: StepProps) {
         </Table>
         <p className="mt-3 text-xs text-[#566c66]">{P.staffingNote}</p>
       </Card>
+      <CityGuideCard s={s} />
       <Card title="Must-haves and nice-to-haves" intro={P.requirementsIntro}>
         <Table head={["Space or feature", "Kind", "Sq ft", "Notes", ""]}>
           {s.prework2.requirements.map((r, i) => (
@@ -521,6 +522,7 @@ export function Loi({ s, c }: StepProps) {
       </div>
       <DocReviews kind="landlord_loi" s={s} c={c} />
       <QuestionBox step="loi" />
+      <OtherSchoolsCard s={s} />
       <Card title="Negotiation tracker">
         <Table head={["Term", "What we asked", "Landlord's response", "Agreed"]}>
           {s.loi.tracker.map((x, k) => (
@@ -550,6 +552,7 @@ export function Lease({ s, c }: StepProps) {
       </Card>
       <DocReviews kind="draft_lease" s={s} c={c} />
       <QuestionBox step="lease" />
+      <OtherSchoolsCard s={s} />
       {L.items.map((it: any, k: number) => (
         <Card key={k} title={`${it.n}. ${it.term}`} right={<Badge tone={it.priority === "Deal-breaker" ? "bad" : it.priority === "Must negotiate" ? "warn" : "plain"}>{it.priority}</Badge>}>
           <div className="grid gap-4 text-sm lg:grid-cols-[1fr_16rem]">
@@ -593,6 +596,7 @@ export function After({ s, c }: StepProps) {
               <TextField path={`after.checklist.${k}.owner`} value={s.after.checklist[k].owner} placeholder="Who" />
               <TextField path={`after.checklist.${k}.notes`} value={s.after.checklist[k].notes} placeholder="Notes" /></div>)}
       </Card>
+      <ShareTermsCard />
     </div>
   );
 }
