@@ -92,6 +92,7 @@ export const api = {
   list: () => call<{ boards: (Board & { myKind: Member["kind"] | null })[]; canCreate: boolean }>("GET", "/boards"),
   create: (body: any) => call<BoardHome>("POST", "/boards", body),
   get: (id: string) => call<BoardHome>("GET", b(id)),
+  moved: (id: string) => call<{ id: string }>("GET", b(id, "/moved")),
   update: (id: string, body: any) => call<BoardHome>("PATCH", b(id), body),
   history: (id: string) => call<{ at: string; who: string; source: string; action: string }[]>("GET", b(id, "/history")),
   addMember: (id: string, body: any) => call<Member>("POST", b(id, "/members"), body),

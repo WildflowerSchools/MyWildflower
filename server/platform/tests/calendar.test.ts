@@ -70,7 +70,7 @@ await check("a new address retires the old one; unknown addresses get nothing", 
 
 await check("board meetings of your boards are on it, at their time", async () => {
   const b = await asSystem(async (q) => {
-    const [board] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email) VALUES ('Calendar test board', 'Acorn', 'tl1@school.org') RETURNING id");
+    const [board] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Calendar test board', 'Acorn', 'tl1@school.org', gen_random_uuid()) RETURNING id");
     await q("INSERT INTO board_members (board_id, email, access, status) VALUES ($1, 'tl1@school.org', 'manage', 'active') ON CONFLICT DO NOTHING", [board.id]);
     await q("INSERT INTO board_meetings (board_id, title, meets_on, start_time, duration_minutes) VALUES ($1, 'Fall board meeting', $2, '18:30', 60)", [board.id, soon(10)]);
     await q("INSERT INTO board_meetings (board_id, title, meets_on, status) VALUES ($1, 'Called off', $2, 'cancelled')", [board.id, soon(12)]);

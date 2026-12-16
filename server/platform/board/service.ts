@@ -2,7 +2,6 @@
 // tools (./tools.ts) both call these functions as the signed-in person. Who may see or change what is
 // decided in Postgres (sql/005_board.sql); nothing here filters by user.
 
-import { randomUUID } from "node:crypto";
 import { boardChecks, meetingChecks, quorumOf, type Check, type MemberFacts } from "@shared/board/checks";
 import { addDays, planYear, schoolYearLabel, type BoardFacts } from "@shared/board/calendar";
 import {
@@ -310,22 +309,35 @@ function boardColumns(i: BoardInput) {
 /** Start a board. The person starting it joins as its first manager, and this school year is planned. */
 export async function createBoard(a: Actor, input: BoardInput) {
   const cols = boardColumns(input);
-  if (!cols.name) throw new BoardError(400, "Give the board a name, such as your school's name.");
-  // With Field Guide connected, a board is for a school on record there (Matt, Dec 11 2026: a lookup, not a typed name).
-  if (fieldGuideConfigured() && !cols.fg_school_id) throw new BoardError(400, "Choose your school from Field Guide. If it isn't there, ask Wildflower to add it.");
-  const id = randomUUID();
+  // A board is part of its school (Dec 16 2026): it is started by choosing the school from Field Guide, and its id
+  // is the school's Field Guide id, so a school has one board and there is nothing to link later.
+  if (!cols.fg_school_id) throw new BoardError(400, "Choose your school from Field Guide. If it isn't there, ask Wildflower to add it.");
+  const id = cols.fg_school_id;
+  if (!cols.name) cols.name = cols.school_name || "Board";
   await run(a.userId, async (q) => {
     const [f] = await q<{ ok: boolean }>("SELECT wf_has_feature('board') AS ok");
     if (!f?.ok) throw new BoardError(403, "The board tool is in testing. Ask Wildflower to turn it on for you.");
+    const [taken] = await asSystem((s) => s<{ archived: boolean }>("SELECT archived_at IS NOT NULL AS archived FROM board_boards WHERE id = $1", [id]));
+    if (taken) throw new BoardError(409, taken.archived ? "This school's board is archived. Ask Wildflower (Support@) to bring it back." : "This school already has its board. Ask one of its managers to add you.");
     const set = Object.entries({ ...cols, school_name: cols.school_name || cols.name }).filter(([, v]) => v !== undefined);
-    const names = ["id", "creator_email", "creator_name", "created_by", ...set.map(([c]) => c)];
-    const values = [id, a.email.toLowerCase(), a.name ?? null, a.userId, ...set.map(([, v]) => v)];
+    const names = ["creator_email", "creator_name", "created_by", ...set.map(([c]) => c)];
+    const values = [a.email.toLowerCase(), a.name ?? null, a.userId, ...set.map(([, v]) => v)];
     await q(`INSERT INTO board_boards (${names.join(", ")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")})`, values);
   });
   await run(a.userId, async (q) => { await log(q, a, id, "started the board"); });
-  if (cols.fg_school_id) await fromFieldGuide(a, id);
+  if (fieldGuideConfigured()) await fromFieldGuide(a, id);
   // No meetings are made up: the board adds its own, or asks the tool to propose a schedule (Matt, Dec 11 2026).
   return getBoard(a.userId, id);
+}
+
+/** A link from before boards took their school's id: the board's id now, if this person can see it. */
+export async function boardMovedTo(userId: string, oldId: string) {
+  if (!isId(oldId)) throw notFound();
+  return run(userId, async (q) => {
+    const [r] = await q<{ id: string }>("SELECT id FROM board_boards WHERE legacy_id = $1", [oldId]);
+    if (!r) throw notFound();
+    return { id: r.id };
+  });
 }
 
 /** Add the people Field Guide lists for the board's school. A Field Guide outage doesn't stop the board being set up. */
@@ -392,6 +404,9 @@ export async function updateBoard(a: Actor, boardId: string, input: BoardInput) 
   const archived = bool(input.archived, "Archived");
   if (archived !== undefined) cols.archived_at = archived ? new Date() : null;
   if (cols.name === "") throw new BoardError(400, "The board needs a name.");
+  // A board stays with its school.
+  if (cols.fg_school_id !== undefined && cols.fg_school_id !== boardId) throw new BoardError(400, "A board belongs to its school and can't move to another one.");
+  cols.fg_school_id = undefined;
   // A linked board's school settings are Field Guide's: the same value again is fine, a different one is refused.
   const fg = await fieldGuideSettings(a.userId, boardId);
   for (const c of Object.keys(fg ?? {}) as FgColumn[]) {
@@ -405,12 +420,15 @@ export async function updateBoard(a: Actor, boardId: string, input: BoardInput) 
       const [m] = await q("SELECT 1 FROM board_members WHERE id = $1 AND board_id = $2 AND status IN ('invited', 'active')", [cols.acting_treasurer_id, boardId]);
       if (!m) throw new BoardError(400, "The acting treasurer must be a current member of the board.");
     }
+    if (archived === false) {
+      const [b] = await q<{ fg_school_id: string | null }>("SELECT fg_school_id FROM board_boards WHERE id = $1", [boardId]);
+      if (b?.fg_school_id !== boardId) throw new BoardError(400, "This board isn't its school's board (it has no school, or the school has another board), so it stays archived.");
+    }
     await patch(q, "board_boards", boardId, boardId, cols);
     const [pub] = await q("SELECT public_page, public_slug FROM board_boards WHERE id = $1", [boardId]);
     if (pub.public_page && !pub.public_slug) throw new BoardError(400, "Choose an address for the public page first.");
     await log(q, a, boardId, "changed the board's settings", Object.keys(cols).filter((k) => cols[k] !== undefined));
   });
-  if (cols.fg_school_id) await fromFieldGuide(a, boardId);
   if (cols.video_link !== undefined || cols.time_zone !== undefined) {
     // Meetings that use the board's standing link get an updated invitation.
     const ids = await run(a.userId, (q) => q<{ id: string }>(`SELECT id FROM board_meetings WHERE board_id = $1 AND confirmed AND status = 'planned'

@@ -21,7 +21,7 @@ const boardId = await asSystem(async (q) => {
   await q("DELETE FROM plan_versions WHERE school_key IN ('sup-a', 'sup-b')");
   await q("DELETE FROM plan_exercises WHERE school_key IN ('sup-a', 'sup-b')");
   await q("DELETE FROM board_boards WHERE school_name IN ('Acorn', 'Wildflower Acorn')");
-  const [b] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email) VALUES ('Budget test board', 'Acorn', 'tl1@school.org') RETURNING id");
+  const [b] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Budget test board', 'Acorn', 'tl1@school.org', gen_random_uuid()) RETURNING id");
   await q("INSERT INTO board_members (board_id, email, kind, access, status) VALUES ($1, 'tl1@school.org', 'teacher_leader', 'manage', 'active') ON CONFLICT (board_id, email) DO UPDATE SET kind = 'teacher_leader', access = 'manage', status = 'active'", [b.id]);
   return b.id;
 });

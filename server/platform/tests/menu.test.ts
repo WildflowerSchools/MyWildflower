@@ -24,8 +24,11 @@ await asSystem(async (q) => {
   await q("INSERT INTO mywildflower.workflow_instance_workflows VALUES (5003, 'ssj-c', 2, NULL, NULL) ON CONFLICT DO NOTHING");
   await q("INSERT INTO mywildflower.ssj_teams VALUES (1, 5003, 7001, NULL, NULL) ON CONFLICT DO NOTHING");
   await q("DELETE FROM board_boards WHERE name IN ('Acorn Montessori board', 'Daisy board')");
-  const [a] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email) VALUES ('Acorn Montessori board', 'Wildflower Acorn', 'tl1@school.org') RETURNING id");
-  const [d] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email) VALUES ('Daisy board', 'Daisy', 'someone@else.org') RETURNING id");
+  // A school's board is the board with its Field Guide id, whatever either is called.
+  const [a] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Acorn Montessori board', 'Some other name', 'tl1@school.org', gen_random_uuid()) RETURNING id");
+  await q("ALTER TABLE mywildflower.schools ADD COLUMN IF NOT EXISTS fg_school_id uuid");
+  await q("UPDATE mywildflower.schools SET fg_school_id = $1 WHERE id = 8001", [a.id]);
+  const [d] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Daisy board', 'Daisy', 'someone@else.org', gen_random_uuid()) RETURNING id");
   await q("INSERT INTO board_members (board_id, email, kind, access, status) VALUES ($1, 'tl1@school.org', 'teacher_leader', 'manage', 'active'), ($2, 'tl1@school.org', 'director', 'view', 'active') ON CONFLICT DO NOTHING", [a.id, d.id]);
 });
 const U = await asSystem((q) => q<{ id: string; email: string }>("SELECT id, email FROM users"));

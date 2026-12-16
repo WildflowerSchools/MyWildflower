@@ -97,7 +97,6 @@ export function ownBoard<T extends { id: string; role: string | null; myKind?: s
 export function BoardsPage() {
   const [, go] = useLocation();
   const { data, error } = useLoad(() => api.list(), []);
-  const [name, setName] = useState("");
   const [school, setSchool] = useState<FgSchool | null>(null);
   // With Field Guide connected, a board is always for a school picked from it (Matt, Dec 11 2026).
   const fg = useLoad(() => api.fgSchools(""), []);
@@ -108,7 +107,8 @@ export function BoardsPage() {
     setBusy(true); setErr(null);
     try {
       // From a Field Guide school, the server fills in the details and people Field Guide holds.
-      const body = school ? { ...(await api.fgSchool(school.id)).settings, fgSchoolId: school.id } : { name, schoolName: name };
+      if (!school) return;
+      const body = { ...(await api.fgSchool(school.id)).settings, fgSchoolId: school.id };
       const r = await api.create(Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null)));
       go(`/board/${r.board.id}`);
     } catch (e: any) { setErr(e.message); setBusy(false); }
@@ -132,12 +132,12 @@ export function BoardsPage() {
       <TopBar />
       <main className={`space-y-6 ${pageBody}`}>
         <Err msg={error || err} />
-        <Card title="Your boards" intro="One board per school. Teacher leaders and board members see the same calendar, meetings and minutes, here and in Claude.">
+        <Card title="Your boards" intro="Each school has one board. Teacher leaders and board members see the same calendar, meetings and minutes, here and in Claude.">
           {!data ? <p className={muted}>Loading…</p> : !mine.length ? <p className={muted}>You aren't on a board yet. If a teacher leader added you, use the link in their email.</p> : null}
           <ul className="divide-y divide-[#F0F0F0]">
             {mine.map((b) => (
               <li key={b.id}><Link href={`/board/${b.id}${suffix}`} className="flex items-center justify-between gap-3 py-3 hover:bg-[#F7F7F7]">
-                <span className="font-semibold text-[#007E77]">{b.name}</span>
+                <span className="font-semibold text-[#007E77]">{b.schoolName || b.name}</span>
                 <span className="flex items-center gap-2">{b.shareWithWildflower ? <Badge tone="good">Shared with Wildflower</Badge> : null}<Badge tone="plain">{b.role === "manage" ? "Manager" : b.role === "edit" ? "Editor" : "Member"}</Badge></span>
               </Link></li>
             ))}
@@ -150,15 +150,15 @@ export function BoardsPage() {
                   {school ? <SchoolPreview school={school} /> : <p className={muted}>Find your school by name. If it isn't in Field Guide, ask Wildflower to add it first.</p>}
                 </>
               ) : fgOn === false ? (
-                <input className={input} placeholder="Your school's name" value={name} onChange={(e) => setName(e.target.value)} />
+                <p className={muted}>A board belongs to a school in Field Guide, and Field Guide isn't connected here, so a board can't be set up.</p>
               ) : null}
-              <button className={btn} disabled={busy || (fgOn ? !school : !name.trim())} onClick={create}>Set up the board</button>
+              {fgOn ? <button className={btn} disabled={busy || !school} onClick={create}>Set up the board</button> : null}
             </div>
           ) : null}
         </Card>
         {shared.length ? (
           <Card title="Shared with Wildflower" intro="Boards that chose to share with Foundation staff. You can read them, not change them.">
-            <ul className="divide-y divide-[#F0F0F0]">{shared.map((b) => <li key={b.id}><Link href={`/board/${b.id}`} className="block py-3 font-semibold text-[#007E77] hover:bg-[#F7F7F7]">{b.name}</Link></li>)}</ul>
+            <ul className="divide-y divide-[#F0F0F0]">{shared.map((b) => <li key={b.id}><Link href={`/board/${b.id}`} className="block py-3 font-semibold text-[#007E77] hover:bg-[#F7F7F7]">{b.schoolName || b.name}</Link></li>)}</ul>
           </Card>
         ) : null}
         <Card title="Use it with Claude">

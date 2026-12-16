@@ -5,6 +5,7 @@
 // Run: DATABASE_URL=... npx tsx server/platform/tests/board.test.ts
 
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { planYear } from "@shared/board/calendar";
 import { boardChecks } from "@shared/board/checks";
 import { asSystem, migratePlatform } from "../db";
@@ -85,10 +86,10 @@ await asSystem(async (q) => {
   await q("DELETE FROM mywildflower.users WHERE email IN ('member@example.org', 'treasurer@example.org')");
 });
 
-await check("starting a board needs the beta switch", () => rejects(b.createBoard(tlA, { name: "Test board" }), /in testing/, 403));
+await check("starting a board needs the beta switch", () => rejects(b.createBoard(tlA, { name: "Test board", fgSchoolId: randomUUID() }), /in testing/, 403));
 await asSystem((q) => q("INSERT INTO feature_flag_members (flag_key, mw_user_id) VALUES ('board', 901)"));
 
-const created = await b.createBoard(tlA, { name: "Test board Acorn", state: "ma", stage: "open", firstSchoolYear: 2020 });
+const created = await b.createBoard(tlA, { name: "Test board Acorn", state: "ma", stage: "open", firstSchoolYear: 2020, fgSchoolId: randomUUID() });
 const boardId = created.board.id;
 await check("the starter manages it; no meetings are made up, and the board is told so", async () => {
   assert.equal(created.board.role, "manage");
@@ -383,7 +384,7 @@ await check("resolutions: draft from a template, adopt, numbered and locked", as
 
 // Cross-board safety: an item can't be attached to another board's meeting.
 await check("another board's meeting can't be borrowed", async () => {
-  const other = await b.createBoard(tlA, { name: "Test board Birch" });
+  const other = await b.createBoard(tlA, { name: "Test board Birch", fgSchoolId: randomUUID() });
   const om = await b.createMeeting(tlA, other.board.id, { meetsOn: "2027-03-01", defaultAgenda: false });
   await rejects(b.saveAction(tlA, boardId, { title: "x", meetingId: om.meeting.id }), /another board/, 400);
   await rejects(b.saveAgendaItem(tlA, boardId, om.meeting.id, { title: "x" }), /No such meeting/, 404);
@@ -416,13 +417,28 @@ await check("resolutions: put a draft on a meeting, move it, take it off", async
   // Not on an archived meeting, nor another board's.
   await b.archiveMeeting(tlA, boardId, m1.meeting.id, true);
   await rejects(b.saveResolution(tlA, boardId, { id: r.id, meetingId: m1.meeting.id }), /No such meeting/, 404);
-  const other = await b.createBoard(tlA, { name: "Test board Aspen" });
+  const other = await b.createBoard(tlA, { name: "Test board Aspen", fgSchoolId: randomUUID() });
   const om = await b.createMeeting(tlA, other.board.id, { meetsOn: "2027-03-01", defaultAgenda: false });
   await rejects(b.saveResolution(tlA, boardId, { title: "x", body: "RESOLVED, x.", meetingId: om.meeting.id }), /No such meeting/, 404);
   // Deleting a draft takes its agenda item with it.
   await b.saveResolution(tlA, boardId, { id: r.id, meetingId: m2.meeting.id });
   await b.deleteResolution(tlA, boardId, r.id);
   assert.equal((await items(m2.meeting.id)).length, 0);
+});
+
+// A board is part of its school (Dec 16 2026): its id is the school's Field Guide id, one per school, and it stays there.
+await check("a board is its school's: the school's id, one per school, can't move", async () => {
+  const school = randomUUID();
+  const made = await b.createBoard(tlA, { name: "Test board Elm", fgSchoolId: school });
+  assert.equal(made.board.id, school);
+  await rejects(b.createBoard(tlA, { name: "Test board Elm again", fgSchoolId: school }), /already has its board/, 409);
+  await rejects(b.createBoard(tlA, { name: "Test board no school" }), /Choose your school/, 400);
+  await rejects(b.updateBoard(tlA, school, { fgSchoolId: randomUUID() }), /can't move/, 400);
+  // An old link (from before boards took their school's id) finds the board.
+  const old = randomUUID();
+  await asSystem((q) => q("UPDATE board_boards SET legacy_id = $1 WHERE id = $2", [old, school]));
+  assert.deepEqual(await b.boardMovedTo(tl, old), { id: school });
+  await rejects(b.boardMovedTo(tl, randomUUID()), /No such board/, 404);
 });
 
 await check("documents: links only, policies with review dates", async () => {

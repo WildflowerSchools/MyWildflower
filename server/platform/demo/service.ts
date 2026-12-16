@@ -11,6 +11,7 @@
 // again first removes the one made before. Only in staging; no email is sent while it runs, and nothing goes to Field
 // Guide, Google Drive or SignWell (so School documents and signing requests aren't part of it).
 
+import { randomUUID } from "node:crypto";
 import { isStaging } from "../../staging";
 import { createPool } from "../../mywildflower/api/db";
 import * as rec from "../../mywildflower/api/records";
@@ -57,7 +58,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   const done: string[] = [];
   const problems: string[] = [];
   let open: any, startup: any;
-  let openBoardId: string | null = null, startupBoardId: string | null = null;
+  const fgMisses: string[] = [];
   const OPEN = "Cloudflower Montessori (demo)";
   const STARTUP = "Sprout House (demo)";
   const OLDER_DEMO = "Cloudflower Montessori";
@@ -406,13 +407,16 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
 
   // ---------- board ----------
   await part("board", async () => {
-    // The demo school isn't in Field Guide, so the board is made directly (the database adds its creator as a manager).
+    // A board is its school's: it takes the school's Field Guide id (made directly; the database adds its creator as a manager).
+    const school = await demoSchoolId(OPEN);
     const [row] = await asSystem((q) => q<{ id: string }>(
-      "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-      [BOARD_NAME, OPEN, email, who.name, who.userId]));
+      "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by, fg_school_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+      [BOARD_NAME, OPEN, email, who.name, who.userId, school.id]));
     const boardId = row.id;
-    openBoardId = boardId;
-    await board.updateBoard(actor, boardId, { state: "MN", kind: "independent", stage: "open", firstSchoolYear: thisFall - 2, fiscalYearStartMonth: 7, quorumNumber: 3, termYears: 2, minDirectors: 3, maxDirectors: 9, timeZone: "America/Chicago" });
+
+    // School facts come from Field Guide when the school is there.
+    const facts = school.inFieldGuide ? {} : { state: "MN", stage: "open", firstSchoolYear: thisFall - 2, fiscalYearStartMonth: 7 };
+    await board.updateBoard(actor, boardId, { ...facts, kind: "independent", quorumNumber: 3, termYears: 2, minDirectors: 3, maxDirectors: 9, timeZone: "America/Chicago" });
     const members = [
       ["Rosa Lindqvist", "rosa.lindqvist.demo@example.org", "teacher_leader", null],
       ["Helen Park", "helen.park.demo@example.org", "director", "chair"],
@@ -444,11 +448,13 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   await part("board (startup school)", async () => {
     // MyWildflower finds a school's Field Guide record through its board, so the startup school gets one too (no
     // members or meetings yet); without it, its Startup Journey milestones and filings never reach Field Guide.
+    const school = await demoSchoolId(STARTUP);
     const [row] = await asSystem((q) => q<{ id: string }>(
-      "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-      [STARTUP_BOARD_NAME, STARTUP, email, who.name, who.userId]));
-    startupBoardId = row.id;
-    await board.updateBoard(actor, row.id, { state: "MN", kind: "independent", stage: "new", firstSchoolYear: thisFall + 1, fiscalYearStartMonth: 7, timeZone: "America/Chicago" });
+      "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by, fg_school_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+      [STARTUP_BOARD_NAME, STARTUP, email, who.name, who.userId, school.id]));
+
+    const facts = school.inFieldGuide ? {} : { state: "MN", stage: "new", firstSchoolYear: thisFall + 1, fiscalYearStartMonth: 7 };
+    await board.updateBoard(actor, row.id, { ...facts, kind: "independent", timeZone: "America/Chicago" });
     return "made, with you as manager";
   });
   await part("facilities project", async () => {
@@ -456,24 +462,25 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     return p?.id ? "made from the toolkit's sample" : "made";
   });
 
-  // ---------- Field Guide link ----------
+  // ---------- Field Guide ----------
   // Staging's Field Guide is the Field Guide development workspace (docs/staging.md), which keeps two demo schools of
-  // the same names. Each demo board is linked to the one with its school's exact name. Only reads are sent here.
-  await part("Field Guide link", async () => {
-    if (!fieldGuideConfigured()) return "skipped: staging isn't connected to Field Guide";
-    const linked: string[] = [];
-    for (const [boardId, name] of [[openBoardId, OPEN], [startupBoardId, STARTUP]] as const) {
-      if (!boardId) continue;
-      const found = await fieldGuide<{ schools: Array<{ id: string; name: string }> }>("GET", `/schools?q=${encodeURIComponent(name)}`);
-      const match = (found?.schools ?? []).filter((s) => s.name === name);
-      if (match.length !== 1) { problems.push(`Field Guide link: ${match.length ? "more than one" : "no"} Field Guide school named ${name}`); continue; }
-      await asSystem((q) => q("UPDATE board_boards SET fg_school_id = $1 WHERE id = $2", [match[0].id, boardId]));
-      linked.push(name);
-    }
-    return linked.length ? `linked ${linked.join(" and ")}` : "nothing linked";
-  });
+  // the same names; each demo board is that school's board (its id is the school's). Only reads are sent here.
+  if (fieldGuideConfigured() && fgMisses.length) problems.push(`Field Guide: no single school named ${fgMisses.join(" or ")}, so its demo board has a made-up school id`);
 
   return result();
+
+  /** The demo school's Field Guide id: the one Field Guide school with exactly this name, or a made-up id when there's none. */
+  async function demoSchoolId(name: string): Promise<{ id: string; inFieldGuide: boolean }> {
+    if (fieldGuideConfigured()) {
+      try {
+        const found = await fieldGuide<{ schools: Array<{ id: string; name: string }> }>("GET", `/schools?q=${encodeURIComponent(name)}`);
+        const match = (found?.schools ?? []).filter((x) => x.name === name);
+        if (match.length === 1) return { id: match[0].id, inFieldGuide: true };
+      } catch { /* treated as not found */ }
+      fgMisses.push(name);
+    }
+    return { id: randomUUID(), inFieldGuide: false };
+  }
 
   function result(): DemoResult {
     return { done, problems, schools: open && startup ? [{ id: String(open.external_identifier), name: OPEN }, { id: String(startup.external_identifier), name: STARTUP }] : [] };

@@ -8,7 +8,7 @@ import { ActionList } from "./board";
 import { VoteBox } from "./votes";
 import {
   ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, link, muted, Num, OFFICER_LABEL, pageBody, pageTitle, RSVP_LABEL,
-  SECTION_LABEL, Select, shell, Source, Text, TopBar, useAct, useLoad,
+  SECTION_LABEL, Select, shell, Source, Text, TopBar, useAct, useLoad, useMovedBoard,
 } from "./shared";
 
 const SECTIONS = Object.entries(SECTION_LABEL) as [string, string][];
@@ -20,6 +20,7 @@ export function MeetingPage() {
   const mid = params?.mid ?? "";
   const { data: g } = useLoad(() => api.guidance(), []);
   const v = useLoad(() => api.meeting(id, mid), [id, mid]);
+  useMovedBoard(id, v.error);
   const d = v.data;
   if (v.error && !d) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Err msg={v.error} /><p className="mt-4"><Link href={`/board/${id}`} className={link}>Back to the board</Link></p></main></div>;
   if (!d) return <div className={shell}><TopBar /><main className={`mx-auto max-w-3xl px-4 py-10 ${muted}`}>Loading…</main></div>;
