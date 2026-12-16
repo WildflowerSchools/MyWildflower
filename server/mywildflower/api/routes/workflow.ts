@@ -5,7 +5,7 @@ import { requireAdmin } from "../auth/middleware";
 import { newCtx, serialize, type Ctx, type Row } from "../jsonapi";
 import { transaction, update } from "../records";
 import type { MwOptions } from "../types";
-import { newWorkflowMail } from "../mail";
+import { mailError, newWorkflowMail } from "../mail";
 import * as actions from "../workflow/actions";
 import * as service from "../workflow/service";
 import { CreateError, createWorkflowForSchool } from "../workflow/create";
@@ -71,7 +71,7 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       if (made.partners.length) {
         await opts
           .sendMail(newWorkflowMail(made.partners as never, opts.frontendUrl, opts.appName ?? "My Wildflower"))
-          .catch((err) => console.error("[mw] mail failed", err));
+          .catch((err) => console.error("[mw] mail failed", mailError(err)));
       }
       const ctx = ctxFor(req);
       res.json(await serialize(WorkflowSerializer, await data.workflowByExt(ctx, made.workflow.external_identifier), ctx));

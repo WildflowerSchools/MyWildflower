@@ -1288,7 +1288,15 @@ const InviteSchool = ({
 
   const onSubmit = async () => {
     try {
-      await schoolsApi.create({ school: team });
+      const response = await schoolsApi.create({ school: team });
+      const failed = response?.data?.email_failed || [];
+      if (failed.length) {
+        window.alert(
+          `The school was added, but the invite email did not go out to ${failed.join(
+            ", "
+          )}. Please resend the invitation from the school's page, or tell the tech team.`
+        );
+      }
       handleInviteComplete();
     } catch (error) {
       if (error?.response?.status === 422) {
