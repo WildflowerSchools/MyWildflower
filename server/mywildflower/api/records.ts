@@ -155,6 +155,57 @@ export async function findOrCreateUser(db: Db, opts: MwOptions, person: Row): Pr
   })) as UserRow;
 }
 
+/**
+ * A removed account an administrator can bring back by adding the person again: the newest deleted sign-in with this
+ * email, and its person (or, without one, a deleted person with this email). Null when the email has a live sign-in
+ * (then adding is refused as before) or nothing removed to bring back.
+ */
+export async function removedAccount(db: Db, email: unknown): Promise<{ user: UserRow | null; person: Row | null } | null> {
+  const clean = String(email ?? "").trim().toLowerCase();
+  if (!clean) return null;
+  const live = await db.query("SELECT 1 FROM users WHERE lower(email) = $1 AND deleted_at IS NULL", [clean]);
+  if (live.rows.length) return null;
+  const user: UserRow | null = (await db.query(
+    "SELECT * FROM users WHERE lower(email) = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1", [clean],
+  )).rows[0] ?? null;
+  // The person keeps only if no other live sign-in uses it.
+  const free = "NOT EXISTS (SELECT 1 FROM users u WHERE u.person_id = people.id AND u.deleted_at IS NULL)";
+  let person: Row | null = null;
+  if (user?.person_id != null) {
+    person = (await db.query(`SELECT * FROM people WHERE id = $1 AND ${free}`, [user.person_id])).rows[0] ?? null;
+  }
+  if (!person) {
+    person = (await db.query(
+      `SELECT * FROM people WHERE lower(email) = $1 AND deleted_at IS NOT NULL AND ${free} ORDER BY deleted_at DESC, id DESC LIMIT 1`, [clean],
+    )).rows[0] ?? null;
+  }
+  return user || person ? { user, person } : null;
+}
+
+/**
+ * Adding a person whose account was removed: brings back their person (undeleted, with the new details) and their
+ * sign-in (undeleted, on that person, with this email), instead of refusing the email as taken.
+ */
+export async function restoreAccount(db: Db, opts: MwOptions, found: { user: UserRow | null; person: Row | null }, params: Row): Promise<{ person: Row; user: UserRow }> {
+  let person: Row;
+  if (found.person) {
+    const back = found.person.deleted_at ? await update(db, opts, "people", found.person.id, { deleted_at: null }) : found.person;
+    person = await updatePerson(db, opts, back, params);
+  } else {
+    person = await createPerson(db, opts, params);
+  }
+  let user: UserRow;
+  if (found.user) {
+    user = (await db.query(
+      "UPDATE users SET deleted_at = NULL, person_id = $2, email = $3, updated_at = $4 WHERE id = $1 RETURNING *",
+      [found.user.id, person.id, person.email, ts(nowOf(opts))],
+    )).rows[0];
+  } else {
+    user = await findOrCreateUser(db, opts, person);
+  }
+  return { person, user };
+}
+
 /** Users::GenerateToken: a fresh emailed-link token. */
 export async function newEmailToken(db: Db, opts: MwOptions, user: UserRow): Promise<UserRow> {
   const { rows } = await db.query(

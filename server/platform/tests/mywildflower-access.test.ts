@@ -10,7 +10,7 @@ import { writeRoutes } from "../../mywildflower/api/routes/writes";
 import { workflowRoutes } from "../../mywildflower/api/routes/workflow";
 import { mayActForSchool, mayActForWorkflow } from "../../mywildflower/api/access";
 import * as actions from "../../mywildflower/api/workflow/actions";
-import { transaction } from "../../mywildflower/api/records";
+import { removedAccount, restoreAccount, transaction } from "../../mywildflower/api/records";
 import { connectorUser, getWorkflow, mySchools, openChecklistItems } from "../../mywildflower/api/connector";
 import type { MwOptions, UserRow } from "../../mywildflower/api/types";
 
@@ -21,7 +21,7 @@ const setup = new pg.Pool({ connectionString: url });
 const STAMPS = "created_at timestamp DEFAULT now(), updated_at timestamp DEFAULT now()";
 await setup.query(`DROP SCHEMA IF EXISTS mwaccess CASCADE; CREATE SCHEMA mwaccess; SET search_path = mwaccess;
   CREATE TABLE people (id serial PRIMARY KEY, external_identifier text, email text, first_name text, last_name text, active boolean DEFAULT true, deleted_at timestamp, ${STAMPS});
-  CREATE TABLE users (id serial PRIMARY KEY, external_identifier text, email text, person_id int, is_admin boolean, jti text, deleted_at timestamp, ${STAMPS});
+  CREATE TABLE users (id serial PRIMARY KEY, external_identifier text, email text, person_id int, is_admin boolean, jti text, encrypted_password text, authentication_token text, authentication_token_created_at timestamp, deleted_at timestamp, ${STAMPS});
   CREATE TABLE schools (id serial PRIMARY KEY, external_identifier text, name text, status text, workflow_id int, deleted_at timestamp, ${STAMPS});
   CREATE TABLE school_relationships (id serial PRIMARY KEY, external_identifier text, school_id int, person_id int, start_date date, end_date date, title text, deleted_at timestamp, ${STAMPS});
   CREATE TABLE tags (id serial PRIMARY KEY, name text, ${STAMPS});
@@ -250,6 +250,31 @@ try {
     assert.equal(r.status, 422);
     assert.match(r.body.errors[0], /only be set by an administrator/);
     assert.equal((await pool.query("SELECT email FROM people WHERE external_identifier = 'p-tla'")).rows[0].email, "tla@a.org");
+  });
+
+  await check("adding someone whose account was removed brings that account back", async () => {
+    await pool.query(`INSERT INTO people (external_identifier, email, first_name, active) VALUES ('p-gone', 'old@gmail.test', 'Gone', false);
+      INSERT INTO users (external_identifier, email, person_id, is_admin, deleted_at)
+        SELECT 'u-gone', 'back@wf.test', id, false, now() FROM people WHERE external_identifier = 'p-gone'`);
+    // What POST /v1/people does in its transaction (the response's serializer needs tables this seed lacks).
+    await transaction(opts, async (db) => {
+      const gone = await removedAccount(db, " Back@wf.test ");
+      assert.ok(gone?.user && gone.person);
+      await restoreAccount(db, opts, gone!, { first_name: "Back", last_name: "Again", email: "Back@wf.test", active: true });
+    });
+    const u = await user("u-gone");
+    assert.equal(u.deleted_at, null);
+    assert.equal(u.email, "back@wf.test");
+    const p = (await pool.query("SELECT * FROM people WHERE id = $1", [u.person_id])).rows[0];
+    assert.equal(p.external_identifier, "p-gone");
+    assert.equal(p.email, "back@wf.test"); assert.equal(p.first_name, "Back"); assert.equal(p.active, true);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM users WHERE email = 'back@wf.test'")).rows[0].n, 1);
+    // A live account still refuses the email.
+    const again = await call("POST", "/v1/people", "u-admin", { person: { first_name: "X", last_name: "Y", email: "back@wf.test" } });
+    assert.equal(again.status, 422);
+    assert.match(again.body.errors.join(" "), /already been taken/);
+    // Only an admin may add people.
+    assert.equal((await call("POST", "/v1/people", "u-tla", { person: { first_name: "Z", last_name: "Z", email: "z@x.test" } })).status, 401);
   });
 } finally {
   srv.close();
