@@ -85,7 +85,7 @@ export function registerMoreTools(env: MoreToolsEnv): void {
   tool<InviteArgs>(
     "mywildflower_admin_invite_school",
     "Admin: invite a new emerging school",
-    `MyWildflower administrators only. Start a new emerging school as Admin > Invite a school does: its founders (emerging teacher leaders), its startup team with the Operations Guide and Regional Growth Lead, its School Startup Journey, and a welcome email to each founder (copied to the Operations Guide and Wildflower support). On sending, the school is found in Field Guide (the school the founders already lead there) or added to it, and linked; if the founders lead more than one school there, it says which, and you invite again with fg_school_id. ${sendNote}`,
+    `MyWildflower administrators only. Start a new emerging school as Admin > Invite a school does: its founders (emerging teacher leaders), its startup team with the Operations Guide and Regional Growth Lead, its School Startup Journey, and a welcome email to each founder (copied to the Operations Guide and Wildflower support). On sending, the school is found in Field Guide (a not-yet-open school the founders already lead there; a founder of an open school gets a new one) or added to it, and linked; if the founders lead more than one school there, it says which, and you invite again with fg_school_id. ${sendNote}`,
     {
       ops_guide_id: z.string().max(80).describe("The Operations Guide's person id (mywildflower_find_person)"),
       rgl_id: z.string().max(80).describe("The Regional Growth Lead's person id"),
