@@ -86,6 +86,12 @@ export interface MwOptions {
   resizeImage?: (body: Buffer, width: number) => Promise<Buffer>;
   /** Given long-running work started by a request (publishing a workflow version), so the host or a test can wait for it. */
   background?: (work: Promise<unknown>) => void;
+  /**
+   * Optional: calls Field Guide's API for MyWildflower (the host passes server/platform/fieldguide.ts). Used by Your
+   * Schools (supported.ts) to read support assignments, and by a school invite (workflow/create.ts) to find or add the
+   * school in Field Guide. Without it that page says Field Guide isn't connected, and an invite stays in MyWildflower.
+   */
+  fieldGuide?: <T = any>(method: "GET" | "POST", path: string, opts?: { body?: unknown; actingFor?: string }) => Promise<T>;
   /** The school year the yearly open-school checklist is dated in. Defaults to 2025-2026, as in the Rails code. */
   schoolYear?: { start: number; end: number };
 }
