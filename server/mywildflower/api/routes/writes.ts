@@ -4,7 +4,7 @@ import { mayActForSchool, NOT_YOUR_SCHOOL } from "../access";
 import { requireAdmin } from "../auth/middleware";
 import { ts } from "../db";
 import { newCtx, serialize, viewerParams, type Row } from "../jsonapi";
-import { addPartnerMail, networkInviteMail, openTlInvitePartnerMail, ssjInviteMail, ssjInvitePartnerMail } from "../mail";
+import { addPartnerMail, mailError, networkInviteMail, openTlInvitePartnerMail, ssjInviteMail, ssjInvitePartnerMail } from "../mail";
 import { inviteSchool } from "../workflow/create";
 import * as rec from "../records";
 import { Invalid } from "../records";
@@ -23,14 +23,29 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
   const appName = opts.appName ?? "My Wildflower";
   const ctx = () => newCtx(opts);
 
-  /** Mail goes out after the data is saved; a failed send is logged and does not undo the change (Rails queued it). */
-  const send = async (mail: Mail) => {
+  /**
+   * Mail goes out after the data is saved; a failed send does not undo the change (Rails queued it).
+   * It is logged with SendGrid's reason and returns false, so the response can tell the admin
+   * the invitation did not go out (they can resend it once the cause is fixed).
+   */
+  const send = async (mail: Mail): Promise<boolean> => {
     try {
       await opts.sendMail(mail);
+      return true;
     } catch (err) {
-      console.error("[mw] mail failed", mail.subject, err);
+      console.error("[mw] mail failed", mail.subject, "to", mail.to, mailError(err));
+      return false;
     }
   };
+  const failedTo = (mail: Mail) => (Array.isArray(mail.to) ? mail.to : [mail.to]);
+  /** Sends and returns the addresses that did not get it. */
+  const sendAll = async (mails: Mail[]): Promise<string[]> => {
+    const failed: string[] = [];
+    for (const m of mails) if (!(await send(m))) failed.push(...failedTo(m));
+    return failed;
+  };
+  const withEmailFailed = (body: unknown, failed: string[]) =>
+    failed.length && body && typeof body === "object" ? { ...(body as Row), meta: { ...obj((body as Row).meta), email_failed: failed } } : body;
   const removed = async (user: UserRow | null) => {
     if (!user || !opts.onUserRemoved) return;
     try {
@@ -74,8 +89,8 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
         if (err instanceof Invalid) return res.status(422).json({ errors: err.messages });
         throw err;
       }
-      await send(networkInviteMail(created.user, created.person as PersonRow, opts.frontendUrl, appName));
-      res.status(201).json(await serialize(PersonSerializer, created.person, newCtx(opts, viewerParams(req))));
+      const failed = await sendAll([networkInviteMail(created.user, created.person as PersonRow, opts.frontendUrl, appName)]);
+      res.status(201).json(withEmailFailed(await serialize(PersonSerializer, created.person, newCtx(opts, viewerParams(req))), failed));
     }),
   );
 
@@ -149,8 +164,8 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       } catch (err) {
         return res.status(422).json({ error: message(err) });
       }
-      await send(addPartnerMail(out.user, out.person as PersonRow, out.school.name, opts.frontendUrl, appName));
-      res.status(201).json(await serialize(SchoolRelationshipSerializer, await findSr(out.sr.external_identifier), ctx(), { include }));
+      const failed = await sendAll([addPartnerMail(out.user, out.person as PersonRow, out.school.name, opts.frontendUrl, appName)]);
+      res.status(201).json(withEmailFailed(await serialize(SchoolRelationshipSerializer, await findSr(out.sr.external_identifier), ctx(), { include }), failed));
     }),
   );
 
@@ -209,10 +224,15 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       } catch (err) {
         return res.status(422).json({ message: message(err) });
       }
-      for (const { user, person } of invited.users) {
-        await send(ssjInviteMail(user, person as never, invited.opsGuideUser.email, opts.frontendUrl, appName));
-      }
-      res.json({ message: `school ${invited.school.external_identifier} invite emails sent` });
+      const failed = await sendAll(
+        invited.users.map(({ user, person }) => ssjInviteMail(user, person as never, invited.opsGuideUser.email, opts.frontendUrl, appName)),
+      );
+      const id = invited.school.external_identifier;
+      res.json(
+        failed.length
+          ? { message: `school ${id} was added, but the invite email did not go out to ${failed.join(", ")}. Resend it from the school's page.`, email_failed: failed, school_id: id }
+          : { message: `school ${id} invite emails sent`, email_failed: [], school_id: id },
+      );
     }),
   );
 
@@ -294,8 +314,8 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
         console.error("[mw] invite_partner", err);
         return res.status(422).json({ error: message(err) });
       }
-      await send(await invitationMail(school, out.user, out.person, req));
-      res.json(await schoolResponse(school.external_identifier));
+      const failed = await sendAll([await invitationMail(school, out.user, out.person, req)]);
+      res.json(withEmailFailed(await schoolResponse(school.external_identifier), failed));
     }),
   );
 
@@ -314,8 +334,8 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       } catch (err) {
         return res.status(422).json({ error: message(err) });
       }
-      await send(await invitationMail(school, user, person, req));
-      res.json(await schoolResponse(school.external_identifier));
+      const failed = await sendAll([await invitationMail(school, user, person, req)]);
+      res.json(withEmailFailed(await schoolResponse(school.external_identifier), failed));
     }),
   );
 
