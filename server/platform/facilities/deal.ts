@@ -19,6 +19,7 @@ import * as ai from "./ai";
 import { createDoc, gdocConfigured, GdocError } from "./gdoc";
 import { fetchGoogleDocText } from "../../wisdom/api/lib/google-docs";
 import { FacilitiesError, type Source } from "./service";
+import { otherSchoolsText } from "./terms";
 
 const require = createRequire(import.meta.url);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,10 +64,22 @@ export function features(userId: string): Promise<{ ai: boolean; googleDocs: boo
 
 // ---------- guidance (facilities support's playbook and the closing sentence) ----------
 
-async function guidanceForModel(): Promise<{ playbook: string; disclaimer: string }> {
+export async function guidanceForModel(): Promise<{ playbook: string; disclaimer: string; lessons: string[] }> {
   // Read as the server: a school never sees the playbook itself, only answers that follow it.
-  const [g] = await asSystem((q) => q<{ playbook: string; disclaimer: string }>("SELECT playbook, disclaimer FROM facilities_guidance WHERE key = 'main'"));
-  return { playbook: g?.playbook ?? "", disclaimer: g?.disclaimer?.trim() || ai.DEFAULT_DISCLAIMER };
+  const [g, lessons] = await asSystem(async (q) => [
+    (await q<{ playbook: string; disclaimer: string }>("SELECT playbook, disclaimer FROM facilities_guidance WHERE key = 'main'"))[0],
+    (await q<{ lesson: string }>("SELECT lesson FROM facilities_lessons WHERE status = 'approved' ORDER BY decided_at, created_at LIMIT 200")).map((r) => r.lesson),
+  ] as const);
+  return { playbook: g?.playbook ?? "", disclaimer: g?.disclaimer?.trim() || ai.DEFAULT_DISCLAIMER, lessons };
+}
+
+/** A lesson the model suggested, for facilities support to approve or decline. Never fails the caller. */
+export async function suggestLesson(source: string, projectId: string | null, l: ai.Lesson | undefined | null): Promise<void> {
+  const text = String(l?.text ?? "").trim(), why = String(l?.why ?? "").trim();
+  if (!text) return;
+  try {
+    await asSystem((q) => q("INSERT INTO facilities_lessons(source, project_id, lesson, why) VALUES ($1, $2, $3, $4)", [source, projectId, text.slice(0, 2000), why.slice(0, 2000)]));
+  } catch (e: any) { console.warn(`[facilities] could not keep a suggested lesson: ${e?.message ?? e}`); }
 }
 /** The closing sentence under every answer. */
 export const disclaimer = async () => (await guidanceForModel()).disclaimer;
@@ -380,12 +393,13 @@ export async function startReview(userId: string, projectId: string, docId: stri
     void (async () => {
       let review: unknown = null, error: string | null = null;
       try {
-        const { playbook } = await guidanceForModel();
+        const { playbook, lessons } = await guidanceForModel();
         const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
         const kind = ctx.d.kind as DocKind, document = ctx.d.body as string;
-        const r: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, toolkit, offer, document })
-          : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, toolkit, document })
-            : await ai.reviewSignedLease({ playbook, toolkit, document });
+        const { lesson, ...r }: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
+          : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document })
+            : await ai.reviewSignedLease({ playbook, lessons, toolkit, document });
+        await suggestLesson(kind, projectId, lesson);
         // A net under the model: the document's own words can raise the flag too.
         const net = ai.netReasons(document.slice(0, 200_000)).filter((x) => kind !== "signed_lease" || !/guarantee/i.test(x));
         const reasons = Array.from(new Set([...(r.escalate?.needed ? r.escalate.reasons ?? [] : []), ...(kind === "signed_lease" ? [] : net)]));
@@ -431,13 +445,15 @@ export async function ask(userId: string, projectId: string, step: string, quest
     return { p, docs, loi: loi?.body ?? null };
   });
   const g = await guidanceForModel();
-  const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
+  const t = toolkitText(ctx.p.state, computeAll(ctx.p.state)), offer = t.offer;
+  const others = await otherSchoolsText(ctx.p.state).catch(() => "");
+  const toolkit = others ? `${t.toolkit}\n\n${others}` : t.toolkit;
   const documents = [
     ...(ctx.loi ? [{ title: "The school's own letter of intent (newest version)", text: ctx.loi }] : []),
     ...ctx.docs.map((d) => ({ title: KIND_NAME[d.kind], text: d.body })),
   ];
   let a: ai.Answer;
-  try { a = await ai.answerQuestion({ playbook: g.playbook, toolkit, offer, step, documents, question: text }); }
+  try { a = await ai.answerQuestion({ playbook: g.playbook, lessons: g.lessons, toolkit, offer, step, documents, question: text }); }
   catch (e) { if (e instanceof ai.AiError) throw new FacilitiesError(e.message, 409); throw e; }
   const reasons = Array.from(new Set([...(a.escalate?.needed ? a.escalate.reasons ?? [] : []), ...ai.netReasons(text)])).slice(0, 8);
   return run(userId, async (q) => {
@@ -460,8 +476,15 @@ export async function flagAnswer(userId: string, projectId: string, questionId: 
   checkId(questionId, "question");
   return run(userId, async (q) => {
     await project(q, projectId);
-    const [r] = await q("UPDATE facilities_questions SET flagged = $3, flag_note = $4, flagged_by = CASE WHEN $3 THEN wf_me() END WHERE id = $1 AND project_id = $2 RETURNING id", [questionId, projectId, flagged, flagged ? note.trim().slice(0, 1000) : ""]);
+    const [r] = await q("UPDATE facilities_questions SET flagged = $3, flag_note = $4, flagged_by = CASE WHEN $3 THEN wf_me() END, flagged_at = CASE WHEN $3 THEN now() END WHERE id = $1 AND project_id = $2 RETURNING id, question, answer, (SELECT flagged FROM facilities_questions o WHERE o.id = $1) AS was", [questionId, projectId, flagged, flagged ? note.trim().slice(0, 1000) : ""]);
     if (!r) throw new FacilitiesError("No question with that id on this project.", 404);
+    // A new flag may hold a lesson for the playbook; facilities support decides. Runs after this returns.
+    if (flagged && !r.was && ai.aiConfigured()) {
+      void (async () => {
+        const g = await guidanceForModel();
+        await suggestLesson("flagged_answer", projectId, await ai.lessonFromFlag({ playbook: g.playbook, lessons: g.lessons, question: r.question, answer: r.answer, flagNote: note.trim() }));
+      })().catch((e) => console.warn(`[facilities] no lesson from a flag: ${e?.message ?? e}`));
+    }
     return { flagged };
   });
 }

@@ -14,6 +14,8 @@ import { CONTENT } from "@shared/facilities/content";
 import { blankState, MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import * as svc from "../facilities/service";
 import * as deal from "../facilities/deal";
+import * as support from "../facilities/support";
+import * as terms from "../facilities/terms";
 import { LOI_STATUSES } from "@shared/facilities/letter";
 import { ConfirmationError, fingerprint, previewThenSend } from "../confirm";
 
@@ -345,6 +347,30 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
     inputSchema: { project_id: projectId, question_id: z.string().uuid(), flagged: z.boolean().optional().describe("false takes the flag back"), note: z.string().max(1000).optional() },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   }, (a) => run(async () => ok(await deal.flagAnswer(uid, a.project_id, a.question_id, a.flagged !== false, a.note ?? ""))));
+
+  server.registerTool("facilities_city_guide", {
+    title: "Licensing guide for a city",
+    description: "The toolkit's licensing guide for one city: state licensing (from Wildflower's state research), city or county child care rules, zoning, building and fire code, health, the offices to call, the order to do things in, and its sources. Each city's guide is built once (a minute or three, with AI from official sources) and kept for everyone; it reads \"Draft, not yet reviewed by Wildflower\" until staff review it. Pass build: true to build one that doesn't exist yet (needs the toolkit's AI switched on for the person); without it, only a kept guide is answered. Always pass on its note: it was made with AI and every detail should be checked with the licensing, zoning and building offices.",
+    inputSchema: { city: z.string().min(1).max(100), state: z.string().min(2).max(40).describe("Two-letter code or the state's name"), build: z.boolean().optional() },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, (a) => run(async () => {
+    const g = a.build ? await support.buildCityGuide(uid, { city: a.city, state: a.state }) : await support.getCityGuide(uid, { city: a.city, state: a.state });
+    if (!g) return ok({ guide: null, hint: "No guide is kept for this city yet. Offer to build one (build: true); it takes a minute or three." });
+    return ok({ ...g, ...(g.buildStatus === "running" ? { hint: "Being built now. Ask again in a minute." } : {}) });
+  }));
+
+  server.registerTool("facilities_other_schools", {
+    title: "What other Wildflower schools got",
+    description: "Ranges of the lease terms other Wildflower schools agreed or signed (rent, yearly increase, free rent, landlord money for renovations, NNN and CAM, lease length, deposit, personal guarantees), from schools that chose to share them without names. In the state when at least three schools there shared, otherwise across the network. A number shows only when at least three schools gave it. Say how many schools a range rests on.",
+    inputSchema: { state: z.string().length(2).optional().describe("Two-letter state code") }, annotations: { readOnlyHint: true },
+  }, (a) => run(async () => ok(await terms.otherSchools(a.state?.toUpperCase()))));
+
+  server.registerTool("facilities_share_terms", {
+    title: "Share this school's terms with other schools (no names)",
+    description: "Owners only, once the letter of intent is Agreed or Signed. Without share, answers exactly what would be shared (the terms of the space picked on step 4, the state and the year; never the school's, landlord's or building's name or address) and whether it is shared now. share: true shares or updates it, after the owner says yes to what will be shared; share: false takes it back.",
+    inputSchema: { project_id: projectId, share: z.boolean().optional() },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  }, (a) => run(async () => ok(a.share === undefined ? await terms.termsStatus(uid, a.project_id) : a.share ? await terms.shareTerms(uid, a.project_id, "claude") : await terms.withdrawTerms(uid, a.project_id, "claude"))));
 
   // Tools from the app's other modules (see ./modules.ts). One module failing must not take the rest down.
   const ctx = connectorContext(user, base);
