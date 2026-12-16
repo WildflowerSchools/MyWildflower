@@ -17,7 +17,7 @@ const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { mont
 
 /** What this person can use here (asked once per project and shared by the parts on a step). */
 const dealCache = new Map<string, Promise<DealInfo>>();
-function useDeal(id: string) {
+export function useDeal(id: string) {
   const [info, setInfo] = useState<DealInfo | null>(null);
   useEffect(() => {
     if (!id) return;
@@ -322,7 +322,7 @@ export function AnswerView({ a, onFlag, head }: { a: Asked; onFlag?: (flagged: b
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B6B6B]">
         <span>{a.by} · {when(a.at)}</span>
         {a.flagged ? <span><Badge tone="warn">Flagged for facilities support</Badge>{a.flagNote ? ` ${a.flagNote}` : ""} {onFlag ? <button className="underline" onClick={() => onFlag(false, "")}>Undo</button> : null}</span>
-          : onFlag ? <button className="underline" onClick={() => { const note = window.prompt("What was wrong with this answer? (Facilities support reads this.)"); if (note !== null) onFlag(true, note); }}>This answer wasn't right</button> : null}
+          : onFlag ? <button className="underline" onClick={() => { const note = window.prompt("What was wrong with this answer? Wildflower facilities support will see this question, the answer and your note."); if (note !== null) onFlag(true, note); }}>This answer wasn't right</button> : null}
       </div>
     </li>
   );

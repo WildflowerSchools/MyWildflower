@@ -1,6 +1,7 @@
 // The facilities pages: the sign-in page, the list of projects, and a project.
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
+import { CityGuidesCard, FlaggedCard, LessonsCard, StuckCard } from "./round2";
 import { api, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
 import { AnswerView } from "./deal";
 import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search, StartHere, STEPS, Visit, type StepKey, type StepProps } from "./steps";
@@ -113,7 +114,7 @@ export function ProjectsPage() {
           </Card>
         ) : null}
         {isStaff ? (
-          <Card title="For facilities support" intro="How reviews and the question box answer: the playbook they follow, the sentence under every answer, and what schools have asked.">
+          <Card title="For facilities support" intro="How reviews and the question box answer: the playbook they follow, suggested lessons to approve, flagged answers, where schools get stuck, and the city licensing guides to review.">
             <Link href="/facilities/guidance" className="text-sm font-semibold text-[#007E77] underline">Open the guidance and the questions asked</Link>
           </Card>
         ) : null}
@@ -161,6 +162,10 @@ export function GuidancePage() {
               <ul className="list-disc space-y-1 pl-5 text-sm">{g.highStakes.map((h) => <li key={h}>{h}</li>)}</ul>
             </Card>
             <div className="flex items-center gap-3"><button className={btn} disabled={busy || !dirty} onClick={() => run(async () => { take(await api.saveGuidance({ playbook, disclaimer: closing, sourceDoc: doc })); setMsg({ tone: "good", text: "Saved. New reviews and answers use it from now on." }); })}>Save</button>{dirty ? <span className="text-sm text-[#6B6B6B]">You have changes that aren't saved.</span> : null}</div>
+            <LessonsCard />
+            <FlaggedCard />
+            <StuckCard />
+            <CityGuidesCard />
             <Card title="What schools asked" intro="Questions and answers on the projects schools share with Wildflower, flagged answers first.">
               {asked === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : asked.length === 0 ? <p className="text-sm text-[#6B6B6B]">Nothing asked yet.</p>
                 : <ul className="space-y-3">{asked.map((a) => <AnswerView key={a.id} a={a} head={<p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{a.project} · step {a.step === "loi" ? 6 : 7}</p>} />)}</ul>}
