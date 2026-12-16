@@ -20,9 +20,33 @@ const oneOrMany = <T extends readonly [string, ...string[]]>(values: T) => z.uni
 
 export const feedbackConnectorModule: ConnectorModule = {
   name: "feedback",
-  instructions: `App feedback (MyWildflower administrators; program staff can read the queue): feedback_list, feedback_get and feedback_update work the queue of notes people send with the "App feedback" button in MyWildflower, facilities and the board tool. A note's page and screenshot show what the person was looking at. Change only status and admin notes, and only when the person you are working for asks.`,
+  instructions: `App feedback: anyone can send a note about MyWildflower itself (something broken, confusing or missing) with feedback_send, the same as the "App feedback" button. Send it only when the person wants to: read back the note first. Say who sees it: MyWildflower's administrators, who work the queue; there is no automatic reply.
+The queue (MyWildflower administrators; program staff can read it): feedback_list, feedback_get and feedback_update work the queue of notes people send with the "App feedback" button in MyWildflower, facilities and the board tool. A note's page and screenshot show what the person was looking at. Change only status and admin notes, and only when the person you are working for asks.`,
   register(server, ctx) {
     const link = (id: string) => `${ctx.base}/admin/feedback?id=${id}`;
+    server.registerTool("feedback_send", {
+      title: "Send app feedback",
+      description: "Send a note about MyWildflower itself to its administrators, as the \"App feedback\" button does: something broken, a question the app or Claude could not answer, or a suggestion. Read the note back and get a yes first. Pass the page the person was on when you know it. The note is marked as sent through Claude. Use a new request_id for each new note; sending the same request_id again does not send a second note.",
+      inputSchema: {
+        category: z.enum(svc.CATEGORIES).describe("bug, question, suggestion or other"),
+        message: z.string().trim().min(1).max(10_000).describe("The note, in the person's words where possible"),
+        source: z.enum(svc.SOURCES).optional().describe("Which part of the app: mywildflower (default), facilities or board"),
+        page_url: z.string().max(2000).optional().describe("The page the person was on, if known"),
+        page_title: z.string().max(500).optional(),
+        context: z.record(z.unknown()).optional().describe("Anything else useful: the school, the milestone or step, what was tried"),
+        request_id: z.string().regex(/^[\w.:-]{1,100}$/).optional().describe("Any short id for this note, so a retry does not send it twice"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, (a) => run(async () => {
+      let path: string | null = null;
+      try { path = a.page_url ? new URL(a.page_url, ctx.base).pathname : null; } catch { path = null; }
+      const r = await svc.createFeedback({ userId: ctx.user.id, email: ctx.user.email }, {
+        source: a.source ?? "mywildflower", category: a.category, message: a.message,
+        pageUrl: a.page_url, pagePath: path, pageTitle: a.page_title,
+        context: { ...(a.context ?? {}), via: "claude" }, requestId: a.request_id,
+      });
+      return ok({ sent: true, id: r.id, whoSeesIt: "MyWildflower's administrators, in the app feedback queue. There is no automatic reply." });
+    }));
     server.registerTool("feedback_list", {
       title: "List app feedback",
       description: "The app feedback queue, newest first, a page at a time, with the total that match. Default: open and in_progress notes. Screenshots are left out; read one note in full with feedback_get. Administrators only (anyone else sees only the notes they sent).",

@@ -22,7 +22,7 @@ export function fieldGuideConfigured(): boolean {
 }
 
 /** Call Field Guide. actingFor is the email of the person making a change; Field Guide records it with the change. */
-export async function fieldGuide<T = any>(method: "GET" | "POST" | "PATCH", path: string, opts: { body?: unknown; actingFor?: string; idempotencyKey?: string } = {}): Promise<T> {
+export async function fieldGuide<T = any>(method: "GET" | "POST" | "PATCH" | "PUT", path: string, opts: { body?: unknown; actingFor?: string; idempotencyKey?: string } = {}): Promise<T> {
   const base = process.env.FIELD_GUIDE_API_URL?.replace(/\/+$/, "");
   const token = process.env.WFTLS_MYWILDFLOWER_API_TOKEN;
   if (!base || !token) throw new FieldGuideError(503, "not_configured", "MyWildflower isn't connected to Field Guide yet.");

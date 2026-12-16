@@ -1,4 +1,5 @@
 // The directory's link to Field Guide, for MyWildflower administrators (directory/sync.ts says what it does).
+// Also the signed-in person's own profile and qualifications, which Field Guide keeps (own.ts, qualifications.ts).
 //   GET  /api/admin/directory-sync   how many directory people and schools are linked, edits waiting, the last runs
 //   POST /api/admin/directory-sync   { action: "link" | "refresh" | "send", dryRun?: boolean (default true), full?: boolean,
 //                                     schoolLinks?, personLinks?: { [MyWildflower id]: Field Guide id } (confirmed matches) }
@@ -10,6 +11,7 @@ import { currentUser } from "../auth";
 import { asSystem, asUser } from "../db";
 import { linkDirectory, refreshDirectory, sendDirectoryEdits, startDirectorySync } from "./sync";
 import { OwnProfileError, ownProfile, saveOwnProfile } from "./own";
+import { addMyQualification, archiveMyQualification, listMyQualifications, updateMyQualification } from "./qualifications";
 
 type Job = { action: string; dryRun: boolean; full: boolean; startedAt: string; state: "working" | "done" | "failed"; result?: unknown; message?: string };
 let job: Job | null = null; // one process; one run at a time
@@ -20,6 +22,44 @@ async function admin(req: Request, res: Response) {
   const [me] = await asUser(u.dbUserId, (q) => q<{ admin: boolean }>("SELECT wf_is_feedback_admin() AS admin"));
   if (!me?.admin) { res.status(403).json({ message: "Only MyWildflower administrators can do this." }); return null; }
   return u;
+}
+
+/** The directory link's state: counts linked, edits waiting, the last runs and the run going now, if any. */
+export async function directoryStatus() {
+  return { ...(await status()), job };
+}
+
+export class DirectoryJobError extends Error { constructor(public status: number, message: string) { super(message); } }
+
+/**
+ * Start a run in the background (the admin route and the connector's administrator tool both start runs this way).
+ * dryRun (the default) only reports what would change. Answers the job, which directoryStatus() follows.
+ */
+export function startDirectoryJob(input: { action?: unknown; dryRun?: unknown; full?: unknown; schoolLinks?: unknown; personLinks?: unknown }): Job {
+  const action = String(input.action ?? "");
+  if (!["link", "refresh", "send"].includes(action)) throw new DirectoryJobError(400, "action is link, refresh or send");
+  if (job?.state === "working") throw new DirectoryJobError(409, "A run is already going.");
+  const dryRun = input.dryRun !== false, full = input.full === true;
+  const pairs = (links: unknown) => {
+    const out: Record<string, string> = {};
+    if (links && typeof links === "object") for (const [k, v] of Object.entries(links)) if (/^\d+$/.test(k) && typeof v === "string") out[k] = v;
+    return out;
+  };
+  const schoolLinks = pairs(input.schoolLinks), personLinks = pairs(input.personLinks);
+  job = { action, dryRun, full, startedAt: new Date().toISOString(), state: "working" };
+  const run = job;
+  void (async () => {
+    try {
+      run.result = action === "link" ? await linkDirectory({ dryRun, schoolLinks, personLinks })
+        : action === "refresh" ? await refreshDirectory({ dryRun, full })
+        : { sent: await sendDirectoryEdits() };
+      run.state = "done";
+    } catch (e: any) {
+      run.state = "failed";
+      run.message = String(e?.message ?? e).slice(0, 500);
+    }
+  })();
+  return run;
 }
 
 async function status() {
@@ -53,6 +93,11 @@ export function mountDirectory(app: Express): void {
   };
   app.get("/api/directory/own-profile", own((email) => ownProfile(email)));
   app.patch("/api/directory/own-profile", express.json({ limit: "50kb" }), own((email, req) => saveOwnProfile(email, req.body)));
+  // the signed-in person's own qualifications, kept in Field Guide (directory/qualifications.ts)
+  app.get("/api/directory/own-qualifications", own((email) => listMyQualifications(email)));
+  app.post("/api/directory/own-qualifications", express.json({ limit: "50kb" }), own((email, req) => addMyQualification(email, req.body)));
+  app.patch("/api/directory/own-qualifications/:qid", express.json({ limit: "50kb" }), own((email, req) => updateMyQualification(email, String(req.params.qid), req.body)));
+  app.post("/api/directory/own-qualifications/:qid/archive", own((email, req) => archiveMyQualification(email, String(req.params.qid))));
 
   app.get("/api/admin/directory-sync", async (req, res) => {
     try {
@@ -64,30 +109,12 @@ export function mountDirectory(app: Express): void {
   app.post("/api/admin/directory-sync", express.json({ limit: "100kb" }), async (req, res) => {
     try {
       if (!(await admin(req, res))) return;
-      const action = String(req.body?.action ?? "");
-      if (!["link", "refresh", "send"].includes(action)) { res.status(400).json({ message: "action is link, refresh or send" }); return; }
-      if (job?.state === "working") { res.status(409).json({ message: "A run is already going.", job }); return; }
-      const dryRun = req.body?.dryRun !== false, full = req.body?.full === true;
-      const pairs = (links: unknown) => {
-        const out: Record<string, string> = {};
-        if (links && typeof links === "object") for (const [k, v] of Object.entries(links)) if (/^\d+$/.test(k) && typeof v === "string") out[k] = v;
-        return out;
-      };
-      const schoolLinks = pairs(req.body?.schoolLinks), personLinks = pairs(req.body?.personLinks);
-      job = { action, dryRun, full, startedAt: new Date().toISOString(), state: "working" };
-      const run = job;
-      void (async () => {
-        try {
-          run.result = action === "link" ? await linkDirectory({ dryRun, schoolLinks, personLinks })
-            : action === "refresh" ? await refreshDirectory({ dryRun, full })
-            : { sent: await sendDirectoryEdits() };
-          run.state = "done";
-        } catch (e: any) {
-          run.state = "failed";
-          run.message = String(e?.message ?? e).slice(0, 500);
-        }
-      })();
-      res.status(202).json({ job });
+      try {
+        res.status(202).json({ job: startDirectoryJob(req.body ?? {}) });
+      } catch (e) {
+        if (e instanceof DirectoryJobError) { res.status(e.status).json({ message: e.message, job }); return; }
+        throw e;
+      }
     } catch (e: any) { res.status(500).json({ message: e?.message ?? "failed" }); }
   });
 

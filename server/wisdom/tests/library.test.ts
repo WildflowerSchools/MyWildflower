@@ -237,7 +237,7 @@ ok(s === 200, "staff: questions");
 const tools = new Map<string, any>();
 const asWho = (subject: string | null) => ({ subjectFor: async () => subject });
 mod.register({ registerTool: (n: string, cfg: any, h: any) => tools.set(n, { cfg, h }) }, asWho("2"));
-ok(mod.name === "library" && tools.size === 11 && tools.has("search_wisdom") && tools.has("find_experts") && !tools.has("staff_people") && !tools.has("create_resource"), `connector: reader tools only (${[...tools.keys()].join(", ")})`);
+ok(mod.name === "library" && tools.size === 16 && tools.has("search_wisdom") && tools.has("find_experts") && tools.has("create_resource") && tools.has("flag_resource") && ![...tools.keys()].some((n) => n.startsWith("staff_")), `connector: reader, contribution and flag tools, no staff tools (${[...tools.keys()].join(", ")})`);
 const call = async (subject: string | null, name: string, args: unknown) => {
   const t = new Map<string, any>();
   mod.register({ registerTool: (n: string, _c: any, h: any) => t.set(n, h) }, asWho(subject));
@@ -254,6 +254,23 @@ ok(r.isError && r.content[0].text.includes("No MyWildflower account"), "connecto
 r = await call("2", "rate_resource", { id: item, helpful: true });
 const [{ n: sig }] = (await db.query("select count(*)::int n from wisdom.signals s join wisdom.users u on u.id = s.user_id where u.email = 'tess@x.org'")).rows;
 ok(!r.isError && sig > 0, "connector: rating recorded for the right person");
+r = await call("2", "flag_resource", { id: item, note: "The dates are old" });
+const [{ n: flags }] = (await db.query("select count(*)::int n from wisdom.item_flags f join wisdom.users u on u.id = f.user_id where u.email = 'tess@x.org' and f.note = 'The dates are old'")).rows;
+ok(!r.isError && flags === 1, "connector: flag_resource records the reader's flag");
+{
+  const body = "# Pickup plan\n\nHow families pick up children at the end of the day, step by step, with a sample note home.";
+  const first = await call("2", "create_resource", { title: "Pickup plan", body_markdown: body });
+  const again = await call("2", "create_resource", { title: "Pickup plan", body_markdown: body });
+  const a = JSON.parse(first.content[0].text), b = JSON.parse(again.content[0].text);
+  ok(!first.isError && a.status === "pending" && b.already_added === true && b.id === a.id, "connector: create_resource from a teacher leader waits for review, and a retry does not add it twice");
+  const mine = JSON.parse((await call("2", "my_contributions", {})).content[0].text);
+  ok(mine.contributions.some((c: any) => c.id === a.id && c.status === "pending"), "connector: my_contributions shows it");
+  const up = JSON.parse((await call("2", "request_upload_link", { title: "Pickup map" })).content[0].text);
+  ok(typeof up.upload_link === "string" && up.upload_link.startsWith("https://mw.example/library-api/upload/"), "connector: the upload link is under /library-api");
+  const page = await fetch(base + "/upload/" + up.upload_link.split("/upload/")[1]);
+  ok(page.status === 200 && (await page.text()).includes("Send a file"), "upload page: opens without a sign-in");
+  ok((await fetch(base + "/upload/not-a-token")).status === 410, "upload page: an unknown link is refused");
+}
 
 // Checklist steps ask which of their links the Library has.
 await db.query("insert into wisdom.items (source_kind, source_id, title, url, google_file_id, language) values ('post', 4401234, 'Hiring guide', 'https://connected.wildflowerschools.org/posts/4401234', null, 'en'), ('native', 990077, 'Budget template', 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit', '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', 'en')");
