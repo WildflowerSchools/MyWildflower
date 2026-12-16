@@ -8,7 +8,9 @@
 // needs the read scopes for companies, employees and payrolls.
 
 export const CALLBACK_PATH = "/api/finance/gusto/callback";
-const API_VERSION = "2026-12-01";
+// Gusto answers with the version the app is pinned to in its developer portal when no version header is sent. Set
+// GUSTO_API_VERSION (for example 2026-02-01) only to ask for a different one.
+const apiVersion = () => process.env.GUSTO_API_VERSION?.trim() || null;
 
 export interface GustoConfig { clientId: string; clientSecret: string; environment: "demo" | "production"; base: string }
 
@@ -60,7 +62,7 @@ export function gustoClient(c: GustoConfig, accessToken: string, f: Fetch = fetc
   const get = async (path: string, params: Record<string, string> = {}): Promise<any> => {
     const u = new URL(`${c.base}/${path}`);
     for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-    const res = await f(u.toString(), { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json", "X-Gusto-API-Version": API_VERSION } });
+    const res = await f(u.toString(), { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json", ...(apiVersion() ? { "X-Gusto-API-Version": apiVersion()! } : {}) } });
     if (res.status === 401) throw new GustoError(401, "Gusto sign-in has expired");
     const body: any = await res.json().catch(() => null);
     if (!res.ok) throw new GustoError(res.status, `Gusto refused the request: ${body?.errors?.[0]?.message ?? body?.message ?? `HTTP ${res.status}`}`);
