@@ -43,6 +43,13 @@ const OpenSchoolMilestonePage = ({}) => {
   const { milestone, isLoading } = useMilestone(milestoneQuery);
 
   const isUpNext = milestone?.attributes?.status === "up next";
+  // Waits on earlier milestones that are not done: the server refuses completing its steps, so the buttons are off.
+  const isWaiting =
+    milestone?.attributes?.status !== "done" &&
+    (isUpNext ||
+      (milestone?.relationships?.prerequisiteProcesses?.data || []).some(
+        (p) => p.attributes?.status !== "done"
+      ));
 
   const sortedMilestoneTasks = milestone?.relationships?.steps?.data?.sort(
     (a, b) => (a.attributes.position > b.attributes.position ? 1 : -1)
@@ -121,7 +128,7 @@ const OpenSchoolMilestonePage = ({}) => {
                       key={t.id}
                       task={t}
                       isLast={i + 1 === sortedMilestoneTasks.length}
-                      isNext={isUpNext}
+                      waitsOnEarlier={isWaiting}
                       handleCompleteMilestone={handleCompleteMilestone}
                       categories={milestone.attributes.categories}
                     />

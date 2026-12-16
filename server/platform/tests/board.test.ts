@@ -74,6 +74,8 @@ await asSystem(async (q) => {
     await q(`INSERT INTO platform_identities (provider, subject, user_id, email, email_verified, hosted_domain) VALUES ('email', $1, $2, $3, true, $4)
              ON CONFLICT (provider, subject) DO UPDATE SET user_id = EXCLUDED.user_id, email = EXCLUDED.email, email_verified = true, hosted_domain = EXCLUDED.hosted_domain`, [sub, uid, email, hd]);
   }
+  // Wildflower staff are the people on the staff list (normally copied from Field Guide; see staff.test.ts).
+  await q("INSERT INTO program_staff (email, name) VALUES ('staff.member@wildflowerschools.org', 'Staff Member') ON CONFLICT (email) DO NOTHING");
   // Start clean: earlier runs' boards and the members' test accounts.
   await q("DELETE FROM board_boards WHERE name LIKE 'Test board%' OR name LIKE 'Test FG board%'");
   await q("DELETE FROM board_sign_in_tokens");
