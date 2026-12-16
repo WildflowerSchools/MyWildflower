@@ -8,6 +8,7 @@
 //   npx tsx scripts/tc-test-data.ts --go --classroom 1234   the TC classroom accepted children join (default: the first)
 //   --template 55     the application template, when the school has more than one (the dry run lists form templates)
 //   --program "Primary (3-6y): Full Day"   the program value (default: the one on the school's latest application)
+//   --students 10     instead of the six families, make N children enrolled this year in --classroom (ages 3, 4 and 5)
 //
 // What TC's API lets it make: online applications (with notifications silenced), and accepting some of them into a
 // classroom, which makes the child and parent records in TC. TC's API can't make classrooms, sessions, observations,
@@ -99,7 +100,14 @@ const already = new Set(existing.keys());
 existing.forEach((v, k) => console.log(`  found in TC: ${k} Testkid, application ${v.id}, ${v.state || "state unknown"}`));
 
 const y = new Date().getFullYear();
-const FAMILIES = [
+// --students N: N children enrolled this year in the classroom instead (ages 3, 4 and 5 in turn, no parents).
+const STUDENT_NAMES = ["Hal", "Ivy", "Jun", "Kai", "Liv", "Max", "Nia", "Oli", "Pia", "Rex", "Sol", "Tia", "Uma", "Vic", "Wes"];
+const studentCount = Math.min(Number(opt("--students") ?? 0) || 0, STUDENT_NAMES.length);
+const STUDENTS = Array.from({ length: studentCount }, (_, i) => ({
+  child: [STUDENT_NAMES[i], "Testkid"], born: `${y - 3 - (i % 3)}-0${1 + (i % 6)}-1${i % 9}`, gender: i % 2 ? "Male" : "Female",
+  parent: [`${STUDENT_NAMES[i]}parent`, "Testparent"], accept: true, session: current,
+}));
+const FAMILIES = studentCount ? STUDENTS : [
   { child: ["Ada", "Testkid"], born: `${y - 4}-03-04`, gender: "Female", parent: ["Pat", "Testparent"], accept: true, session: current },
   { child: ["Ben", "Testkid"], born: `${y - 5}-09-12`, gender: "Male", parent: ["Jo", "Testparent"], accept: true, session: current },
   { child: ["Cleo", "Testkid"], born: `${y - 3}-06-20`, gender: "Female", parent: ["Sam", "Testparent"], accept: true, session: current },
@@ -107,6 +115,14 @@ const FAMILIES = [
   { child: ["Eli", "Testkid"], born: `${y - 3}-01-15`, gender: "Male", parent: ["Kim", "Testparent"], accept: false, session: next ?? current },
   { child: ["Fay", "Testkid"], born: `${y - 3}-08-30`, gender: "Female", parent: ["Ari", "Testparent"], accept: false, session: next ?? current },
 ];
+// Accept into the classroom, and into the application's session when TC takes one (it keeps the child in this year's class).
+async function accept(appId: number, session: any) {
+  try { return await tc("POST", `online_applications/${appId}/accept_application.json`, { classroom_id: Number(classroomId), ...(session ? { session_id: Number(session.id) } : {}) }); }
+  catch (e: any) {
+    if (!session || !/ 4\d\d:/.test(String(e.message))) throw e;
+    return tc("POST", `online_applications/${appId}/accept_application.json`, { classroom_id: Number(classroomId) });
+  }
+}
 const classroomId = opt("--classroom") ?? (classrooms[0] ? String(classrooms[0].id) : null);
 for (const f of FAMILIES) if (already.has(f.child[0])) console.log(`  already in TC, skipped: ${f.child.join(" ")}`); else console.log(`  ${go ? "making" : "would make"}: ${f.child.join(" ")} (born ${f.born}), parent ${f.parent.join(" ")} <${f.parent[0].toLowerCase()}.testparent@example.org>, ${f.accept ? `accepted into classroom ${classroomId ?? "?"}` : "left as Submitted"}${f.session ? `, session ${f.session.name}` : ""}`);
 if (!go) { console.log("\nNothing written. Add --go to make them."); process.exit(0); }
@@ -119,7 +135,7 @@ for (const f of FAMILIES) {
   if (!e) continue;
   const row: any = { application: e.id, child: f.child.join(" "), state: e.state };
   if (f.accept && /submitted|waitlist|offered/i.test(e.state)) {
-    try { const r = await tc("POST", `online_applications/${e.id}/accept_application.json`, { classroom_id: Number(classroomId) }); row.accepted = true; row.childId = r?.child_id ?? r?.child?.id ?? null; }
+    try { const r = await accept(e.id, f.session); row.accepted = true; row.childId = r?.child_id ?? r?.child?.id ?? null; }
     catch (err: any) { row.acceptError = err.message; }
   }
   made.push(row);
@@ -182,7 +198,7 @@ for (const f of FAMILIES) {
   }
   const row: any = { application: appId, child: `${f.child.join(" ")}` };
   if (f.accept && appId) {
-    try { const r = await tc("POST", `online_applications/${appId}/accept_application.json`, { classroom_id: Number(classroomId) }); row.accepted = true; row.childId = r?.child_id ?? r?.child?.id ?? null; }
+    try { const r = await accept(appId, f.session); row.accepted = true; row.childId = r?.child_id ?? r?.child?.id ?? null; }
     catch (e: any) { row.acceptError = e.message; }
   }
   made.push(row);
