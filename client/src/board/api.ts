@@ -42,7 +42,7 @@ export interface Meeting {
 export interface AgendaItem {
   id: string; position: number; section: string; title: string; minutes: number | null; presenter: string; notes: string; motion: string;
   closest: string; source: string | null; outcome: string | null; movedBy: string; secondedBy: string; votesYes: number | null; votesNo: number | null;
-  votesAbstain: number | null; recused: string; calendarItemId: string | null;
+  votesAbstain: number | null; recused: string; calendarItemId: string | null; resolutionId: string | null;
 }
 export interface CalendarItem { id: string; schoolYear: number; title: string; kind: string; detail: string; source: string | null; dueOn: string; meetingId: string | null; status: "open" | "done" | "skipped"; doneOn: string | null; note: string }
 export interface Resolution { votes?: Vote[]; id: string; number: string; title: string; body: string; templateKey: string | null; method: string; meetingId: string | null; status: "draft" | "adopted" | "failed" | "rescinded"; adoptedOn: string | null; votesYes: number | null; votesNo: number | null; votesAbstain: number | null }

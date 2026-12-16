@@ -52,17 +52,14 @@ export function BoardPage() {
       <div className={shell}>
         <TopBar />
         <div className={pageBody}>
-          <div className="mb-5 border-b border-[#E5E5E5]">
-            {/* the school and the board are already named in the left menu, which also switches school (Matt, Dec 13 2026) */}
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h1 className={pageTitle}>{h.board.name}</h1>
-              {h.board.role === "staff" ? <span className="text-sm text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="text-sm text-[#6B6B6B]">View only</span> : null}
-            </div>
+          {/* No board heading: the school is named in the left menu, and a board is just part of its school. */}
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[#E5E5E5]">
             <nav aria-label="Board sections" className={tabRow}>
               {TABS.filter(([k]) => k !== "settings" || canManage).map(([k, l]) => (
                 <button key={k} onClick={() => setTab(k)} aria-current={k === tab ? "page" : undefined} className={tabClass(k === tab)}>{l}</button>
               ))}
             </nav>
+            {h.board.role === "staff" ? <span className="pb-2.5 text-sm text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="pb-2.5 text-sm text-[#6B6B6B]">View only</span> : null}
           </div>
           <main className="min-w-0 space-y-5">
             {tab === "overview" ? <Overview {...props} /> : null}
@@ -413,7 +410,7 @@ export function MemberPage() {
       <div className={shell}>
         <TopBar />
         <main className={`max-w-4xl space-y-5 ${pageBody}`}>
-          <Link href={`/board/${id}?tab=people`} className="text-xs text-[#6B6B6B] hover:underline">← {h.board.name}</Link>
+          <Link href={`/board/${id}?tab=people`} className="text-xs text-[#6B6B6B] hover:underline">← People</Link>
           <h1 className={pageTitle}>{m.name || m.email}</h1>
           <Err msg={error} onClose={clear} />
           <Card title="On the board">
@@ -524,6 +521,9 @@ function Resolutions({ h, id, canEdit }: P) {
   const [q, setQ] = useState("");
   const shown = (list.data ?? []).filter((r) => !q || `${r.number} ${r.title} ${r.body}`.toLowerCase().includes(q.toLowerCase()));
   const template = g?.resolutionTemplates.find((t) => t.key === tpl);
+  // Meetings a resolution can go on: planned, not archived (archived meetings don't show anywhere here).
+  const upcoming = (meetings.data ?? []).filter((m) => m.status === "planned" && !m.archivedAt && m.minutesStatus !== "approved").reverse();
+  const meetingName = Object.fromEntries((meetings.data ?? []).filter((m) => !m.archivedAt).map((m) => [m.id, `${m.title}, ${fmtDate(m.meetsOn)}`]));
   return (
     <>
       <Err msg={error || list.error} onClose={clear} />
@@ -531,7 +531,7 @@ function Resolutions({ h, id, canEdit }: P) {
         <Card title="Draft a resolution" intro="Start from one of the Library's samples, then fill in every [bracket]. Check it against your bylaws. Adding it to a meeting puts it on that agenda as a decision.">
           <div className="grid gap-2 sm:grid-cols-[1fr_14rem_auto]">
             <select className={input} value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Your own words</option>{g.resolutionGroups.map((grp) => <optgroup key={grp.key} label={grp.title}>{g.resolutionTemplates.filter((t) => t.group === grp.key).map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</optgroup>)}</select>
-            <select className={input} value={meetingId} onChange={(e) => setMeetingId(e.target.value)}><option value="">Not on a meeting yet</option>{(meetings.data ?? []).filter((m) => m.status === "planned").reverse().map((m) => <option key={m.id} value={m.id}>{fmtDate(m.meetsOn)} {m.title}</option>)}</select>
+            <select className={input} value={meetingId} onChange={(e) => setMeetingId(e.target.value)}><option value="">Not on a meeting yet</option>{upcoming.map((m) => <option key={m.id} value={m.id}>{fmtDate(m.meetsOn)} {m.title}</option>)}</select>
             <button className={btn} onClick={() => act(async () => { const r = await api.draftResolution(id, tpl ? { templateKey: tpl, meetingId: meetingId || null } : { title: "New resolution", body: "RESOLVED, that ", meetingId: meetingId || null }); setOpen(r.id); })}>Draft</button>
           </div>
           {template ? <p className="mt-2 text-xs text-[#6B6B6B]">When: {template.when} {template.dated ? <span className="text-[#8A5A00]">{template.dated} </span> : null}<a className="underline" href={template.cardPath} target="_blank" rel="noreferrer">See it in Wisdom</a></p> : null}
@@ -540,14 +540,17 @@ function Resolutions({ h, id, canEdit }: P) {
       <Card title="Resolutions log" right={<input className={`${input} w-56`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />}>
         {list.data && !shown.length ? <p className={muted}>None yet.</p> : null}
         <ul className="divide-y divide-[#F0F0F0]">
-          {shown.map((r) => <ResolutionRow key={r.id} r={r} h={h} boardId={id} canEdit={canEdit} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} act={act} />)}
+          {shown.map((r) => <ResolutionRow key={r.id} r={r} h={h} boardId={id} canEdit={canEdit} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} act={act} upcoming={upcoming} meetingName={meetingName} />)}
         </ul>
       </Card>
     </>
   );
 }
 
-function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act }: { r: Resolution; h: BoardHome; boardId: string; canEdit: boolean; open: boolean; onToggle: () => void; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, meetingName }: {
+  r: Resolution; h: BoardHome; boardId: string; canEdit: boolean; open: boolean; onToggle: () => void; act: (fn: () => Promise<unknown>) => Promise<void>;
+  upcoming: { id: string; title: string; meetsOn: string }[]; meetingName: Record<string, string>;
+}) {
   const [adopted, setAdopted] = useState(todayIso());
   const [yes, setYes] = useState<number | null>(r.votesYes); const [no, setNo] = useState<number | null>(r.votesNo ?? 0); const [ab, setAb] = useState<number | null>(r.votesAbstain ?? 0);
   useEffect(() => { setYes(r.votesYes); setNo(r.votesNo ?? 0); setAb(r.votesAbstain ?? 0); }, [r.votesYes, r.votesNo, r.votesAbstain]);
@@ -557,7 +560,7 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act }: { r: Res
   return (
     <li className="py-3">
       <button className="flex w-full items-center justify-between gap-3 text-left" onClick={onToggle}>
-        <span><span className="text-xs text-[#6B6B6B]">{r.number || "Draft"}</span> <strong className="text-[#007E77]">{r.title}</strong></span>
+        <span><span className="text-xs text-[#6B6B6B]">{r.number || "Draft"}</span> <strong className="text-[#007E77]">{r.title}</strong>{draft ? <span className="ml-2 text-xs text-[#6B6B6B]">{r.meetingId && meetingName[r.meetingId] ? `On the agenda for ${meetingName[r.meetingId]}` : "Not on a meeting yet"}</span> : null}</span>
         <span className="flex items-center gap-2 text-xs text-[#6B6B6B]">{r.adoptedOn ? fmtDate(r.adoptedOn) : null}<Badge tone={r.status === "adopted" ? "good" : r.status === "draft" ? "warn" : "plain"}>{r.status}</Badge></span>
       </button>
       {open ? (
@@ -565,6 +568,13 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act }: { r: Res
           {draft || r.votes?.length ? <VoteBox votes={r.votes ?? []} names={names} myId={myVoting} open={draft} onVote={(v) => act(() => api.vote(boardId, "resolution", r.id, v))} /> : null}
           {draft && canEdit ? (
             <>
+              <Field label="Board meeting" help="The resolution goes on that meeting's agenda as a decision. Moving it takes it off the other meeting's agenda.">
+                <select className={input} value={r.meetingId && (upcoming.some((m) => m.id === r.meetingId) || meetingName[r.meetingId]) ? r.meetingId : ""} onChange={(e) => act(() => api.updateResolution(boardId, r.id, { meetingId: e.target.value || null }))}>
+                  <option value="">Not on a meeting yet</option>
+                  {r.meetingId && !upcoming.some((m) => m.id === r.meetingId) && meetingName[r.meetingId] ? <option value={r.meetingId} disabled>{meetingName[r.meetingId]} (already held)</option> : null}
+                  {upcoming.map((m) => <option key={m.id} value={m.id}>{fmtDate(m.meetsOn)} {m.title}</option>)}
+                </select>
+              </Field>
               <Field label="Title"><Text value={r.title} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { title: v }))} /></Field>
               <Field label="Text"><Text multiline rows={6} value={r.body} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { body: v }))} /></Field>
               <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[#F0F0F0] bg-[#FAFAFA] p-3">

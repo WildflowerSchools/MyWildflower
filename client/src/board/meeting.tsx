@@ -30,7 +30,7 @@ export function MeetingPage() {
         <TopBar />
         <main className={`max-w-5xl space-y-5 ${pageBody}`}>
           <div>
-            <Link href={`/board/${id}?tab=meetings`} className="text-xs text-[#6B6B6B] hover:underline">← {d.board.name}</Link>
+            <Link href={`/board/${id}?tab=meetings`} className="text-xs text-[#6B6B6B] hover:underline">← Meetings</Link>
             <h1 className={`mt-1 ${pageTitle}`}>{d.meeting.title}</h1>
             <p className={muted}>
               {fmtDate(d.meeting.meetsOn, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}{d.meeting.startTime ? `, ${fmtTime(d.meeting.startTime)}` : ""}
@@ -48,7 +48,8 @@ export function MeetingPage() {
           <Agenda d={d} reload={v.reload} canEdit={canEdit} />
           <Packet d={d} reload={v.reload} canEdit={canEdit} />
           <Minutes d={d} reload={v.reload} canEdit={canEdit} />
-          <Outcomes d={d} reload={v.reload} canEdit={canEdit} />
+          <Resolutions d={d} reload={v.reload} canEdit={canEdit} />
+          <FollowUps d={d} reload={v.reload} canEdit={canEdit} />
         </main>
       </div>
     </GuidanceCtx.Provider>
@@ -354,23 +355,52 @@ function Minutes({ d, reload, canEdit }: P) {
   );
 }
 
-// ---------- resolutions and follow-ups ----------
-function Outcomes({ d, reload, canEdit }: P) {
+// ---------- resolutions ----------
+function Resolutions({ d, reload, canEdit }: P) {
   const id = d.board.id;
+  const m = d.meeting;
+  const { act, error, clear } = useAct(reload);
+  // Drafts written on the Resolutions page that aren't on this meeting yet.
+  const all = useLoad(() => (canEdit ? api.resolutions(id) : Promise.resolve([])), [id, canEdit, d.resolutions.length]);
+  const drafts = (all.data ?? []).filter((r) => r.status === "draft" && r.meetingId !== m.id);
+  const [pick, setPick] = useState("");
+  const open = m.status === "planned" && m.minutesStatus !== "approved" && !m.archivedAt;
   return (
-    <Card title="Resolutions and follow-ups">
+    <Card title="Resolutions" intro="Resolutions on this meeting's agenda, for the board to vote on. Draft new ones from a Wildflower template on the Resolutions page.">
+      <Err msg={error} onClose={clear} />
       {d.resolutions.length ? (
-        <ul className="mb-4 divide-y divide-[#F0F0F0]">
+        <ul className="mb-3 divide-y divide-[#F0F0F0]">
           {d.resolutions.map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-              <span>{r.number ? <span className="mr-2 text-xs text-[#6B6B6B]">{r.number}</span> : null}<strong>{r.title}</strong></span>
-              <Badge tone={r.status === "adopted" ? "good" : r.status === "failed" || r.status === "rescinded" ? "bad" : "warn"}>{r.status}</Badge>
+              <span>{r.number ? <span className="mr-2 text-xs text-[#6B6B6B]">{r.number}</span> : null}<Link className={link} href={`/board/${id}?tab=resolutions`}><strong>{r.title}</strong></Link></span>
+              <span className="flex items-center gap-3">
+                <Badge tone={r.status === "adopted" ? "good" : r.status === "failed" || r.status === "rescinded" ? "bad" : "warn"}>{r.status}</Badge>
+                {canEdit && open && r.status === "draft" ? <button className="text-xs text-[#6B6B6B] hover:text-[#8a2a1f] hover:underline" onClick={() => act(() => api.updateResolution(id, r.id, { meetingId: null }))}>Take off the agenda</button> : null}
+              </span>
             </li>
           ))}
         </ul>
-      ) : <p className={`mb-3 ${muted}`}>No resolutions on this meeting. Draft one from a Wildflower template on the <Link className={link} href={`/board/${id}?tab=resolutions`}>Resolutions</Link> page.</p>}
-      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">Follow-ups from this meeting</div>
-      <ActionList boardId={id} actions={d.actions} canEdit={canEdit} onChange={reload} meetingId={d.meeting.id} />
+      ) : <p className={`mb-3 ${muted}`}>No resolutions on this meeting.</p>}
+      {canEdit && open ? (
+        drafts.length ? (
+          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (pick) void act(() => api.updateResolution(id, pick, { meetingId: m.id }), () => { setPick(""); all.reload(); }); }}>
+            <select className={`${input} flex-1`} value={pick} onChange={(e) => setPick(e.target.value)}>
+              <option value="">Add a drafted resolution to this agenda…</option>
+              {drafts.map((r) => <option key={r.id} value={r.id}>{r.title}{r.meetingId ? " (now on another meeting)" : ""}</option>)}
+            </select>
+            <button className={btn2} disabled={!pick}>Add to the agenda</button>
+          </form>
+        ) : <p className={muted}>No other draft resolutions. <Link className={link} href={`/board/${id}?tab=resolutions`}>Draft one on the Resolutions page.</Link></p>
+      ) : null}
+    </Card>
+  );
+}
+
+// ---------- follow-ups ----------
+function FollowUps({ d, reload, canEdit }: P) {
+  return (
+    <Card title="Follow-ups" intro="Who does what after this meeting.">
+      <ActionList boardId={d.board.id} actions={d.actions} canEdit={canEdit} onChange={reload} meetingId={d.meeting.id} />
     </Card>
   );
 }

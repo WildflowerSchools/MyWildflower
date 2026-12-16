@@ -166,7 +166,7 @@ export type Meeting = ReturnType<typeof shapeMeeting>;
 function shapeAgenda(r: any) {
   return {
     id: r.id, position: r.position, section: r.section, title: r.title, minutes: r.minutes, presenter: r.presenter, notes: r.notes,
-    motion: r.motion, closest: r.closest, source: r.source, outcome: r.outcome, movedBy: r.moved_by, secondedBy: r.seconded_by,
+    motion: r.motion, closest: r.closest, source: r.source, outcome: r.outcome, movedBy: r.moved_by, secondedBy: r.seconded_by, resolutionId: r.resolution_id ?? null,
     votesYes: r.votes_yes, votesNo: r.votes_no, votesAbstain: r.votes_abstain, recused: r.recused, calendarItemId: r.calendar_item_id,
   };
 }
@@ -911,8 +911,10 @@ export async function deleteAgendaItem(a: Actor, boardId: string, meetingId: str
   if (!isId(meetingId) || !isId(itemId)) throw new BoardError(404, "No such agenda item.");
   return run(a.userId, async (q) => {
     await need(q, boardId, "edit");
-    const rows = await q("DELETE FROM board_agenda_items WHERE id = $1 AND meeting_id = $2 AND board_id = $3 RETURNING id", [itemId, meetingId, boardId]);
+    const rows = await q("DELETE FROM board_agenda_items WHERE id = $1 AND meeting_id = $2 AND board_id = $3 RETURNING id, resolution_id", [itemId, meetingId, boardId]);
     if (!rows.length) throw new BoardError(404, "No such agenda item.");
+    // Taking a draft resolution's item off the agenda takes the resolution off this meeting too.
+    if (rows[0].resolution_id) await q("UPDATE board_resolutions SET meeting_id = NULL WHERE id = $1 AND meeting_id = $2 AND status = 'draft'", [rows[0].resolution_id, meetingId]);
     return { deleted: true };
   });
 }
@@ -1016,35 +1018,72 @@ export async function reorderAgenda(a: Actor, boardId: string, meetingId: string
   });
 }
 
-/** Draft a resolution (from a Library template or your own words), or change a draft. */
+/**
+ * Put a draft resolution on a meeting's agenda as a decision (or take it off, with null). Its agenda item follows it:
+ * the item on the old meeting goes, unless that meeting's minutes are approved (then it stays as the record), and a
+ * new decision item goes on the new meeting before the closing items. Only planned meetings that aren't archived.
+ */
+async function placeResolution(q: Q, boardId: string, r: { id: string; title: string }, meetingId: string | null) {
+  if (meetingId) {
+    const [m] = await q("SELECT status, archived_at, minutes_status FROM board_meetings WHERE id = $1 AND board_id = $2", [meetingId, boardId]);
+    if (!m || m.archived_at) throw new BoardError(404, "No such meeting on this board.");
+    if (m.status !== "planned" || m.minutes_status === "approved") throw new BoardError(400, "A resolution can go only on a meeting that hasn't happened yet.");
+  }
+  await q(`DELETE FROM board_agenda_items a USING board_meetings m
+            WHERE a.resolution_id = $1 AND m.id = a.meeting_id AND m.minutes_status <> 'approved' AND a.meeting_id IS DISTINCT FROM $2`, [r.id, meetingId]);
+  await q("UPDATE board_resolutions SET meeting_id = $2 WHERE id = $1", [r.id, meetingId]);
+  if (!meetingId) return;
+  const [has] = await q("SELECT 1 FROM board_agenda_items WHERE resolution_id = $1 AND meeting_id = $2", [r.id, meetingId]);
+  if (has) return;
+  const pos = await q<{ p: number | null }>("SELECT min(position) AS p FROM board_agenda_items WHERE meeting_id = $1 AND section = 'closing'", [meetingId]);
+  const last = await q<{ p: number | null }>("SELECT max(position) AS p FROM board_agenda_items WHERE meeting_id = $1", [meetingId]);
+  const at = pos[0]?.p !== null && pos[0]?.p !== undefined ? pos[0].p - 5 : (last[0]?.p ?? 0) + 10;
+  await q("INSERT INTO board_agenda_items (meeting_id, board_id, position, section, title, motion, minutes, resolution_id) VALUES ($1, $2, $3, 'decision', $4, $5, 10, $6)",
+    [meetingId, boardId, at, r.title, `To adopt the resolution "${r.title}" as presented.`, r.id]);
+}
+
+/** Draft a resolution (from a Library template or your own words), or change a draft, or move it to another meeting. */
 export async function saveResolution(a: Actor, boardId: string, input: { id?: unknown; title?: unknown; body?: unknown; templateKey?: unknown; method?: unknown; meetingId?: unknown; number?: unknown }) {
   const template = input.templateKey === undefined || input.templateKey === null ? null : RESOLUTION_TEMPLATES.find((t) => t.key === input.templateKey);
   if (input.templateKey && !template) throw new BoardError(400, `No such template. Templates: ${RESOLUTION_TEMPLATES.map((t) => t.key).join(", ")}.`);
+  const meetingId: string | null | undefined = input.meetingId === undefined ? undefined : input.meetingId === null || input.meetingId === "" ? null
+    : isId(input.meetingId) ? input.meetingId : (() => { throw new BoardError(400, "meetingId must be a meeting id."); })();
   const cols = {
     title: str(input.title, "Title", 300), body: str(input.body, "Text", 50000), number: str(input.number, "Number", 40),
     method: oneOf(input.method, "Method", ["meeting", "written_consent"] as const),
-    meeting_id: input.meetingId === undefined ? undefined : input.meetingId === null ? null : isId(input.meetingId) ? input.meetingId : (() => { throw new BoardError(400, "meetingId must be a meeting id."); })(),
     template_key: template?.key,
   };
   return run(a.userId, async (q) => {
     await need(q, boardId, "edit");
     if (input.id !== undefined) {
       if (!isId(input.id)) throw new BoardError(404, "No such resolution.");
+      const [r0] = await q("SELECT * FROM board_resolutions WHERE id = $1 AND board_id = $2", [input.id, boardId]);
+      if (!r0) throw new BoardError(404, "No such resolution.");
       await patch(q, "board_resolutions", input.id, boardId, cols);
+      const [r1] = await q("SELECT * FROM board_resolutions WHERE id = $1", [input.id]);
+      if (meetingId !== undefined && meetingId !== r0.meeting_id) {
+        if (r1.status !== "draft") throw new BoardError(400, "Only a draft resolution can move to another meeting.");
+        await placeResolution(q, boardId, r1, meetingId);
+        const [m] = meetingId ? await q("SELECT title, meets_on FROM board_meetings WHERE id = $1", [meetingId]) : [];
+        await log(q, a, boardId, m ? `put the resolution "${r1.title}" on the agenda for ${m.title} (${day(m.meets_on)})` : `took the resolution "${r1.title}" off its meeting`);
+      }
+      // A new title carries to its agenda item, where that meeting's agenda isn't locked.
+      if (cols.title && cols.title !== r0.title) {
+        await q(`UPDATE board_agenda_items a SET title = $2, motion = $3 FROM board_meetings m
+                  WHERE a.resolution_id = $1 AND m.id = a.meeting_id AND m.minutes_status <> 'approved' AND a.outcome IS NULL`,
+          [input.id, cols.title, `To adopt the resolution "${cols.title}" as presented.`]);
+      }
       const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [input.id]);
       return shapeResolution(r);
     }
     const title = cols.title || template?.title;
     const body = cols.body || template?.body;
     if (!title || !body) throw new BoardError(400, "A resolution needs a title and its text (or a template).");
-    const [r] = await q(`INSERT INTO board_resolutions (board_id, title, body, template_key, method, meeting_id, number) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-      [boardId, title, body, cols.template_key ?? null, cols.method ?? "meeting", cols.meeting_id ?? null, cols.number ?? ""]);
-    if (r.meeting_id) {
-      const pos = await q<{ p: number | null }>("SELECT min(position) AS p FROM board_agenda_items WHERE meeting_id = $1 AND section = 'closing'", [r.meeting_id]);
-      await q("INSERT INTO board_agenda_items (meeting_id, board_id, position, section, title, motion, minutes) VALUES ($1, $2, $3, 'decision', $4, $5, 10)",
-        [r.meeting_id, boardId, (pos[0]?.p ?? 1000) - 5, title, `To adopt the resolution "${title}" as presented.`]);
-    }
+    const [r0] = await q(`INSERT INTO board_resolutions (board_id, title, body, template_key, method, number) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [boardId, title, body, cols.template_key ?? null, cols.method ?? "meeting", cols.number ?? ""]);
+    if (meetingId) await placeResolution(q, boardId, r0, meetingId);
     await log(q, a, boardId, `drafted the resolution "${title}"`);
+    const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [r0.id]);
     return shapeResolution(r);
   });
 }
@@ -1087,6 +1126,9 @@ export async function deleteResolution(a: Actor, boardId: string, id: string) {
   if (!isId(id)) throw new BoardError(404, "No such resolution.");
   return run(a.userId, async (q) => {
     await need(q, boardId, "edit");
+    // Its agenda item goes with it, unless that meeting's minutes are approved (the record stays as it was).
+    await q(`DELETE FROM board_agenda_items a USING board_meetings m, board_resolutions r
+              WHERE a.resolution_id = $1 AND r.id = $1 AND r.board_id = $2 AND r.status = 'draft' AND m.id = a.meeting_id AND m.minutes_status <> 'approved'`, [id, boardId]);
     const rows = await q("DELETE FROM board_resolutions WHERE id = $1 AND board_id = $2 RETURNING title", [id, boardId]);
     if (!rows.length) throw new BoardError(404, "No such resolution.");
     await log(q, a, boardId, `deleted the draft resolution "${rows[0].title}"`);
