@@ -232,7 +232,7 @@ const AddPersonModal = ({ open, onClose }) => {
     setIsSubmitting(true);
     setError(null);
     try {
-      await peopleApi.create({
+      const response = await peopleApi.create({
         person: {
           first_name: data.firstName,
           last_name: data.lastName,
@@ -241,6 +241,14 @@ const AddPersonModal = ({ open, onClose }) => {
           active: data.visibleInDirectory,
         },
       });
+      const failed = response?.meta?.email_failed || [];
+      if (failed.length) {
+        window.alert(
+          `The person was added, but the invite email did not go out to ${failed.join(
+            ", "
+          )}. Please resend it later, or tell the tech team.`
+        );
+      }
       // Refresh the people list
       await mutate("/v1/people");
       handleClose();

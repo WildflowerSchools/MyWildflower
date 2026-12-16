@@ -21,7 +21,7 @@ import { STATES as STATE_NAMES, TOPICS as STATE_CARD_TOPICS } from "../platform/
 import { providerCards } from "../platform/providers/service";
 import { resolutionCardSource } from "../platform/board/cards";
 import { z } from "zod";
-import { connector, connectorActions, createMyWildflowerRouter, createPool, featuresFor, userFromCookie, type Mail, type MwOptions } from "./api";
+import { connector, connectorActions, createMyWildflowerRouter, createPool, featuresFor, tidyRecipients, userFromCookie, type Mail, type MwOptions } from "./api";
 
 /** Paths that belong to the rest of the app (and to Vite while developing); everything else is MyWildflower's. */
 const HOST_PREFIXES = [
@@ -70,7 +70,8 @@ function mailer(): MwOptions["sendMail"] {
   }
   const service = new MailService();
   service.setApiKey(key);
-  return async (m: Mail) => {
+  return async (mail: Mail) => {
+    const m = tidyRecipients(mail);
     await service.send({ to: m.to, from, subject: m.subject, text: m.text, html: m.html, ...(m.cc?.length ? { cc: m.cc } : {}), ...(m.bcc ? { bcc: m.bcc } : {}) });
   };
 }

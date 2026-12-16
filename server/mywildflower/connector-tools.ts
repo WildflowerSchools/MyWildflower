@@ -14,7 +14,7 @@ import { fingerprint, previewThenSend } from "../platform/confirm";
 import { fieldGuide } from "../platform/fieldguide";
 import { getCard, loadEntries, STATES, TOPICS } from "../platform/statecards/service";
 import { GROUPS, currentServices, lastCheckedYear, loadProviders, providerGroups, type Provider } from "../platform/providers/service";
-import { connector, connectorActions, CreateError, createWorkflowForSchool, inviteSchool, newWorkflowMail, setFeatureFor, ssjInviteMail, type Mail, type MwOptions } from "./api";
+import { connector, connectorActions, CreateError, mailError, createWorkflowForSchool, inviteSchool, newWorkflowMail, setFeatureFor, ssjInviteMail, type Mail, type MwOptions } from "./api";
 import { transaction } from "./api/records";
 
 type Me = connector.Me;
@@ -129,17 +129,20 @@ export function registerMoreTools(env: MoreToolsEnv): void {
           throw err;
         }
         const sent: string[] = [];
+        const notSent: string[] = [];
         for (const { user, person } of inv.users) {
           try {
             await opts.sendMail(ssjInviteMail(user, person as never, inv.opsGuideUser.email, opts.frontendUrl, appName));
             sent.push(user.email);
           } catch (err) {
-            console.error("[mw] invite mail failed", err);
+            notSent.push(user.email);
+            console.error("[mw] invite mail failed", user.email, mailError(err));
           }
         }
         const fgs = inv.fieldGuide;
         return {
-          school: { id: inv.school.external_identifier, name: inv.school.name }, emailed: sent, link: site(`/school/${inv.school.external_identifier}`),
+          school: { id: inv.school.external_identifier, name: inv.school.name }, emailed: sent,
+          ...(notSent.length ? { emailFailed: notSent, warning: `The invite email did not go out to ${notSent.join(", ")}. The school was added; resend the invitation from the school's page.` } : {}), link: site(`/school/${inv.school.external_identifier}`),
           fieldGuide: fgs
             ? { schoolId: fgs.school.id, name: fgs.school.name, added: fgs.created, supportNotFound: fgs.supports.filter((x) => !x.added).map((x) => `${x.type}: ${x.email}`) }
             : null,

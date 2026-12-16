@@ -318,3 +318,35 @@ Warmly,
 Wildflower Support`,
   };
 }
+
+/**
+ * SendGrid refuses (400 Bad Request) a message that names one address twice across to, cc and bcc,
+ * which the old Mailgun sender allowed. Invitations copy and blind-copy support, and the ops guide or
+ * the inviter can be the invitee too, so every message is tidied before it goes: each address once,
+ * kept in the first of to, cc, bcc that names it (case ignored).
+ */
+export function tidyRecipients(m: Mail): Mail {
+  const seen = new Set<string>();
+  const keep = (list: (string | null | undefined)[]) =>
+    list.filter((a): a is string => {
+      const k = String(a ?? "").trim().toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  const to = keep(Array.isArray(m.to) ? m.to : [m.to]);
+  const cc = keep(m.cc ?? []);
+  const bcc = keep(m.bcc ? [m.bcc] : [])[0];
+  const out: Mail = { ...m, to: Array.isArray(m.to) ? to : (to[0] ?? m.to) };
+  if (cc.length) out.cc = cc; else delete out.cc;
+  if (bcc) out.bcc = bcc; else delete out.bcc;
+  return out;
+}
+
+/** What SendGrid said when it refused a message (its error body), for the log. */
+export function mailError(err: unknown): string {
+  const e = err as { message?: string; code?: number; response?: { body?: { errors?: { message?: string; field?: string }[] } } };
+  const errors = e?.response?.body?.errors;
+  const detail = Array.isArray(errors) && errors.length ? errors.map((x) => [x.field, x.message].filter(Boolean).join(": ")).join("; ") : "";
+  return [e?.code, e?.message ?? String(err), detail].filter(Boolean).join(" ");
+}
