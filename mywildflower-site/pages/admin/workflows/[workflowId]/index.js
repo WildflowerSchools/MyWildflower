@@ -40,6 +40,8 @@ import { DragHandle, Edit } from "@mui/icons-material";
 import { PageContainer, Grid, Typography } from "@ui";
 import InlineActionTile from "@components/admin/InlineActionTile";
 import DraggableList from "@components/admin/DraggableList";
+import SaveErrorSnackbar from "@components/admin/SaveErrorSnackbar";
+import { apiErrorMessage } from "@lib/utils/apiErrorMessage";
 import useWorkflow from "@hooks/workflow/definition/useWorkflow";
 import useMilestones from "@hooks/workflow/definition/useMilestones";
 import processApi from "@api/workflow/definition/processes";
@@ -54,6 +56,7 @@ const Workflow = ({}) => {
   const [addProcessModalOpen, setAddProcessModalOpen] = useState(false);
   const [repositionedSnackbarOpen, setRepositionedSnackbarOpen] =
     useState(false);
+  const [saveError, setSaveError] = useState(null);
   const [groupedProcesses, setGroupedProcesses] = useState([]);
   const [stagedProcessPosition, setStagedProcessPosition] = useState(null);
   const [groupAddedInto, setGroupAddedInto] = useState(null);
@@ -310,6 +313,9 @@ const Workflow = ({}) => {
       setRepositionedSnackbarOpen(true);
     } catch (error) {
       console.error("There was an error!", error);
+      // Put the list back the way the server has it.
+      mutate(`/definition/workflows/${workflowId}`);
+      setSaveError(apiErrorMessage(error, "The move was not saved."));
     }
   };
 
@@ -599,6 +605,10 @@ const Workflow = ({}) => {
         open={repositionedSnackbarOpen}
         onClose={() => setRepositionedSnackbarOpen(false)}
         message="Process repositioned and saved."
+      />
+      <SaveErrorSnackbar
+        message={saveError}
+        onClose={() => setSaveError(null)}
       />
     </PageContainer>
   );

@@ -34,6 +34,8 @@ import { PageContainer, Grid, Typography } from "@ui";
 import useWorkflow from "@hooks/workflow/definition/useWorkflow";
 import workflowApi from "@api/workflow/definition/workflows";
 import InlineActionTile from "@components/admin/InlineActionTile";
+import SaveErrorSnackbar from "@components/admin/SaveErrorSnackbar";
+import { apiErrorMessage } from "@lib/utils/apiErrorMessage";
 
 const SubmitVersionPage = () => {
   const router = useRouter();
@@ -84,6 +86,7 @@ const SubmitVersionPage = () => {
   }, [workflow]);
   // console.log({ groupedProcesses });
 
+  const [publishError, setPublishError] = useState(null);
   const handleSubmitNewVersion = async () => {
     try {
       const response = await workflowApi.publishWorkflow(workflowId);
@@ -91,6 +94,7 @@ const SubmitVersionPage = () => {
       router.push(`/admin/workflows`);
     } catch (error) {
       console.log(error);
+      setPublishError(apiErrorMessage(error, "This version was not published."));
     }
   };
   return (
@@ -257,6 +261,10 @@ const SubmitVersionPage = () => {
           ))
         )}
       </Stack>
+      <SaveErrorSnackbar
+        message={publishError}
+        onClose={() => setPublishError(null)}
+      />
     </PageContainer>
   );
 };

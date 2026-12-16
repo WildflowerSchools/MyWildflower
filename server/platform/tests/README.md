@@ -67,3 +67,8 @@ to Field Guide (once per request key, and never holding up the milestone). It cl
 throwaway schema, with a stand-in for Field Guide). It covers a school invite asking Field Guide first: the school and
 founders linked to the records Field Guide finds or adds, the preview sending nothing, a second school for the same Field
 Guide school refused, the choice when the founders lead more than one school, and nothing written when Field Guide fails.
+
+`workflow-editor.test.ts` runs the same way and needs no platform tables (it seeds its own workflow tables in a throwaway
+schema). It covers the workflow editor saving a milestone the way the editor screens send it (changed fields without a
+`process` wrapper, as Rails accepted), a refused move answering with its reason, publishing a new version to a school,
+and a rollout that breaks part-way being marked "Needs support" instead of staying "in progress".
