@@ -81,6 +81,7 @@ await check("helpers: class ages, school years, application states", () => {
   assert.equal(s.dateOnly("5/1/2012"), "2012-05-01");
   assert.equal(s.dateOnly("2012-05-01T00:00:00Z"), "2012-05-01");
   assert.deepEqual(["M", "f", "Female", "", "Nonbinary"].map(s.genderOf), ["Male", "Female", "Female", null, "Nonbinary"]);
+  assert.deepEqual(["KrarbGwQbCXJCElBbGPPXnD vGqHpRRagGxvGacIfwotCOyX", "Ada Lovelace", "Maria MacGillivray-Featherstonehaugh", "Christopherson"].map(s.looksScrambled), [true, false, false, false]);
 });
 
 await check("linking: the school's people with their own token; the token is kept encrypted and never shown", async () => {
@@ -142,7 +143,7 @@ await check("sync: current and incoming children, parents, applications; nobody 
   calls.length = 0;
   const r = await s.sync(tl, "sup-a", today);
   assert.ok(calls.every((c) => c.headers["X-TransparentClassroomToken"] === "school-token-abcdef" && !c.headers["X-TransparentClassroomSchoolId"]));
-  assert.deepEqual(r.counts, { students: 2, incoming: 0, applications: 2, added: 4, leftTc: 0, merged: 0 });
+  assert.deepEqual(r.counts, { students: 2, incoming: 0, applications: 2, added: 4, leftTc: 0, removed: 0 });
   const b = await e.getBoard(tl, "sup-a");
   const by = (name: string) => b.children.find((c: any) => c.childName === name);
   assert.equal(by("Ada Lovelace").stage, "enrolled");
@@ -213,7 +214,7 @@ await check("one row per child across a family's applications; sessions by name;
       VALUES ('sup-a', 'applied', 'transparent_classroom', $1, 'Eve Stone', '2023-03-03')`, [id]);
   });
   const r = await s.sync(tl, "sup-a", today);
-  assert.equal(r.counts.merged, 1);
+  assert.equal(r.counts.removed, 1);
   const b = await e.getBoard(tl, "sup-a");
   const eves = b.children.filter((c: any) => c.childName === "Eve Stone");
   assert.equal(eves.length, 1, "one row for Eve");
@@ -226,6 +227,16 @@ await check("one row per child across a family's applications; sessions by name;
   assert.equal(fin.guardianName, "Jo Ng");
   await s.sync(tl, "sup-a", today);
   assert.equal((await e.getBoard(tl, "sup-a")).children.filter((c: any) => ["Eve Stone", "Fin Lake"].includes(c.childName)).length, 2, "a second sync adds nobody");
+});
+
+await check("TC's own test records (scrambled names) aren't copied, and earlier copies go", async () => {
+  tc.apps.push({ id: 807, state: "submitted" });
+  tc.appFields[807] = { "Child Name": { first: "KrarbGwQbCXJCElBbGPPXnD", last: "vGqHpRRagGxvGacIfwotCOyX" }, "Child Birth Date": "5/31/1970" };
+  await asSystem((q) => q(`INSERT INTO enrollment_children (school_key, stage, came_from, tc_application_id, child_name)
+    VALUES ('sup-a', 'applied', 'transparent_classroom', 807, 'KrarbGwQbCXJCElBbGPPXnD vGqHpRRagGxvGacIfwotCOyX')`));
+  const r = await s.sync(tl, "sup-a", today);
+  assert.equal(r.counts.removed, 1);
+  assert.ok(!(await e.getBoard(tl, "sup-a")).children.some((c: any) => s.looksScrambled(c.childName)));
 });
 
 await check("a TC error is kept on the link and shown; unlinking keeps the children", async () => {
