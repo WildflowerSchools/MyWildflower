@@ -8,6 +8,8 @@ import { ChangeError } from "@shared/facilities/changes";
 import { currentUser } from "../auth";
 import * as svc from "./service";
 import * as deal from "./deal";
+import * as support from "./support";
+import * as terms from "./terms";
 
 export const facilitiesRouter = Router();
 
@@ -114,3 +116,20 @@ facilitiesRouter.get("/guidance", handle((req) => deal.getGuidance(uid(req))));
 facilitiesRouter.put("/guidance", handle((req) => deal.saveGuidance(uid(req), { playbook: req.body?.playbook, disclaimer: req.body?.disclaimer, sourceDoc: req.body?.sourceDoc })));
 facilitiesRouter.post("/guidance/pull", handle((req) => deal.pullPlaybook(uid(req), String(req.body?.link ?? ""))));
 facilitiesRouter.get("/guidance/questions", handle((req) => deal.staffQuestions(uid(req))));
+
+// ---------- second round: licensing guides by city, what other schools got, and facilities support's views ----------
+facilitiesRouter.get("/city-guides/find", handle((req) => support.getCityGuide(uid(req), { city: req.query.city, state: req.query.state, place: req.query.place, id: req.query.id })));
+facilitiesRouter.post("/city-guides", handle((req) => support.buildCityGuide(uid(req), { city: req.body?.city, state: req.body?.state, place: req.body?.place, rebuild: req.body?.rebuild === true })));
+facilitiesRouter.get("/city-guides", handle((req) => support.listCityGuides(uid(req))));
+facilitiesRouter.post("/city-guides/:gid/review", handle((req) => support.reviewCityGuide(uid(req), req.params.gid, { reviewed: req.body?.reviewed, note: req.body?.note })));
+
+facilitiesRouter.get("/other-schools", handle((req) => terms.otherSchools(typeof req.query.state === "string" ? req.query.state.toUpperCase() : undefined)));
+facilitiesRouter.get("/projects/:id/terms", handle((req) => terms.termsStatus(uid(req), req.params.id)));
+facilitiesRouter.post("/projects/:id/terms", handle((req) => terms.shareTerms(uid(req), req.params.id, "web")));
+facilitiesRouter.delete("/projects/:id/terms", handle((req) => terms.withdrawTerms(uid(req), req.params.id, "web")));
+
+facilitiesRouter.get("/guidance/flagged", handle((req) => support.flaggedAnswers(uid(req))));
+facilitiesRouter.post("/guidance/flagged/:q", handle((req) => support.handleFlag(uid(req), req.params.q, { handled: req.body?.handled, note: req.body?.note })));
+facilitiesRouter.get("/guidance/stuck", handle((req) => support.stuckReport(uid(req), Number(req.query.days) || 90)));
+facilitiesRouter.get("/guidance/lessons", handle((req) => support.listLessons(uid(req))));
+facilitiesRouter.post("/guidance/lessons/:lid", handle((req) => support.decideLesson(uid(req), req.params.lid, { status: req.body?.status, lesson: req.body?.lesson })));
