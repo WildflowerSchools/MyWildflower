@@ -29,6 +29,17 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   return { data, error, reload: load, setData };
 }
 
+/**
+ * Boards took their school's Field Guide id on Dec 16 2026. A link with a board's old id (an email, a calendar
+ * invitation, Field Guide) goes to the same page under the new id.
+ */
+export function useMovedBoard(id: string, error: string | null) {
+  useEffect(() => {
+    if (!error || !id) return;
+    api.moved(id).then((r) => { if (r.id !== id) window.location.replace(window.location.href.replace(id, r.id)); }).catch(() => {});
+  }, [id, error]);
+}
+
 /** Run an action, show its error, then reload. */
 export function useAct(reload: () => void) {
   const [error, setError] = useState<string | null>(null);

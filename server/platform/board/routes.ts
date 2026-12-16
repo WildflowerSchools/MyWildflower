@@ -89,6 +89,8 @@ boardRouter.get("/field-guide/schools/:fgid", handle((req) => fg.schoolPreview(u
 boardRouter.post("/boards/:id/field-guide/update", handle(async (req) => { const r = await fg.importFromFieldGuide(actor(req), p(req, "id")); return { ...r, home: await svc.getBoard(uid(req), p(req, "id")) }; }));
 boardRouter.post("/boards/:id/field-guide/retry", handle((req) => fg.retryFailed(actor(req), p(req, "id"))));
 boardRouter.get("/boards/:id", handle((req) => svc.getBoard(uid(req), p(req, "id"))));
+// A link from before boards took their school's id (Dec 16 2026) finds the board.
+boardRouter.get("/boards/:id/moved", handle((req) => svc.boardMovedTo(uid(req), p(req, "id"))));
 // Meetings are only proposed when the board asks (Matt, Dec 11 2026: the tool shouldn't make up dates on its own).
 boardRouter.post("/boards/:id/plan-ahead", handle(async (req) => ({ added: await svc.planAhead(actor(req), p(req, "id")), home: await svc.getBoard(uid(req), p(req, "id")) })));
 boardRouter.patch("/boards/:id", handle((req) => svc.updateBoard(actor(req), p(req, "id"), req.body ?? {})));

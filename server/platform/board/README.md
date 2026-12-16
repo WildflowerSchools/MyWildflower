@@ -20,6 +20,8 @@ starting a board. Members someone invites can use their board without the switch
 - `invites.ts` — calendar invitations (.ics, REQUEST and CANCEL) sent through SendGrid.
 - `signin.ts` — the emailed sign-in link for board members, who get a board-only MyWildflower account
   (no person record, so they are not in the network directory).
+- A board is part of its school: its id is the school's Field Guide id (`sql/044_board_is_the_school.sql`), one per
+  school, with nothing to link. Older links with a board's former id find it (`GET /api/board/boards/:id/moved`).
 - `fieldguide.ts` and `server/platform/sql/006_board_field_guide.sql` — the link to Field Guide, Wildflower's
   record of schools and people (Matt, Dec 11 2026: the board uses Field Guide's data, and board changes go back to
   update it). Starting a board from a Field Guide school fills in its details, teacher leaders and current board

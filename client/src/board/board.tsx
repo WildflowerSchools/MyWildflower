@@ -6,7 +6,7 @@ import { Card, Grid, Stat } from "@/facilities/ui";
 import { api, type BoardHome, type CalendarItem, type Member, type Resolution, type TemplateItem } from "./api";
 import {
   ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pageBody, pageTitle, pct,
-  RSVP_LABEL, SECTION_LABEL, Select, shell, Source, tabClass, tabRow, Text, todayIso, TopBar, useAct, useGuidance, useLoad,
+  RSVP_LABEL, SECTION_LABEL, Select, shell, Source, tabClass, tabRow, Text, todayIso, TopBar, useAct, useGuidance, useLoad, useMovedBoard,
 } from "./shared";
 import { FieldGuideCard } from "./fieldguide";
 import { VoteBox } from "./votes";
@@ -22,6 +22,7 @@ export function BoardPage() {
   const id = params?.id ?? "";
   const { data: g } = useLoad(() => api.guidance(), []);
   const home = useLoad(() => api.get(id), [id]);
+  useMovedBoard(id, home.error);
   const asked = new URLSearchParams(window.location.search).get("tab");
   const embedded = new URLSearchParams(window.location.search).get("embed") === "1";
   const initial = (asked === "attendance" ? "meetings" : asked) as Tab | null;
@@ -395,6 +396,7 @@ export function MemberPage() {
   const id = params?.id ?? "", mid = params?.mid ?? "";
   const { data: g } = useLoad(() => api.guidance(), []);
   const home = useLoad(() => api.get(id), [id]);
+  useMovedBoard(id, home.error);
   const att = useLoad(() => api.attendance(id, { memberId: mid }), [id, mid]);
   const { act, error, clear } = useAct(() => { home.reload(); att.reload(); });
   const h = home.data;
@@ -655,30 +657,11 @@ function Settings({ h, id, reload }: P) {
   const setTemplate = (t: TemplateItem[] | null) => save({ agendaTemplate: t });
   const current = h.members.filter((m) => m.status === "active" || m.status === "invited");
   const publicUrl = b.publicSlug ? `${window.location.origin}/board/public/${b.publicSlug}` : null;
-  // Field Guide keeps these for a linked board; change them there (through Wildflower), not here.
-  const fg = (k: string) => (b.fromFieldGuide ?? []).includes(k);
-  const fgHelp = (k: string) => (fg(k) ? "From Field Guide. Ask Wildflower (Support@) to change it." : undefined);
   return (
     <>
       <Err msg={error} onClose={clear} />
-      <FieldGuideCard h={h} id={id} reload={reload} canManage />
-      <Card title="The school">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Board name"><Text value={b.name} onSave={(v) => save({ name: v })} /></Field>
-          <Field label="School name" help={fgHelp("schoolName")}>{fg("schoolName") ? <Fixed v={b.schoolName} /> : <Text value={b.schoolName} onSave={(v) => save({ schoolName: v })} />}</Field>
-          <Field label="State" help={fgHelp("state")}>{fg("state") ? <Fixed v={b.state} /> : <Text value={b.state} onSave={(v) => save({ state: v || null })} placeholder="MN" />}</Field>
-          <Field label="Stage" help={fgHelp("stage")}>{fg("stage") ? <Fixed v={b.stage === "open" ? "Open" : "Starting a new school"} /> : <Select value={b.stage} options={[["new", "Starting a new school"], ["open", "Open"]] as const} onChange={(v) => v && save({ stage: v })} />}</Field>
-          <Field label="Kind"><Select value={b.kind} options={[["independent", "Independent"], ["charter", "Charter"]] as const} onChange={(v) => v && save({ kind: v })} /></Field>
-          <Field label="First school year open" help={fgHelp("firstSchoolYear") ?? "The year it started, e.g. 2026 for 2026-27"}>{fg("firstSchoolYear") ? <Fixed v={b.firstSchoolYear} /> : <Num value={b.firstSchoolYear} min={2000} max={2100} onSave={(v) => save({ firstSchoolYear: v })} />}</Field>
-          <Field label="Fiscal year starts in month" help={fgHelp("fiscalYearStartMonth")}>{fg("fiscalYearStartMonth") ? <Fixed v={b.fiscalYearStartMonth} /> : <Num value={b.fiscalYearStartMonth} min={1} max={12} onSave={(v) => v && save({ fiscalYearStartMonth: v })} />}</Field>
-          <Field label="Insurance renews in month"><Num value={b.insuranceRenewalMonth} min={1} max={12} onSave={(v) => save({ insuranceRenewalMonth: v })} /></Field>
-          <div className="flex flex-col gap-2 pt-5 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={b.hasAudit} onChange={(e) => save({ hasAudit: e.target.checked })} /> Has an audit</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={b.hasLoans} onChange={(e) => save({ hasLoans: e.target.checked })} /> Has loans</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={b.openMeetings} onChange={(e) => save({ openMeetings: e.target.checked })} /> Open meeting rules apply</label>
-          </div>
-        </div>
-      </Card>
+      {/* Only the board's own settings: the school's name, state, stage, first year and fiscal year are the school's,
+          kept in Field Guide and School settings. */}
       <Card title="From your bylaws" intro="The tool checks quorum, notice and terms against these.">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Quorum" help="Leave empty for a majority of voting members"><Num value={b.quorumNumber} min={1} max={50} onSave={(v) => save({ quorumNumber: v })} /></Field>
@@ -688,6 +671,17 @@ function Settings({ h, id, reload }: P) {
           <Field label="Most directors"><Num value={b.maxDirectors} min={1} max={50} onSave={(v) => save({ maxDirectors: v })} /></Field>
           <Field label="Written consent"><Select value={b.writtenConsent} options={[["unanimous", "Allowed, unanimous"], ["majority", "Allowed, majority"], ["not_allowed", "Not allowed"]] as const} onChange={(v) => v && save({ writtenConsent: v })} /></Field>
           <Field label="Acting treasurer" help="Only when no treasurer is named. Without one, the chair acts."><Select value={b.actingTreasurerId} blank="The chair" options={current.map((m) => [m.id, m.name || m.email] as [string, string])} onChange={(v) => save({ actingTreasurerId: v })} /></Field>
+        </div>
+      </Card>
+      <Card title="What the board's year includes" intro="These add the matching decisions to the board's year.">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Kind"><Select value={b.kind} options={[["independent", "Independent"], ["charter", "Charter"]] as const} onChange={(v) => v && save({ kind: v })} /></Field>
+          <Field label="Insurance renews in month"><Num value={b.insuranceRenewalMonth} min={1} max={12} onSave={(v) => save({ insuranceRenewalMonth: v })} /></Field>
+          <div className="flex flex-col gap-2 pt-5 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.hasAudit} onChange={(e) => save({ hasAudit: e.target.checked })} /> Has an audit</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.hasLoans} onChange={(e) => save({ hasLoans: e.target.checked })} /> Has loans</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={b.openMeetings} onChange={(e) => save({ openMeetings: e.target.checked })} /> Open meeting rules apply</label>
+          </div>
         </div>
       </Card>
       <Card title="Board member role" intro={<>Wildflower's two sensible defaults, or your own. <Source k="roleDescription" /></>}>
@@ -727,6 +721,7 @@ function Settings({ h, id, reload }: P) {
           </div>
         </div>
       </Card>
+      <FieldGuideCard h={h} id={id} reload={reload} canManage />
       <Card title="Sharing and archive">
         <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={b.shareWithWildflower} onChange={(e) => save({ shareWithWildflower: e.target.checked })} /><span><strong>Share with Wildflower.</strong> <span className="text-[#6B6B6B]">Foundation staff can read this board to help you. They can't change it. Turn it off any time.</span></span></label>
         <button className="mt-4 text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm(b.archived ? "Bring this board back?" : "Archive this board? It stays readable but drops off the list.")) save({ archived: !b.archived }); }}>{b.archived ? "Bring back" : "Archive the board"}</button>
@@ -741,6 +736,3 @@ function Settings({ h, id, reload }: P) {
 }
 
 /** A setting shown, not edited: it comes from Field Guide. */
-function Fixed({ v }: { v: string | number | null }) {
-  return <div className="py-1.5 text-sm">{v ?? "Not set in Field Guide"}</div>;
-}

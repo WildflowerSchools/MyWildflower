@@ -109,8 +109,10 @@ export async function menuFor(userId: string) {
               (SELECT m.kind FROM board_members m WHERE m.board_id = b.id AND m.status IN ('invited', 'active') AND m.email IN (SELECT wf_my_emails())
                 ORDER BY m.kind = 'teacher_leader' DESC LIMIT 1) AS kind
          FROM board_boards b
-        WHERE wf_board_role(b.id) IN ('manage', 'edit', 'view')
+        WHERE wf_board_role(b.id) IN ('manage', 'edit', 'view') AND b.archived_at IS NULL
         ORDER BY b.name`);
+    // A school's board has the school's Field Guide id (Dec 16 2026).
+    const fgIds = new Map((await q<{ school_key: string; fg_school_id: string }>("SELECT * FROM wf_my_school_fg_ids()")).map((r) => [r.fg_school_id, r.school_key]));
 
     const bySchool = new Map<string, Omit<MenuSchool, "sections" | "home">>();
     const rank = { teacher_leader: 0, member: 1, guide: 2, board: 3 } as const;
@@ -121,9 +123,14 @@ export async function menuFor(userId: string) {
       if (r.workflow_key && !r.recurring) s.journeyKey = r.workflow_key;
       bySchool.set(r.school_key, s);
     }
-    // Boards belong to schools by name (boards come from Field Guide, schools from MyWildflower).
+    // A board belongs to the school with its Field Guide id; schools MyWildflower hasn't tied to Field Guide yet match by name.
     const unmatched: typeof boards = [];
     for (const b of boards) {
+      const target = bySchool.get(fgIds.get(b.id) ?? "");
+      if (target && !target.boardId) target.boardId = b.id;
+      else unmatched.push(b);
+    }
+    for (const b of unmatched.splice(0)) {
       const target = Array.from(bySchool.values()).find((s) => !s.boardId && (norm(s.name) === norm(b.school_name) || norm(s.name) === norm(b.name)));
       if (target) target.boardId = b.id;
       else unmatched.push(b);
