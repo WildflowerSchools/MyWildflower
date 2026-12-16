@@ -59,9 +59,16 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       let created: { person: Row; user: UserRow };
       try {
         created = await rec.transaction(opts, async (db) => {
-          const person = await rec.createPerson(db, opts, { ...params, active: params.active ?? false });
-          const user = await rec.newEmailToken(db, opts, await rec.findOrCreateUser(db, opts, person));
-          return { person, user };
+          const values = { ...params, active: params.active ?? false };
+          // An email whose account was removed brings that account back instead of being refused as taken.
+          const gone = await rec.removedAccount(db, params.email);
+          const made = gone
+            ? await rec.restoreAccount(db, opts, gone, values)
+            : await (async () => {
+                const person = await rec.createPerson(db, opts, values);
+                return { person, user: await rec.findOrCreateUser(db, opts, person) };
+              })();
+          return { person: made.person, user: await rec.newEmailToken(db, opts, made.user) };
         });
       } catch (err) {
         if (err instanceof Invalid) return res.status(422).json({ errors: err.messages });
