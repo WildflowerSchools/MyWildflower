@@ -85,6 +85,9 @@ export default function Families() {
     planApi.adopted(schoolId).then(setAdopted, () => setAdopted({ years: [] }));
   }, [schoolId]);
   useEffect(() => { load(); }, [load]);
+  // Coming back from the Settings tab (where Transparent Classroom syncs), read the records again.
+  const [lastTab, setLastTab] = useState(tab);
+  useEffect(() => { if (tab !== lastTab) { if (lastTab === "settings") load(); setLastTab(tab); } }, [tab, lastTab, load]);
 
   const kids = board?.children || [];
   const all = useMemo(() => familiesFrom(kids), [kids]);
