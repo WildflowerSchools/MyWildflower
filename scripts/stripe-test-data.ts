@@ -4,6 +4,7 @@
 //
 //   STRIPE_TEST_SEED_KEY=sk_test_... npx tsx scripts/stripe-test-data.ts            make the families and tuition
 //   STRIPE_TEST_SEED_KEY=sk_test_... npx tsx scripts/stripe-test-data.ts --remove   take them away again
+//   STRIPE_TEST_SEED_KEY=sk_test_... npx tsx scripts/stripe-test-data.ts --fees-only add only the two open fee invoices
 //
 // What it makes: 10 made-up families on monthly tuition subscriptions that started Aug 1 2026, moved forward month
 // by month with Stripe test clocks so each month's payment carries that month's date. One family's card starts failing in
@@ -59,6 +60,25 @@ async function remove() {
   const prods = await stripe("GET", "products", { limit: 100 });
   for (const p of prods.data) if (p.metadata?.mw_seed === TAG && p.active) await stripe("POST", `products/${p.id}`, { active: false });
   console.log(`Removed ${n} test clock(s) (their families, subscriptions and invoices go with them) and retired the tuition products.`);
+}
+
+/** Two open materials-fee invoices, sent and not yet paid. */
+async function feeInvoices(ids: string[]) {
+  for (const id of ids) {
+    // pending_invoice_items_behavior: exclude lets an invoice start empty on accounts pinned to older API versions.
+    const inv = await stripe("POST", "invoices", { customer: id, collection_method: "send_invoice", days_until_due: 30, pending_invoice_items_behavior: "exclude", description: "Materials fee, spring term", metadata: { mw_seed: TAG } });
+    await stripe("POST", "invoiceitems", { customer: id, invoice: inv.id, amount: 15000, currency: "usd", description: "Materials fee" });
+    await stripe("POST", `invoices/${inv.id}/finalize`, {});
+  }
+}
+
+/** --fees-only: add just the fee invoices to two families an earlier run made. */
+async function feesOnly() {
+  const found = await stripe("GET", "customers/search", { query: `metadata['mw_seed']:'${TAG}'`, limit: 10 });
+  const pick = found.data.filter((c: any) => ["Bennett family", "Chen family"].includes(c.name)).map((c: any) => c.id);
+  if (pick.length < 2) fail("Couldn't find the Bennett and Chen test families. Run the full script first.");
+  await feeInvoices(pick);
+  console.log("Added 2 open materials-fee invoices.");
 }
 
 const FAMILIES = [
@@ -132,15 +152,10 @@ async function make() {
     console.log(`  billed through ${new Date(t * 1000).toISOString().slice(0, 10)}`);
   }
 
-  // Two open supplies-fee invoices, sent and not yet paid.
-  for (const c of customers.slice(1, 3)) {
-    const inv = await stripe("POST", "invoices", { customer: c.id, collection_method: "send_invoice", days_until_due: 30, description: "Materials fee, spring term", metadata: { mw_seed: TAG } });
-    await stripe("POST", "invoiceitems", { customer: c.id, invoice: inv.id, amount: 15000, currency: "usd", description: "Materials fee" });
-    await stripe("POST", `invoices/${inv.id}/finalize`, {});
-  }
+  await feeInvoices(customers.slice(1, 3).map((c) => c.id));
   console.log("Added 2 open materials-fee invoices.");
   console.log("\nDone. Make a READ-ONLY restricted key (rk_test_...) in the same Stripe test account and paste it in Finance > Tuition > Set-up.");
 }
 
-try { process.argv.includes("--remove") ? await remove() : await make(); }
+try { process.argv.includes("--remove") ? await remove() : process.argv.includes("--fees-only") ? await feesOnly() : await make(); }
 catch (e: any) { fail(e?.message ?? String(e)); }
