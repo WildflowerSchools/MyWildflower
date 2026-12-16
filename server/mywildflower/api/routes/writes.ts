@@ -197,7 +197,8 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
     wrap(async (req, res) => {
       let invited;
       try {
-        invited = await rec.transaction(opts, (db) => inviteSchool(db, opts, obj(req.body?.school)));
+        // Field Guide records the inviting administrator with the school it finds or adds (workflow/create.ts).
+        invited = await rec.transaction(opts, (db) => inviteSchool(db, opts, obj(req.body?.school), { actingFor: String(req.mwUser?.email ?? "") || undefined }));
       } catch (err) {
         return res.status(422).json({ message: message(err) });
       }
