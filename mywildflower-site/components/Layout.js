@@ -31,6 +31,8 @@ const Layout = ({ children }) => {
     "/login",
     "/logged-out",
     "/reset-password",
+    "/privacy",
+    "/terms-of-use",
   ];
   const showNav = !routesWithNoNav.some((route) =>
     router.pathname.startsWith(route)
