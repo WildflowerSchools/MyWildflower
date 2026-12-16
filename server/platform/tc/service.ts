@@ -205,6 +205,9 @@ export const genderOf = (v: unknown): string | null => {
   if (/^f(emale)?$/i.test(t)) return "Female";
   return t ? t.slice(0, 60) : null;
 };
+/** TC's own test records carry scrambled names ("KrarbGwQbCXJCElBbGPPXnD vGqHpRR..."): a long run of letters with
+ *  capitals scattered inside it. Real names don't look like that, so those records aren't copied. */
+export const looksScrambled = (name: string) => name.split(/\s+/).some((w) => /^[A-Za-z]{14,}$/.test(w) && (w.slice(1).match(/[A-Z]/g) ?? []).length >= 3);
 const STAGE_RANK: Record<string, number> = { enrolled: 5, accepted: 4, waitlist: 3, applied: 2, declined: 1, withdrawn: 1 };
 const nameOf = (first: unknown, last: unknown) => [first, last].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ") || null;
 /** A date as YYYY-MM-DD, from TC's ISO dates or the M/D/YYYY its application forms use. */
@@ -295,7 +298,7 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
     const rows = await tc.all<any>("children.json", sessionId ? { session_id: sessionId } : { only_current: true });
     for (const c of rows) {
       const id = Number(c.id), name = nameOf(c.first_name, c.last_name);
-      if (!id || !name || kids.has(id)) continue; // a child in this year's and next year's sessions counts for this year
+      if (!id || !name || kids.has(id) || looksScrambled(name)) continue; // a child in this year's and next year's sessions counts for this year
       kids.set(id, { tcId: id, name: name.slice(0, 200), birthday: dateOnly(c.birth_date), gender: genderOf(c.gender),
         language: clip(c.dominant_language ? String(c.dominant_language) : null, 100), parentIds: (c.parent_ids ?? []).map(Number),
         classroomIds: c.classroom_ids, session: sessionLabel });
@@ -318,7 +321,7 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
     const d = await tc.get<any>(`online_applications/${Number(a.id)}.json`).catch(() => null);
     const f = d?.fields ?? {};
     const name = nameOf(field(f, "child_name.first") ?? a.first_name, field(f, "child_name.last") ?? a.last_name);
-    if (!name) return null;
+    if (!name || looksScrambled(name)) return null;
     return {
       tcAppId: Number(a.id), name: name.slice(0, 200), stage: stageFor(d?.state ?? a.state), birthday: dateOnly(field(f, "child_birth_date")),
       gender: genderOf(field(f, "child_gender")), program: clip(field(f, "program"), 200), session: sessionOf(field(f, "session_id") ?? field(f, "session")),
@@ -363,11 +366,11 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
         WHERE school_key = $1 AND (tc_child_id IS NOT NULL OR tc_application_id IS NOT NULL)`, [schoolKey]);
     const byChild = new Map(rows.filter((r) => r.tc_child_id).map((r) => [Number(r.tc_child_id), r]));
     const byApp = new Map(rows.filter((r) => r.tc_application_id).map((r) => [Number(r.tc_application_id), r]));
-    const out = { students: 0, incoming: 0, applications: 0, added: 0, leftTc: 0, merged: 0 };
+    const out = { students: 0, incoming: 0, applications: 0, added: 0, leftTc: 0, removed: 0 };
 
     // Rows an earlier sync made for a second application of the same child: the kept application takes one over, and the
     // rest go, unless the school has added something to them (notes, forms, tuition).
-    const gone: string[] = [];
+    const gone: string[] = rows.filter((r) => !r.tc_child_id && looksScrambled(r.child_name)).map((r) => r.id); // TC's test records
     for (const x of extraApps) {
       const r = byApp.get(x.id);
       if (!r || r.tc_child_id) continue;
@@ -450,7 +453,7 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
         AND c.came_from = 'transparent_classroom' AND c.tc_child_id IS NULL AND coalesce(c.notes, '') = ''
         AND NOT EXISTS (SELECT 1 FROM enrollment_forms f WHERE f.child_id = c.id)
         AND NOT EXISTS (SELECT 1 FROM enrollment_tuition t WHERE t.child_id = c.id) RETURNING c.id`, [schoolKey, done.gone]));
-    done.out.merged = removed.length;
+    done.out.removed = removed.length;
   }
   return done.out;
 }
