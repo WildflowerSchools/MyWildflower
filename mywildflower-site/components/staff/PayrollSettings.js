@@ -22,7 +22,14 @@ export function GustoConnect({ schoolId, notices = true }) {
   const { query } = useRouter();
   const g = fin.summary?.connections?.gusto;
   const conn = g?.connection;
-  if (fin.loading || (!g?.ready && !conn)) return null;
+  if (fin.loading) return null;
+  if (!g?.ready && !conn) {
+    return (
+      <Alert severity="info">
+        Connecting Gusto isn't set up on this server yet, so there is no Connect button. The MyWildflower team adds Gusto's keys first.
+      </Alert>
+    );
+  }
   return (
     <Stack spacing={1}>
       {notices && query.connected === "gusto" ? <Alert severity="success">Gusto is connected.</Alert> : null}

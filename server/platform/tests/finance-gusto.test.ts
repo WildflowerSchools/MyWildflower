@@ -28,7 +28,7 @@ const calls: string[] = [];
 const g = (async (url: string, init: any) => {
   const u = new URL(url);
   assert.equal(init.headers.Authorization, "Bearer A1");
-  assert.equal(init.headers["X-Gusto-API-Version"], "2026-12-01");
+  assert.equal(init.headers["X-Gusto-API-Version"], undefined); // the app's pinned version
   calls.push(u.pathname + "?" + u.searchParams.toString());
   if (u.pathname === "/v1/token_info") return json(200, { scope: "x", resource: { type: "Company", uuid: "co-1" } });
   if (u.pathname === "/v1/companies/co-1") return json(200, { uuid: "co-1", name: "Acorn LLC", trade_name: "Acorn Montessori" });
