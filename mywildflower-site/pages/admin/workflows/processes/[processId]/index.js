@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/router";
 import { mutate } from "swr";
+import SaveErrorSnackbar from "@components/admin/SaveErrorSnackbar";
+import { apiErrorMessage } from "@lib/utils/apiErrorMessage";
 import { useSortable } from "@dnd-kit/sortable";
 import { Controller, useForm } from "react-hook-form";
 
@@ -73,6 +75,7 @@ const ProcessId = ({}) => {
     useState(false);
   const [updatedProcessSnackbarOpen, setUpdatedProcessSnackbarOpen] =
     useState(false);
+  const [saveError, setSaveError] = useState(null);
   const [addStepModalOpen, setAddStepModalOpen] = useState(false);
   const [addStepPosition, setAddStepPosition] = useState(null);
   const [showAddPrerequisiteModal, setShowAddPrerequisiteModal] =
@@ -204,6 +207,7 @@ const ProcessId = ({}) => {
       // console.log(response);
     } catch (error) {
       console.error(error);
+      setSaveError(apiErrorMessage(error, "The milestone was not saved."));
     }
   };
   const handleCancelUpdateProcess = () => {
@@ -235,6 +239,8 @@ const ProcessId = ({}) => {
       setRepositionedSnackbarOpen(true);
     } catch (error) {
       console.error("There was an error!", error);
+      mutate(`definition/workflows/${workflowId}/processes/${processId}`);
+      setSaveError(apiErrorMessage(error, "The move was not saved."));
     }
   };
 
@@ -271,6 +277,7 @@ const ProcessId = ({}) => {
       setIsEditingProcess(true);
     } catch (error) {
       console.log(error);
+      setSaveError(apiErrorMessage(error, "Could not start editing this milestone."));
     }
   };
 
@@ -901,6 +908,10 @@ const ProcessId = ({}) => {
         open={updatedProcessSnackbarOpen}
         onClose={() => setUpdatedProcessSnackbarOpen(false)}
         message="Process updated."
+      />
+      <SaveErrorSnackbar
+        message={saveError}
+        onClose={() => setSaveError(null)}
       />
     </PageContainer>
   );
