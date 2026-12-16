@@ -12,6 +12,16 @@ import { EditorError } from "../workflow/editor";
 import { NOT_FOUND, railsQuery, wrap } from "./util";
 
 const obj = (v: unknown): Row => (v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {});
+/**
+ * The record's fields from a request body. Rails wrapped a JSON body that left out the record's key
+ * (ParamsWrapper), and the editor screens rely on it: saving a milestone sends { title: ... }, not
+ * { process: { title: ... } }. So a body without the key counts as the record's fields.
+ */
+const paramsOf = (req: Request, key: string): Row => {
+  const body = obj(req.body);
+  const wrapped = body[key];
+  return wrapped && typeof wrapped === "object" && !Array.isArray(wrapped) ? (wrapped as Row) : body;
+};
 const WORKFLOW_INCLUDE = ["processes", "processes.selected_processes"];
 const PROCESS_INCLUDE = ["steps", "selected_processes", "prerequisites", "workable_dependencies"];
 const STEP_INCLUDE = ["documents", "decision_options"];
@@ -75,13 +85,13 @@ export function definitionRoutes(opts: MwOptions): { definition: Router; tags: R
   router.post(
     "/workflows",
     wrap(async (req, res) => {
-      const made = await change(res, "error", null, (db) => editor.createWorkflow(db, opts, obj(req.body?.workflow)));
+      const made = await change(res, "error", null, (db) => editor.createWorkflow(db, opts, paramsOf(req, "workflow")));
       if (made) await renderWorkflow(res, made.id);
     }),
   );
 
   const updateWorkflow = wrap(async (req, res) => {
-    const saved = await change(res, "message", null, (db) => editor.updateWorkflow(db, opts, req.params.id, obj(req.body?.workflow)));
+    const saved = await change(res, "message", null, (db) => editor.updateWorkflow(db, opts, req.params.id, paramsOf(req, "workflow")));
     if (saved) await renderWorkflow(res, saved.id, saved.id);
   });
   router.put("/workflows/:id", updateWorkflow);
@@ -115,7 +125,7 @@ export function definitionRoutes(opts: MwOptions): { definition: Router; tags: R
     }),
   );
 
-  const processOf = (req: Request) => obj(req.body?.process);
+  const processOf = (req: Request) => paramsOf(req, "process");
   const BRIEF = ["steps", "selected_processes", "prerequisites"];
 
   router.post(
@@ -206,13 +216,13 @@ export function definitionRoutes(opts: MwOptions): { definition: Router; tags: R
   router.post(
     "/processes/:process_id/steps",
     wrap(async (req, res) => {
-      const made = await change(res, "error", null, (db) => editor.createStep(db, opts, req.params.process_id, obj(req.body?.step)));
+      const made = await change(res, "error", null, (db) => editor.createStep(db, opts, req.params.process_id, paramsOf(req, "step")));
       if (made) await renderStep(res, made.id);
     }),
   );
 
   const updateStep = wrap(async (req, res) => {
-    const saved = await change(res, "message", 422, (db) => editor.updateStep(db, opts, req.params.id, req.params.process_id, obj(req.body?.step)));
+    const saved = await change(res, "message", 422, (db) => editor.updateStep(db, opts, req.params.id, req.params.process_id, paramsOf(req, "step")));
     if (saved) await renderStep(res, saved.id);
   });
   router.put("/processes/:process_id/steps/:id", updateStep);
@@ -245,7 +255,7 @@ export function definitionRoutes(opts: MwOptions): { definition: Router; tags: R
     "/selected_processes/:id",
     wrap(async (req, res) => {
       const moved = await change(res, "error", 422, (db) =>
-        editor.repositionSelectedProcess(db, opts, req.params.id, obj(req.body?.selected_process).position),
+        editor.repositionSelectedProcess(db, opts, req.params.id, paramsOf(req, "selected_process").position),
       );
       if (moved) await renderSelected(res, moved);
     }),

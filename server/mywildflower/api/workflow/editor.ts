@@ -538,7 +538,17 @@ export async function publishWorkflow(opts: MwOptions, workflowId: unknown): Pro
   const workflow = await validatePublish(pool, workflowId);
   const stats: PublishStats = { added: 0, removed: 0, upgraded: 0, repositioned: 0, error_raised: false, warn_raised: 0 };
   await update(pool, opts, "workflow_definition_workflows", workflow.id, { rollout_started_at: ts(nowOf(opts)) });
+  try {
+    return await rollOut(opts, workflow, stats);
+  } catch (err) {
+    // Without this the editor would show "Publishing in progress" for good: mark it for support instead.
+    await update(pool, opts, "workflow_definition_workflows", workflow.id, { needs_support: true }).catch(() => undefined);
+    throw err;
+  }
+}
 
+async function rollOut(opts: MwOptions, workflow: Row, stats: PublishStats): Promise<PublishStats> {
+  const pool: Db = opts.pool;
   const previousDefinition = workflow.previous_version_id == null ? undefined
     : await first(pool, "SELECT * FROM workflow_definition_workflows WHERE id = $1 AND deleted_at IS NULL", [workflow.previous_version_id]);
   const instances = previousDefinition
