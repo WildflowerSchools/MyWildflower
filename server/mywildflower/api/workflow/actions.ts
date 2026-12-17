@@ -197,12 +197,12 @@ export async function unassignStep(db: Db, opts: MwOptions, step: Row, assignee:
   const process = await processOf(db, step);
 
   await db.query("DELETE FROM workflow_instance_step_assignments WHERE step_id = $1 AND assignee_id = $2", [step.id, assignee.id]);
-  // Kept as Rails had it: the "assigned" mark is cleared only while other people remain on the step.
-  const others = await one(db, "SELECT 1 FROM workflow_instance_step_assignments WHERE step_id = $1 LIMIT 1", [step.id]);
-  if (others && step.assigned !== false) await update(db, opts, "workflow_instance_steps", step.id, { assigned: false });
-  if (!(await assignedAndIncomplete(db, process.id)) && process.completion_status !== UNSTARTED) {
-    await update(db, opts, "workflow_instance_processes", process.id, { completion_status: UNSTARTED });
-  }
+  // The "assigned" mark follows the people on the step: off once nobody is left, on while anyone is. (Rails had this the
+  // wrong way round: it cleared the mark while others remained and left it on an empty step.)
+  const others = !!(await one(db, "SELECT 1 FROM workflow_instance_step_assignments WHERE step_id = $1 LIMIT 1", [step.id]));
+  if (step.assigned !== others) await update(db, opts, "workflow_instance_steps", step.id, { assigned: others });
+  // The milestone's status comes from its steps, so finished work isn't set back to "not started" by taking someone off.
+  await recount(db, opts, process);
 }
 
 const MANUAL_STEP_FIELDS = ["title", "title_es", "description", "description_es", "completion_type", "decision_question", "decision_question_es"];
