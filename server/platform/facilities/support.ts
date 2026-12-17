@@ -16,7 +16,6 @@ const checkId = (id: string, what: string) => { if (!UUID.test(id)) throw new Fa
 
 const isStaff = (userId: string) => asUser(userId, async (q) => !!(await q<{ ok: boolean }>("SELECT wf_is_staff() AS ok"))[0]?.ok);
 async function mustBeStaff(userId: string) { if (!(await isStaff(userId))) throw new FacilitiesError("Only Wildflower staff can do that.", 403); }
-const hasAi = (userId: string) => asUser(userId, async (q) => !!(await q<{ ok: boolean }>("SELECT wf_has_feature('facilities_ai') AS ok"))[0]?.ok);
 
 // ---------- licensing guides by city ----------
 
@@ -101,7 +100,7 @@ async function stateRulesText(state: string): Promise<{ text: string; asOf: stri
 
 /**
  * Build the guide for a city, or answer the one already kept (each city's guide is built once and reused).
- * Building needs the toolkit's AI switched on for the person; staff may build a kept guide again (rebuild).
+ * Anyone signed in to the toolkit may build a city's first guide; staff may build a kept guide again (rebuild).
  * Building runs after this returns (a minute or three); buildStatus says when it is done. A build that is still
  * "running" past its deadline, or failed, can be started again: the new attempt is the only one that may save.
  */
@@ -117,12 +116,7 @@ export async function buildCityGuide(userId: string, input: { city?: unknown; st
     if (g.buildStatus === "done" && !rebuild) return g;
     if (g.buildStatus === "done" && rebuild && !staff) throw new FacilitiesError("Only Wildflower staff can build a kept guide again.", 403);
   }
-  if (!(await hasAi(userId)) && !staff) throw new FacilitiesError("Building a city's guide isn't switched on for you yet. Ask Wildflower facilities support.", 404);
   if (!ai.aiConfigured()) throw new FacilitiesError("Building guides isn't set up yet. Tell Wildflower facilities support.", 409);
-  if (!staff) {
-    const [{ n }] = await asSystem((q) => q<{ n: string }>("SELECT count(*) AS n FROM facilities_city_guides WHERE requested_by = $1 AND build_started_at > now() - interval '1 day'", [userId]));
-    if (Number(n) >= 5) throw new FacilitiesError("That's a lot of new guides for one day. Try again tomorrow, or ask Wildflower facilities support.", 409);
-  }
   const attempt = randomUUID();
   const started: { id: string } | undefined = await asSystem(async (q: Q) => {
     const [r] = await q(`INSERT INTO facilities_city_guides (place_key, city, state, requested_by, model, build_attempt) VALUES ($1, $2, $3, $4, $5, $6)

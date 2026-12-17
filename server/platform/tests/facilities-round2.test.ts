@@ -45,9 +45,14 @@ const GUIDE: ai.CityGuide = {
 };
 
 // ----- licensing guides by city -----
-await check("city guide: none yet; building needs the AI switch; staff may build", async () => {
+await check("city guide: none yet; anyone can build one, with no daily cap, even with the AI switch off", async () => {
   assert.equal(await support.getCityGuide(tl1, { city: "Minneapolis", state: "MN" }), null);
-  await rejects(support.buildCityGuide(tl1, { city: "Minneapolis", state: "MN" }), /isn't switched on/, 404);
+  next = GUIDE;
+  for (const city of ["Ely", "Hibbing", "Moorhead", "Brainerd", "Bemidji", "Owatonna"]) {
+    assert.equal((await support.buildCityGuide(tl1, { city, state: "MN" })).buildStatus, "running");
+    await support.guidesSettled();
+  }
+  assert.equal((await support.getCityGuide(tl1, { city: "Owatonna", state: "MN" }))?.buildStatus, "done");
   await rejects(support.buildCityGuide(tl1, { city: "", state: "MN" }), /Enter the city/);
   await rejects(support.buildCityGuide(tl1, { city: "Springfield", state: "ZZ" }), /Enter the state/);
 });
@@ -78,7 +83,7 @@ await check("city guide: only staff review it, rebuild it, or list them; a rebui
   await rejects(support.buildCityGuide(tl1, { city: "Minneapolis", state: "MN", rebuild: true }), /Only Wildflower staff/, 403);
   const r = await support.reviewCityGuide(staff, guideId, { reviewed: true, note: "Checked with the city in December." });
   assert.equal(r.reviewStatus, "reviewed"); assert.equal(r.reviewedBy, "staff.member@wildflowerschools.org"); assert.match(r.status, /Reviewed by Wildflower/);
-  assert.equal((await support.listCityGuides(staff)).length, 1);
+  assert.equal((await support.listCityGuides(staff)).length, 7); // Minneapolis plus the six built above
   next = { ...GUIDE, summary: "New text." };
   await support.buildCityGuide(staff, { city: "Minneapolis", state: "MN", rebuild: true });
   await support.guidesSettled();
