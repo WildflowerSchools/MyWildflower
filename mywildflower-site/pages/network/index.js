@@ -47,6 +47,10 @@ const Network = () => {
     hasMore,
     noResults,
     perPage,
+    loadMore,
+    retryPage,
+    pageError,
+    lastAdded,
   } = useSearch();
   const [category, setCategory] = useState("people");
   const [userQuery, setUserQuery] = useState("");
@@ -71,11 +75,9 @@ const Network = () => {
     setResults([]);
     handlePageChange(1);
   };
+  // Reaching the end of the list asks for the next page; so does the "Load more" button the end marker now is.
   const handleFetchNewResults = () => {
-    if (inView && results.length > 0) {
-      setIsSearching(true);
-      handlePageChange(currentPage + 1);
-    }
+    if (inView && results.length > 0) loadMore();
   };
   useEffect(() => {
     handleFetchNewResults();
@@ -258,12 +260,27 @@ const Network = () => {
             </Masonry>
           )}
         </Grid>
-        {hasMore && !isSearching && results.length >= perPage - 1 && (
-          <Grid item xs={12} mt={results.length ? 0 : 48}>
-            <div
-              ref={ref}
-              style={{ opacity: 0, width: "100%", height: "48px" }}
-            />
+        {/* Read out by a screen reader when a page is added, so the longer list is not a silent change. */}
+        <span aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
+          {lastAdded > 0 && !isSearching ? `${lastAdded} more shown, ${results.length} in all` : ""}
+        </span>
+        {pageError != null && !isSearching && (
+          <Grid item xs={12}>
+            <Stack spacing={3} alignItems="center" role="alert">
+              <Typography variant="bodyRegular">The next results could not be loaded. What is shown above is still here.</Typography>
+              <Button variant="secondary" onClick={retryPage}>
+                <Typography variant="bodyRegular" bold>Try again</Typography>
+              </Button>
+            </Stack>
+          </Grid>
+        )}
+        {hasMore && !isSearching && pageError == null && results.length > 0 && (
+          <Grid item xs={12}>
+            <div ref={ref} style={{ display: "flex", justifyContent: "center" }}>
+              <Button variant="lightened" onClick={loadMore}>
+                <Typography variant="bodyRegular" bold>Load more</Typography>
+              </Button>
+            </div>
           </Grid>
         )}
         {!hasMore && noResults && !isSearching && (

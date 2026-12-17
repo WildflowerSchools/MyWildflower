@@ -302,6 +302,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
         open={navOpen}
         onClose={toggleNavOpen}
         sx={{ p: 2, zIndex: 10 }}
+        PaperProps={{ id: "main-navigation", "aria-label": "Main navigation" }}
       >
         <Stack justifyContent="space-between" direction="column" sx={{ height: "100%" }}>
           <Box sx={{ overflowY: "auto", minHeight: 0 }}>

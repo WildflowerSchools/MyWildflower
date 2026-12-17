@@ -40,9 +40,10 @@ const PageContainer = ({
             <Header />
             <PageContent
               sx={{
-                marginTop: screenSize.isSm
-                  ? `${theme.util.appBarHeight * 2}px`
-                  : `${theme.util.appBarHeight}px`,
+                // One bar above the page on a wide screen, two on a small one. Decided by the window's width in CSS,
+                // the same rule the bars themselves follow, so the page always starts below them.
+                marginTop: `${theme.util.appBarHeight}px`,
+                [`@media (max-width: ${theme.breakpoints.values.sm}px)`]: { marginTop: `${theme.util.appBarHeight * 2}px` },
               }}
             >
               <Grid container alignItems="center" justifyContent="center">
@@ -76,7 +77,10 @@ const PageContainer = ({
                 On a phone the menu bar (Layout) still sits at the top, so the page starts below it. */}
             <PageContent
               sx={{
-                marginTop: screenSize.isSm ? `${theme.util.appBarHeight}px` : 0,
+                // No bar above the page on a wide screen, the menu bar on a small one. Decided by the window's width
+                // in CSS, the same rule the bar itself follows (Layout.js), so the page always starts below it.
+                marginTop: 0,
+                [`@media (max-width: ${theme.breakpoints.values.sm}px)`]: { marginTop: `${theme.util.appBarHeight}px` },
               }}
               {...props}
             >
