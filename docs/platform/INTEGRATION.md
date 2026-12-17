@@ -45,6 +45,13 @@ This branch (`claude/facilities-platform`) adds the base that WildflowerOS modul
    ```
    It must run before Vite's catch-all and before `serveStatic`. `migratePlatform()` stops startup if the database role cannot be created; that is deliberate.
 
+   **Database changes before a publish.** The platform's SQL files (`server/platform/sql`) are tracked one by one in `platform.platform_sql_files`; a file runs only when it is new or its text changed. Before publishing code that adds or changes a SQL file, run them on purpose from the workspace shell, so the new server starts with nothing to do:
+   ```bash
+   DATABASE_URL="$PROD_DATABASE_URL" npm run db:platform -- --check   # lists what is waiting, changes nothing
+   DATABASE_URL="$PROD_DATABASE_URL" npm run db:platform              # runs them, one file per transaction
+   ```
+   A start still runs whatever is waiting, as a fallback. Set the Secret `PLATFORM_SQL_AT_START=check` to turn that off: the start then refuses (facilities and the connector answer 503) and logs which files are waiting until the command above has run.
+
 6. **Front end routes** in `client/src/App.tsx` (the app is published at mywildflower.replit.app):
    - `/`: the WildflowerOS splash page (`Landing`) for everyone; signed in, it links to the Dashboard. `/fullapp` shows the same page, for old links.
    - `/facilities`: signed out, `SignInPage` from `client/src/facilities/pages.tsx`; signed in, `ProjectsPage`. `/facilities/:id`: `ProjectPage`; signed out it shows `SignInPage`, which returns to the page after sign-in.
