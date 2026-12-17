@@ -58,8 +58,8 @@ export function registerAuthRoutes(app: Router, isAuthenticated: any) {
       res.json({
         id: user.id,
         email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
+        firstName: (user as any).firstName,
+        lastName: (user as any).lastName,
         roles: enrichedRoles,
         currentRole,
         schools // Included for backward compatibility/emulation support
