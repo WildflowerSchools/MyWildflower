@@ -125,9 +125,19 @@ const SchoolProgress = ({ progress, workflow, isOpen, schoolId }) => {
 
   return (
     <Stack spacing={6}>
-      <Typography variant="h3" bold>
-        {isOpen ? `It's ${currentMonth}!` : t("ssj_ui_content.progress")}
-      </Typography>
+      <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+        <Typography variant="h3" bold>
+          {isOpen ? `It's ${currentMonth}!` : t("ssj_ui_content.progress")}
+        </Typography>
+        {/* The menu no longer lists the journey's parts, so the full milestone list is reached from here. */}
+        {!isOpen && workflow ? (
+          <Link href={`/school/${schoolId}/ssj/${workflow}/milestones`}>
+            <Typography variant="bodyRegular" bold hoverable>
+              {t("ssj_ui_content.milestones")} →
+            </Typography>
+          </Link>
+        ) : null}
+      </Stack>
 
       <Stack direction="row" spacing={6}>
         <Typography
