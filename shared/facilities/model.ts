@@ -117,7 +117,11 @@ export interface Loi {
   overrides: Record<string, string>; // the team's own edits to "Your offer", by term name
   credibility: { status: string; notes: string }[];
   tracker: { asked: string; response: string; agreed: string }[];
+  /** Earlier rounds of the negotiation tracker, one row per term per round (dealFlow.ts saveRound). */
+  history: TrackerHistoryRow[];
 }
+
+export interface TrackerHistoryRow { round: Num; term: string; asked: string; response: string; agreed: string; at: string }
 
 export interface LeaseCheck {
   deal: string;
@@ -141,6 +145,8 @@ export interface FacilitiesState {
   loi: Loi;
   lease: LeaseCheck;
   after: AfterSign;
+  /** Fields the AI filled (path with "/" for ".", to where the value came from) and the team's ticks (to when). See aiMarks.ts. */
+  ai: { filled: Record<string, string>; confirmed: Record<string, string> };
 }
 
 export function blankSpace(): Space {
@@ -207,6 +213,7 @@ export function blankState(): FacilitiesState {
       overrides: {},
       credibility: C.loi.credibility.map(() => ({ status: "", notes: "" })),
       tracker: C.loi.tracker.map(() => ({ asked: "", response: "", agreed: "" })),
+      history: [],
     },
     lease: { deal: "", items: C.lease.items.map(() => ({ status: "", notes: "" })) },
     after: {
@@ -214,6 +221,7 @@ export function blankState(): FacilitiesState {
       licensing: C.after.licensing.filter((l: any) => l.question).map(() => ({ answer: "" })),
       checklist: C.after.checklist.map(() => ({ done: "", notes: "", owner: "" })),
     },
+    ai: { filled: {}, confirmed: {} },
   };
 }
 

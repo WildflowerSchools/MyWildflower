@@ -2,13 +2,54 @@
 // Every field writes through set({ path, value }); nothing here computes a toolkit number.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Change } from "@shared/facilities/changes";
+import type { StepKey } from "@shared/facilities/steps";
+import { aiConfirm, aiMark } from "@shared/facilities/aiMarks";
+import type { FacilitiesState } from "@shared/facilities/model";
 
 export interface Ctx { set: (c: Change | Change[]) => void; canEdit: boolean }
 export const EditCtx = createContext<Ctx>({ set: () => {}, canEdit: false });
-/** The project a step belongs to, for the parts that keep their own records (letters, uploads, questions). */
-export interface ProjectInfo { id: string; role: string; shareWithWildflower: boolean; onShared: () => void }
+/** The project a step belongs to, for the parts that keep their own records (letters, uploads, questions). goTo opens another tab. */
+export interface ProjectInfo { id: string; role: string; shareWithWildflower: boolean; onShared: () => void; goTo?: (step: StepKey) => void }
 export const ProjectCtx = createContext<ProjectInfo>({ id: "", role: "viewer", shareWithWildflower: false, onShared: () => {} });
+
+/** A link to another tab of the same project. */
+export function TabLink({ to, children }: { to: StepKey; children: ReactNode }) {
+  const { goTo } = useContext(ProjectCtx);
+  if (!goTo) return <>{children}</>;
+  return <button type="button" className="font-semibold text-[#137070] underline hover:text-[#0f5b5b]" onClick={() => goTo(to)}>{children}</button>;
+}
 const useEdit = () => useContext(EditCtx);
+
+// ---------- "AI · please confirm" ----------
+/** The project's AI marks (state.ai), so any field can show its tag. */
+export const AiCtx = createContext<FacilitiesState["ai"] | null>(null);
+
+/**
+ * The one tag for anything the AI produced. With `path` (a toolkit field the AI filled), it carries the
+ * "I checked this" box, kept per field. Without it (an answer, a review, a city guide) it is the tag alone.
+ * `source` says where the value came from; `check` says what to check it against.
+ */
+export function AiTag({ path, source, check }: { path?: string; source?: string; check?: string }) {
+  const ai = useContext(AiCtx);
+  const { set, canEdit } = useEdit();
+  const mark = path ? aiMark(ai ? { ai } : null, path) : null;
+  const confirmed = !!mark?.confirmed;
+  const from = mark?.source ?? source;
+  return (
+    <span className="mt-1 inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      <span className={`inline-flex items-center rounded-full border px-2 py-0.5 font-semibold ${confirmed ? "border-[#9fd3c8] bg-[#e1f3f0] text-[#0f5b5b]" : "border-[#f0d58a] bg-[#fdf3d7] text-[#7a5a00]"}`} title="Made by AI. AI can be wrong: check it before you rely on it.">AI · {confirmed ? "confirmed" : "please confirm"}</span>
+      {mark ? <label className="inline-flex items-center gap-1 text-[#294844]"><input type="checkbox" disabled={!canEdit} checked={confirmed} onChange={(e) => set(aiConfirm(mark.path, e.target.checked))} />I checked this</label> : null}
+      {from ? <span className="text-[#566c66]">From {from}{check ? `. ${check}` : ""}</span> : check ? <span className="text-[#566c66]">{check}</span> : null}
+    </span>
+  );
+}
+
+/** A field with its AI tag under it, when the AI filled it. */
+function WithAi({ path, children }: { path: string; children: ReactNode }) {
+  const ai = useContext(AiCtx);
+  if (!aiMark(ai ? { ai } : null, path)) return <>{children}</>;
+  return <div>{children}<AiTag path={path} /></div>;
+}
 
 export const money = (x: number | null | undefined, d = 0) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`);
 export const pct = (x: number | null | undefined, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : `${(x * 100).toFixed(d)}%`);
@@ -48,7 +89,7 @@ export function NumField({ path, value, label, help, kind = "num", placeholder }
       {kind === "pct" ? <span className="pointer-events-none absolute right-2.5 top-1.5 text-sm text-[#566c66]">%</span> : null}
     </div>
   );
-  return label ? <Label label={label} help={help}>{input}</Label> : input;
+  return <WithAi path={path}>{label ? <Label label={label} help={help}>{input}</Label> : input}</WithAi>;
 }
 
 /** A text box that is as tall as what is in it (or its placeholder), and wraps long lines. */
@@ -79,7 +120,7 @@ export function TextField({ path, value, label, help, multiline, type = "text", 
   const input = type === "text"
     ? <GrowingText {...props} minRows={multiline ? 2 : 1} onKeyDown={multiline ? undefined : (e: any) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } }} />
     : <input type={type} {...props} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
-  return label ? <Label label={label} help={help}>{input}</Label> : input;
+  return <WithAi path={path}>{label ? <Label label={label} help={help}>{input}</Label> : input}</WithAi>;
 }
 
 export function SelectField({ path, value, options, label, help }: { path: string; value: string; options: readonly string[]; label?: string; help?: string }) {
@@ -90,7 +131,7 @@ export function SelectField({ path, value, options, label, help }: { path: strin
       {options.map((o) => <option key={o} value={o}>{o}</option>)}
     </select>
   );
-  return label ? <Label label={label} help={help}>{input}</Label> : input;
+  return <WithAi path={path}>{label ? <Label label={label} help={help}>{input}</Label> : input}</WithAi>;
 }
 
 const TONES: Record<string, string> = {
@@ -110,11 +151,13 @@ export function Badge({ children, tone }: { children: ReactNode; tone?: keyof ty
   return <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONES[t]}`}>{children}</span>;
 }
 
-export function Stat({ label, value, help, big }: { label: string; value: ReactNode; help?: string; big?: boolean }) {
+/** A result. `source` says where the number came from (for example "Estimate"), under the number. */
+export function Stat({ label, value, help, big, source }: { label: string; value: ReactNode; help?: string; big?: boolean; source?: ReactNode }) {
   return (
     <div className="rounded-lg border border-[#cbdad4] bg-white p-3" title={help}>
       <div className="text-xs font-semibold uppercase tracking-wide text-[#566c66]">{label}</div>
       <div className={`${big ? "text-2xl" : "text-lg"} mt-1 font-semibold text-[#137070]`}>{value}</div>
+      {source ? <div className="mt-0.5 text-xs font-semibold text-[#294844]">{source}</div> : null}
       {help ? <div className="mt-1 text-xs leading-snug text-[#566c66]">{help}</div> : null}
     </div>
   );
@@ -143,4 +186,22 @@ export function Grid({ children, cols = 3 }: { children: ReactNode; cols?: 2 | 3
 export function Linkify({ text }: { text: string }) {
   const parts = text.split(/(https?:\/\/\S+)/g);
   return <>{parts.map((p, i) => (/^https?:\/\//.test(p) ? <a key={i} className="text-[#137070] underline" href={p} target="_blank" rel="noreferrer">{p}</a> : p))}</>;
+}
+
+/** The time now, ticking every second while `on` (for "running for 2 min 10 s"). */
+export function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+/** "45 s", "2 min 05 s", since an ISO time. */
+export function since(iso: string | null | undefined, now: number): string {
+  if (!iso) return "";
+  const s = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }

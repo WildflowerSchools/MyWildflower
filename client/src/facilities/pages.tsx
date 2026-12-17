@@ -5,7 +5,9 @@ import { CityGuidesCard, FlaggedCard, LessonsCard, StuckCard } from "./round2";
 import { api, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
 import { AnswerView } from "./deal";
 import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search, StartHere, STEPS, Visit, type StepKey, type StepProps } from "./steps";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
+import { stepLabel } from "@shared/facilities/steps";
+import { AiCtx, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
+import { unconfirmedAi } from "@shared/facilities/aiMarks";
 import { useProject } from "./useProject";
 // The "App feedback" link (screenshot plus a note); the component lives with the feedback module's files.
 import { FeedbackButton } from "./FeedbackButton";
@@ -168,7 +170,7 @@ export function GuidancePage() {
             <CityGuidesCard />
             <Card title="What schools asked" intro="Questions and answers on the projects schools share with Wildflower, flagged answers first.">
               {asked === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : asked.length === 0 ? <p className="text-sm text-[#6B6B6B]">Nothing asked yet.</p>
-                : <ul className="space-y-3">{asked.map((a) => <AnswerView key={a.id} a={a} head={<p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{a.project} · step {a.step === "loi" ? 6 : 7}</p>} />)}</ul>}
+                : <ul className="space-y-3">{asked.map((a) => <AnswerView key={a.id} a={a} head={<p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{a.project} · {stepLabel(a.step === "loi" ? "loi" : "lease")}</p>} />)}</ul>}
             </Card>
           </>
         ) : null}
@@ -189,7 +191,7 @@ export function ProjectPage() {
   const [panel, setPanel] = useState<"share" | "history" | null>(null);
   useEffect(() => { window.scrollTo(0, 0); const u = new URL(window.location.href); u.searchParams.set("step", step); window.history.replaceState(null, "", u); }, [step]);
   const ctx = useMemo(() => ({ set: P.set, canEdit: P.canEdit }), [P.set, P.canEdit]);
-  const info = useMemo(() => ({ id, role: P.project?.role ?? "viewer", shareWithWildflower: !!P.project?.shareWithWildflower, onShared: () => P.setProject((old) => old && { ...old, shareWithWildflower: true }) }), [id, P.project?.role, P.project?.shareWithWildflower, P.setProject]);
+  const info = useMemo(() => ({ id, role: P.project?.role ?? "viewer", shareWithWildflower: !!P.project?.shareWithWildflower, onShared: () => P.setProject((old) => old && { ...old, shareWithWildflower: true }), goTo: setStep }), [id, P.project?.role, P.project?.shareWithWildflower, P.setProject]);
 
   if (P.loadError) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Note tone="bad">{P.loadError}</Note><p className="mt-4"><Link href="/facilities" className="text-[#137070] underline">Back to your projects</Link></p></main></div>;
   if (!P.project || !P.state || !P.computed) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10 text-sm text-[#566c66]">Loading…</main></div>;
@@ -206,7 +208,8 @@ export function ProjectPage() {
       </TopBar>
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[14rem_1fr]">
         <nav className="lg:sticky lg:top-4 lg:self-start">
-          <div className="mb-3"><Link href="/facilities" className="text-xs text-[#566c66] hover:underline">← All projects</Link><h2 className="mt-1 font-serif text-xl text-[#137070]">{P.project.name}</h2></div>
+          <div className="mb-3"><Link href="/facilities" className="text-xs text-[#566c66] hover:underline">← All projects</Link><h2 className="mt-1 font-serif text-xl text-[#137070]">{P.project.name}</h2>
+            {unconfirmedAi(P.state).length ? <button className="mt-1 rounded-full border border-[#f0d58a] bg-[#fdf3d7] px-2 py-0.5 text-xs font-semibold text-[#7a5a00]" onClick={() => setStep("start")}>{unconfirmedAi(P.state).length} AI value{unconfirmedAi(P.state).length === 1 ? "" : "s"} to confirm</button> : null}</div>
           <ol className="flex gap-1 overflow-x-auto lg:flex-col">
             {STEPS.map((s) => (
               <li key={s.key}><button onClick={() => setStep(s.key)} className={`w-full whitespace-nowrap rounded-md px-3 py-2 text-left text-sm ${s.key === step ? "bg-[#137070] font-semibold text-white" : "text-[#294844] hover:bg-white"}`}>{s.label}</button></li>
@@ -219,7 +222,9 @@ export function ProjectPage() {
           {panel === "history" ? <HistoryPanel id={id} /> : null}
           <ProjectCtx.Provider value={info}>
           <EditCtx.Provider value={ctx}>
+          <AiCtx.Provider value={P.state.ai}>
             <View s={P.state} c={P.computed} canEdit={P.canEdit} set={P.set} removeRow={P.removeRow} />
+          </AiCtx.Provider>
           </EditCtx.Provider>
           </ProjectCtx.Provider>
           <div className="flex justify-between pt-2">

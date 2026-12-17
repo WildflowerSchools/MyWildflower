@@ -5,6 +5,7 @@
 
 import { CONTENT } from "./content";
 import { FacilitiesState, MAX_SPACES, Num, Space, YEARS } from "./model";
+import { tab } from "./steps";
 
 // ---------- spreadsheet helpers ----------
 const N = (x: unknown): number => (typeof x === "number" && isFinite(x) ? x : 0); // Sheets N()
@@ -27,15 +28,20 @@ export const money0 = (x: number) => `${x < 0 ? "-" : ""}$${Math.abs(xround(x)).
 const countIf = (xs: string[], v: string) => xs.filter((x) => x === v).length;
 
 // ---------- Prework 2 ----------
+/** Shown instead of a number worked out from a licensing rule the team hasn't filled in yet. */
+export const LICENSING_BLANK = "Fill in your state's licensing rules (Prework 2)";
 export function prework2(s: FacilitiesState) {
   const lic = s.prework2.licensing;
   const num = (i: number) => { const v = parseFloat(lic[i]?.answer ?? ""); return isFinite(v) ? v : 0; };
+  /** No number in the answer yet (blank, or words only). An answer of 0 is a number. */
+  const missing = (i: number) => !isFinite(parseFloat(lic[i]?.answer ?? ""));
   const reqs = s.prework2.requirements;
   return {
     licensingSqftPerChild: num(0), // C13
     childrenPerToilet: num(3), // C16
     outdoorRule: lic[4]?.answer ?? "", // C17
     outdoorSqftPerChild: num(5), // C18
+    missing: { licensingSqftPerChild: missing(0), childrenPerToilet: missing(3), outdoorSqftPerChild: missing(5) },
     mustHaveSqft: reqs.filter((r) => r.kind === "Must have").reduce((a, r) => a + N(r.sqft), 0), // C44
     niceSqft: reqs.filter((r) => r.kind === "Nice to have").reduce((a, r) => a + N(r.sqft), 0),
   };
@@ -62,6 +68,9 @@ export function ourSchool(s: FacilitiesState) {
   return {
     children, maxKids, tuitionRevenue, totalRevenue, otherSpaces, spaceNeeded, rangeLow, rangeHigh, withNice,
     toilets, outdoorNeeded, guidelineYear3, guidelineYear3Monthly: guidelineYear3 / 12,
+    // The sheet shows 0 when the licensing rule behind a number is blank; the toolkit says to fill it in instead.
+    // Outdoor space a state doesn't require is not missing.
+    missing: { toilets: p2.missing.childrenPerToilet, outdoor: p2.missing.outdoorSqftPerChild && p2.outdoorRule !== "Not required" },
     licensingMin: p2.licensingSqftPerChild, // B55
     outdoorPerChild: p2.outdoorSqftPerChild, // B49
     outdoorRule: p2.outdoorRule,
@@ -134,14 +143,14 @@ export function screen(s: FacilitiesState, sp: Space, o: OurSchoolResult) {
   // C27
   let why: string;
   if (sp.zoning === "No") why = "Zoning doesn't allow a school here.";
-  else if (size === "Too small") why = "Too small for the space you need (tab 1).";
-  else if (sp.zoning === "Needs a hearing") why = "Not zoned for a school. Wildflower strongly discourages spaces that need a hearing, variance or rezoning: it can take months, may not be approved, and Sunlight won't release loan funds until zoning is confirmed in writing. Keep looking for spaces already zoned for a school.";
+  else if (size === "Too small") why = `Too small for the space you need on ${tab("school")}.`;
+  else if (sp.zoning === "Needs a hearing") why = "Not zoned for a school. Wildflower strongly discourages spaces that need a hearing, variance or rezoning: it can take months, may not be approved, and Sunlight won't release loan funds until zoning is confirmed in writing. Keep looking for spaces already zoned for a school. If you still consider this one, work with a land-use lawyer.";
   else if (above) why = `Rough cost is about ${pct0(pctY3!)} of revenue in year 3, above the 16% guideline. Asking base rent would need to be about ${money2(N(fitRent))} per sq ft to fit. Check it against your budget, or ask whether the landlord will come down.`;
   else why = (
     (sp.cdfi === "No" ? "Not in a CDFI investment area: talk to Wildflower about loan options. " : sp.cdfi !== "Yes" ? "Check the CDFI map. " : "") +
     (sp.zoning !== "Yes" ? "Call the zoning office. " : "") +
     (blank(sp.sqft) || blank(sp.askingRent) ? "Add sq ft and asking rent. " : "") +
-    (sp.cdfi === "Yes" && sp.zoning === "Yes" ? "Worth a visit. Use tab 3." : "")
+    (sp.cdfi === "Yes" && sp.zoning === "Yes" ? `Worth a visit. Use ${tab("visit")}.` : "")
   ).trim();
   return { size, extra, monthly, pctY3, fitRent, result, why };
 }
@@ -191,14 +200,14 @@ export function visit(s: FacilitiesState, i: number, o: OurSchoolResult) {
   else if (sp.licensingOk === "No") next = "The licensing office says the space won't work.";
   else if (tooSmall) next = `Too small: room for ${licensedFor} children, you need ${o.maxKids}.`;
   else if (noOutdoor && o.outdoorRule === "Required on site") next = "Your state requires outdoor space on site, and this space has none.";
-  else if (ready) next = "Ready for an offer. Enter the landlord's terms on tab 4.";
+  else if (ready) next = `Ready for an offer. Enter the landlord's terms on ${tab("afford")}.`;
   else {
     const problems = countIf(sp.checks, "Problem");
     const unknown = countIf(sp.checks, "Don't know");
     const rated = sp.checks.filter((c) => c !== "").length;
     next = (
-      (sp.cdfi === "No" ? "Not in a CDFI investment area: talk to Wildflower about loan options. " : sp.cdfi !== "Yes" ? "Check the CDFI map (tab 2). " : "") +
-      (sp.zoning === "Needs a hearing" ? "Not zoned for a school: Wildflower strongly discourages spaces that need a hearing, variance or rezoning. " : sp.zoning !== "Yes" ? "Ask the zoning office if a school can go here (tab 2). " : "") +
+      (sp.cdfi === "No" ? "Not in a CDFI investment area: talk to Wildflower about loan options. " : sp.cdfi !== "Yes" ? `Check the CDFI map on ${tab("search")}. ` : "") +
+      (sp.zoning === "Needs a hearing" ? "Not zoned for a school: Wildflower strongly discourages spaces that need a hearing, variance or rezoning. If you go ahead, work with a land-use lawyer. " : sp.zoning !== "Yes" ? `Ask the zoning office if a school can go here (see ${tab("search")}). ` : "") +
       (sp.zoningLetter !== "Yes" ? "Get zoning in writing. " : "") +
       (rated === 0 ? "Visit and rate the 10 checks. " :
         (problems > 0 ? `${problems} problem(s) from the visit to resolve. ` : "") + (unknown > 0 ? `${unknown} visit check(s) still unknown. ` : "")) +
@@ -211,7 +220,8 @@ export function visit(s: FacilitiesState, i: number, o: OurSchoolResult) {
       (quotesCount === 0 ? "Get at least two contractor quotes. " : quotesCount === 1 ? "Get a second contractor quote (Sunlight requires two). " : "")
     ).trim();
   }
-  return { reno, quotesCount, requiredEst, niceEst, licensedFor, outdoorKids, approvals, result, next };
+  // quotesCount and niceQuotesCount say where requiredEst and niceEst came from: quotes when above 0, else the estimator.
+  return { reno, quotesCount, niceQuotesCount: nice.length, requiredEst, niceEst, licensedFor, outdoorKids, approvals, result, next };
 }
 
 // ---------- Tab 4. Can We Afford This Space: the offer table ----------
@@ -225,9 +235,15 @@ export function offer(s: FacilitiesState, i: number, o: OurSchoolResult) {
   const sqft = sp.sqft; // row 21
   const rent = !blank(sp.rentOffered) ? N(sp.rentOffered) : N(sp.askingRent); // row 25
   const inc = N(sp.rentIncrease);
-  const bothBlank = blank(sp.nnn) && blank(sp.cam);
-  const nnn = bothBlank ? rent * leasePct(sp.leaseType, t) : N(sp.nnn); // row 29
-  const cam = bothBlank ? 0 : N(sp.cam); // row 30
+  // Rows 29-30. The sheet estimates NNN and CAM together from the lease type when both are blank. When only one is
+  // filled in, the sheet counts the blank one as $0; the toolkit gives the blank one what the same estimate doesn't
+  // already cover (never below $0), so the two together never go above the estimate and nothing is counted twice.
+  const share = leasePct(sp.leaseType, t);
+  const nnnBlank = blank(sp.nnn), camBlank = blank(sp.cam), bothBlank = nnnBlank && camBlank;
+  const est = rent * share;
+  const nnn = bothBlank ? est : nnnBlank ? Math.max(0, est - N(sp.cam)) : N(sp.nnn); // row 29
+  const cam = bothBlank ? 0 : camBlank ? Math.max(0, est - N(sp.nnn)) : N(sp.cam); // row 30
+  const estimate = nnnCamEstimate(sp, share, rent, nnnBlank, camBlank);
   const utilities = blank(sp.utilities) ? N(sqft) * t.utilitiesPerSqft : N(sp.utilities); // row 32
   const requiredReno = Math.max(0, N(v.requiredEst) - N(sp.ti)); // row 41
   const allReno = Math.max(0, N(v.requiredEst) + N(v.niceEst) - N(sp.ti)); // row 42
@@ -247,18 +263,32 @@ export function offer(s: FacilitiesState, i: number, o: OurSchoolResult) {
   // row 50
   let next: string;
   if (sp.personalGuarantee === "Yes") next = "The landlord wants a personal guarantee. Don't sign one.";
-  else if (v.result === "Stop") next = "Stop on tab 3: " + v.next;
-  else if (sc.result === "Skip") next = "Skip on tab 2: " + sc.why;
+  else if (v.result === "Stop") next = `Stop on ${tab("visit")}: ` + v.next;
+  else if (sc.result === "Skip") next = `Skip on ${tab("search")}: ` + sc.why;
   else if (sc.result === "Not zoned") next = sc.why;
   else if (above) next = `The space would cost ${pct1(pctY3!)} of revenue in year 3, above the ${pct0(g)} guideline. Starting base rent would need to be about ${money2(N(fitRent))} per sq ft to fit. Check it against your budget.`;
-  else if (result === "Go") next = "Looks good. Pick this space at the top to see every year of the lease, run the numbers through your budget, then make your offer on tab 6.";
-  else next = "Finish tab 3 first. " + v.next;
+  else if (result === "Go") next = `Looks good. Pick this space at the top to see every year of the lease, run the numbers through your budget, then make your offer on ${tab("loi")}.`;
+  else next = `Finish ${tab("visit")} first. ` + v.next;
   return {
-    name: sp.address, visitResult: v.result, sqft: N(sqft), leaseType: sp.leaseType, rent, inc, nnn, cam, utilities,
+    name: sp.address, visitResult: v.result, sqft: N(sqft), leaseType: sp.leaseType, rent, inc, nnn, cam, nnnCamEstimate: estimate, utilities,
     freeMonths: N(sp.freeMonths), leaseYears: N(sp.leaseYears), monthsBeforeOpening: N(sp.monthsBeforeOpening),
     requiredReno, allReno, monthlyY1, pctY1, pctY3, fitRent, overFit, result, next,
     requiredEstBeforeTi: N(v.requiredEst), cityWork: sp.cityWork,
   };
+}
+
+/**
+ * Where an NNN/CAM estimate comes from, in words, when one or both are blank. `label` is what Afford shows next to
+ * "NNN and CAM used" ("" when both were entered).
+ */
+function nnnCamEstimate(sp: Space, share: number, rent: number, nnnBlank: boolean, camBlank: boolean) {
+  const known = sp.leaseType && sp.leaseType !== "Don't know";
+  const why = !(nnnBlank || camBlank) ? ""
+    : rent === 0 ? "no rent entered yet"
+      : share === 0 && sp.leaseType === "Gross" ? "Gross lease: included in rent"
+        : `estimated from lease type (${known ? sp.leaseType : "lease type not known"}: ${pct0(share)} of rent)`;
+  const label = !why ? "" : nnnBlank && camBlank ? why : `${nnnBlank ? "NNN" : "CAM"}: ${why}`;
+  return { nnn: nnnBlank, cam: camBlank, why, label };
 }
 
 // ---------- Tab 4: the space picked at the top, year by year ----------
@@ -278,6 +308,8 @@ export function lease(s: FacilitiesState, o: OurSchoolResult) {
     utilities: pick("utilities"), freeMonths: pick("freeMonths"), leaseYears: pick("leaseYears"), monthsBeforeOpening: pick("monthsBeforeOpening"),
   };
   const { sqft, rent, increase, nnn, cam, utilities, freeMonths, leaseYears, monthsBeforeOpening } = used;
+  // Where the NNN and CAM in `used` came from, for the note in the letter of intent's terms.
+  const nnnCamFrom = (k: "nnn" | "cam"): "counteroffer" | "estimate" | "entered" => (!blank(c[k]) ? "counteroffer" : of?.nnnCamEstimate[k] ? "estimate" : "entered");
   const years = Array.from({ length: YEARS }, (_, k) => {
     const y = k + 1;
     const inLease = y <= leaseYears ? 1 : 0; // row 94
@@ -307,7 +339,7 @@ export function lease(s: FacilitiesState, o: OurSchoolResult) {
   const status = sqft === 0 ? "" : overAll > 0 ? (over3on === 0 ? "Close to the guideline" : "Above the guideline") : tight > 0 ? "Close to the guideline" : "Within the guideline";
   // C8
   let message: string;
-  if (sqft === 0) message = "Pick a space that has square feet entered on tab 2.";
+  if (sqft === 0) message = `Pick a space that has square feet entered on ${tab("search")}.`;
   else {
     if (overAll > 0) {
       if (over3on === 0) {
@@ -329,7 +361,7 @@ export function lease(s: FacilitiesState, o: OurSchoolResult) {
     costY1: years[0].total, costY2: years[1].total, costY3: y3.total, pctY3: y3.pct, // B12:B15
     fitRentY1: y3.guidelineRent === 0 ? 0 : y3.guidelineRent / Math.pow(1 + increase, 2), // B16
   };
-  return { selectedIndex: idx, selectedName: of?.name ?? "", from, used, years, requiredReno, niceReno, rentBeforeOpening, totalBeforeOpening, status, message, summary, offer: of };
+  return { selectedIndex: idx, selectedName: of?.name ?? "", from, used, usedFrom: { nnn: nnnCamFrom("nnn"), cam: nnnCamFrom("cam") }, years, requiredReno, niceReno, rentBeforeOpening, totalBeforeOpening, status, message, summary, offer: of };
 }
 export type LeaseResult = ReturnType<typeof lease>;
 
@@ -352,7 +384,7 @@ export function loi(s: FacilitiesState, o: OurSchoolResult, L: LeaseResult) {
   const none = sqft === 0;
   // A12: the one thing to push on
   let push: string;
-  if (none) push = "Pick a space on tab 4.";
+  if (none) push = `Pick a space on ${tab("afford")}.`;
   else if (L.status === "Above the guideline") push = `Rent. To fit the guideline, starting base rent would need to come down to about ${money2(y[2].guidelineRent / Math.pow(1 + increase, 2))} per sq ft (before NNN and CAM).`;
   else if (L.status === "Close to the guideline") {
     if ((!y1Fits && !y1Slight) || (!y2Fits && !y2Slight))
@@ -387,7 +419,7 @@ export function loi(s: FacilitiesState, o: OurSchoolResult, L: LeaseResult) {
       "Renewal options": "Two 5-year options at a fixed or capped increase",
       "Landlord money for renovations ($)": ti === null ? "" : money0(ti),
       "Same, per sq ft ($)": ti === null || sqft === 0 ? "" : money2(ti / sqft),
-      "Landlord's work": none ? "" : of?.cityWork ? of.cityWork : "Ask the building department (tab 3)",
+      "Landlord's work": none ? "" : of?.cityWork ? of.cityWork : `Ask the building department; record it on ${tab("visit")}`,
       "NNN and CAM": "Landlord states its estimate and gives 2 years of actuals; controllable CAM increases capped at 5%",
       "Security deposit ($)": none ? "" : money0(xround(sqft * gr / 12, -2)),
       "Personal guarantee": "None",
@@ -397,10 +429,39 @@ export function loi(s: FacilitiesState, o: OurSchoolResult, L: LeaseResult) {
     notes: {
       "Year 1 rent (ramp)": year1.note,
       "Year 2 rent (ramp)": year2.note,
-      "NNN and CAM": of ? `Tab 4 is using $${(of.nnn + of.cam).toFixed(2)} per sq ft. Replace it with the landlord's number.` : "",
+      "NNN and CAM": none || !of ? "" : nnnCamNote(L, of),
     } as Record<string, string>,
     numbers: { gr, y1Ramp, y2Ramp, y1PctAtFull, y2PctAtFull, deposit: xround(sqft * gr / 12, -2), ti },
   };
+}
+
+/**
+ * The note under "NNN and CAM" in the offer: the NNN and CAM the offer's numbers use (the counteroffer's, when one is
+ * entered), and where each came from. Never a bare $0.00.
+ */
+function nnnCamNote(L: LeaseResult, of: NonNullable<ReturnType<typeof offer>>): string {
+  const u = L.used, from = L.usedFrom, why = of.nnnCamEstimate.why;
+  const NO_RENT = why === "no rent entered yet", GROSS = why === "Gross lease: included in rent";
+  const total = money2(u.nnn + u.cam);
+  const source = (k: "nnn" | "cam") => from[k] === "counteroffer" ? "from your counteroffer" : from[k] === "entered" ? "as entered"
+    // Both blank on Afford, and the counteroffer replaced only NNN: the lease-type estimate had put it all under NNN.
+    : k === "cam" && of.nnnCamEstimate.nnn ? "(not entered; Afford's estimate from lease type puts it all under NNN)"
+      : NO_RENT ? "(no rent entered yet to estimate from)" : GROSS ? "(Gross lease: included in rent)" : why;
+  const part = (k: "nnn" | "cam") => `${k.toUpperCase()} ${money2(u[k])} ${source(k)}`;
+  const estimated = from.nnn === "estimate" || from.cam === "estimate";
+  let what: string;
+  if (from.nnn === "estimate" && from.cam === "estimate") {
+    // Both blank: one estimate from the lease type covers NNN and CAM together.
+    what = NO_RENT ? `Afford is using ${total} per sq ft for NNN and CAM: there's no rent entered yet for this space, so there's nothing to estimate them from.`
+      : GROSS ? `Afford is using ${total} per sq ft for NNN and CAM. Gross lease: included in rent.`
+        : `Afford is using ${total} per sq ft for NNN and CAM, ${why}.`;
+  } else if (from.nnn === from.cam) what = `Afford is using ${total} per sq ft for NNN and CAM (NNN ${money2(u.nnn)} and CAM ${money2(u.cam)}, ${source("nnn")}).`;
+  else what = `Afford is using ${total} per sq ft for NNN and CAM: ${part("nnn")}, ${part("cam")}.`;
+  const next = !estimated ? (from.nnn === "entered" || from.cam === "entered" ? " Make sure it matches the landlord's numbers." : "")
+    : NO_RENT ? " Enter the rent for this space, or the landlord's NNN and CAM, on Afford."
+      : GROSS ? " Check with the landlord that rent includes taxes, insurance and upkeep."
+        : " Replace it with the landlord's number.";
+  return what + next;
 }
 
 // ---------- Tab 7. Lease Checklist ----------

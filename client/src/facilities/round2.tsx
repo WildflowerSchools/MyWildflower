@@ -3,9 +3,11 @@
 // suggested playbook lessons, city guides to review).
 import { useCallback, useContext, useEffect, useState } from "react";
 import type { FacilitiesState } from "@shared/facilities/model";
+import { stepLabel, tab } from "@shared/facilities/steps";
 import { api, type CityGuideRow, type Flagged, type LessonRow, type OtherSchools, type StuckReport, type TermsStatus } from "./api";
 import { useDeal } from "./deal";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
+import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, since, TabLink, useNow } from "./ui";
+import { CONTENT } from "@shared/facilities/content";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -47,7 +49,9 @@ function GuideStatus({ g }: { g: CityGuideRow }) {
       <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{g.city}, {g.stateName}</strong>
         <Badge tone={g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.status}</Badge>
         {g.builtAt ? <span className="text-xs text-[#6B6B6B]">Made {when(g.builtAt)}{g.reviewedAt ? ` · reviewed ${when(g.reviewedAt)}` : ""}</span> : null}</div>
-      <Note tone="warn">{g.note}</Note>
+      <AiTag source="official city and state sources, read by AI" />
+      {/* The guide's intro for schools: made with AI, can be wrong, confirm with the offices. (g.note is the shorter server note.) */}
+      <Note tone="warn">{CONTENT.prework2.cityGuideIntro}</Note>
       {g.reviewNote ? <Note>From Wildflower: {g.reviewNote}</Note> : null}
     </div>
   );
@@ -62,23 +66,34 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
   const [g, setG] = useState<CityGuideRow | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Checking on a running build: after three failed checks in a row, stop and say why.
+  const [pollErr, setPollErr] = useState<string | null>(null);
   const look = useCallback(async (ci: string, st: string) => {
     if (!ci.trim() || !st.trim()) { setG(null); return; }
-    try { setG(await api.findCityGuide(ci, st)); setErr(null); } catch (e: any) { setG(null); setErr(e.message); }
+    try { setG(await api.findCityGuide(ci, st)); setErr(null); setPollErr(null); } catch (e: any) { setG(null); setErr(e.message); }
   }, []);
   useEffect(() => { void look(c0, s0); }, [c0, s0, look]);
+  const polling = g?.buildStatus === "running" && !pollErr;
   useEffect(() => {
-    if (g?.buildStatus !== "running") return;
-    const t = setInterval(() => { void api.cityGuideById(g.id).then((x) => x && setG(x)).catch(() => {}); }, 5000);
+    if (!polling || !g) return;
+    let misses = 0;
+    const t = setInterval(() => {
+      void api.cityGuideById(g.id).then((x) => { misses = 0; if (x) setG(x); }).catch((e: any) => {
+        if (++misses >= 3) setPollErr(`MyWildflower couldn't check on the guide: ${e?.message ?? "no answer"}.`);
+      });
+    }, 5000);
     return () => clearInterval(t);
-  }, [g?.buildStatus, g?.id]);
+  }, [polling, g?.id]);
+  const now = useNow(g?.buildStatus === "running");
   const build = async () => {
-    setBusy(true); setErr(null);
-    try { setG(await api.buildCityGuide(city, state)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    setBusy(true); setErr(null); setPollErr(null);
+    try { setG(await api.buildCityGuide(g?.city ?? city, g?.state ?? state)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   const canBuild = !!info?.features.ai || !!info?.isStaff;
+  const tryAgain = canBuild ? <button className={btn2} disabled={busy} onClick={build}>{busy ? "Starting…" : "Try again"}</button>
+    : <p className="text-sm text-[#6B6B6B]">Ask Wildflower facilities support to make it again.</p>;
   return (
-    <Card title="Licensing guide for your city" intro="Zoning, licensing and building rules vary by city. Enter your city and state: if Wildflower already has a guide for it, you'll see it here; if not, the toolkit can make one from your state's licensing rules and official city and state sources. Each city's guide is kept, so the next school there gets it too.">
+    <Card title="Licensing guide for your city" intro={<>Zoning, licensing and building rules vary by city. Enter your city and state: if Wildflower already has a guide for it, you'll see it here; if not, the toolkit can make one from your state's licensing rules and official city and state sources. Each city's guide is kept, so the next school there gets it too.<ExampleGuide city={city} state={state} /></>}>
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs font-semibold text-[#6B6B6B]">City<br /><input className={input} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Minneapolis" /></label>
@@ -89,12 +104,50 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
         {g === undefined ? null : g === null ? (
           canBuild ? <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-[#6B6B6B]">No guide for this city yet.</span><button className={btn} disabled={busy || !city.trim() || !state.trim()} onClick={build}>{busy ? "Starting…" : "Make a guide for my city"}</button></div>
             : <p className="text-sm text-[#6B6B6B]">No guide for this city yet. Ask Wildflower facilities support for one.</p>
-        ) : g.buildStatus === "running" ? <Note tone="warn">Making the guide for {g.city}, {g.stateName} now. It reads official sources, so it takes a minute or three; this fills in by itself.</Note>
-          : g.buildStatus === "failed" && !g.guide ? <div className="space-y-2"><Note tone="bad">{g.buildError ?? "Making the guide didn't work."}</Note>{canBuild ? <button className={btn2} disabled={busy} onClick={build}>Try again</button> : null}</div>
-            : <div className="space-y-4"><GuideStatus g={g} /><CityGuideView g={g} /></div>}
+        ) : g.buildStatus === "running" && (g.stuck || pollErr) ? <div className="space-y-2"><Note tone="bad">{pollErr ?? `Making the guide for ${g.city}, ${g.stateName} is taking longer than it should (${since(g.buildStartedAt, now)} so far), so it has probably stopped.`}</Note>{tryAgain}</div>
+          : g.buildStatus === "running" ? <Note tone="warn">Making the guide for {g.city}, {g.stateName} now{g.buildStartedAt ? ` (${since(g.buildStartedAt, now)} so far)` : ""}. It reads official sources, so it takes a minute or three; this fills in by itself.</Note>
+            : g.buildStatus === "failed" && !g.guide ? <div className="space-y-2"><Note tone="bad">{g.buildError ?? "Making the guide didn't work."}</Note>{tryAgain}</div>
+              : <div className="space-y-4">{g.buildStatus === "failed" ? <Note tone="bad">Making this guide again didn't work, so this is the earlier one. {g.buildError ?? ""}</Note> : null}<GuideStatus g={g} /><CityGuideView g={g} /></div>}
       </div>
     </Card>
   );
+}
+
+/** A kept guide to show as an example of what a city guide looks like. Shown only when Wildflower has it. */
+const EXAMPLE_PLACE: [string, string] = ["Minneapolis", "MN"];
+function ExampleGuide({ city, state }: { city: string; state: string }) {
+  const [g, setG] = useState<CityGuideRow | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { api.findCityGuide(...EXAMPLE_PLACE).then((x) => setG(x?.guide ? x : null)).catch(() => setG(null)); }, []);
+  const same = city.trim().toLowerCase() === EXAMPLE_PLACE[0].toLowerCase() && state.trim().toUpperCase() === EXAMPLE_PLACE[1];
+  if (!g || same) return null;
+  return (
+    <div className="mt-2">
+      <button type="button" className="font-semibold text-[#007E77] underline" onClick={() => setOpen(!open)}>{open ? "Hide the example" : `See an example: the guide for ${g.city}, ${g.state}`}</button>
+      {open ? <div className="mt-3 space-y-4 rounded-lg border border-[#EAEAEA] p-4 text-[#1A1A1A]"><GuideStatus g={g} /><CityGuideView g={g} /></div> : null}
+    </div>
+  );
+}
+
+/** The project's city guide in short, for the tabs after Prework 2: open it here, or go to Prework 2 to make one. */
+export function CityGuideSummary({ s }: { s: FacilitiesState }) {
+  const [city, state] = splitPlace(s.prework1.cityState);
+  const [g, setG] = useState<CityGuideRow | null | undefined>(undefined);
+  useEffect(() => {
+    if (!city || !state) { setG(null); return; }
+    let live = true;
+    api.findCityGuide(city, state).then((x) => { if (live) setG(x); }).catch(() => { if (live) setG(null); });
+    return () => { live = false; };
+  }, [city, state]);
+  const place = city && state ? `${city}, ${state}` : "";
+  const muted = "text-sm text-[#6B6B6B]";
+  const body = !place ? <p className={muted}>Add your city and state on <TabLink to="prework1">Prework 1</TabLink> to see its zoning, licensing and building guide here.</p>
+    : g === undefined ? <p className={muted}>Loading…</p>
+      : g === null ? <p className={muted}>No guide for {place} yet. <TabLink to="prework2">Make one on Prework 2</TabLink>.</p>
+        : g.buildStatus === "running" ? <p className={muted}>The guide for {place} is being made. It shows on <TabLink to="prework2">Prework 2</TabLink> when it's done.</p>
+          : !g.guide ? <p className={muted}>Making the guide for {place} didn't work. <TabLink to="prework2">Try again on Prework 2</TabLink>.</p>
+            : <details><summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Open the guide: zoning, licensing and building rules for {place}</summary><div className="mt-3 space-y-4"><GuideStatus g={g} /><CityGuideView g={g} /></div></details>;
+  return <Card title={place ? `Licensing guide for ${place}` : "Licensing guide for your city"} right={g?.guide ? <Badge tone={g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.status}</Badge> : null}>{body}</Card>;
 }
 
 // ---------- what other Wildflower schools got ----------
@@ -107,7 +160,7 @@ export function OtherSchoolsCard({ s }: { s: FacilitiesState }) {
   if (!o) return null;
   return (
     <Card title="What other Wildflower schools got" intro={o.enough ? `From ${o.schools} Wildflower schools that chose to share their terms without names (${o.scope}). The range is the middle half of those schools. Your space, market and budget decide what fits you.` : undefined}>
-      {!o.enough ? <p className="text-sm text-[#6B6B6B]">Not enough schools have shared their terms yet. Ranges show once at least {o.minSchools} have. Once your letter is Agreed or Signed, you can share yours on step 8 (no names, no address).</p> : (
+      {!o.enough ? <p className="text-sm text-[#6B6B6B]">Not enough schools have shared their terms yet. Ranges show once at least {o.minSchools} have. Once your letter is Agreed or Signed, you can share yours on {tab("after")} (no names, no address).</p> : (
         <>
           <table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th className="py-1">Term</th><th>Range</th><th>Middle</th><th>Schools</th></tr></thead>
             <tbody className="divide-y divide-[#F0F0F0]">{o.stats.map((x) => <tr key={x.label}><td className="py-1.5">{x.label} <span className="text-xs text-[#6B6B6B]">({x.unit})</span></td><td>{fmt(x.low, x.unit)} to {fmt(x.high, x.unit)}</td><td className="font-semibold">{fmt(x.median, x.unit)}</td><td className="text-[#6B6B6B]">{x.n}</td></tr>)}</tbody></table>
@@ -183,7 +236,7 @@ export function FlaggedCard() {
       {list === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : list.length === 0 ? <p className="text-sm text-[#6B6B6B]">No flagged answers.</p> : (
         <ul className="space-y-3">{list.map((f) => (
           <li key={f.id} className="rounded-lg border border-[#EAEAEA] p-3 text-sm">
-            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-[#6B6B6B]"><span className="font-semibold uppercase tracking-wide">{f.project} · step {f.step === "loi" ? 6 : 7}</span><span>flagged {when(f.flaggedAt ?? f.askedAt)}</span>{f.handled ? <Badge tone="good">Handled{f.handledBy ? ` by ${f.handledBy}` : ""}</Badge> : <Badge tone="warn">Open</Badge>}</div>
+            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-[#6B6B6B]"><span className="font-semibold uppercase tracking-wide">{f.project} · {stepLabel(f.step === "loi" ? "loi" : "lease")}</span><span>flagged {when(f.flaggedAt ?? f.askedAt)}</span>{f.handled ? <Badge tone="good">Handled{f.handledBy ? ` by ${f.handledBy}` : ""}</Badge> : <Badge tone="warn">Open</Badge>}</div>
             <p className="font-semibold">{f.question}</p>
             <p className="mt-1 whitespace-pre-wrap">{f.answer}</p>
             <Note tone="bad">What the school said: {f.flagNote || "(no note)"}</Note>
@@ -214,6 +267,7 @@ export function LessonsCard() {
           {waiting.length === 0 ? <p className="text-sm text-[#6B6B6B]">No lessons waiting for you.</p> : <ul className="space-y-3">{waiting.map((l) => (
             <li key={l.id} className="rounded-lg border border-[#EAEAEA] p-3 text-sm">
               <p className="mb-1 text-xs text-[#6B6B6B]">{l.source} · {when(l.at)}</p>
+              <div className="mb-1"><AiTag check="Approving it is your confirmation." /></div>
               <GrowingText className={box} minRows={2} value={edits[l.id] ?? l.lesson} onChange={(e) => setEdits({ ...edits, [l.id]: e.target.value })} />
               {l.why ? <p className="mt-1 text-xs text-[#6B6B6B]">Why: {l.why}</p> : null}
               <div className="mt-2 flex gap-2"><button className={btn} onClick={() => decide(l, "approved")}>Approve</button><button className={btn2} onClick={() => decide(l, "declined")}>Decline</button></div>
@@ -237,7 +291,9 @@ export function CityGuidesCard() {
   const [city, setCity] = useState(""); const [state, setState] = useState("");
   const load = () => api.cityGuides().then(setList).catch((e) => setErr(e.message));
   useEffect(() => { void load(); }, []);
-  useEffect(() => { if (!list?.some((g) => g.buildStatus === "running")) return; const t = setInterval(() => { void load(); }, 6000); return () => clearInterval(t); }, [list]);
+  const anyRunning = !!list?.some((g) => g.buildStatus === "running" && !g.stuck);
+  useEffect(() => { if (!anyRunning) return; const t = setInterval(() => { void load(); }, 6000); return () => clearInterval(t); }, [anyRunning]);
+  const now = useNow(anyRunning);
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); await load(); } catch (e: any) { setErr(e.message); } };
   return (
     <Card title="City licensing guides" intro="Guides schools made for their city, and any you make. Each reads 'Draft, not yet reviewed by Wildflower' until you mark it reviewed. Making a guide again replaces its text and makes it a draft again.">
@@ -251,10 +307,10 @@ export function CityGuidesCard() {
         <ul className="divide-y divide-[#F0F0F0]">{list.map((g) => (
           <li key={g.id} className="py-2 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex flex-wrap items-center gap-2"><strong>{g.city}, {g.state}</strong><Badge tone={g.buildStatus === "running" ? "plain" : g.buildStatus === "failed" ? "bad" : g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.buildStatus === "running" ? "Being made" : g.buildStatus === "failed" ? "Failed" : g.reviewStatus === "reviewed" ? "Reviewed" : "Draft"}</Badge><span className="text-xs text-[#6B6B6B]">{when(g.builtAt)}</span></span>
+              <span className="flex flex-wrap items-center gap-2"><strong>{g.city}, {g.state}</strong><Badge tone={g.buildStatus === "running" ? (g.stuck ? "bad" : "plain") : g.buildStatus === "failed" ? "bad" : g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.buildStatus === "running" ? (g.stuck ? "Stuck" : "Being made") : g.buildStatus === "failed" ? "Failed" : g.reviewStatus === "reviewed" ? "Reviewed" : "Draft"}</Badge><span className="text-xs text-[#6B6B6B]">{g.buildStatus === "running" ? `started ${since(g.buildStartedAt, now)} ago` : when(g.builtAt)}</span></span>
               <span className="flex gap-3 text-xs">
                 {g.guide ? <button className="underline" onClick={() => setOpen(open === g.id ? null : g.id)}>{open === g.id ? "Close" : "Read"}</button> : null}
-                {g.buildStatus !== "running" ? <button className="underline" onClick={() => { if (window.confirm(`Make the ${g.city} guide again? Its text is replaced and it becomes a draft again.`)) void act(() => api.buildCityGuide(g.city, g.state, true)); }}>Make again</button> : null}
+                {g.buildStatus !== "running" || g.stuck ? <button className="underline" onClick={() => { if (window.confirm(`Make the ${g.city} guide again? Its text is replaced and it becomes a draft again.`)) void act(() => api.buildCityGuide(g.city, g.state, true)); }}>Make again</button> : null}
               </span>
             </div>
             {g.buildStatus === "failed" ? <p className="text-xs text-[#8a2a1f]">{g.buildError}</p> : null}

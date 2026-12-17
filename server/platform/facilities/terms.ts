@@ -6,6 +6,7 @@
 import { asSystem, asUser, type Q } from "../db";
 import { computeAll } from "@shared/facilities/calc";
 import { normalizeState } from "@shared/facilities/changes";
+import { tab } from "@shared/facilities/steps";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { FacilitiesError, type Source } from "./service";
 import { STATES } from "../statecards/service";
@@ -36,11 +37,11 @@ export interface TermsRow {
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const round = (v: number | null, d = 2) => (v === null ? null : Math.round(v * 10 ** d) / 10 ** d);
 
-/** The terms of the space the school picked on step 4, without anything that names the school, the landlord or the place. */
+/** The terms of the space the school picked on the afford tab, without anything that names the school, the landlord or the place. */
 export function termsOf(s: FacilitiesState, stage: "Agreed" | "Signed", today = new Date()): TermsRow {
   const c = computeAll(s);
   const sp = s.spaces[c.lease.selectedIndex];
-  if (!sp?.address && !num(sp?.sqft)) throw new FacilitiesError("Pick the space on step 4 first, with its numbers.", 409);
+  if (!sp?.address && !num(sp?.sqft)) throw new FacilitiesError(`Pick the space on ${tab("afford")} first, with its numbers.`, 409);
   const sqft = num(sp.sqft), rent = num(sp.rentOffered) ?? num(sp.askingRent);
   const monthly = sqft && rent ? (sqft * rent) / 12 : null;
   const deposit = num(sp.deposit), ti = num(sp.ti);
@@ -76,7 +77,7 @@ export async function termsStatus(userId: string, projectId: string): Promise<Te
   const stage = r.loi === "Agreed" || r.loi === "Signed" ? r.loi : null;
   let preview: TermsRow | null = null, why: string | null = null;
   if (r.p.role !== "owner") why = "Only an owner of this project can share its terms.";
-  else if (!stage) why = "You can share your terms once your letter of intent is Agreed or Signed (step 6).";
+  else if (!stage) why = `You can share your terms once your letter of intent is Agreed or Signed on ${tab("loi")}.`;
   else { try { preview = termsOf(r.p.state, stage); } catch (e: any) { why = e.message; } }
   return { shared: !!row, sharedAt: row ? new Date(row.consented_at).toISOString() : null, canShare: !why && !r.p.archived, why, preview };
 }
