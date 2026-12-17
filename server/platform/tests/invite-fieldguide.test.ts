@@ -33,6 +33,9 @@ await setup.query(`DROP SCHEMA IF EXISTS mwinvite CASCADE; CREATE SCHEMA mwinvit
   CREATE TABLE ssj_teams (id serial PRIMARY KEY, external_identifier text, workflow_id int, ops_guide_id int, regional_growth_lead_id int, temp_name text,
     deleted_at timestamp, ${STAMPS});
   CREATE TABLE ssj_team_members (id serial PRIMARY KEY, ssj_team_id int, person_id int, role text, status text, deleted_at timestamp, ${STAMPS});
+  CREATE UNIQUE INDEX one_membership ON ssj_team_members(ssj_team_id, person_id);
+  CREATE UNIQUE INDEX one_relationship ON school_relationships(school_id, person_id);
+  ALTER TABLE people ADD COLUMN is_onboarded boolean;
   CREATE TABLE workflow_definition_workflows (id serial PRIMARY KEY, name text, description text, version text, recurring boolean, published_at timestamp,
     previous_version_id int, deleted_at timestamp, ${STAMPS});
   CREATE TABLE workflow_definition_selected_processes (id serial PRIMARY KEY, workflow_id int, process_id int, position int, state text, previous_version_id int,
@@ -156,6 +159,28 @@ try {
       founders: body.founders.map((f: any) => ({ email: f.email, personId: taken, created: false })) });
     await transaction(opts, (db) => inviteSchool(db, opts, params({ etl_people_params: [{ email: "dupe@a.org", first_name: "Dupe" }] })));
     assert.equal((await rows("SELECT fg_person_id FROM people WHERE email = 'dupe@a.org'"))[0].fg_person_id, null);
+  });
+
+  await check("one person can be both the guide and the regional lead", async () => {
+    answer = () => { throw new FieldGuideError(503, "not_configured", "MyWildflower isn't connected to Field Guide yet."); };
+    const inv = await transaction(opts, (db) => inviteSchool(db, opts, params({ rgl_id: "p-og", etl_people_params: [{ email: "both@a.org", first_name: "Both" }] })));
+    const srs = await rows(`SELECT sr.id, sr.start_date, array_agg(lower(t.name) ORDER BY lower(t.name)) AS roles FROM school_relationships sr
+      JOIN people p ON p.id = sr.person_id JOIN taggings g ON g.taggable_type = 'SchoolRelationship' AND g.taggable_id = sr.id JOIN tags t ON t.id = g.tag_id
+      WHERE sr.school_id = $1 AND p.email = 'og@wf.org' GROUP BY sr.id`, [inv.school.id]);
+    assert.equal(srs.length, 1);
+    assert.equal(srs[0].roles.length, 2);
+    assert.ok(srs[0].start_date);
+    const team = await rows(`SELECT m.role FROM ssj_team_members m JOIN ssj_teams t ON t.id = m.ssj_team_id JOIN people p ON p.id = m.person_id
+      WHERE t.workflow_id = (SELECT id FROM workflow_instance_workflows WHERE school_id = $1) AND p.email = 'og@wf.org'`, [inv.school.id]);
+    assert.deepEqual(team.map((m: any) => m.role), ["ops_guide"]);
+  });
+
+  await check("a founder who already finished onboarding starts today; a new one waits until they do", async () => {
+    await rows("INSERT INTO people (external_identifier, email, first_name, is_onboarded) VALUES ('p-vet', 'vet@a.org', 'Vet', true)");
+    const inv = await transaction(opts, (db) => inviteSchool(db, opts, params({ etl_people_params: [{ email: "vet@a.org" }, { email: "fresh@a.org", first_name: "Fresh" }] })));
+    const started = await rows(`SELECT p.email, sr.start_date IS NOT NULL AS started FROM school_relationships sr JOIN people p ON p.id = sr.person_id
+      WHERE sr.school_id = $1 AND p.email IN ('vet@a.org', 'fresh@a.org') ORDER BY p.email`, [inv.school.id]);
+    assert.deepEqual(started, [{ email: "fresh@a.org", started: false }, { email: "vet@a.org", started: true }]);
   });
 
   console.log(`${n} checks passed`);
