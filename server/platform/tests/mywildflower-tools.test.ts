@@ -296,6 +296,15 @@ try {
     assert.match(r.step.link, /^https:\/\/mw\.test\/school\/sch-a\/ssj\/wf-a\/visioning\/pr-a1$/);
     const again = await ok("tla@a.org", "mywildflower_unassign_step", { step_id: "st-a1", person_id: "p-etla" });
     assert.ok(!again.step.assignees.some((a: any) => a.id === "p-etla"));
+    // The step's "assigned" mark follows the people on it.
+    assert.equal((await stepRow("st-a1")).assigned, false, "nobody is left on the step");
+    await ok("tla@a.org", "mywildflower_assign_step", { step_id: "st-a1", person_id: "p-etla" });
+    await ok("tla@a.org", "mywildflower_assign_step", { step_id: "st-a1", person_id: "p-tla" });
+    await ok("tla@a.org", "mywildflower_unassign_step", { step_id: "st-a1", person_id: "p-etla" });
+    assert.equal((await stepRow("st-a1")).assigned, true, "someone is still on the step");
+    await ok("tla@a.org", "mywildflower_unassign_step", { step_id: "st-a1", person_id: "p-tla" });
+    assert.equal((await stepRow("st-a1")).assigned, false);
+    assert.equal((await pool.query("SELECT completion_status FROM workflow_instance_processes WHERE id = 1")).rows[0].completion_status, 0, "not started again once nobody has it");
   });
 
   await check("completing an own ready step works, answers the step and its page, and a retry changes nothing", async () => {
