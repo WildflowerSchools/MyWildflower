@@ -104,7 +104,16 @@ export interface Escalate { needed: boolean; reasons: string[] }
 export interface Numbers { sqft: number | null; rentPerSqft: number | null; yearlyIncreasePct: number | null; nnnPerSqft: number | null; camPerSqft: number | null; freeMonths: number | null; leaseYears: number | null; tiDollars: number | null; depositDollars: number | null; personalGuarantee: "Yes" | "No" | null; rentStart: string | null }
 export interface Lesson { text: string; why: string }
 export interface LoiReview { lesson?: Lesson; summary: string; changes: { term: string; ours: string; theirs: string; kind: "Changed" | "Missing" | "Added" | "Same"; quote: string; advice: string }[]; pushOn: string[]; escalate: Escalate; numbers: Numbers }
-export interface LeaseReview { lesson?: Lesson; summary: string; items: { n: number; status: "Meets" | "Gap" | "Missing"; quote: string; note: string; suggested: string }[]; escalate: Escalate; numbers: Numbers }
+export interface LeaseReview {
+  lesson?: Lesson; summary: string; items: { n: number; status: "Meets" | "Gap" | "Missing"; quote: string; note: string; suggested: string }[]; escalate: Escalate; numbers: Numbers;
+  // Beyond the checklist (reviews made before these were added don't have them).
+  plainSummary?: string;
+  notAgreed?: { term: string; agreed: string; lease: string; quote: string }[];
+  oneSided?: { clause: string; why: string; quote: string }[];
+  hiddenCosts?: { cost: string; note: string; quote: string }[];
+  doesntAddUp?: { issue: string; quote: string }[];
+  lawyerQuestions?: string[];
+}
 export interface SignedReview { lesson?: Lesson; summary: string; fields: { label: string; value: string; quote: string }[]; rentSteps: string[]; escalate: Escalate; numbers: Numbers }
 /** What an answer rests on: the words it drew on and where they are (a document, the toolkit, the offer, the checklist). */
 export interface AnswerSource { text: string; source: string }
@@ -125,12 +134,21 @@ export function reviewLandlordLoi(a: { playbook: string; lessons?: string[]; too
   });
 }
 
-export function reviewDraftLease(a: { playbook: string; lessons?: string[]; toolkit: string; document: string }): Promise<LeaseReview> {
+export function reviewDraftLease(a: { playbook: string; lessons?: string[]; toolkit: string; document: string; offer?: string; agreed?: string }): Promise<LeaseReview> {
   return callModel<LeaseReview>({
     system: systemPrompt(a.playbook, a.lessons),
-    user: `This is a draft lease. Go through Wildflower's lease checklist, all ${CONTENT.lease.items.length} terms, one item per term in order (n is the term's number).\n- status: Meets (the lease gives what Wildflower asks for), Gap (the lease covers it but falls short) or Missing (the lease doesn't cover it).\n- quote: the lease's exact words on that term (empty when Missing).\n- note: one or two plain sentences on what the lease does.\n- suggested: for a Gap or Missing term, wording the school could ask for; empty when it Meets, and empty for any term where you must send the school to facilities support and their lawyer instead.\n- summary: three sentences at most, the most important thing first.\n- ${NUMBERS_HELP}\n- ${LESSON_HELP}\n\nWILDFLOWER'S LEASE CHECKLIST\n${checklist()}\n\nTHE SCHOOL'S TOOLKIT NUMBERS\n${a.toolkit}\n\nTHE DRAFT LEASE\n${clip(a.document)}`,
-    schema: { name: "lease_review", schema: S({ summary: str, items: { type: "array", items: S({ n: { type: "integer" }, status: { type: "string", enum: ["Meets", "Gap", "Missing"] }, quote: str, note: str, suggested: str }) }, escalate: ESCALATE, numbers: NUMBERS, lesson: LESSON }) },
-    maxOutput: 12000,
+    user: `This is a draft lease. First go through Wildflower's lease checklist, all ${CONTENT.lease.items.length} terms, one item per term in order (n is the term's number).\n- status: Meets (the lease gives what Wildflower asks for), Gap (the lease covers it but falls short) or Missing (the lease doesn't cover it).\n- quote: the lease's exact words on that term (empty when Missing).\n- note: one or two plain sentences on what the lease does.\n- suggested: for a Gap or Missing term, wording the school could ask for; empty when it Meets, and empty for any term where you must send the school to facilities support and their lawyer instead.\n- summary: three sentences at most, the most important thing first.\nThen read the whole lease again for what the checklist doesn't catch:\n- plainSummary: what this lease says, in plain words, in six to ten short sentences a teacher leader can read in a minute: who, where, how long, what it costs each month and who pays for what, how to leave or renew, and anything unusual.\n- notAgreed: each term where the lease differs from what the school offered or agreed (the offer and the negotiation tracker below). term, agreed (what was offered or agreed), lease (what the lease says), quote (the lease's exact words). Leave it empty when nothing differs, or when nothing was agreed yet.\n- oneSided: clauses that are unusual for a small school's lease, or that favor the landlord much more than usual. clause names it, why says in one or two sentences why it matters to the school, quote is the lease's exact words.\n- hiddenCosts: costs the school could pay beyond base rent that are easy to miss (pass-throughs, management or admin fees, capital repairs, HVAC replacement, insurance, utilities, late fees, legal fees, restoration at the end). cost, note, quote.\n- doesntAddUp: dates and numbers in the lease that don't agree with each other or with the school's numbers (for example rent per square foot times the square feet not matching the monthly rent, a term length that doesn't match its start and end dates, a rent step that isn't what was offered). issue says what doesn't match, with the numbers; quote is the lease's exact words.\n- lawyerQuestions: five to ten specific questions the school should ask its lawyer about this lease, most important first.\nEach list may be empty; never invent an entry to fill one.\n- ${NUMBERS_HELP}\n- ${LESSON_HELP}\n\nWILDFLOWER'S LEASE CHECKLIST\n${checklist()}\n\nTHE SCHOOL'S TOOLKIT NUMBERS\n${a.toolkit}\n\nTHE SCHOOL'S OFFER (from its letter of intent)\n${a.offer || "(none written yet)"}\n\nTHE NEGOTIATION TRACKER (what the school asked, what the landlord answered, what was agreed)\n${a.agreed || "(nothing tracked yet)"}\n\nTHE DRAFT LEASE\n${clip(a.document)}`,
+    schema: { name: "lease_review", schema: S({
+      summary: str, items: { type: "array", items: S({ n: { type: "integer" }, status: { type: "string", enum: ["Meets", "Gap", "Missing"] }, quote: str, note: str, suggested: str }) },
+      plainSummary: str,
+      notAgreed: { type: "array", items: S({ term: str, agreed: str, lease: str, quote: str }) },
+      oneSided: { type: "array", items: S({ clause: str, why: str, quote: str }) },
+      hiddenCosts: { type: "array", items: S({ cost: str, note: str, quote: str }) },
+      doesntAddUp: { type: "array", items: S({ issue: str, quote: str }) },
+      lawyerQuestions: strs,
+      escalate: ESCALATE, numbers: NUMBERS, lesson: LESSON,
+    }) },
+    maxOutput: 20000, timeoutMs: 240_000,
   });
 }
 

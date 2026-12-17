@@ -10,6 +10,7 @@ import { tab } from "@shared/facilities/steps";
 import { api, type Asked, type DealInfo, type Doc, type DocKind, type DocNumbers, type Escalate, type Loi } from "./api";
 import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money } from "./ui";
 import { aiFill } from "@shared/facilities/aiMarks";
+import { DraftLeaseExtras, ShareCheck } from "./helpers";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -143,7 +144,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
 // ---------- uploads and their reviews ----------
 const UPLOAD: Record<DocKind, { title: string; intro: string; button: string }> = {
   landlord_loi: { title: "The landlord's letter or counter", intro: "Upload what the landlord sent back. The review compares it with your offer above: what changed, what is missing, and what to push on.", button: "Upload the landlord's letter" },
-  draft_lease: { title: "Check a draft lease", intro: "Upload the draft lease. The review goes through the checklist below, quotes the lease on each term, marks it Meets, Gap or Missing, and suggests wording for the gaps.", button: "Upload the draft lease" },
+  draft_lease: { title: "Check a draft lease", intro: "Upload the draft lease. AI goes through the checklist above, quotes the lease on each term, marks it Meets, Gap or Missing, and suggests wording for the gaps. Then it reads the whole lease for what the checklist doesn't catch: terms that differ from what you offered or agreed, unusual or one-sided clauses, costs beyond rent, dates and numbers that don't add up, the lease in plain words, and questions for your lawyer. It is made by AI and it is not legal advice: your lawyer still reviews the lease before you sign.", button: "Upload the draft lease" },
   signed_lease: { title: "Pull the dates from your signed lease", intro: "Upload the signed lease. The review finds the key dates and numbers (rent start, rent steps, renewal notice, end date) for you to check and save below.", button: "Upload the signed lease" },
 };
 const NUMBER_ROWS: { key: keyof DocNumbers; label: string; field: string; kind: "num" | "money" | "pct" | "text" }[] = [
@@ -226,8 +227,9 @@ function LeaseReviewView({ r, s }: { r: any; s: FacilitiesState }) {
           {x.quote ? <blockquote className="mt-1 border-l-2 border-[#EAEAEA] pl-2 text-xs italic text-[#6B6B6B]">"{x.quote}"</blockquote> : null}
           {x.suggested ? <p className="mt-1"><strong>Ask for:</strong> {x.suggested}</p> : null}</li>;
       })}</ul>
-      {done ? <p className="text-[#005651]">The checklist below now shows these results.</p> : canEdit && found.length ? <button className={btn2} onClick={apply}>Put these results in the checklist below</button> : null}
-      {s.lease.deal ? null : <p className="text-xs text-[#6B6B6B]">Tip: name the deal you're checking in the box above, so everyone knows which draft this was.</p>}
+      {done ? <p className="text-[#005651]">The checklist above now shows these results.</p> : canEdit && found.length ? <button className={btn2} onClick={apply}>Put these results in the checklist above</button> : null}
+      {s.lease.deal ? null : <p className="text-xs text-[#6B6B6B]">Tip: name the deal you're checking at the top of this tab, so everyone knows which draft this was.</p>}
+      <DraftLeaseExtras r={r} />
     </div>
   );
 }
@@ -297,6 +299,7 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
                 {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} filename={d.filename} />}
                 <NumbersToStep4 n={d.review.numbers} s={s} c={c} source={`${d.filename}, read by AI`} />
                 <Closing text={d.disclaimer} />
+                {kind === "draft_lease" ? <ShareCheck d={d} onShared={() => { void load(); }} /> : null}
               </>
             ) : null}
             {canEdit ? <div className="mt-3 flex gap-4 text-xs">

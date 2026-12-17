@@ -30,7 +30,7 @@ export type DocKind = "landlord_loi" | "draft_lease" | "signed_lease";
 const KINDS: DocKind[] = ["landlord_loi", "draft_lease", "signed_lease"];
 const KIND_NAME: Record<DocKind, string> = { landlord_loi: "The landlord's letter or counter", draft_lease: "The draft lease", signed_lease: "The signed lease" };
 
-async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> {
+export async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> {
   try { return await asUser(userId, fn); } catch (e: any) {
     if (e instanceof FacilitiesError) throw e;
     if (/row-level security|permission denied/i.test(String(e?.message ?? e))) throw new FacilitiesError("You don't have permission to do that on this project.", 403);
@@ -38,22 +38,22 @@ async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> {
   }
 }
 
-interface Row { id: string; name: string; state: FacilitiesState; role: string; share: boolean; archived: boolean }
-async function project(q: Q, id: string): Promise<Row> {
+export interface Row { id: string; name: string; state: FacilitiesState; role: string; share: boolean; archived: boolean }
+export async function project(q: Q, id: string): Promise<Row> {
   checkId(id);
   const [r] = await q("SELECT id, name, state, share_with_wildflower, archived_at, wf_facilities_role(id) AS role FROM facilities_projects WHERE id = $1", [id]);
   if (!r) throw new FacilitiesError("No facilities project with that id that you can see.", 404);
   return { id: r.id, name: r.name, state: normalizeState(r.state), role: r.role, share: r.share_with_wildflower, archived: !!r.archived_at };
 }
-function mustEdit(p: Row, what: string) {
+export function mustEdit(p: Row, what: string) {
   if (p.archived) throw new FacilitiesError("This project is archived. Restore it to make changes.", 403);
   if (p.role !== "owner" && p.role !== "editor") throw new FacilitiesError(`Only owners and editors can ${what}.`, 403);
 }
-const log = (q: Q, userId: string, projectId: string, source: Source, action: string, detail: Record<string, unknown> = {}) =>
+export const log = (q: Q, userId: string, projectId: string, source: Source, action: string, detail: Record<string, unknown> = {}) =>
   q("INSERT INTO facilities_events(project_id, user_id, source, action, detail) VALUES ($1, $2, $3, $4, $5)", [projectId, userId, source, action, JSON.stringify(detail)]);
 
 const hasAi = async (q: Q) => !!(await q<{ ok: boolean }>("SELECT wf_has_feature('facilities_ai') AS ok"))[0]?.ok;
-async function mustHaveAi(q: Q) {
+export async function mustHaveAi(q: Q) {
   if (!(await hasAi(q))) throw new FacilitiesError("Reviews and the question box aren't switched on for you yet.", 404);
   if (!ai.aiConfigured()) throw new FacilitiesError("Reviews aren't set up yet. Tell Wildflower facilities support.", 409);
 }
@@ -372,6 +372,14 @@ export function toolkitText(s: FacilitiesState, c: Computed): { toolkit: string;
   return { toolkit, offer };
 }
 
+/** The negotiation tracker on Making an offer, in words: what the school asked, the landlord's answer, what was agreed. */
+export function trackerText(s: FacilitiesState): string {
+  const terms: string[] = CONTENT.loi.tracker ?? [];
+  return s.loi.tracker.map((x, k) => ({ term: terms[k], ...x }))
+    .filter((x) => x.term && (x.asked.trim() || x.response.trim() || x.agreed.trim()))
+    .map((x) => `${x.term}: asked ${x.asked.trim() || "(blank)"}; landlord ${x.response.trim() || "(blank)"}; agreed ${x.agreed.trim() || "(not yet)"}`).join("\n");
+}
+
 /**
  * Start the review of an uploaded document. It runs after this returns (a long lease takes a minute or two);
  * the document's reviewStatus says when it is done.
@@ -398,7 +406,7 @@ export async function startReview(userId: string, projectId: string, docId: stri
         const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
         const kind = ctx.d.kind as DocKind, document = ctx.d.body as string;
         const { lesson, ...r }: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
-          : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document })
+          : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document, offer, agreed: trackerText(ctx.p.state) })
             : await ai.reviewSignedLease({ playbook, lessons, toolkit, document });
         await suggestLesson(kind, projectId, lesson);
         // A net under the model: the document's own words can raise the flag too.
@@ -419,6 +427,49 @@ export async function startReview(userId: string, projectId: string, docId: stri
   const d = await disclaimer();
   return run(userId, async (q) => ({ ...docOf((await q(`${DOC_SELECT} WHERE d.id = $1`, [docId]))[0]), disclaimer: d }));
 }
+/**
+ * "Share with Wildflower facilities support" for a draft lease check: the same as sharing a letter of intent. The
+ * project is shared with Wildflower (if it wasn't; only an owner can turn that on), facilities support gets an email
+ * with the link and the review's short summary, and the review records when it was shared.
+ */
+export async function shareDocumentWithSupport(userId: string, projectId: string, docId: string, source: Source): Promise<{ doc: Doc; shareWithWildflower: true; emailed: boolean }> {
+  checkId(docId, "document");
+  const done = await run(userId, async (q) => {
+    const p = await project(q, projectId);
+    mustEdit(p, "share a lease check");
+    const [d] = await q("SELECT id, kind, filename, review_status, review FROM facilities_documents WHERE id = $1 AND project_id = $2", [docId, projectId]);
+    if (!d) throw new FacilitiesError("No document with that id on this project.", 404);
+    if (d.review_status !== "done" || !d.review) throw new FacilitiesError("Wait for the check to finish first.", 409);
+    if (!p.share) {
+      if (p.role !== "owner") throw new FacilitiesError("This project isn't shared with Wildflower yet, and only an owner can turn that on. Ask an owner to press this button.", 403);
+      await q("UPDATE facilities_projects SET share_with_wildflower = true WHERE id = $1", [projectId]);
+      await log(q, userId, projectId, source, "shared with Wildflower");
+    }
+    const [me] = await q<{ email: string }>("SELECT wf_facilities_person($1, wf_me()) AS email", [projectId]);
+    await q("UPDATE facilities_documents SET review = review || jsonb_build_object('sharedAt', now(), 'sharedBy', $2::text) WHERE id = $1", [docId, me?.email ?? ""]);
+    await log(q, userId, projectId, source, "sent a document check to facilities support", { kind: d.kind, filename: d.filename });
+    return { name: p.name, school: p.state.prework1.schoolName, kind: d.kind as DocKind, filename: d.filename as string, summary: String(d.review.plainSummary || d.review.summary || ""), from: me?.email ?? "" };
+  });
+  let emailed = false;
+  const to = supportEmail();
+  if (to) {
+    const step = done.kind === "landlord_loi" ? "loi" : done.kind === "signed_lease" ? "after" : "lease";
+    const link = `${baseUrl()}/facilities/${projectId}?step=${step}`;
+    const what = `${done.school || done.name}: ${KIND_NAME[done.kind].toLowerCase()} (${done.filename})`;
+    try {
+      await sendMail({
+        to, subject: `${done.kind === "draft_lease" ? "Draft lease" : "Document"} to look at: ${done.school || done.name}`,
+        text: `${done.from} sent you the toolkit's AI check of ${what}.\n\n${done.summary ? `${done.summary}\n\n` : ""}${link}\n`,
+        html: `<p>${escapeHtml(done.from)} sent you the toolkit's AI check of ${escapeHtml(what)}.</p>${done.summary ? `<p>${escapeHtml(done.summary)}</p>` : ""}<p><a href="${escapeHtml(link)}">Open it in MyWildflower</a></p>`,
+      });
+      emailed = true;
+    } catch (e) { console.warn(`[facilities] could not email facilities support: ${(e as Error).message}`); }
+  }
+  const d = await disclaimer();
+  const doc = await run(userId, async (q) => ({ ...docOf((await q(`${DOC_SELECT} WHERE d.id = $1`, [docId]))[0]), disclaimer: d }));
+  return { doc, shareWithWildflower: true, emailed };
+}
+
 /** For tests: wait until no review is running. */
 export async function reviewsSettled(): Promise<void> { while (reviewing.size) await new Promise((r) => setTimeout(r, 20)); }
 

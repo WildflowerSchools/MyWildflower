@@ -45,6 +45,12 @@ with facilities support (email captured), the Google Doc (a stand-in), the "faci
 their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
 model is a stand-in: nothing reaches the network.
 
+`facilities-helpers.test.ts` runs the same way. It covers the toolkit's AI helpers: licensing answers read from the
+city guide (kept with the guide until it is built again; the page fills only empty answers), a contractor quote split
+into required to open and nice to have, the zoning first read and local funding (run in the background, kept for the
+team, a stale run reads as failed), and the draft lease check: what it reads beyond the checklist (with the offer and the
+negotiation tracker) and sharing it with facilities support. The model and mail are stand-ins.
+
 `your-schools.test.ts` needs no database or network: `npx tsx server/platform/tests/your-schools.test.ts`. It covers Your
 Schools (server/mywildflower/api/supported.ts) with a stand-in Field Guide: only current support assignments count,
 every status and stage is listed, schools are found in MyWildflower by Field Guide id or Airtable id to link their

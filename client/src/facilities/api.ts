@@ -2,6 +2,7 @@
 import type { Computed } from "@shared/facilities/calc";
 import type { Change } from "@shared/facilities/changes";
 import type { FacilitiesState } from "@shared/facilities/model";
+import type { LicensingRead, QuoteSplit } from "@shared/facilities/helpers";
 
 export type Role = "owner" | "editor" | "viewer" | "staff";
 export interface ProjectSummary { id: string; name: string; role: Role; version: number; shareWithWildflower: boolean; schoolName: string; updatedAt: string; archived: boolean }
@@ -32,6 +33,12 @@ export interface OtherSchools { schools: number; minSchools: number; scope: stri
 export interface Flagged { id: string; project: string; shared: boolean; step: "loi" | "lease"; question: string; answer: string; quotes: string[]; escalated: boolean; reasons: string[]; flagNote: string; flaggedAt: string | null; askedAt: string; handled: boolean; handledAt: string | null; handledBy: string; staffNote: string }
 export interface StuckReport { days: number; asked: number; projects: number; byStep: { loi: number; lease: number }; escalated: number; flagged: number; openFlags: number; reasons: { reason: string; n: number }[]; common: { question: string; n: number; projects: number }[] }
 export interface LessonRow { id: string; source: string; lesson: string; why: string; status: "suggested" | "approved" | "declined"; decidedBy: string; decidedAt: string | null; at: string }
+
+export interface LicensingPrefill { guide: { id: string; city: string; state: string; status: string; reviewed: boolean }; reads: LicensingRead[]; cached: boolean }
+export interface HelperSource { title: string; url: string; official: boolean }
+export interface ZoningRead { district: string; allowed: "Allowed" | "Needs a permit or hearing" | "Not allowed" | "Unclear"; summary: string; points: { text: string; sources: number[] }[]; askTheZoningOffice: string[]; sources: HelperSource[] }
+export interface LocalFunding { summary: string; programs: { name: string; who: string; what: string; amount: string; howToApply: string; sources: number[] }[]; sources: HelperSource[] }
+export interface Helper { id: string; kind: "zoning_read" | "local_funding"; subject: string; spaceIndex: number | null; status: "running" | "done" | "failed"; result: any; error: string | null; startedAt: string; finishedAt: string | null }
 
 export class ApiError extends Error { constructor(message: string, public status: number, public body: any) { super(message); } }
 
@@ -69,6 +76,17 @@ export const api = {
   },
   reviewDocument: (id: string, doc: string) => call<Doc>("POST", `/projects/${id}/documents/${doc}/review`, {}),
   removeDocument: (id: string, doc: string) => call<{ removed: true }>("DELETE", `/projects/${id}/documents/${doc}`),
+  shareDocument: (id: string, doc: string) => call<{ doc: Doc; shareWithWildflower: true; emailed: boolean }>("POST", `/projects/${id}/documents/${doc}/share`, {}),
+  licensingFromGuide: (id: string) => call<LicensingPrefill>("POST", `/projects/${id}/licensing-from-guide`, {}),
+  splitQuote: async (id: string, space: number, file: File): Promise<QuoteSplit & { filename: string }> => {
+    const form = new FormData(); form.append("space", String(space)); form.append("file", file);
+    const r = await fetch(`/api/facilities/projects/${id}/quote-split`, { method: "POST", credentials: "include", body: form });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ApiError(data.message ?? `Upload failed (${r.status})`, r.status, data);
+    return data;
+  },
+  helpers: (id: string) => call<Helper[]>("GET", `/projects/${id}/helpers`),
+  startHelper: (id: string, kind: Helper["kind"], space?: number) => call<Helper>("POST", `/projects/${id}/helpers`, { kind, space }),
   questions: (id: string, step: "loi" | "lease") => call<Asked[]>("GET", `/projects/${id}/questions?step=${step}`),
   ask: (id: string, step: "loi" | "lease", question: string) => call<Asked>("POST", `/projects/${id}/questions`, { step, question }),
   flagAnswer: (id: string, q: string, flagged: boolean, note = "") => call<{ flagged: boolean }>("POST", `/projects/${id}/questions/${q}/flag`, { flagged, note }),

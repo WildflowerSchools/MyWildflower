@@ -12,6 +12,7 @@
 
 import type { Change } from "./changes";
 import type { FacilitiesState } from "./model";
+import { CONTENT } from "./content";
 
 export interface AiMark { path: string; source: string; confirmed: boolean; confirmedAt: string }
 export interface AiFill { path: string; value: unknown; source: string }
@@ -69,15 +70,17 @@ export function dropMarksOfEditedFields(next: FacilitiesState, changes: Change[]
 
 const SPACE_FIELDS: Record<string, string> = {
   sqft: "Rentable sq ft", rentOffered: "Rent offered per sq ft", rentIncrease: "Rent increase each year", nnn: "NNN per sq ft",
-  cam: "CAM per sq ft", freeMonths: "Free rent (months)", leaseYears: "Lease length (years)", ti: "Landlord money toward renovations",
+  cam: "CAM per sq ft", zoning: "Zoning: is a school already allowed?", cdfi: "In a CDFI investment area?", freeMonths: "Free rent (months)", leaseYears: "Lease length (years)", ti: "Landlord money toward renovations",
   deposit: "Security deposit", personalGuarantee: "Personal guarantee", askingRent: "Asking rent per sq ft", address: "Address",
   leaseType: "Lease type", link: "Listing link",
 };
 /** A field's name for a person, and the tab it is on (a StepKey). */
-export function aiFieldName(path: string): { label: string; step: "afford" | "after" | "prework2" | "search" | "start" } {
+export function aiFieldName(path: string): { label: string; step: "afford" | "after" | "prework2" | "search" | "visit" | "reno" | "start" } {
   const p = path.split(".");
-  if (p[0] === "spaces") return { label: `Space ${Number(p[1]) + 1}: ${SPACE_FIELDS[p[2]] ?? p.slice(2).join(" ")}`, step: ["askingRent", "address", "leaseType", "link"].includes(p[2]) ? "search" : "afford" };
+  if (p[0] === "spaces" && p[2] === "quotes") return { label: `Space ${Number(p[1]) + 1}: contractor ${Number(p[3]) + 1}, ${p[4] === "nice" ? "nice to have" : "required to open"}`, step: "visit" };
+  if (p[0] === "spaces") return { label: `Space ${Number(p[1]) + 1}: ${SPACE_FIELDS[p[2]] ?? p.slice(2).join(" ")}`, step: ["askingRent", "address", "leaseType", "link", "zoning", "cdfi"].includes(p[2]) ? "search" : "afford" };
   if (p[0] === "after" && p[1] === "fields") return { label: p.slice(2).join("."), step: "after" };
-  if (p[0] === "prework2") return { label: `Licensing answer ${Number(p[2]) + 1}`, step: "prework2" };
+  if (p[0] === "prework2") return { label: `Licensing: ${(CONTENT as any).prework2.licensing[Number(p[2])]?.topic ?? `answer ${Number(p[2]) + 1}`}`, step: "prework2" };
+  if (p[0] === "reno" && p[1] === "funding") return { label: `Paying for renovations: ${(CONTENT as any).reno.funding[Number(p[2])]?.source ?? "notes"}`, step: "reno" };
   return { label: path, step: "start" };
 }

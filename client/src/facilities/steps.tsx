@@ -6,6 +6,7 @@ import { CONTENT } from "@shared/facilities/content";
 import { MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import { DocReviews, LoiLetter, QuestionBox } from "./deal";
 import { CityGuideCard, CityGuideSummary, OtherSchoolsCard, ShareTermsCard } from "./round2";
+import { CdfiCheck, DraftEmails, LeaseCalendar, LicensingFromGuide, LocalFundingCard, QuoteReader, ZoningFirstRead } from "./helpers";
 import { AiTag, Badge, Card, Grid, Label, Linkify, Note, NumField, SelectField, Stat, TabLink, TextField, money, num, pct, toneOf } from "./ui";
 import { aiFieldName, aiMarks } from "@shared/facilities/aiMarks";
 import { STEPS, tab, type StepKey } from "@shared/facilities/steps";
@@ -179,6 +180,7 @@ export function Prework2({ s, c, set, canEdit, removeRow }: StepProps) {
           <details className="rounded-lg border border-[#cbdad4] p-3"><summary className="cursor-pointer font-semibold">What to say when you call the licensing office</summary><p className="mt-2 text-[#566c66]">{P.licensingCall}</p></details>
           <p className="text-[#566c66]">{P.connectNote}</p>
         </div>
+        <LicensingFromGuide s={s} />
         <Table head={["Topic", "Question", "Answer", "Notes"]}>
           {s.prework2.licensing.map((l, i) => (
             <tr key={i}>
@@ -289,6 +291,8 @@ export function Search({ s, c, set, canEdit }: StepProps) {
               <NumField path={`spaces.${i}.askingRent`} value={sp.askingRent} kind="money" label="Asking rent per sq ft per year" />
               <SelectField path={`spaces.${i}.zoning`} value={sp.zoning} options={O.zoning} label="Zoning: is a school already allowed?" help={H["Zoning: is a school already allowed here?"]} />
             </Grid>
+            <div className="mt-2"><CdfiCheck address={sp.address} /></div>
+            <ZoningFirstRead s={s} i={i} />
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <Stat label="Size" value={r.size || "–"} />
               <Stat label="Costs on top of rent" value={r.extra === null ? "–" : `${money(r.extra, 2)}/sq ft`} />
@@ -369,6 +373,8 @@ export function Visit({ s, c }: StepProps) {
                 </div>
               ))}
             </div>
+            <QuoteReader s={s} i={i} />
+            <DraftEmails s={s} c={c} i={i} />
             <div className="mt-3"><TextField path={`spaces.${i}.visitNotes`} value={sp.visitNotes} multiline label="Visit notes" /></div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <Stat label="Quotes received" value={r.quotesCount} />
@@ -516,6 +522,7 @@ export function Reno({ s, c }: StepProps) {
           ))}
         </Table>
       </Card>
+      <LocalFundingCard s={s} />
     </div>
   );
 }
@@ -587,7 +594,6 @@ export function Lease({ s, c }: StepProps) {
           <Stat label="Not checked yet" value={r.notChecked} />
         </div>
       </Card>
-      <DocReviews kind="draft_lease" s={s} c={c} />
       <QuestionBox step="lease" />
       <OtherSchoolsCard s={s} />
       {L.items.map((it: any, k: number) => (
@@ -598,6 +604,8 @@ export function Lease({ s, c }: StepProps) {
           </div>
         </Card>
       ))}
+      {/* Check a draft lease: the checklist above, plus what it doesn't catch. Kept at the bottom, after the terms. */}
+      <DocReviews kind="draft_lease" s={s} c={c} />
     </div>
   );
 }
@@ -617,6 +625,7 @@ export function After({ s, c }: StepProps) {
             ? <Stat key={f.label} label={f.label} value={computedField[f.label]} help={f.help} />
             : <TextField key={f.label} path={`after.fields.${f.label}`} value={s.after.fields[f.label] ?? ""} type={DATE_FIELDS.has(f.label) ? "date" : "text"} label={f.label} help={f.help} />)}
         </Grid>
+        <LeaseCalendar s={s} c={c} />
       </Card>
       <Card title="Licensing questions" intro={A.licensingSource}>
         {(() => { let k = -1; return A.licensing.map((l: any, i: number) => {
