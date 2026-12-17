@@ -312,28 +312,8 @@ export function registerFamilyRoutes(app: Express, isAuthenticated: any) {
     }
   });
 
-  // PATCH /api/user/demographics
-  app.patch('/api/user/demographics', isAuthenticated, async (req: any, res) => {
-    try {
-      const userId = req.user.dbUserId || req.user.claims.sub;
-      const { birthDate, genderId, genderOther, raceEthnicityIds, raceEthnicityOther, primaryLanguageIds, primaryLanguageOther } = req.body;
-      
-      const updatedUser = await storage.updateUser(userId, {
-        birthDate: birthDate ? new Date(birthDate) : undefined,
-        gender: genderId,
-        genderOther,
-        raceEthnicities: raceEthnicityIds,
-        raceEthnicityOther,
-        primaryLanguages: primaryLanguageIds,
-        primaryLanguageOther,
-      } as any);
-      
-      res.json(updatedUser);
-    } catch (error) {
-      console.error("Error updating user demographics:", error);
-      res.status(500).json({ message: "Failed to update user demographics" });
-    }
-  });
+  // PATCH /api/user/demographics is answered by routes/auth.ts, which is registered first. The copy that stood here
+  // was never reached and has been removed.
 
   // Family channel endpoints (delegated or duplicated here if needed by family UI)
   app.get('/api/families/:familyId/channel', isAuthenticated, async (req: any, res) => {

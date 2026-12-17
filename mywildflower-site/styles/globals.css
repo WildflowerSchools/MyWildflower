@@ -23,3 +23,14 @@ a {
 * {
   box-sizing: border-box;
 }
+
+/* Jumps to a part of a page (links with #) stop below the fixed bars at the top instead of underneath them:
+   on a small screen that is the menu bar (components/AppBar.js, 64px); a wide screen has none. */
+html {
+  scroll-padding-top: 16px;
+}
+@media (max-width: 600px) {
+  html {
+    scroll-padding-top: 80px;
+  }
+}

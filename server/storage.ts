@@ -2432,11 +2432,6 @@ export class DatabaseStorage implements IStorage {
       .limit(limit);
   }
 
-  async createChannel(channel: InsertChannel): Promise<Channel> {
-    const [newChannel] = await db.insert(channels).values(channel).returning();
-    return newChannel;
-  }
-
   async archiveChannel(channelId: string): Promise<Channel> {
     const [updatedChannel] = await db
       .update(channels)
@@ -2612,113 +2607,6 @@ export class DatabaseStorage implements IStorage {
       
       if (existingChannel.length === 0) {
         await db.insert(channels).values(channelData);
-      }
-    }
-  }
-
-  async initializeSchoolChannels(schoolId: string): Promise<void> {
-    const { schoolChannelTemplates } = await import('./channelDefaults');
-    
-    // Get school info to create proper channel names
-    const schoolInfo = await db
-      .select({ shortName: schools.shortName, name: schools.name })
-      .from(schools)
-      .where(eq(schools.id, schoolId))
-      .limit(1);
-    
-    if (schoolInfo.length === 0) return;
-    
-    const school = schoolInfo[0];
-    const schoolPrefix = school.shortName || school.name.toLowerCase().replace(/\s+/g, '');
-    
-    for (const template of schoolChannelTemplates) {
-      const channelName = template.namePattern.replace('{schoolPrefix}', schoolPrefix);
-      
-      const existingChannel = await db
-        .select()
-        .from(channels)
-        .where(
-          and(
-            eq(channels.name, channelName),
-            eq(channels.schoolId, schoolId),
-            eq(channels.scope, "school")
-          )
-        );
-      
-      if (existingChannel.length === 0) {
-        await db.insert(channels).values({
-          name: channelName,
-          description: template.description.replace('{schoolName}', school.name),
-          type: template.type,
-          scope: "school",
-          schoolId: schoolId,
-          classroomId: null,
-          familyId: null,
-          legalEntityId: null,
-          taskId: null,
-          isArchived: false,
-          canDelete: template.canDelete,
-          canArchive: template.canArchive,
-        });
-      }
-    }
-  }
-
-  async initializeClassroomChannels(classroomId: string): Promise<void> {
-    const { classroomChannelTemplates } = await import('./channelDefaults');
-    
-    // Get classroom and school info
-    const classroomInfo = await db
-      .select({ 
-        level: classrooms.level,
-        schoolId: classrooms.schoolId,
-        msgDisplayName: schools.msgDisplayName,
-        schoolName: schools.name 
-      })
-      .from(classrooms)
-      .leftJoin(schools, eq(schools.id, classrooms.schoolId))
-      .where(eq(classrooms.id, classroomId))
-      .limit(1);
-    
-    if (classroomInfo.length === 0) return;
-    
-    const classroom = classroomInfo[0];
-    const displayName = classroom.msgDisplayName || classroom.schoolName?.toLowerCase().replace(/\s+/g, '') || 'school';
-    
-    // Create 1 channel per classroom using msgDisplayName-ageLevel pattern
-    for (const template of classroomChannelTemplates) {
-      const channelName = template.namePattern
-        .replace('{msgDisplayName}', displayName)
-        .replace('{level}', classroom.level);
-      
-      const existingChannel = await db
-        .select()
-        .from(channels)
-        .where(
-          and(
-            eq(channels.name, channelName),
-            eq(channels.classroomId, classroomId),
-            eq(channels.scope, "classroom")
-          )
-        );
-      
-      if (existingChannel.length === 0) {
-        await db.insert(channels).values({
-          name: channelName,
-          description: template.description
-            .replace('{schoolName}', classroom.schoolName || 'School')
-            .replace('{level}', classroom.level),
-          type: template.type,
-          scope: "classroom",
-          schoolId: classroom.schoolId,
-          classroomId: classroomId,
-          familyId: null,
-          legalEntityId: null,
-          taskId: null,
-          isArchived: false,
-          canDelete: template.canDelete,
-          canArchive: template.canArchive,
-        });
       }
     }
   }
@@ -3138,40 +3026,6 @@ export class DatabaseStorage implements IStorage {
       ))
       .orderBy(desc(classroomSchedules.startDate));
     return schedule;
-  }
-
-  async createClassroomSchedule(scheduleData: InsertClassroomSchedule): Promise<ClassroomSchedule> {
-    // Convert string dates to Date objects if needed
-    const processedData = {
-      ...scheduleData,
-      startDate: scheduleData.startDate instanceof Date ? scheduleData.startDate : new Date(scheduleData.startDate),
-      endDate: scheduleData.endDate ? (scheduleData.endDate instanceof Date ? scheduleData.endDate : new Date(scheduleData.endDate)) : null,
-    };
-
-    const [schedule] = await db.insert(classroomSchedules).values(processedData).returning();
-    return schedule;
-  }
-
-  async updateClassroomSchedule(id: string, scheduleData: Partial<InsertClassroomSchedule>): Promise<ClassroomSchedule> {
-    // Convert string dates to Date objects if provided
-    const updateData: any = { ...scheduleData, updatedAt: new Date() };
-    if (updateData.startDate && typeof updateData.startDate === 'string') {
-      updateData.startDate = new Date(updateData.startDate);
-    }
-    if (updateData.endDate && typeof updateData.endDate === 'string') {
-      updateData.endDate = new Date(updateData.endDate);
-    }
-
-    const [schedule] = await db
-      .update(classroomSchedules)
-      .set(updateData)
-      .where(eq(classroomSchedules.id, id))
-      .returning();
-    return schedule;
-  }
-
-  async deleteClassroomSchedule(id: string): Promise<void> {
-    await db.delete(classroomSchedules).where(eq(classroomSchedules.id, id));
   }
 
   // Program offerings

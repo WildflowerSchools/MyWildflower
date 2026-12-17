@@ -167,17 +167,8 @@ export function registerMessagingRoutes(app: Express, isAuthenticated: any) {
     }
   });
 
-  // GET /api/families/:familyId/channel
-  app.get('/api/families/:familyId/channel', isAuthenticated, async (req: any, res) => {
-    try {
-      const { familyId } = req.params;
-      const channel = await storage.getFamilyChannel(familyId);
-      res.json(channel);
-    } catch (error) {
-      console.error('Error fetching family channel:', error);
-      res.status(500).json({ message: 'Failed to fetch family channel' });
-    }
-  });
+  // GET /api/families/:familyId/channel is answered by routes/families.ts, which is registered first. The copy that
+  // stood here was never reached and has been removed.
 
   // POST /api/families/:familyId/channel
   app.post('/api/families/:familyId/channel', isAuthenticated, async (req: any, res) => {
@@ -227,21 +218,5 @@ export function registerMessagingRoutes(app: Express, isAuthenticated: any) {
     }
   });
 
-  // POST /api/families/:familyId/check-enrollment
-  app.post('/api/families/:familyId/check-enrollment', isAuthenticated, async (req: any, res) => {
-    try {
-      const { familyId } = req.params;
-      const hasActiveEnrollments = await storage.checkFamilyEnrollmentStatus(familyId);
-      
-      if (!hasActiveEnrollments) {
-        await storage.archiveFamilyChannel(familyId);
-        res.json({ archived: true, message: 'Family channel archived due to no active enrollments' });
-      } else {
-        res.json({ archived: false, message: 'Family has active enrollments' });
-      }
-    } catch (error) {
-      console.error('Error checking family enrollment:', error);
-      res.status(500).json({ message: 'Failed to check family enrollment status' });
-    }
-  });
+  // POST /api/families/:familyId/check-enrollment is answered by routes/families.ts, registered first (same code).
 }

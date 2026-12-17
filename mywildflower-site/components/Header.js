@@ -46,10 +46,11 @@ const Header = ({ title, toggleNavOpen }) => {
       env={process.env.APP_ENV}
       isAdmin={adminView}
       sx={{
-        marginTop: screenSize.isSm ? `${theme.util.appBarHeight}px` : 0,
-        width: screenSize.isSm
-          ? "100%"
-          : `calc(100% - ${theme.util.drawerWidth}px)`,
+        // By the window's width in CSS, like the page below it (ui/PageContainer.js): on a small screen this bar sits
+        // under the menu bar and spans the page; on a wide one it sits at the top, beside the side menu.
+        marginTop: 0,
+        width: `calc(100% - ${theme.util.drawerWidth}px)`,
+        [`@media (max-width: ${theme.breakpoints.values.sm}px)`]: { marginTop: `${theme.util.appBarHeight}px`, width: "100%" },
         padding: 6,
       }}
     >
