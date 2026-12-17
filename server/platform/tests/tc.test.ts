@@ -143,7 +143,7 @@ await check("sync: current and incoming children, parents, applications; nobody 
   calls.length = 0;
   const r = await s.sync(tl, "sup-a", today);
   assert.ok(calls.every((c) => c.headers["X-TransparentClassroomToken"] === "school-token-abcdef" && !c.headers["X-TransparentClassroomSchoolId"]));
-  assert.deepEqual(r.counts, { students: 2, incoming: 0, applications: 2, added: 4, leftTc: 0, removed: 0 });
+  assert.deepEqual(r.counts, { students: 2, incoming: 0, applications: 2, added: 4, leftTc: 0, leftHeld: 0, removed: 0 });
   const b = await e.getBoard(tl, "sup-a");
   const by = (name: string) => b.children.find((c: any) => c.childName === name);
   assert.equal(by("Ada Lovelace").stage, "enrolled");
@@ -239,13 +239,37 @@ await check("TC's own test records (scrambled names) aren't copied, and earlier 
   assert.ok(!(await e.getBoard(tl, "sup-a")).children.some((c: any) => s.looksScrambled(c.childName)));
 });
 
+await check("a child TC still sends is never withdrawn, and most of a class leaving at once is held for a person to look at", async () => {
+  const stageOf = async (name: string) => (await e.getBoard(tl, "sup-a")).children.find((c: any) => c.childName === name)?.stage;
+  const ada = tc.children[100].find((c: any) => c.first_name === "Ada");
+  ada.first_name = ""; ada.last_name = "";
+  let r = await s.sync(tl, "sup-a", today);
+  assert.equal(r.counts.leftTc, 0, "a child TC sent without a name hasn't left");
+  assert.equal(await stageOf("Ada Lovelace"), "enrolled");
+  ada.first_name = "Ada"; ada.last_name = "Lovelace";
+  const extra = [601, 602, 603, 604].map((id, i) => ({ id, first_name: ["Eve", "Flo", "Gus", "Hal"][i], last_name: "Stone", birth_date: "2022-03-0" + (i + 1), parent_ids: [], classroom_ids: [1] }));
+  tc.children[100].push(...extra);
+  await s.sync(tl, "sup-a", today);
+  const full = tc.children[100];
+  tc.children[100] = full.filter((c: any) => c.id < 600);
+  r = await s.sync(tl, "sup-a", today);
+  assert.equal(r.counts.leftTc, 0);
+  assert.ok(r.counts.leftHeld >= 4, "nobody is withdrawn when most of the class is missing");
+  assert.equal(await stageOf("Ada Lovelace"), "enrolled");
+  assert.equal(await stageOf("Eve Stone"), "enrolled");
+  tc.children[100] = full.filter((c: any) => c.id !== 601);
+  r = await s.sync(tl, "sup-a", today);
+  assert.equal(r.counts.leftTc, 1); assert.equal(r.counts.leftHeld, 0);
+  assert.equal(await stageOf("Eve Stone"), "withdrawn");
+});
+
 await check("a TC error is kept on the link and shown; unlinking keeps the children", async () => {
   await asSystem((q) => q("UPDATE tc_links SET token_enc = 'v1.bad.bad.bad' WHERE school_key = 'sup-a'"));
   await rejects(s.sync(tl, "sup-a", today), /Paste it again/, 409);
   assert.match((await s.status(tl, "sup-a")).syncError, /Paste it again/);
   await s.disconnect(tl, "sup-a");
   assert.equal((await s.status(tl, "sup-a")).connected, false);
-  assert.equal((await e.getBoard(tl, "sup-a")).children.length, 7);
+  assert.equal((await e.getBoard(tl, "sup-a")).children.length, 11);
 });
 
 console.log(`\n${n} passed`);

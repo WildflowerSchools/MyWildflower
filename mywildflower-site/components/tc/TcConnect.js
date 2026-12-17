@@ -37,7 +37,10 @@ export default function TcConnect({ schoolId, onChange }) {
   });
   const sync = run("sync", async () => {
     const s = await tcApi.sync(schoolId);
-    setNote(`Synced: ${s.counts.students} students, ${s.counts.incoming} starting next year, ${s.counts.applications} applications.`);
+    const held = s.counts.leftHeld
+      ? ` ${s.counts.leftHeld} children enrolled here are missing from this year's class in Transparent Classroom. That is most of the class, so nobody was marked withdrawn: check the current session in Transparent Classroom, then sync again.`
+      : "";
+    setNote(`Synced: ${s.counts.students} students, ${s.counts.incoming} starting next year, ${s.counts.applications} applications.${held}`);
   });
   const unlink = run("unlink", () => tcApi.disconnect(schoolId));
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
