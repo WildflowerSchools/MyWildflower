@@ -294,10 +294,13 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
 
   type Kid = { tcId: number; name: string; birthday: string | null; gender: string | null; language: string | null; parentIds: number[]; classroomIds: unknown; session: string | null };
   const kids = new Map<number, Kid>();
+  // Every child id TC sent, kept or not: a child this sync leaves out (no name, a test-looking name) hasn't left.
+  const seenInTc = new Set<number>();
   const addKids = async (sessionId: number | null, sessionLabel: string | null) => {
     const rows = await tc.all<any>("children.json", sessionId ? { session_id: sessionId } : { only_current: true });
     for (const c of rows) {
       const id = Number(c.id), name = nameOf(c.first_name, c.last_name);
+      if (id) seenInTc.add(id);
       if (!id || !name || kids.has(id) || looksScrambled(name)) continue; // a child in this year's and next year's sessions counts for this year
       kids.set(id, { tcId: id, name: name.slice(0, 200), birthday: dateOnly(c.birth_date), gender: genderOf(c.gender),
         language: clip(c.dominant_language ? String(c.dominant_language) : null, 100), parentIds: (c.parent_ids ?? []).map(Number),
@@ -349,6 +352,7 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
       const rows = await tc.all<any>("children.json", { classroom_id: cid }).catch(() => [] as any[]);
       for (const c of rows) {
         const id = Number(c.id), name = nameOf(c.first_name, c.last_name);
+        if (id) seenInTc.add(id);
         if (!id || !name || kids.has(id)) continue;
         const a = waiting.get(keyOf(name, dateOnly(c.birth_date)));
         if (!a) continue;
@@ -366,7 +370,7 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
         WHERE school_key = $1 AND (tc_child_id IS NOT NULL OR tc_application_id IS NOT NULL)`, [schoolKey]);
     const byChild = new Map(rows.filter((r) => r.tc_child_id).map((r) => [Number(r.tc_child_id), r]));
     const byApp = new Map(rows.filter((r) => r.tc_application_id).map((r) => [Number(r.tc_application_id), r]));
-    const out = { students: 0, incoming: 0, applications: 0, added: 0, leftTc: 0, removed: 0 };
+    const out = { students: 0, incoming: 0, applications: 0, added: 0, leftTc: 0, leftHeld: 0, removed: 0 };
 
     // Rows an earlier sync made for a second application of the same child: the kept application takes one over, and the
     // rest go, unless the school has added something to them (notes, forms, tuition).
@@ -436,10 +440,15 @@ async function syncWith(p: Person, schoolKey: string, tc: Tc, today: Date) {
       row.tc_child_id = String(k.tcId);
     }
 
-    // A child TC listed this year who isn't in this year's class any more has left. Only when TC sent this year's class.
+    // A child TC listed this year who isn't in this year's class any more has left. Only when TC sent this year's class,
+    // and never for a child TC did send but this sync left out. When most of the class would go at once, that is far
+    // more likely a changed session or a short answer from TC than a real exodus: nobody is withdrawn, and the count
+    // comes back so the school can look.
     if (currentSeen > 0) {
-      for (const r of rows) {
-        if (!r.tc_child_id || kids.has(Number(r.tc_child_id)) || r.stage !== "enrolled" || r.session !== nowLabel) continue;
+      const enrolledNow = rows.filter((r) => r.tc_child_id && r.stage === "enrolled" && r.session === nowLabel);
+      const leaving = enrolledNow.filter((r) => !kids.has(Number(r.tc_child_id)) && !seenInTc.has(Number(r.tc_child_id)));
+      if (leaving.length >= 4 && leaving.length * 2 > enrolledNow.length) out.leftHeld = leaving.length;
+      else for (const r of leaving) {
         await q("UPDATE enrollment_children SET stage = 'withdrawn', stage_changed_at = now() WHERE id = $1", [r.id]);
         await event(r.id, "stage", "No longer in this year's class in Transparent Classroom");
         out.leftTc++;

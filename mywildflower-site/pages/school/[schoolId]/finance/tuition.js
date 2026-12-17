@@ -147,7 +147,12 @@ function ProjectedView({ schoolId }) {
   const [saveError, setSaveError] = useState(null);
   const timer = useRef(null);
   useEffect(() => { if (board) setWeights({ ...DEFAULT_WEIGHTS, ...(board.settings?.stageWeights || {}) }); }, [board]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // A change still waiting to be saved goes out when the person leaves the page, instead of being dropped.
+  const pending = useRef(null);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    if (pending.current) { enrollmentApi.saveWeights(schoolId, pending.current).catch(() => {}); pending.current = null; }
+  }, [schoolId]);
   if (error) return <Alert severity="error">{error}</Alert>;
   if (!board || !weights) return <Skeleton height={240} />;
   const setWeight = (key, value) => {
@@ -155,7 +160,9 @@ function ProjectedView({ schoolId }) {
     const next = { ...weights, [key]: Number.isFinite(v) ? v : 0 };
     setWeights(next); setSaving("Not saved yet…");
     clearTimeout(timer.current);
+    pending.current = next;
     timer.current = setTimeout(async () => {
+      pending.current = null;
       try { await enrollmentApi.saveWeights(schoolId, next); setSaving("Saved"); } catch (e) { setSaving(""); setSaveError(e.message); }
     }, 700);
   };
