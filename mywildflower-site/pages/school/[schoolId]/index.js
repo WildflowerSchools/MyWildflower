@@ -2,10 +2,10 @@ import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { useUserContext } from "@lib/useUserContext";
-import { PageContainer, Grid, Typography, Stack, Card, Icon } from "@ui";
+import { PageContainer, Typography, Stack } from "@ui";
 import Header from "@components/Header";
-import SchoolInfoCard from "@components/school/SchoolInfoCard";
-import AssignedStepsCard from "@components/school/AssignedStepsCard";
+import { SchoolHeaderStrip } from "@components/school/SchoolInfoCard";
+import WhatsNextCard from "@components/school/WhatsNextCard";
 import WaysToWork from "@components/school/WaysToWork";
 import SchoolProgress from "@components/school/SchoolProgress";
 import useAssignedSteps from "@hooks/useAssignedSteps";
@@ -16,8 +16,6 @@ import useSelectedWorkflow from "@hooks/useSelectedWorkflow";
 import { useMemo, useEffect } from "react";
 import OpenSchoolHome from "@components/school/OpenSchoolHome";
 import EnrollmentCard from "@components/school/EnrollmentCard";
-import { AreaSection } from "@components/school/AreaCards";
-import { useFacilitiesProjects } from "@lib/platform";
 
 const SchoolPage = () => {
   const router = useRouter();
@@ -30,7 +28,8 @@ const SchoolPage = () => {
   // menu does, even if its status hasn't been changed to Open yet; otherwise by its status.
   const { selectedWorkflow: checklistWorkflow, isLoading: isLoadingChecklist } =
     useSelectedWorkflow(school?.data?.attributes?.workflowIds, true);
-  const isOpen = !!checklistWorkflow || school?.data?.attributes?.status === "Open";
+  const isOpen =
+    !!checklistWorkflow || school?.data?.attributes?.status === "Open";
 
   const { selectedWorkflow, isLoading: isLoadingWorkflow } =
     useSelectedWorkflow(school?.data?.attributes?.workflowIds, isOpen);
@@ -43,7 +42,6 @@ const SchoolPage = () => {
     school?.data?.attributes?.workflowIds,
     false
   );
-  const facilities = useFacilitiesProjects();
 
   // console.log({ selectedWorkflow });
   // console.log({ currentUser });
@@ -51,8 +49,6 @@ const SchoolPage = () => {
   // console.log({ progress });
   // console.log({ milestones });
   // console.log({ milestonesToDo });
-
-  const hero = "/assets/images/ssj/SSJ_hero.jpg";
 
   // Build teamMembers array from relationships and included data
   const teamMembers = useMemo(() => {
@@ -102,8 +98,8 @@ const SchoolPage = () => {
             schoolInvited: isInvitedPartner
               ? true
               : isActivePartner
-              ? false
-              : null,
+                ? false
+                : null,
           },
           relationships: {
             ...person.relationships,
@@ -276,143 +272,52 @@ const SchoolPage = () => {
     );
   }
 
-  const facilitiesActive = facilities.active.length > 0;
-  const rightNow = [
-    {
-      name: "Facilities",
-      about: facilitiesActive
-        ? "Your facilities project: space needs, the search, the numbers and the lease."
-        : "Work out the space you need, then find and lease it, with the facilities toolkit.",
-      icon: "buildingHouse",
-      href:
-        facilities.active.length === 1
-          ? `/facilities/${facilities.active[0].id}`
-          : "/facilities",
-      outside: true,
-      note: facilitiesActive ? "Project under way" : null,
-    },
-    {
-      name: "Library",
-      about: "Wildflower's guides, templates and examples for each step of the journey.",
-      icon: "bookOpen",
-      href: "/library",
-    },
-    {
-      name: "Startup plan",
-      about: "Your school's first five years: program and size, hours, staff and pay, tuition and space, and what they add up to each year.",
-      icon: "palette",
-      href: `/school/${schoolId}/profile`,
-    },
-    {
-      name: "School documents",
-      about: "Your albums, handbook and worksheets, made from Wildflower templates and edited together here.",
-      icon: "fileBlank",
-      href: `/school/${schoolId}/documents`,
-    },
-  ];
-  const whenNeeded = [
-    {
-      name: "Board",
-      about: "Form your board, then plan its meetings, minutes and votes.",
-      icon: "group",
-      href: "/board",
-      outside: true,
-    },
-    {
-      name: "Support@",
-      about: "Ask Wildflower for help with anything on the journey.",
-      icon: "homeHeart",
-      href: `/school/${schoolId}/support`,
-    },
-  ];
-
   return (
     <PageContainer title={school?.data.attributes.name}>
-      <Grid container spacing={6}>
-        <Grid item xs={12} sm={4}>
-          <SchoolInfoCard
-            heroImage={
-              school?.data?.attributes?.status === "Open"
-                ? school?.data?.attributes?.heroImageUrl
-                : hero
-            }
-            logoImage={
-              school?.data?.attributes?.logoUrl
-                ? school?.data?.attributes?.logoUrl
-                : null
-            }
-            phase={school?.data?.attributes?.currentPhase}
-            location={school?.data?.attributes?.location}
-            expectedStartDate={school?.data?.attributes?.expectedStartDate}
-            teamMembers={teamMembers}
-            status={school?.data?.attributes?.status}
-            schoolName={school?.data?.attributes?.name}
-            openedOn={school?.data?.attributes?.openedOn}
-            schoolId={schoolId}
-            currentUserViewOnly={currentUserViewOnly}
-          />
-        </Grid>
-        <Grid item xs={12} sm={8}>
-          <Stack spacing={12}>
-            <Typography variant="h2">
-              <span style={{ opacity: 0.5 }}>
-                {t("ssj_ui_content.welcome")},
-              </span>{" "}
-              {currentUser?.attributes?.firstName}!
-            </Typography>
+      <Stack spacing={8}>
+        <SchoolHeaderStrip
+          phase={school?.data?.attributes?.currentPhase}
+          location={school?.data?.attributes?.location}
+          expectedStartDate={school?.data?.attributes?.expectedStartDate}
+          teamMembers={teamMembers}
+          schoolName={school?.data?.attributes?.name}
+          schoolId={schoolId}
+          currentUserViewOnly={currentUserViewOnly}
+        />
+        <Stack spacing={12}>
+          <Typography variant="h2">
+            <span style={{ opacity: 0.5 }}>{t("ssj_ui_content.welcome")},</span>{" "}
+            {currentUser?.attributes?.firstName}!
+          </Typography>
 
-            {currentUserViewOnly ? null : (
-              <AssignedStepsCard
-                workflows={school?.data?.attributes?.workflowIds}
-                selectedWorkflow={selectedWorkflow}
-                schoolId={schoolId}
-                schoolStatus={school?.data?.attributes?.status}
-                currentPhase={school?.data?.attributes?.currentPhase}
-                currentUser={currentUser}
-              />
-            )}
+          {currentUserViewOnly ? null : (
+            <WhatsNextCard
+              workflows={school?.data?.attributes?.workflowIds}
+              selectedWorkflow={selectedWorkflow}
+              schoolId={schoolId}
+            />
+          )}
 
-            {!isLoadingProgress && progress && (
-              <SchoolProgress
-                progress={progress}
-                workflow={selectedWorkflow?.id}
-                isOpen={isOpen}
-                schoolId={schoolId}
-              />
-            )}
+          {!isLoadingProgress && progress && (
+            <SchoolProgress
+              progress={progress}
+              workflow={selectedWorkflow?.id}
+              isOpen={isOpen}
+              schoolId={schoolId}
+              currentPhase={school?.data?.attributes?.currentPhase}
+            />
+          )}
 
-            {currentUserViewOnly ? null : (
-              <EnrollmentCard schoolId={schoolId} openingDate={school?.data?.attributes?.expectedStartDate} />
-            )}
+          {currentUserViewOnly ? null : (
+            <EnrollmentCard
+              schoolId={schoolId}
+              openingDate={school?.data?.attributes?.expectedStartDate}
+            />
+          )}
 
-            {currentUserViewOnly ? null : (
-              <Grid container spacing={6}>
-                <AreaSection
-                  title="Right now"
-                  intro="What schools on the Startup Journey use most."
-                  areas={rightNow}
-                />
-                <AreaSection title="When you need it" areas={whenNeeded} quiet />
-                <Grid item xs={12}>
-                  <Card variant="lightened" size="small">
-                    <Stack direction="row" spacing={3} alignItems="center">
-                      <Icon type="calendarCheck" variant="lightened" />
-                      <Typography variant="bodyRegular" lightened>
-                        Once the school opens, this page becomes its home for running
-                        the school: the monthly checklist, finance, enrollment and
-                        families, and classrooms. Your Startup Journey stays here to
-                        look back on.
-                      </Typography>
-                    </Stack>
-                  </Card>
-                </Grid>
-              </Grid>
-            )}
-
-            <WaysToWork waysToWorkData={waysToWorkTogether} />
-          </Stack>
-        </Grid>
-      </Grid>
+          <WaysToWork waysToWorkData={waysToWorkTogether} />
+        </Stack>
+      </Stack>
     </PageContainer>
   );
 };

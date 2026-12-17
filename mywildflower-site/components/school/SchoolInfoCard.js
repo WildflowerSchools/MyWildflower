@@ -497,6 +497,141 @@ const SchoolInfoCard = ({
   );
 };
 
+// A slim header for a startup school's home page: name, place, phase and opening date on one line, the
+// team as faces on the right. It keeps the card's actions: set the opening date, add a partner, and the
+// team list (open it from the faces) with each member's contact, invite and remove actions.
+export const SchoolHeaderStrip = ({
+  phase,
+  location,
+  teamMembers,
+  schoolName,
+  schoolId,
+  expectedStartDate,
+  currentUserViewOnly,
+}) => {
+  const [openTeamMemberModal, setOpenTeamMemberModal] = useState(false);
+  const [openAddOpenDateModal, setOpenAddOpenDateModal] = useState(false);
+  const [teamAnchor, setTeamAnchor] = useState(null);
+  const { t } = useTranslation("common");
+
+  const facts = [
+    location,
+    phase ? `${t(`ssj_phases.${phase.toLowerCase()}`)} phase` : null,
+  ].filter(Boolean);
+  const faces = (teamMembers || []).slice(0, 5);
+  const more = (teamMembers || []).length - faces.length;
+
+  return (
+    <Card sx={{ p: 3 }}>
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        spacing={4}
+        alignItems={{ xs: "flex-start", sm: "center" }}
+        justifyContent="space-between"
+      >
+        <Stack spacing={1}>
+          <Typography variant="h3" bold>
+            {schoolName}
+          </Typography>
+          <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
+            {facts.length ? (
+              <Typography variant="bodyRegular" lightened>
+                {facts.join(" · ")} ·
+              </Typography>
+            ) : null}
+            {currentUserViewOnly ? (
+              <Typography variant="bodyRegular" lightened>
+                {expectedStartDate
+                  ? `Opening ${moment(expectedStartDate).format("MMMM YYYY")}`
+                  : "No opening date yet"}
+              </Typography>
+            ) : (
+              <Box
+                component="span"
+                onClick={() => setOpenAddOpenDateModal(true)}
+                sx={{ cursor: "pointer" }}
+              >
+                <Typography variant="bodyRegular" bold highlight hoverable>
+                  {expectedStartDate
+                    ? `Opening ${moment(expectedStartDate).format("MMMM YYYY")}`
+                    : "Add an opening date"}
+                </Typography>
+              </Box>
+            )}
+          </Stack>
+        </Stack>
+
+        <Stack direction="row" spacing={2} alignItems="center">
+          <Box
+            onClick={(e) => setTeamAnchor(e.currentTarget)}
+            sx={{ display: "flex", alignItems: "center", cursor: "pointer" }}
+            aria-label={t("ssj_ui_content.startup_team")}
+          >
+            {faces.map((member, i) => (
+              <Avatar
+                key={member.id}
+                src={member.attributes.imageUrl}
+                sx={{
+                  height: 40,
+                  width: 40,
+                  ml: i === 0 ? 0 : -1.5,
+                  border: "2px solid white",
+                  opacity: member.attributes.schoolInvited ? 0.5 : 1,
+                }}
+              />
+            ))}
+            {more > 0 ? (
+              <Typography variant="bodySmall" lightened sx={{ ml: 1 }}>
+                +{more}
+              </Typography>
+            ) : null}
+          </Box>
+          {currentUserViewOnly ? null : (
+            <IconButton
+              onClick={() => setOpenTeamMemberModal(true)}
+              aria-label={t("ssj_ui_content.add_a_partner")}
+            >
+              <Icon type="plus" variant="primary" />
+            </IconButton>
+          )}
+        </Stack>
+      </Stack>
+
+      <Popover
+        open={Boolean(teamAnchor)}
+        anchorEl={teamAnchor}
+        onClose={() => setTeamAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        PaperProps={{ sx: { borderRadius: `${theme.radius.lg}px`, minWidth: 320 } }}
+      >
+        <List>
+          <StyledSubheader>
+            <Typography variant="bodyLarge" bold>
+              {t("ssj_ui_content.startup_team")}
+            </Typography>
+          </StyledSubheader>
+          {teamMembers?.map((member) => (
+            <TeamMemberItem key={member.id} member={member} schoolId={schoolId} />
+          ))}
+        </List>
+      </Popover>
+
+      <TeamMemberModal
+        toggle={() => setOpenTeamMemberModal(!openTeamMemberModal)}
+        open={openTeamMemberModal}
+        schoolId={schoolId}
+      />
+      <AddOpenDateModal
+        toggle={() => setOpenAddOpenDateModal(!openAddOpenDateModal)}
+        open={openAddOpenDateModal}
+        openDate={expectedStartDate}
+        schoolId={schoolId}
+      />
+    </Card>
+  );
+};
+
 export default SchoolInfoCard;
 
 const InvitedMemberModal = ({ toggle, open, schoolId, member }) => {

@@ -89,9 +89,11 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
     ];
   }
   support.match = [`${base}/support`];
+  // No Startup Journey section in the menu: the home page's cards lead into the journey, and Home stays
+  // highlighted while you browse it (Matt, Dec 17 2026).
+  const homeMatch = s.journeyKey ? [`=${base}`, `${base}/ssj/`] : [`=${base}`];
   return [
-    { label: null, items: [{ key: "home", label: "Home", href: base, icon: "home", match: [`=${base}`] }, todos] },
-    ...(journeyParts.length ? [{ label: "Startup Journey", i18n: "ssj_ui_content.school_startup_journey", items: journeyParts.map((i) => ({ ...i, icon: "" })) }] : []),
+    { label: null, items: [{ key: "home", label: "Home", href: base, icon: "home", match: homeMatch }, todos] },
     { label: "Also for your school", items: [planning, fundraising, filings, facilities, board, families, staff, finance, documents, support, settings] },
   ];
 }
