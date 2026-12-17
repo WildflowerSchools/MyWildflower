@@ -5,6 +5,7 @@ import { CityGuidesCard, FlaggedCard, LessonsCard, StuckCard } from "./round2";
 import { api, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
 import { AnswerView } from "./deal";
 import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search, StartHere, STEPS, Visit, type StepKey, type StepProps } from "./steps";
+import { stepLabel } from "@shared/facilities/steps";
 import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
 import { useProject } from "./useProject";
 // The "App feedback" link (screenshot plus a note); the component lives with the feedback module's files.
@@ -168,7 +169,7 @@ export function GuidancePage() {
             <CityGuidesCard />
             <Card title="What schools asked" intro="Questions and answers on the projects schools share with Wildflower, flagged answers first.">
               {asked === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : asked.length === 0 ? <p className="text-sm text-[#6B6B6B]">Nothing asked yet.</p>
-                : <ul className="space-y-3">{asked.map((a) => <AnswerView key={a.id} a={a} head={<p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{a.project} · step {a.step === "loi" ? 6 : 7}</p>} />)}</ul>}
+                : <ul className="space-y-3">{asked.map((a) => <AnswerView key={a.id} a={a} head={<p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{a.project} · {stepLabel(a.step === "loi" ? "loi" : "lease")}</p>} />)}</ul>}
             </Card>
           </>
         ) : null}
@@ -189,7 +190,7 @@ export function ProjectPage() {
   const [panel, setPanel] = useState<"share" | "history" | null>(null);
   useEffect(() => { window.scrollTo(0, 0); const u = new URL(window.location.href); u.searchParams.set("step", step); window.history.replaceState(null, "", u); }, [step]);
   const ctx = useMemo(() => ({ set: P.set, canEdit: P.canEdit }), [P.set, P.canEdit]);
-  const info = useMemo(() => ({ id, role: P.project?.role ?? "viewer", shareWithWildflower: !!P.project?.shareWithWildflower, onShared: () => P.setProject((old) => old && { ...old, shareWithWildflower: true }) }), [id, P.project?.role, P.project?.shareWithWildflower, P.setProject]);
+  const info = useMemo(() => ({ id, role: P.project?.role ?? "viewer", shareWithWildflower: !!P.project?.shareWithWildflower, onShared: () => P.setProject((old) => old && { ...old, shareWithWildflower: true }), goTo: setStep }), [id, P.project?.role, P.project?.shareWithWildflower, P.setProject]);
 
   if (P.loadError) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Note tone="bad">{P.loadError}</Note><p className="mt-4"><Link href="/facilities" className="text-[#137070] underline">Back to your projects</Link></p></main></div>;
   if (!P.project || !P.state || !P.computed) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10 text-sm text-[#566c66]">Loading…</main></div>;

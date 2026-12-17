@@ -11,6 +11,7 @@ import { z } from "zod";
 import { computeAll, type Computed } from "@shared/facilities/calc";
 import { applyChanges, ChangeError } from "@shared/facilities/changes";
 import { CONTENT } from "@shared/facilities/content";
+import { tab } from "@shared/facilities/steps";
 import { blankState, MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import * as svc from "../facilities/service";
 import * as deal from "../facilities/deal";
@@ -143,7 +144,7 @@ export function section(p: svc.Project, which: Section, space: number | null) {
   }
 }
 
-/** A stateless first look at one space, without saving anything (tab 2's screen). */
+/** A stateless first look at one space, without saving anything (the Search and screen tab's screen). */
 export function quickScreen(input: { children: number[]; tuition: number; other_revenue?: number; classrooms?: number; sqft: number; asking_rent: number; lease_type?: string; zoning?: string; cdfi?: string; licensing_sqft_per_child?: number }) {
   const s: FacilitiesState = blankState();
   s.school.children = [0, 1, 2, 3, 4].map((i) => input.children[i] ?? input.children[input.children.length - 1] ?? null);
@@ -330,7 +331,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_ask", {
     title: "Ask about the letter of intent or the lease",
-    description: "Ask the project's question box on step 6 (loi) or 7 (lease): it answers from facilities support's guidance, the toolkit and the project's own letter and uploaded documents, quoting them. High-stakes questions (personal guarantees, zoning, signing) are marked for facilities support, who read the questions on projects shared with Wildflower. Not legal advice. Ask only what the person asked.",
+    description: `Ask the project's question box on ${tab("loi")} (step: loi) or ${tab("lease")} (step: lease): it answers from facilities support's guidance, the toolkit and the project's own letter and uploaded documents, quoting them. High-stakes questions (personal guarantees, zoning, signing) are marked for facilities support, who read the questions on projects shared with Wildflower. Not legal advice. Ask only what the person asked.`,
     inputSchema: { project_id: projectId, step: z.enum(["loi", "lease"]), question: z.string().min(1).max(2000) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, (a) => run(async () => ok(await deal.ask(uid, a.project_id, a.step, a.question, "claude"))));
@@ -367,7 +368,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_share_terms", {
     title: "Share this school's terms with other schools (no names)",
-    description: "Owners only, once the letter of intent is Agreed or Signed. Without share, answers exactly what would be shared (the terms of the space picked on step 4, the state and the year; never the school's, landlord's or building's name or address) and whether it is shared now. share: true shares or updates it, after the owner says yes to what will be shared; share: false takes it back.",
+    description: `Owners only, once the letter of intent is Agreed or Signed. Without share, answers exactly what would be shared (the terms of the space picked on ${tab("afford")}, the state and the year; never the school's, landlord's or building's name or address) and whether it is shared now. share: true shares or updates it, after the owner says yes to what will be shared; share: false takes it back.`,
     inputSchema: { project_id: projectId, share: z.boolean().optional() },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   }, (a) => run(async () => ok(a.share === undefined ? await terms.termsStatus(uid, a.project_id) : a.share ? await terms.shareTerms(uid, a.project_id, "claude") : await terms.withdrawTerms(uid, a.project_id, "claude"))));

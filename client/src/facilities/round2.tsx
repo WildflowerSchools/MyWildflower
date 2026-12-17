@@ -3,9 +3,10 @@
 // suggested playbook lessons, city guides to review).
 import { useCallback, useContext, useEffect, useState } from "react";
 import type { FacilitiesState } from "@shared/facilities/model";
+import { stepLabel, tab } from "@shared/facilities/steps";
 import { api, type CityGuideRow, type Flagged, type LessonRow, type OtherSchools, type StuckReport, type TermsStatus } from "./api";
 import { useDeal } from "./deal";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
+import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, TabLink } from "./ui";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -78,7 +79,7 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
   };
   const canBuild = !!info?.features.ai || !!info?.isStaff;
   return (
-    <Card title="Licensing guide for your city" intro="Zoning, licensing and building rules vary by city. Enter your city and state: if Wildflower already has a guide for it, you'll see it here; if not, the toolkit can make one from your state's licensing rules and official city and state sources. Each city's guide is kept, so the next school there gets it too.">
+    <Card title="Licensing guide for your city" intro={<>Zoning, licensing and building rules vary by city. Enter your city and state: if Wildflower already has a guide for it, you'll see it here; if not, the toolkit can make one from your state's licensing rules and official city and state sources. Each city's guide is kept, so the next school there gets it too.<ExampleGuide city={city} state={state} /></>}>
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs font-semibold text-[#6B6B6B]">City<br /><input className={input} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Minneapolis" /></label>
@@ -97,6 +98,43 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
   );
 }
 
+/** A kept guide to show as an example of what a city guide looks like. Shown only when Wildflower has it. */
+const EXAMPLE_PLACE: [string, string] = ["Minneapolis", "MN"];
+function ExampleGuide({ city, state }: { city: string; state: string }) {
+  const [g, setG] = useState<CityGuideRow | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { api.findCityGuide(...EXAMPLE_PLACE).then((x) => setG(x?.guide ? x : null)).catch(() => setG(null)); }, []);
+  const same = city.trim().toLowerCase() === EXAMPLE_PLACE[0].toLowerCase() && state.trim().toUpperCase() === EXAMPLE_PLACE[1];
+  if (!g || same) return null;
+  return (
+    <div className="mt-2">
+      <button type="button" className="font-semibold text-[#007E77] underline" onClick={() => setOpen(!open)}>{open ? "Hide the example" : `See an example: the guide for ${g.city}, ${g.state}`}</button>
+      {open ? <div className="mt-3 space-y-4 rounded-lg border border-[#EAEAEA] p-4 text-[#1A1A1A]"><GuideStatus g={g} /><CityGuideView g={g} /></div> : null}
+    </div>
+  );
+}
+
+/** The project's city guide in short, for the tabs after Prework 2: open it here, or go to Prework 2 to make one. */
+export function CityGuideSummary({ s }: { s: FacilitiesState }) {
+  const [city, state] = splitPlace(s.prework1.cityState);
+  const [g, setG] = useState<CityGuideRow | null | undefined>(undefined);
+  useEffect(() => {
+    if (!city || !state) { setG(null); return; }
+    let live = true;
+    api.findCityGuide(city, state).then((x) => { if (live) setG(x); }).catch(() => { if (live) setG(null); });
+    return () => { live = false; };
+  }, [city, state]);
+  const place = city && state ? `${city}, ${state}` : "";
+  const muted = "text-sm text-[#6B6B6B]";
+  const body = !place ? <p className={muted}>Add your city and state on <TabLink to="prework1">Prework 1</TabLink> to see its zoning, licensing and building guide here.</p>
+    : g === undefined ? <p className={muted}>Loading…</p>
+      : g === null ? <p className={muted}>No guide for {place} yet. <TabLink to="prework2">Make one on Prework 2</TabLink>.</p>
+        : g.buildStatus === "running" ? <p className={muted}>The guide for {place} is being made. It shows on <TabLink to="prework2">Prework 2</TabLink> when it's done.</p>
+          : !g.guide ? <p className={muted}>Making the guide for {place} didn't work. <TabLink to="prework2">Try again on Prework 2</TabLink>.</p>
+            : <details><summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Open the guide: zoning, licensing and building rules for {place}</summary><div className="mt-3 space-y-4"><GuideStatus g={g} /><CityGuideView g={g} /></div></details>;
+  return <Card title={place ? `Licensing guide for ${place}` : "Licensing guide for your city"} right={g?.guide ? <Badge tone={g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.status}</Badge> : null}>{body}</Card>;
+}
+
 // ---------- what other Wildflower schools got ----------
 const fmt = (v: number | null, unit: string) => (v === null ? "–" : unit.startsWith("$") ? `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : unit === "%" ? `${v}%` : v.toLocaleString("en-US"));
 
@@ -107,7 +145,7 @@ export function OtherSchoolsCard({ s }: { s: FacilitiesState }) {
   if (!o) return null;
   return (
     <Card title="What other Wildflower schools got" intro={o.enough ? `From ${o.schools} Wildflower schools that chose to share their terms without names (${o.scope}). The range is the middle half of those schools. Your space, market and budget decide what fits you.` : undefined}>
-      {!o.enough ? <p className="text-sm text-[#6B6B6B]">Not enough schools have shared their terms yet. Ranges show once at least {o.minSchools} have. Once your letter is Agreed or Signed, you can share yours on step 8 (no names, no address).</p> : (
+      {!o.enough ? <p className="text-sm text-[#6B6B6B]">Not enough schools have shared their terms yet. Ranges show once at least {o.minSchools} have. Once your letter is Agreed or Signed, you can share yours on {tab("after")} (no names, no address).</p> : (
         <>
           <table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th className="py-1">Term</th><th>Range</th><th>Middle</th><th>Schools</th></tr></thead>
             <tbody className="divide-y divide-[#F0F0F0]">{o.stats.map((x) => <tr key={x.label}><td className="py-1.5">{x.label} <span className="text-xs text-[#6B6B6B]">({x.unit})</span></td><td>{fmt(x.low, x.unit)} to {fmt(x.high, x.unit)}</td><td className="font-semibold">{fmt(x.median, x.unit)}</td><td className="text-[#6B6B6B]">{x.n}</td></tr>)}</tbody></table>
@@ -183,7 +221,7 @@ export function FlaggedCard() {
       {list === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : list.length === 0 ? <p className="text-sm text-[#6B6B6B]">No flagged answers.</p> : (
         <ul className="space-y-3">{list.map((f) => (
           <li key={f.id} className="rounded-lg border border-[#EAEAEA] p-3 text-sm">
-            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-[#6B6B6B]"><span className="font-semibold uppercase tracking-wide">{f.project} · step {f.step === "loi" ? 6 : 7}</span><span>flagged {when(f.flaggedAt ?? f.askedAt)}</span>{f.handled ? <Badge tone="good">Handled{f.handledBy ? ` by ${f.handledBy}` : ""}</Badge> : <Badge tone="warn">Open</Badge>}</div>
+            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-[#6B6B6B]"><span className="font-semibold uppercase tracking-wide">{f.project} · {stepLabel(f.step === "loi" ? "loi" : "lease")}</span><span>flagged {when(f.flaggedAt ?? f.askedAt)}</span>{f.handled ? <Badge tone="good">Handled{f.handledBy ? ` by ${f.handledBy}` : ""}</Badge> : <Badge tone="warn">Open</Badge>}</div>
             <p className="font-semibold">{f.question}</p>
             <p className="mt-1 whitespace-pre-wrap">{f.answer}</p>
             <Note tone="bad">What the school said: {f.flagNote || "(no note)"}</Note>

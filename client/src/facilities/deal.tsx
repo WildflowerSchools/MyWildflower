@@ -6,6 +6,7 @@ import type { Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
 import { LOI_STATUSES, blanksIn, buildLoiLetter } from "@shared/facilities/letter";
 import type { FacilitiesState } from "@shared/facilities/model";
+import { tab } from "@shared/facilities/steps";
 import { api, type Asked, type DealInfo, type Doc, type DocKind, type DocNumbers, type Escalate, type Loi } from "./api";
 import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money } from "./ui";
 
@@ -173,14 +174,14 @@ function NumbersToStep4({ n, s, c }: { n: DocNumbers; s: FacilitiesState; c: Com
   const on = (k: string) => picked[k] ?? true;
   return (
     <div className="mt-4 rounded-lg border border-[#EAEAEA] p-3">
-      <h4 className="text-sm font-semibold">Numbers for step 4{sp.address ? `: ${sp.address}` : ""}</h4>
+      <h4 className="text-sm font-semibold">Numbers for {tab("afford")}{sp.address ? `: ${sp.address}` : ""}</h4>
       {n.rentStart ? <p className="mt-1 text-sm">Rent starts: {n.rentStart}</p> : null}
-      {done ? <p className="mt-2 text-sm text-[#005651]">Saved to step 4.</p> : rows.length === 0 ? <p className="mt-2 text-sm text-[#6B6B6B]">Nothing in the document differs from what step 4 already has.</p> : (
+      {done ? <p className="mt-2 text-sm text-[#005651]">Saved to {tab("afford")}.</p> : rows.length === 0 ? <p className="mt-2 text-sm text-[#6B6B6B]">Nothing in the document differs from what {tab("afford")} already has.</p> : (
         <>
           <p className="mt-1 text-xs text-[#6B6B6B]">Check each one against the document. Only the ticked rows are saved.</p>
-          <table className="mt-2 w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th className="py-1"></th><th>Number</th><th>Step 4 now</th><th>In the document</th></tr></thead>
+          <table className="mt-2 w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th className="py-1"></th><th>Number</th><th>Now</th><th>In the document</th></tr></thead>
             <tbody className="divide-y divide-[#F0F0F0]">{rows.map((r) => <tr key={r.key}><td className="py-1.5 pr-2"><input type="checkbox" aria-label={`Save ${r.label}`} disabled={!canEdit} checked={on(r.key)} onChange={(e) => setPicked({ ...picked, [r.key]: e.target.checked })} /></td><td>{r.label}</td><td className="text-[#6B6B6B]">{show(r.now, r.kind)}</td><td className="font-semibold">{show(r.next, r.kind)}</td></tr>)}</tbody></table>
-          {canEdit ? <button className={`${btn} mt-3`} disabled={!rows.some((r) => on(r.key))} onClick={() => { set(rows.filter((r) => on(r.key)).map((r) => ({ path: `spaces.${i}.${r.field}`, value: r.next }))); setDone(true); }}>Save the ticked numbers to step 4</button> : null}
+          {canEdit ? <button className={`${btn} mt-3`} disabled={!rows.some((r) => on(r.key))} onClick={() => { set(rows.filter((r) => on(r.key)).map((r) => ({ path: `spaces.${i}.${r.field}`, value: r.next }))); setDone(true); }}>Save the ticked numbers to {tab("afford")}</button> : null}
         </>
       )}
     </div>

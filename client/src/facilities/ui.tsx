@@ -2,12 +2,20 @@
 // Every field writes through set({ path, value }); nothing here computes a toolkit number.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Change } from "@shared/facilities/changes";
+import type { StepKey } from "@shared/facilities/steps";
 
 export interface Ctx { set: (c: Change | Change[]) => void; canEdit: boolean }
 export const EditCtx = createContext<Ctx>({ set: () => {}, canEdit: false });
-/** The project a step belongs to, for the parts that keep their own records (letters, uploads, questions). */
-export interface ProjectInfo { id: string; role: string; shareWithWildflower: boolean; onShared: () => void }
+/** The project a step belongs to, for the parts that keep their own records (letters, uploads, questions). goTo opens another tab. */
+export interface ProjectInfo { id: string; role: string; shareWithWildflower: boolean; onShared: () => void; goTo?: (step: StepKey) => void }
 export const ProjectCtx = createContext<ProjectInfo>({ id: "", role: "viewer", shareWithWildflower: false, onShared: () => {} });
+
+/** A link to another tab of the same project. */
+export function TabLink({ to, children }: { to: StepKey; children: ReactNode }) {
+  const { goTo } = useContext(ProjectCtx);
+  if (!goTo) return <>{children}</>;
+  return <button type="button" className="font-semibold text-[#137070] underline hover:text-[#0f5b5b]" onClick={() => goTo(to)}>{children}</button>;
+}
 const useEdit = () => useContext(EditCtx);
 
 export const money = (x: number | null | undefined, d = 0) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`);
@@ -110,11 +118,13 @@ export function Badge({ children, tone }: { children: ReactNode; tone?: keyof ty
   return <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONES[t]}`}>{children}</span>;
 }
 
-export function Stat({ label, value, help, big }: { label: string; value: ReactNode; help?: string; big?: boolean }) {
+/** A result. `source` says where the number came from (for example "Estimate"), under the number. */
+export function Stat({ label, value, help, big, source }: { label: string; value: ReactNode; help?: string; big?: boolean; source?: ReactNode }) {
   return (
     <div className="rounded-lg border border-[#cbdad4] bg-white p-3" title={help}>
       <div className="text-xs font-semibold uppercase tracking-wide text-[#566c66]">{label}</div>
       <div className={`${big ? "text-2xl" : "text-lg"} mt-1 font-semibold text-[#137070]`}>{value}</div>
+      {source ? <div className="mt-0.5 text-xs font-semibold text-[#294844]">{source}</div> : null}
       {help ? <div className="mt-1 text-xs leading-snug text-[#566c66]">{help}</div> : null}
     </div>
   );

@@ -196,7 +196,7 @@ await check("ask: a high-stakes question is flagged even when the model doesn't 
   assert.equal(ai.netReasons("We got an eviction notice and an estoppel certificate; should we relocate using Sunlight money?").length, 4);
 });
 await check("ask: limits and who", async () => {
-  await rejects(deal.ask(tl1, p.id, "after", "x", "web"), /step 6 or step 7/);
+  await rejects(deal.ask(tl1, p.id, "after", "x", "web"), /asked on tab 6 \(Making an offer\) or tab 7 \(Lease checklist\)/);
   await rejects(deal.ask(tl1, p.id, "loi", "   ", "web"), /Type a question/);
   await rejects(deal.ask(tl1, p.id, "loi", "x".repeat(2001), "web"), /longer than 2,000/);
   const other = (await svc.listProjects(tl2)).find((x) => x.name === "Other school")!;

@@ -12,6 +12,7 @@ import { escapeHtml, sendMail } from "../mail";
 import { computeAll, type Computed } from "@shared/facilities/calc";
 import { normalizeState } from "@shared/facilities/changes";
 import { CONTENT as RAW } from "@shared/facilities/content";
+import { tab } from "@shared/facilities/steps";
 const CONTENT: any = RAW;
 import { LOI_STATUSES, letterHtml, type LoiStatus } from "@shared/facilities/letter";
 import { blankState, type FacilitiesState } from "@shared/facilities/model";
@@ -363,8 +364,8 @@ export function toolkitText(s: FacilitiesState, c: Computed): { toolkit: string;
     `School: ${s.prework1.schoolName || "(not named yet)"}, ${s.prework1.cityState || "(place not entered)"}. Program: ${s.prework1.program || "?"}. Type: ${s.prework1.schoolType || "?"}. Planned opening: ${s.prework1.openingDate || "?"}.`,
     `Children by year (1 to 5): ${s.school.children.map((x) => x ?? "?").join(", ")}. Year 1 tuition per child: ${s.school.tuition ?? "?"}.`,
     `Wildflower's guideline: the whole cost of the space is at most ${Math.round(s.school.guidelinePct * 100)}% of revenue.`,
-    sp?.address ? `Space picked on step 4: ${sp.address}. ${sp.sqft ?? "?"} sq ft. Lease type: ${sp.leaseType || "?"}. Asking rent: ${sp.askingRent ?? "?"} per sq ft per year. Zoning: ${sp.zoning || "?"}. Work the city requires: ${sp.cityWork || "?"}.` : "No space is picked on step 4 yet.",
-    sp?.address ? `Numbers step 4 is using: ${u.sqft} sq ft; rent ${u.rent} per sq ft per year; yearly increase ${(u.increase * 100).toFixed(1)}%; free rent ${u.freeMonths} months; lease ${u.leaseYears} years. Result: ${L.status || "?"}. ${L.message || ""}` : "",
+    sp?.address ? `Space picked on ${tab("afford")}: ${sp.address}. ${sp.sqft ?? "?"} sq ft. Lease type: ${sp.leaseType || "?"}. Asking rent: ${sp.askingRent ?? "?"} per sq ft per year. Zoning: ${sp.zoning || "?"}. Work the city requires: ${sp.cityWork || "?"}.` : `No space is picked on ${tab("afford")} yet.`,
+    sp?.address ? `Numbers ${tab("afford")} is using: ${u.sqft} sq ft; rent ${u.rent} per sq ft per year; yearly increase ${(u.increase * 100).toFixed(1)}%; free rent ${u.freeMonths} months; lease ${u.leaseYears} years. Result: ${L.status || "?"}. ${L.message || ""}` : "",
     c.loi.push ? `The one thing to push on, by the toolkit's numbers: ${c.loi.push}` : "",
   ].filter(Boolean).join("\n");
   const offer = (CONTENT.loi.terms as any[]).map((t) => `${t.term}: ${s.loi.overrides[t.term]?.trim() || c.loi.terms[t.term] || t.offer || "(not set)"}`).join("\n");
@@ -428,7 +429,7 @@ const askedOf = (r: any, d: string): Asked => ({ id: r.id, step: r.step, questio
 const Q_SELECT = "SELECT x.*, wf_facilities_person(x.project_id, x.asked_by) AS email FROM facilities_questions x";
 
 export async function ask(userId: string, projectId: string, step: string, question: string, source: Source): Promise<Asked> {
-  if (step !== "loi" && step !== "lease") throw new FacilitiesError("Questions are asked on step 6 or step 7.");
+  if (step !== "loi" && step !== "lease") throw new FacilitiesError(`Questions are asked on ${tab("loi")} or ${tab("lease")}.`);
   const text = question.trim();
   if (!text) throw new FacilitiesError("Type a question first.");
   if (text.length > 2000) throw new FacilitiesError("That question is longer than 2,000 characters.");

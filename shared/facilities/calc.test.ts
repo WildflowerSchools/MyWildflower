@@ -32,7 +32,7 @@ near("t2 C22", s1.screen!.monthly, 5180); near("t2 D22", s2.screen!.monthly, 417
 near("t2 C23", s1.screen!.pctY3, 0.1405800394); near("t2 D23", s2.screen!.pctY3, 0.1139276931);
 near("t2 C24", s1.screen!.fitRent, 20.74031891); near("t2 D24", s2.screen!.fitRent, 20.53246865);
 near("t2 C26", s1.screen!.result, "Visit"); near("t2 D26", s2.screen!.result, "Not zoned");
-near("t2 C27", s1.screen!.why, "Worth a visit. Use tab 3.");
+near("t2 C27", s1.screen!.why, "Worth a visit. Use tab 3 (Visit and check).");
 near("t2 D27", s2.screen!.why, "Not zoned for a school. Wildflower strongly discourages spaces that need a hearing, variance or rezoning: it can take months, may not be approved, and Sunlight won't release loan funds until zoning is confirmed in writing. Keep looking for spaces already zoned for a school.");
 near("t3 C39", s1.visit!.quotesCount, 0);
 near("t3 C40", s1.visit!.requiredEst, 127575); near("t3 D40", s2.visit!.requiredEst, 319680);
@@ -59,7 +59,7 @@ near("t4 B46", f1.pctY3, 0.138497079); near("t4 C46", f2.pctY3, 0.1101896904);
 near("t4 B47", f1.fitRent, 21.89226129); near("t4 C47", f2.fitRent, 21.80375627);
 near("t4 B48", f1.overFit, -3.892261288);
 near("t4 B49", f1.result, "Not yet"); near("t4 C49", f2.result, "Not zoned");
-near("t4 B50", f1.next, "Finish tab 3 first. Get zoning in writing. 1 visit check(s) still unknown. Get the licensing office's OK. Outdoor space is small for a full class. Get at least two contractor quotes.");
+near("t4 B50", f1.next, "Finish tab 3 (Visit and check) first. Get zoning in writing. 1 visit check(s) still unknown. Get the licensing office's OK. Outdoor space is small for a full class. Get at least two contractor quotes.");
 near("t4 C50", f2.next, s2.screen!.why);
 near("t4 B86", L.rentBeforeOpening, -4600);
 near("t4 C89", L.years[0].pct, 0.203164557); near("t4 D89", L.years[1].pct, 0.1673144072);
