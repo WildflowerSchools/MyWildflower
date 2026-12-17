@@ -32,7 +32,11 @@ export default function Compare() {
   const vs = d.versions;
   const names = (list) => Array.from(new Set(vs.flatMap((v) => v.computed[list].map((l) => l.name))));
   const amount = (v, list, name) => v.computed[list].find((l) => l.name === name)?.amount ?? 0;
-  const best = Math.max(...vs.map((v) => v.summary.net));
+  // "Highest projected net" is said only when it means something: one version is ahead, it is not a deficit, and
+  // the checks found nothing to look at in it. A star used to reward whichever plan counted the most uncertain money.
+  const top = Math.max(...vs.map((v) => v.summary.net));
+  const leaders = vs.filter((v) => v.summary.net === top);
+  const best = vs.length > 1 && leaders.length === 1 && top > 0 && !leaders[0].summary.warnings ? leaders[0].id : null;
   const row = (label, f, opts = {}) => (
     <TableRow key={label}>
       <TableCell sx={{ fontWeight: opts.bold ? 700 : 400 }}>{label}</TableCell>
@@ -69,11 +73,11 @@ export default function Compare() {
               <TableRow><TableCell colSpan={vs.length + 1}><Typography variant="bodySmall" bold>Expenses</Typography></TableCell></TableRow>
               {names("expenses").map((n) => row(n, (v) => money(amount(v, "expenses", n))))}
               {row("Total expenses", (v) => money(v.summary.totalExpenses), { bold: true })}
-              {row("Net", (v) => <span style={{ color: v.summary.net < 0 ? "#C2410C" : "#007E77" }}>{money(v.summary.net)}{v.summary.net === best && vs.length > 1 ? " ★" : ""}</span>, { bold: true })}
+              {row("Net", (v) => <span style={{ color: v.summary.net < 0 ? "#C2410C" : "#007E77" }}>{money(v.summary.net)}{v.id === best ? <span style={{ fontWeight: 400, color: "#6B6B6B" }}> · highest projected net</span> : null}</span>, { bold: true })}
               {row("Staff share of expenses", (v) => `${v.summary.personnelShare}%`)}
               {row("Per student: income", (v) => money(v.computed.perStudent.income))}
               {row("Per student: expenses", (v) => money(v.computed.perStudent.expenses))}
-              {row("Things to look at", (v) => v.summary.warnings || "None")}
+              {row("Things to look at", (v) => (v.summary.warnings ? <span style={{ color: "#C2410C" }}>{v.computed.warnings.join(" ")}</span> : "None found by the checks"))}
             </TableBody>
           </Table>
         </Box>

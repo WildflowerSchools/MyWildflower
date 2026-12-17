@@ -11,7 +11,7 @@ import { asSystem, asUser, type Q } from "../db";
 import * as board from "../board/service";
 import { menuFor } from "../menu/service";
 import {
-  EXERCISES, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
+  EXERCISES, ageGroupFromName, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
 } from "./model";
 import { foundingPlan } from "./founding";
 import { adoptionStatus, queueAdoption, sendAdoptions } from "./adopt";
@@ -67,7 +67,9 @@ function shape(v: any, opts: { full?: boolean } = {}) {
  * earlier approved version becomes replaced), failed or rescinded → not approved, deleted → back to draft.
  */
 async function syncWithBoard(rows: any[]) {
-  const waiting = rows.filter((v) => (v.status === "proposed" && v.resolution_id) || (v.tuition_status === "proposed" && v.tuition_resolution_id));
+  // Waiting on the board, or approved by a resolution the board may since have rescinded.
+  const live = (st: string) => st === "proposed" || st === "approved";
+  const waiting = rows.filter((v) => (live(v.status) && v.resolution_id) || (live(v.tuition_status) && v.tuition_resolution_id));
   if (!waiting.length) return false;
   let changed = false;
   await asSystem(async (q) => {
@@ -77,8 +79,17 @@ async function syncWithBoard(rows: any[]) {
       for (const which of ["budget", "tuition"] as const) {
         const st = which === "budget" ? v.status : v.tuition_status;
         const rid = which === "budget" ? v.resolution_id : v.tuition_resolution_id;
-        if (st !== "proposed" || !rid) continue;
+        if (!rid) continue;
         const r = res.get(rid);
+        if (st === "approved") {
+          // The board rescinded the resolution that approved this: it is no longer in force. The earlier version is
+          // not brought back by itself; the board decides what applies next. (It used to stay "approved" for good.)
+          if (r?.status !== "rescinded") continue;
+          await setStatus(q, v, which, "not_approved", { note: `The board rescinded the resolution that approved this${day(r.adopted_on) ? ` on ${day(r.adopted_on)}` : ""}.`, rescinded: true });
+          changed = true;
+          continue;
+        }
+        if (st !== "proposed") continue;
         const next: Status | null = !r ? "draft" : r.status === "adopted" ? "approved" : r.status === "failed" || r.status === "rescinded" ? "not_approved" : null;
         if (!next) continue;
         await setStatus(q, v, which, next, { on: r ? day(r.adopted_on) : null, clearResolution: !r });
@@ -92,13 +103,16 @@ async function syncWithBoard(rows: any[]) {
 }
 
 /** Write a status change (as the server). Approving one version replaces the earlier approved one for that year. */
-async function setStatus(q: Q, v: any, which: "budget" | "tuition", next: Status, o: { on?: string | null; note?: string | null; clearResolution?: boolean } = {}) {
+async function setStatus(q: Q, v: any, which: "budget" | "tuition", next: Status, o: { on?: string | null; note?: string | null; clearResolution?: boolean; rescinded?: boolean } = {}) {
   if (which === "budget") {
     if (next === "approved") {
       await q(`UPDATE plan_versions SET status = 'replaced', updated_at = now() WHERE school_key = $1 AND fiscal_year = $2 AND status = 'approved' AND id <> $3`, [v.school_key, v.fiscal_year, v.id]);
     }
     // A budget's approval carries its tuition schedule, unless that was decided on its own.
-    const tuitionFollows = v.tuition_status === "draft" || (v.tuition_status === "proposed" && (!v.tuition_resolution_id || v.tuition_resolution_id === v.resolution_id));
+    const tuitionFollows = o.rescinded
+      // a rescinded budget takes its tuition schedule with it when the same resolution adopted both
+      ? v.tuition_status === "approved" && (v.tuition_resolution_id ? v.tuition_resolution_id === v.resolution_id : day(v.tuition_approved_on) === day(v.approved_on))
+      : v.tuition_status === "draft" || (v.tuition_status === "proposed" && (!v.tuition_resolution_id || v.tuition_resolution_id === v.resolution_id));
     if (next === "approved" && tuitionFollows) {
       await q(`UPDATE plan_versions SET tuition_status = 'replaced', updated_at = now() WHERE school_key = $1 AND fiscal_year = $2 AND tuition_status = 'approved' AND id <> $3`, [v.school_key, v.fiscal_year, v.id]);
     }
@@ -236,6 +250,7 @@ export async function createVersion(who: Person, b: any) {
   if (revise && (!source || source.status !== "approved")) throw new BudgetError(400, "Only an approved budget can be revised. Copy it to try another scenario.");
 
   let inputs: Inputs;
+  let ageNote = "";
   let name = typeof b?.name === "string" ? b.name.trim().slice(0, 200) : "";
   if (source) {
     inputs = cleanInputs(source.inputs);
@@ -247,6 +262,8 @@ export async function createVersion(who: Person, b: any) {
     const first = Number(answers.firstYear);
     inputs = fromExercises(answers, Number.isInteger(first) && first <= fy ? Math.min(6, fy - first) : 0);
     name ||= "First draft from the startup plan";
+    const unsure = inputs.enrollment.programs.filter((p) => !ageGroupFromName(p.name) && p.ageGroup === "preschool").map((p) => p.name);
+    if (unsure.length) ageNote = `Check the age group for ${unsure.join(", ")} under Enrollment: it was set to preschool (3 to 6) because the startup plan didn't say, and it decides the staffing ratio.`;
   } else if (from === "blank") {
     inputs = blankInputs(b?.kind === "charter" ? "charter" : "independent");
     name ||= "New budget";
@@ -258,7 +275,7 @@ export async function createVersion(who: Person, b: any) {
     return q(
       `INSERT INTO plan_versions (school_key, school_name, fiscal_year, name, notes, inputs, copied_from, revises, created_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, wf_me()) RETURNING *`,
-      [k, schoolName, fy, name, revise ? `Revises the budget the board approved${source.approved_on ? ` on ${day(source.approved_on)}` : ""}.` : "", JSON.stringify(inputs),
+      [k, schoolName, fy, name, revise ? `Revises the budget the board approved${source.approved_on ? ` on ${day(source.approved_on)}` : ""}.` : ageNote, JSON.stringify(inputs),
         source && !revise ? source.id : null, revise ? source.id : null]);
   });
   return shape(row, { full: true });

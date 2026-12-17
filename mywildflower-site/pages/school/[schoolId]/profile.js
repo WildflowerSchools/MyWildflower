@@ -256,7 +256,8 @@ function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked
     { label: "Staff (full-time equivalent)", get: (y) => y.fte, plain: true },
     { label: "Income", get: (y) => y.totalIncome },
     { label: "Expenses", get: (y) => y.totalExpenses },
-    { label: "Surplus or (deficit)", get: (y) => y.net, strong: true },
+    // With answers still missing, the bottom line is income less only the costs entered so far, and says so.
+    { label: plan.missing?.length ? "Income less the costs entered so far" : "Surplus or (deficit)", get: (y) => y.net, strong: true },
     ...(anyAdopted ? [{ label: "In the adopted budget", get: (y) => adoptedFor(y)?.net, adopted: true }] : []),
     { label: "Running total", get: (y) => y.cumulative },
   ];
@@ -264,7 +265,7 @@ function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked
   const notes = [
     !locked ? "Type the students you expect each year; the largest number is when you are full. Blank years after that stay full." : null,
     plan.fullIn ? `Full in ${plan.fullIn}.` : null,
-    plan.breaksEvenIn ? `First year with a surplus: ${plan.breaksEvenIn}.` : null,
+    plan.breaksEvenIn && !plan.missing?.length ? `First year with a surplus: ${plan.breaksEvenIn}.` : null,
     plan.lowestCumulative < 0 ? `At its lowest the running total is ${money(plan.lowestCumulative)}: plan startup fundraising or a loan to cover it.` : null,
     plan.years?.[0]?.prePayroll || plan.years?.[0]?.preRent ? `The first year counts ${money(plan.years[0].prePayroll + plan.years[0].preRent)} of pay and rent before opening.` : null,
   ].filter(Boolean);
@@ -282,6 +283,9 @@ function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked
         </Box>
       )}>
       <Stack spacing={1.5}>
+        {plan.missing?.length ? (
+          <Alert severity="warning">These numbers aren&apos;t finished. Still needed: {plan.missing.join("; ")}. Until then the bottom line is not a surplus: it leaves those costs out.</Alert>
+        ) : null}
         <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", alignItems: "center", pt: 1 }}>
           {locked ? (
             <Typography variant="bodySmall">
@@ -355,7 +359,6 @@ function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked
             Wildflower loan: {loan.lowIncome}% of your students are low income (it needs at least a third) and {loan.lowToMiddle}% low to middle income (at least two thirds){loan.meets ? "." : ". Not there yet."}
           </Typography>
         ) : null}
-        {plan.missing?.length ? <Typography variant="bodySmall" lightened>To finish the numbers, answer: {plan.missing.join("; ")}.</Typography> : null}
         {sheet.note ? <Typography variant="bodySmall" lightened>{sheet.note}</Typography> : null}
       </Stack>
     </Panel>

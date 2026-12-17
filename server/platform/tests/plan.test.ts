@@ -22,6 +22,10 @@ const boardId = await asSystem(async (q) => {
   await q("DELETE FROM plan_exercises WHERE school_key IN ('sup-a', 'sup-b')");
   await q("DELETE FROM board_boards WHERE school_name IN ('Acorn', 'Wildflower Acorn')");
   const [b] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Budget test board', 'Acorn', 'tl1@school.org', gen_random_uuid()) RETURNING id");
+  // A school's board is the board with its Field Guide id, so the stub school carries that id.
+  await q("ALTER TABLE mywildflower.schools ADD COLUMN IF NOT EXISTS fg_school_id uuid");
+  await q("ALTER TABLE mywildflower.schools ADD COLUMN IF NOT EXISTS deleted_at timestamptz");
+  await q("UPDATE mywildflower.schools SET fg_school_id = $1 WHERE external_identifier = 'sup-a'", [b.id]);
   await q("INSERT INTO board_members (board_id, email, kind, access, status) VALUES ($1, 'tl1@school.org', 'teacher_leader', 'manage', 'active') ON CONFLICT (board_id, email) DO UPDATE SET kind = 'teacher_leader', access = 'manage', status = 'active'", [b.id]);
   return b.id;
 });
@@ -131,10 +135,10 @@ await check("the tuition schedule alone goes to the board; the board's vote make
   const res = await board.listResolutions(tl.userId, boardId);
   assert.match(res.find((x: any) => x.id === tuitionRes)!.title, /Tuition schedule for 2027-28/);
   await rejects(s.updateVersion(tl.userId, first.id, { notes: "x" }), /gone to the board/, 409);
-  await board.decideResolution(actor, boardId, tuitionRes, { status: "adopted", adoptedOn: "2027-01-20" });
+  await board.decideResolution(actor, boardId, tuitionRes, { status: "adopted", adoptedOn: "2026-11-20", votesYes: 2 });
   const v = await s.getVersion(tl.userId, first.id);
   assert.equal(v.tuitionStatus, "approved");
-  assert.equal(v.tuitionApprovedOn, "2027-01-20");
+  assert.equal(v.tuitionApprovedOn, "2026-11-20");
   assert.equal(v.editable, true);
   const changed = { ...v.inputs, tuition: { ...v.inputs.tuition, rates: [{ program: "x", option: "", annual: 1 }] }, otherIncome: [{ name: "Grant", amount: 5000 }] };
   const u = await s.updateVersion(tl.userId, first.id, { inputs: changed });
@@ -156,10 +160,10 @@ await check("the budget goes to the board; withdraw takes it back; adopted makes
   r = await s.sendToBoard(tl, first.id, { scope: "budget" });
   const res = (await board.listResolutions(tl.userId, boardId)).find((x: any) => x.id === r.resolution.id)!;
   assert.match(res.body, /Total income/);
-  await board.decideResolution(actor, boardId, r.resolution.id, { status: "adopted", adoptedOn: "2027-05-15" });
+  await board.decideResolution(actor, boardId, r.resolution.id, { status: "adopted", adoptedOn: "2026-12-05", votesYes: 2 });
   const v = await s.getVersion(tl.userId, first.id);
   assert.equal(v.status, "approved");
-  assert.equal(v.approvedOn, "2027-05-15");
+  assert.equal(v.approvedOn, "2026-12-05");
   assert.equal(v.editable, false);
   await rejects(s.deleteVersion(tl.userId, first.id), /Only drafts/, 409);
   // Nobody gets round the server: the database refuses changes to a version that isn't a draft.
@@ -205,6 +209,37 @@ await check("a resolution the board voted down comes back as not approved; a del
   assert.equal(v.tuitionStatus, "draft");
   assert.equal(v.resolutionId, null);
   await s.deleteVersion(tl.userId, again.id);
+});
+
+await check("a budget the board later rescinds stops being the approved one", async () => {
+  const draft = await s.createVersion(tl, { from: scenario.id, name: "Adopted, then rescinded" });
+  const sent = await s.sendToBoard(tl, draft.id, { scope: "budget" });
+  await board.decideResolution(actor, boardId, sent.resolution.id, { status: "adopted", adoptedOn: "2026-12-10", votesYes: 2 });
+  const approved = await s.getVersion(tl.userId, draft.id);
+  assert.equal(approved.status, "approved");
+  const row = { resolution_id: sent.resolution.id };
+  await board.decideResolution(actor, boardId, row.resolution_id, { status: "rescinded" });
+  const after = await s.getVersion(tl.userId, approved.id);
+  assert.equal(after.status, "not_approved");
+  assert.equal(after.approvedOn, null);
+  assert.match(after.approvalNote, /rescinded/);
+});
+
+await check("the age group follows the program's name or the ages the startup plan names; warnings say what the result rests on", () => {
+  const toddlers = fromExercises({ program: "Toddler community: 12/15 months to 3 years", capacity: 8 });
+  assert.equal(toddlers.enrollment.programs[0].ageGroup, "toddler");
+  const named = fromExercises({ program: "Toddler community: 12/15 months to 3 years", programDetails: [["Program", "8", "21000"]] });
+  assert.deepEqual(named.enrollment.programs.map((p) => [p.name, p.ageGroup]), [["Program", "toddler"]]);
+  const i = blankInputs("independent");
+  i.enrollment.programs = [{ name: "Primary (3 to 6)", seats: 12, students: 8, ageGroup: "preschool", rooms: 1 }];
+  i.tuition.rates = [{ program: "Primary (3 to 6)", option: "Full day, 5 days", annual: 21000 }];
+  i.staffing.positions = [];
+  assert.ok(compute(i).warnings.some((w) => /not a surplus/.test(w)), "income with no costs is not called a surplus");
+  i.staffing.positions = [{ role: "Teacher leader", count: 2, fte: 1, salary: 100000, room: "Primary (3 to 6)", start: "08:00", end: "16:00" }];
+  assert.ok(compute(i).warnings.some((w) => /more than income/.test(w)), "a deficit is something to look at");
+  i.staffing.positions[0].salary = 88000;
+  i.fundraising.institutions = [{ name: "A funder", kind: "foundation", ask: 100000, likelihood: 50, status: "prospect", deadline: "", campaign: "", restricted: "no", note: "" }];
+  assert.ok(compute(i).warnings.some((w) => /not awarded yet/.test(w)), JSON.stringify(compute(i).warnings));
 });
 
 await asSystem(async (q) => {
