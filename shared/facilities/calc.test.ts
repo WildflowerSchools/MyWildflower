@@ -111,6 +111,13 @@ const nnnNote = (x: ReturnType<typeof computeAll>) => x.loi.notes["NNN and CAM"]
   const y = withSpace((s) => { s.spaces[0].nnn = 0; s.spaces[0].cam = null; });
   near("nnn 0, cam blank: cam estimated", y.spaces[0].offer!.cam, 5.4);
   near("nnn 0, cam blank: note", nnnNote(y), "Afford is using $5.40 per sq ft for NNN and CAM: NNN $0.00 as entered, CAM $5.40 estimated from lease type (NNN: 30% of rent). Replace it with the landlord's number.");
+  // The blank one gets only what the estimate doesn't already cover: nothing is counted twice.
+  const z = withSpace((s) => { s.spaces[0].nnn = null; s.spaces[0].cam = 2; });
+  near("nnn blank, cam 2: nnn is the rest of the estimate", z.spaces[0].offer!.nnn, 3.4); near("nnn blank, cam 2: total", z.lease.used.nnn + z.lease.used.cam, 5.4);
+  near("nnn blank, cam 2: label", z.spaces[0].offer!.nnnCamEstimate.label, "NNN: estimated from lease type (NNN: 30% of rent)");
+  near("nnn blank, cam 2: note", nnnNote(z), "Afford is using $5.40 per sq ft for NNN and CAM: NNN $3.40 estimated from lease type (NNN: 30% of rent), CAM $2.00 as entered. Replace it with the landlord's number.");
+  const w = withSpace((s) => { s.spaces[0].nnn = 7; s.spaces[0].cam = null; });
+  near("nnn 7, cam blank: cam never below 0", w.spaces[0].offer!.cam, 0);
 }
 {
   // A counteroffer: the note uses the numbers the offer's rent math uses.

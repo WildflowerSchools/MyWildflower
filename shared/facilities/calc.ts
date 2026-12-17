@@ -234,11 +234,13 @@ export function offer(s: FacilitiesState, i: number, o: OurSchoolResult) {
   const rent = !blank(sp.rentOffered) ? N(sp.rentOffered) : N(sp.askingRent); // row 25
   const inc = N(sp.rentIncrease);
   // Rows 29-30. The sheet estimates NNN and CAM together from the lease type when both are blank. When only one is
-  // filled in, the sheet counts the blank one as $0; the toolkit estimates the blank one the same way instead.
+  // filled in, the sheet counts the blank one as $0; the toolkit gives the blank one what the same estimate doesn't
+  // already cover (never below $0), so the two together never go above the estimate and nothing is counted twice.
   const share = leasePct(sp.leaseType, t);
   const nnnBlank = blank(sp.nnn), camBlank = blank(sp.cam), bothBlank = nnnBlank && camBlank;
-  const nnn = nnnBlank ? rent * share : N(sp.nnn); // row 29
-  const cam = bothBlank ? 0 : camBlank ? rent * share : N(sp.cam); // row 30
+  const est = rent * share;
+  const nnn = bothBlank ? est : nnnBlank ? Math.max(0, est - N(sp.cam)) : N(sp.nnn); // row 29
+  const cam = bothBlank ? 0 : camBlank ? Math.max(0, est - N(sp.nnn)) : N(sp.cam); // row 30
   const estimate = nnnCamEstimate(sp, share, rent, nnnBlank, camBlank);
   const utilities = blank(sp.utilities) ? N(sqft) * t.utilitiesPerSqft : N(sp.utilities); // row 32
   const requiredReno = Math.max(0, N(v.requiredEst) - N(sp.ti)); // row 41
