@@ -10,6 +10,7 @@ import * as svc from "./service";
 import * as deal from "./deal";
 import * as support from "./support";
 import * as terms from "./terms";
+import * as helpers from "./helpers";
 
 export const facilitiesRouter = Router();
 
@@ -107,6 +108,19 @@ facilitiesRouter.post("/projects/:id/documents", oneFile, handle(async (req) => 
 }));
 facilitiesRouter.post("/projects/:id/documents/:doc/review", handle((req) => deal.startReview(uid(req), req.params.id, req.params.doc, "web")));
 facilitiesRouter.delete("/projects/:id/documents/:doc", handle((req) => deal.removeDocument(uid(req), req.params.id, req.params.doc, "web")));
+facilitiesRouter.post("/projects/:id/documents/:doc/share", handle((req) => deal.shareDocumentWithSupport(uid(req), req.params.id, req.params.doc, "web")));
+
+// ---------- AI helpers: licensing answers from the city guide, contractor quotes, zoning first read, local funding ----------
+facilitiesRouter.post("/projects/:id/licensing-from-guide", handle((req) => helpers.licensingFromGuide(uid(req), req.params.id, { city: req.body?.city, state: req.body?.state }, "web")));
+facilitiesRouter.post("/projects/:id/quote-split", oneFile, handle(async (req) => {
+  const f = (req as any).file as { buffer: Buffer; originalname: string } | undefined;
+  if (!f) throw new svc.FacilitiesError("Choose a file first.");
+  return helpers.splitQuote(uid(req), req.params.id, Number(req.body?.space), f, "web");
+}));
+facilitiesRouter.get("/projects/:id/helpers", handle((req) => helpers.listHelpers(uid(req), req.params.id)));
+facilitiesRouter.post("/projects/:id/helpers", handle((req) => helpers.startHelper(uid(req), req.params.id, { kind: req.body?.kind, space: req.body?.space }, "web")));
+facilitiesRouter.post("/projects/:id/documents/:doc/share-loi", handle((req) => deal.shareUploadedLoi(uid(req), req.params.id, req.params.doc, "web")));
+facilitiesRouter.post("/projects/:id/listing", handle((req) => deal.readListingFor(uid(req), req.params.id, { url: req.body?.url, text: req.body?.text })));
 
 facilitiesRouter.get("/projects/:id/questions", handle((req) => deal.listQuestions(uid(req), req.params.id, typeof req.query.step === "string" ? req.query.step : undefined)));
 facilitiesRouter.post("/projects/:id/questions", handle((req) => deal.ask(uid(req), req.params.id, String(req.body?.step ?? ""), String(req.body?.question ?? ""), "web")));

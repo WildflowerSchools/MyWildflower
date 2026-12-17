@@ -4,7 +4,7 @@
 // As in service.ts, every read and write runs as the signed-in person and Postgres decides what they may do
 // (sql/034_facilities_deal_tools.sql). A model call never runs inside a database transaction.
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import mammoth from "mammoth";
 import { asSystem, asUser, type Q } from "../db";
@@ -12,6 +12,7 @@ import { escapeHtml, sendMail } from "../mail";
 import { computeAll, type Computed } from "@shared/facilities/calc";
 import { normalizeState } from "@shared/facilities/changes";
 import { CONTENT as RAW } from "@shared/facilities/content";
+import { tab } from "@shared/facilities/steps";
 const CONTENT: any = RAW;
 import { LOI_STATUSES, letterHtml, type LoiStatus } from "@shared/facilities/letter";
 import { blankState, type FacilitiesState } from "@shared/facilities/model";
@@ -20,16 +21,19 @@ import { createDoc, gdocConfigured, GdocError } from "./gdoc";
 import { fetchGoogleDocText } from "../../wisdom/api/lib/google-docs";
 import { FacilitiesError, type Source } from "./service";
 import { otherSchoolsText } from "./terms";
+import { DeadlineError, failStaleReviews, limits, minutes, withDeadline } from "./jobs";
+import { readListing } from "./listing";
 
 const require = createRequire(import.meta.url);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const checkId = (id: string, what = "facilities project") => { if (!UUID.test(id)) throw new FacilitiesError(`No ${what} with that id.`, 404); };
 
-export type DocKind = "landlord_loi" | "draft_lease" | "signed_lease";
-const KINDS: DocKind[] = ["landlord_loi", "draft_lease", "signed_lease"];
-const KIND_NAME: Record<DocKind, string> = { landlord_loi: "The landlord's letter or counter", draft_lease: "The draft lease", signed_lease: "The signed lease" };
+// school_loi: a letter of intent the school already has (often drafted by a broker), uploaded for feedback before it is sent.
+export type DocKind = "landlord_loi" | "draft_lease" | "signed_lease" | "school_loi";
+const KINDS: DocKind[] = ["landlord_loi", "draft_lease", "signed_lease", "school_loi"];
+const KIND_NAME: Record<DocKind, string> = { landlord_loi: "The landlord's letter or counter", draft_lease: "The draft lease", signed_lease: "The signed lease", school_loi: "The school's own letter of intent (uploaded)" };
 
-async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> {
+export async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> {
   try { return await asUser(userId, fn); } catch (e: any) {
     if (e instanceof FacilitiesError) throw e;
     if (/row-level security|permission denied/i.test(String(e?.message ?? e))) throw new FacilitiesError("You don't have permission to do that on this project.", 403);
@@ -37,22 +41,22 @@ async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> {
   }
 }
 
-interface Row { id: string; name: string; state: FacilitiesState; role: string; share: boolean; archived: boolean }
-async function project(q: Q, id: string): Promise<Row> {
+export interface Row { id: string; name: string; state: FacilitiesState; role: string; share: boolean; archived: boolean }
+export async function project(q: Q, id: string): Promise<Row> {
   checkId(id);
   const [r] = await q("SELECT id, name, state, share_with_wildflower, archived_at, wf_facilities_role(id) AS role FROM facilities_projects WHERE id = $1", [id]);
   if (!r) throw new FacilitiesError("No facilities project with that id that you can see.", 404);
   return { id: r.id, name: r.name, state: normalizeState(r.state), role: r.role, share: r.share_with_wildflower, archived: !!r.archived_at };
 }
-function mustEdit(p: Row, what: string) {
+export function mustEdit(p: Row, what: string) {
   if (p.archived) throw new FacilitiesError("This project is archived. Restore it to make changes.", 403);
   if (p.role !== "owner" && p.role !== "editor") throw new FacilitiesError(`Only owners and editors can ${what}.`, 403);
 }
-const log = (q: Q, userId: string, projectId: string, source: Source, action: string, detail: Record<string, unknown> = {}) =>
+export const log = (q: Q, userId: string, projectId: string, source: Source, action: string, detail: Record<string, unknown> = {}) =>
   q("INSERT INTO facilities_events(project_id, user_id, source, action, detail) VALUES ($1, $2, $3, $4, $5)", [projectId, userId, source, action, JSON.stringify(detail)]);
 
 const hasAi = async (q: Q) => !!(await q<{ ok: boolean }>("SELECT wf_has_feature('facilities_ai') AS ok"))[0]?.ok;
-async function mustHaveAi(q: Q) {
+export async function mustHaveAi(q: Q) {
   if (!(await hasAi(q))) throw new FacilitiesError("Reviews and the question box aren't switched on for you yet.", 404);
   if (!ai.aiConfigured()) throw new FacilitiesError("Reviews aren't set up yet. Tell Wildflower facilities support.", 409);
 }
@@ -229,6 +233,40 @@ export async function loiSharePreview(userId: string, projectId: string) {
   };
 }
 
+/**
+ * "Send to Wildflower facilities support" for an LOI the school uploaded: its words are saved as the newest version of
+ * the school's letter (unless they already are), then shared the same way as a letter made here.
+ */
+export async function shareUploadedLoi(userId: string, projectId: string, docId: string, source: Source) {
+  checkId(docId, "document");
+  await run(userId, async (q) => {
+    const p = await project(q, projectId);
+    mustEdit(p, "share the letter");
+    const [d] = await q("SELECT filename, body FROM facilities_documents WHERE id = $1 AND project_id = $2 AND kind = 'school_loi'", [docId, projectId]);
+    if (!d) throw new FacilitiesError("No uploaded letter of intent with that id on this project.", 404);
+    const body = String(d.body).replace(/\r\n/g, "\n").trim();
+    if (body.length > 100_000) throw new FacilitiesError("That letter is longer than 100,000 characters. Send it to facilities support by email instead.");
+    await q("SELECT id FROM facilities_projects WHERE id = $1 FOR UPDATE", [projectId]);
+    const [last] = await q("SELECT n, status, body FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
+    if (last?.body !== body) {
+      const n = (last?.n ?? 0) + 1;
+      await q("INSERT INTO facilities_lois(project_id, n, status, body, note, created_by) VALUES ($1, $2, 'Draft', $3, $4, wf_me())", [projectId, n, body, `Uploaded: ${String(d.filename).slice(0, 300)}`]);
+      await log(q, userId, projectId, source, "saved a letter of intent", { version: n, note: "uploaded", filename: d.filename });
+    }
+  });
+  return shareLoiWithSupport(userId, projectId, source);
+}
+
+/** "Fill in from the listing": only someone who may edit, with the AI switched on. Nothing is saved here. */
+export async function readListingFor(userId: string, projectId: string, input: { url?: unknown; text?: unknown }) {
+  await run(userId, async (q) => {
+    const p = await project(q, projectId);
+    mustEdit(p, "fill in from a listing");
+    await mustHaveAi(q);
+  });
+  return readListing(input);
+}
+
 // ---------- sending a document from the person's device (through Claude) ----------
 
 const UPLOAD_MINUTES = 30;
@@ -298,14 +336,23 @@ export async function loiGoogleDoc(userId: string, projectId: string, source: So
 
 // ---------- documents ----------
 
-const reviewing = new Set<string>();
-export interface Doc { id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer?: string }
+/** Reviews this process is running: document id → the attempt id that may save its result. */
+const reviewing = new Map<string, string>();
+export interface Doc { id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer?: string;
+  /** When the latest review started (for "running for 2 minutes"). */
+  reviewStartedAt: string | null;
+  /** Still "running" past the review's deadline: it may be started again. */
+  stuck: boolean }
 const DOC_SELECT = "SELECT d.id, d.kind, d.filename, length(d.body) AS chars, d.review_status, d.review_started_at, d.review, d.review_error, d.reviewed_at, d.uploaded_at, wf_facilities_person(d.project_id, d.uploaded_by) AS email FROM facilities_documents d";
-// A review cut short (the server restarted) would read "running" for ever: after six minutes it counts as failed.
-const stalled = (r: any) => r.review_status === "running" && !reviewing.has(r.id) && Date.now() - new Date(r.review_started_at ?? 0).getTime() > 6 * 60_000;
-const docOf = (r: any): Doc => ({ id: r.id, kind: r.kind, filename: r.filename, chars: Number(r.chars), reviewStatus: stalled(r) ? "failed" : r.review_status, review: r.review, reviewError: stalled(r) ? "The review was interrupted. Run it again." : r.review_error, reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null, by: r.email ?? "", at: new Date(r.uploaded_at).toISOString() });
+// A review that hangs or is cut short (the server restarted) can't read "running" for ever: each run has a deadline
+// (jobs.ts), a row running past it may be started again, and one left running too long is marked failed when read.
+const pastDeadline = (startedAt: unknown) => !startedAt || Date.now() - new Date(startedAt as string).getTime() > limits.deadlineMs;
+const docOf = (r: any): Doc => ({ id: r.id, kind: r.kind, filename: r.filename, chars: Number(r.chars), reviewStatus: r.review_status, review: r.review, reviewError: r.review_error, reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null, by: r.email ?? "", at: new Date(r.uploaded_at).toISOString(),
+  reviewStartedAt: r.review_started_at ? new Date(r.review_started_at).toISOString() : null, stuck: r.review_status === "running" && pastDeadline(r.review_started_at) });
 
 export async function listDocuments(userId: string, projectId: string): Promise<Doc[]> {
+  checkId(projectId);
+  await failStaleReviews(projectId);
   const d = await disclaimer();
   return run(userId, async (q) => { await project(q, projectId); return (await q(`${DOC_SELECT} WHERE d.project_id = $1 ORDER BY d.uploaded_at DESC`, [projectId])).map((r) => ({ ...docOf(r), disclaimer: d })); });
 }
@@ -363,72 +410,145 @@ export function toolkitText(s: FacilitiesState, c: Computed): { toolkit: string;
     `School: ${s.prework1.schoolName || "(not named yet)"}, ${s.prework1.cityState || "(place not entered)"}. Program: ${s.prework1.program || "?"}. Type: ${s.prework1.schoolType || "?"}. Planned opening: ${s.prework1.openingDate || "?"}.`,
     `Children by year (1 to 5): ${s.school.children.map((x) => x ?? "?").join(", ")}. Year 1 tuition per child: ${s.school.tuition ?? "?"}.`,
     `Wildflower's guideline: the whole cost of the space is at most ${Math.round(s.school.guidelinePct * 100)}% of revenue.`,
-    sp?.address ? `Space picked on step 4: ${sp.address}. ${sp.sqft ?? "?"} sq ft. Lease type: ${sp.leaseType || "?"}. Asking rent: ${sp.askingRent ?? "?"} per sq ft per year. Zoning: ${sp.zoning || "?"}. Work the city requires: ${sp.cityWork || "?"}.` : "No space is picked on step 4 yet.",
-    sp?.address ? `Numbers step 4 is using: ${u.sqft} sq ft; rent ${u.rent} per sq ft per year; yearly increase ${(u.increase * 100).toFixed(1)}%; free rent ${u.freeMonths} months; lease ${u.leaseYears} years. Result: ${L.status || "?"}. ${L.message || ""}` : "",
+    sp?.address ? `Space picked on ${tab("afford")}: ${sp.address}. ${sp.sqft ?? "?"} sq ft. Lease type: ${sp.leaseType || "?"}. Asking rent: ${sp.askingRent ?? "?"} per sq ft per year. Zoning: ${sp.zoning || "?"}. Work the city requires: ${sp.cityWork || "?"}.` : `No space is picked on ${tab("afford")} yet.`,
+    sp?.address ? `Numbers ${tab("afford")} is using: ${u.sqft} sq ft; rent ${u.rent} per sq ft per year; yearly increase ${(u.increase * 100).toFixed(1)}%; free rent ${u.freeMonths} months; lease ${u.leaseYears} years. Result: ${L.status || "?"}. ${L.message || ""}` : "",
     c.loi.push ? `The one thing to push on, by the toolkit's numbers: ${c.loi.push}` : "",
   ].filter(Boolean).join("\n");
   const offer = (CONTENT.loi.terms as any[]).map((t) => `${t.term}: ${s.loi.overrides[t.term]?.trim() || c.loi.terms[t.term] || t.offer || "(not set)"}`).join("\n");
   return { toolkit, offer };
 }
 
+/** The negotiation tracker on Making an offer, in words: what the school asked, the landlord's answer, what was agreed. */
+export function trackerText(s: FacilitiesState): string {
+  const terms: string[] = CONTENT.loi.tracker ?? [];
+  return s.loi.tracker.map((x, k) => ({ term: terms[k], ...x }))
+    .filter((x) => x.term && (x.asked.trim() || x.response.trim() || x.agreed.trim()))
+    .map((x) => `${x.term}: asked ${x.asked.trim() || "(blank)"}; landlord ${x.response.trim() || "(blank)"}; agreed ${x.agreed.trim() || "(not yet)"}`).join("\n");
+}
+
+/** The school's must-haves (Prework 2 and the state's licensing rules there), in words, for an LOI review. */
+export function mustHavesText(s: FacilitiesState): string {
+  const rows = s.prework2.requirements.filter((r) => r.name.trim() && /must/i.test(r.kind));
+  const lic = (CONTENT.prework2.licensing as any[]).map((l, i) => ({ q: String(l.topic ?? ""), a: s.prework2.licensing[i]?.answer ?? "" })).filter((x) => x.q && x.a.trim());
+  return [
+    ...rows.map((r) => `- ${r.name}${r.sqft ? ` (${r.sqft} sq ft)` : ""}${r.notes ? `: ${r.notes}` : ""}`),
+    ...lic.map((x) => `- Licensing, ${x.q.toLowerCase()}: ${x.a}`),
+  ].join("\n").slice(0, 8000);
+}
+
 /**
  * Start the review of an uploaded document. It runs after this returns (a long lease takes a minute or two);
- * the document's reviewStatus says when it is done.
+ * the document's reviewStatus says when it is done. A review still "running" past its deadline, or failed, can be
+ * started again: the new attempt is the only one that may save.
  */
 export async function startReview(userId: string, projectId: string, docId: string, source: Source): Promise<Doc> {
   checkId(docId, "document");
+  checkId(projectId);
+  await failStaleReviews(projectId);
+  const attempt = randomUUID();
   const ctx = await run(userId, async (q) => {
     const p = await project(q, projectId);
     mustEdit(p, "ask for a review");
     await mustHaveAi(q);
-    const [d] = await q("SELECT id, kind, body, review_status FROM facilities_documents WHERE id = $1 AND project_id = $2", [docId, projectId]);
+    const [d] = await q("SELECT id, kind, body, review_status, review_started_at FROM facilities_documents WHERE id = $1 AND project_id = $2 FOR UPDATE", [docId, projectId]);
     if (!d) throw new FacilitiesError("No document with that id on this project.", 404);
-    if (reviewing.has(docId)) return null;
-    await q("UPDATE facilities_documents SET review_status = 'running', review_error = NULL, review_started_at = now() WHERE id = $1", [docId]);
+    if (d.review_status === "running" && !pastDeadline(d.review_started_at)) return null;
+    await q("UPDATE facilities_documents SET review_status = 'running', review_error = NULL, review_started_at = now(), review_attempt = $2 WHERE id = $1", [docId, attempt]);
     await log(q, userId, projectId, source, "asked for a document review", { kind: d.kind });
     return { p, d };
   });
   if (ctx) {
-    reviewing.add(docId);
+    reviewing.set(docId, attempt);
+    const t0 = Date.now();
+    console.log(`[facilities] review started: ${ctx.d.kind} (${docId}, attempt ${attempt}, model ${ai.model()})`);
     void (async () => {
       let review: unknown = null, error: string | null = null;
       try {
-        const { playbook, lessons } = await guidanceForModel();
-        const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
-        const kind = ctx.d.kind as DocKind, document = ctx.d.body as string;
-        const { lesson, ...r }: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
-          : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document })
-            : await ai.reviewSignedLease({ playbook, lessons, toolkit, document });
-        await suggestLesson(kind, projectId, lesson);
-        // A net under the model: the document's own words can raise the flag too.
-        const net = ai.netReasons(document.slice(0, 200_000)).filter((x) => kind !== "signed_lease" || !/guarantee/i.test(x));
-        const reasons = Array.from(new Set([...(r.escalate?.needed ? r.escalate.reasons ?? [] : []), ...(kind === "signed_lease" ? [] : net)]));
-        review = { ...r, escalate: { needed: reasons.length > 0, reasons } };
+        review = await withDeadline((async () => {
+          const { playbook, lessons } = await guidanceForModel();
+          const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
+          const kind = ctx.d.kind as DocKind, document = ctx.d.body as string;
+          const { lesson, ...r }: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
+            : kind === "school_loi" ? await ai.reviewSchoolLoi({ playbook, lessons, toolkit, offer, mustHaves: mustHavesText(ctx.p.state), document })
+            : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document, offer, agreed: trackerText(ctx.p.state) })
+              : await ai.reviewSignedLease({ playbook, lessons, toolkit, document });
+          await suggestLesson(kind, projectId, lesson);
+          // A net under the model: the document's own words can raise the flag too.
+          const net = ai.netReasons(document.slice(0, 200_000)).filter((x) => kind !== "signed_lease" || !/guarantee/i.test(x));
+          const reasons = Array.from(new Set([...(r.escalate?.needed ? r.escalate.reasons ?? [] : []), ...(kind === "signed_lease" ? [] : net)]));
+          return { ...r, escalate: { needed: reasons.length > 0, reasons } };
+        })(), limits.deadlineMs, `The review took longer than ${minutes(limits.deadlineMs)} minutes, so it was stopped. Please run it again.`);
       } catch (e: any) {
-        error = e instanceof ai.AiError ? e.message : "The review didn't work this time. Please try again.";
+        error = e instanceof ai.AiError || e instanceof DeadlineError ? e.message : "The review didn't work this time. Please try again.";
         if (!(e instanceof ai.AiError)) console.error("[facilities] review failed:", e?.message ?? e);
       }
       try {
-        await asUser(userId, (q) => q("UPDATE facilities_documents SET review_status = $2, review = $3, review_error = $4, reviewed_at = now() WHERE id = $1",
-          [docId, error ? "failed" : "done", review ? JSON.stringify(review) : null, error]));
+        // Only this attempt may save: a newer start (Run it again) or a stale mark has moved the row on.
+        const saved = await asUser(userId, (q) => q("UPDATE facilities_documents SET review_status = $2, review = $3, review_error = $4, reviewed_at = now() WHERE id = $1 AND review_attempt = $5 RETURNING id",
+          [docId, error ? "failed" : "done", review ? JSON.stringify(review) : null, error, attempt]));
+        console.log(`[facilities] review ${error ? "failed" : "done"}: ${ctx.d.kind} (${docId}) after ${Math.round((Date.now() - t0) / 1000)} s${saved.length ? "" : "; not saved, a newer attempt replaced it"}${error ? `: ${error}` : ""}`);
       } catch (e: any) { console.error("[facilities] could not save a review:", e?.message ?? e); }
-      finally { reviewing.delete(docId); }
+      finally { if (reviewing.get(docId) === attempt) reviewing.delete(docId); }
     })();
   }
   const d = await disclaimer();
   return run(userId, async (q) => ({ ...docOf((await q(`${DOC_SELECT} WHERE d.id = $1`, [docId]))[0]), disclaimer: d }));
 }
+/**
+ * "Share with Wildflower facilities support" for a draft lease check: the same as sharing a letter of intent. The
+ * project is shared with Wildflower (if it wasn't; only an owner can turn that on), facilities support gets an email
+ * with the link and the review's short summary, and the review records when it was shared.
+ */
+export async function shareDocumentWithSupport(userId: string, projectId: string, docId: string, source: Source): Promise<{ doc: Doc; shareWithWildflower: true; emailed: boolean }> {
+  checkId(docId, "document");
+  const done = await run(userId, async (q) => {
+    const p = await project(q, projectId);
+    mustEdit(p, "share a lease check");
+    const [d] = await q("SELECT id, kind, filename, review_status, review FROM facilities_documents WHERE id = $1 AND project_id = $2", [docId, projectId]);
+    if (!d) throw new FacilitiesError("No document with that id on this project.", 404);
+    if (d.review_status !== "done" || !d.review) throw new FacilitiesError("Wait for the check to finish first.", 409);
+    if (!p.share) {
+      if (p.role !== "owner") throw new FacilitiesError("This project isn't shared with Wildflower yet, and only an owner can turn that on. Ask an owner to press this button.", 403);
+      await q("UPDATE facilities_projects SET share_with_wildflower = true WHERE id = $1", [projectId]);
+      await log(q, userId, projectId, source, "shared with Wildflower");
+    }
+    const [me] = await q<{ email: string }>("SELECT wf_facilities_person($1, wf_me()) AS email", [projectId]);
+    await q("UPDATE facilities_documents SET review = review || jsonb_build_object('sharedAt', now(), 'sharedBy', $2::text) WHERE id = $1", [docId, me?.email ?? ""]);
+    await log(q, userId, projectId, source, "sent a document check to facilities support", { kind: d.kind, filename: d.filename });
+    return { name: p.name, school: p.state.prework1.schoolName, kind: d.kind as DocKind, filename: d.filename as string, summary: String(d.review.plainSummary || d.review.summary || ""), from: me?.email ?? "" };
+  });
+  let emailed = false;
+  const to = supportEmail();
+  if (to) {
+    const step = done.kind === "landlord_loi" ? "loi" : done.kind === "signed_lease" ? "after" : "lease";
+    const link = `${baseUrl()}/facilities/${projectId}?step=${step}`;
+    const what = `${done.school || done.name}: ${KIND_NAME[done.kind].toLowerCase()} (${done.filename})`;
+    try {
+      await sendMail({
+        to, subject: `${done.kind === "draft_lease" ? "Draft lease" : "Document"} to look at: ${done.school || done.name}`,
+        text: `${done.from} sent you the toolkit's AI check of ${what}.\n\n${done.summary ? `${done.summary}\n\n` : ""}${link}\n`,
+        html: `<p>${escapeHtml(done.from)} sent you the toolkit's AI check of ${escapeHtml(what)}.</p>${done.summary ? `<p>${escapeHtml(done.summary)}</p>` : ""}<p><a href="${escapeHtml(link)}">Open it in MyWildflower</a></p>`,
+      });
+      emailed = true;
+    } catch (e) { console.warn(`[facilities] could not email facilities support: ${(e as Error).message}`); }
+  }
+  const d = await disclaimer();
+  const doc = await run(userId, async (q) => ({ ...docOf((await q(`${DOC_SELECT} WHERE d.id = $1`, [docId]))[0]), disclaimer: d }));
+  return { doc, shareWithWildflower: true, emailed };
+}
+
 /** For tests: wait until no review is running. */
 export async function reviewsSettled(): Promise<void> { while (reviewing.size) await new Promise((r) => setTimeout(r, 20)); }
 
 // ---------- the question box ----------
 
-export interface Asked { id: string; step: "loi" | "lease"; question: string; answer: string; quotes: string[]; escalated: boolean; reasons: string[]; flagged: boolean; flagNote: string; by: string; at: string; disclaimer: string; project?: string }
-const askedOf = (r: any, d: string): Asked => ({ id: r.id, step: r.step, question: r.question, answer: r.answer, quotes: r.quotes ?? [], escalated: r.escalated, reasons: r.reasons ?? [], flagged: r.flagged, flagNote: r.flag_note, by: r.email ?? "", at: new Date(r.asked_at).toISOString(), disclaimer: d, ...(r.project_name ? { project: r.project_name } : {}) });
+/** quotes: the words the answer drew on (kept for older callers); sources: the same, each with where it is. */
+export interface Asked { id: string; step: "loi" | "lease"; question: string; answer: string; quotes: string[]; sources: ai.AnswerSource[]; escalated: boolean; reasons: string[]; flagged: boolean; flagNote: string; by: string; at: string; disclaimer: string; project?: string }
+const askedOf = (r: any, d: string): Asked => ({ id: r.id, step: r.step, question: r.question, answer: r.answer, quotes: ai.answerSources(r.quotes).map((x) => x.text), sources: ai.answerSources(r.quotes), escalated: r.escalated, reasons: r.reasons ?? [], flagged: r.flagged, flagNote: r.flag_note, by: r.email ?? "", at: new Date(r.asked_at).toISOString(), disclaimer: d, ...(r.project_name ? { project: r.project_name } : {}) });
 const Q_SELECT = "SELECT x.*, wf_facilities_person(x.project_id, x.asked_by) AS email FROM facilities_questions x";
 
 export async function ask(userId: string, projectId: string, step: string, question: string, source: Source): Promise<Asked> {
-  if (step !== "loi" && step !== "lease") throw new FacilitiesError("Questions are asked on step 6 or step 7.");
+  if (step !== "loi" && step !== "lease") throw new FacilitiesError(`Questions are asked on ${tab("loi")} or ${tab("lease")}.`);
   const text = question.trim();
   if (!text) throw new FacilitiesError("Type a question first.");
   if (text.length > 2000) throw new FacilitiesError("That question is longer than 2,000 characters.");
@@ -439,7 +559,7 @@ export async function ask(userId: string, projectId: string, step: string, quest
     const [{ count }] = await q<{ count: string }>("SELECT count(*) FROM facilities_questions WHERE project_id = $1 AND asked_at > now() - interval '1 day'", [projectId]);
     if (Number(count) >= 60) throw new FacilitiesError("That's a lot of questions for one day. Try again tomorrow, or ask Wildflower facilities support.", 409);
     // The newest of each kind of document that belongs to this step.
-    const kinds = step === "loi" ? ["landlord_loi"] : ["draft_lease", "signed_lease", "landlord_loi"];
+    const kinds = step === "loi" ? ["landlord_loi", "school_loi"] : ["draft_lease", "signed_lease", "landlord_loi"];
     const docs = await q<{ kind: DocKind; body: string }>("SELECT DISTINCT ON (kind) kind, body FROM facilities_documents WHERE project_id = $1 AND kind = ANY($2) ORDER BY kind, uploaded_at DESC", [projectId, kinds]);
     const [loi] = await q<{ body: string }>("SELECT body FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
     return { p, docs, loi: loi?.body ?? null };
@@ -458,7 +578,7 @@ export async function ask(userId: string, projectId: string, step: string, quest
   const reasons = Array.from(new Set([...(a.escalate?.needed ? a.escalate.reasons ?? [] : []), ...ai.netReasons(text)])).slice(0, 8);
   return run(userId, async (q) => {
     const [r] = await q("INSERT INTO facilities_questions(project_id, step, question, answer, quotes, escalated, reasons, asked_by) VALUES ($1, $2, $3, $4, $5, $6, $7, wf_me()) RETURNING id",
-      [projectId, step, text, String(a.answer ?? "").slice(0, 20_000), JSON.stringify((a.quotes ?? []).slice(0, 12)), reasons.length > 0, JSON.stringify(reasons)]);
+      [projectId, step, text, String(a.answer ?? "").slice(0, 20_000), JSON.stringify(ai.answerSources((a as any).sources ?? (a as any).quotes).slice(0, 12)), reasons.length > 0, JSON.stringify(reasons)]);
     return askedOf((await q(`${Q_SELECT} WHERE x.id = $1`, [r.id]))[0], g.disclaimer);
   });
 }

@@ -8,6 +8,7 @@ import * as deal from "../facilities/deal";
 import * as support from "../facilities/support";
 import * as terms from "../facilities/terms";
 import * as ai from "../facilities/ai";
+import * as jobs from "../facilities/jobs";
 import { sampleState } from "@shared/facilities/model";
 import { pool } from "../../db";
 
@@ -96,6 +97,53 @@ await check("city guide: a failed build says so and can be tried again; a team c
   const { asUser } = await import("../db");
   await rejects(asUser(tl1, (q) => q("UPDATE platform.facilities_city_guides SET review_status = 'reviewed'")).then((r: any) => { if (!r.length) throw new Error("permission denied (no rows)"); }), /permission denied|no rows/);
   await rejects(asUser(tl1, (q) => q("UPDATE platform.facilities_city_guides SET guide = '{}'::jsonb")), /permission denied/);
+});
+await check("city guide: a build that hangs is stopped at its deadline and says why; Try again works", async () => {
+  jobs.limits.deadlineMs = 200;
+  next = () => new Promise(() => {}); // a model call that never answers
+  const g = await support.buildCityGuide(tl1, { city: "Cambridge", state: "MA" });
+  assert.equal(g.buildStatus, "running"); assert.ok(g.buildStartedAt); assert.equal(g.stuck, false);
+  await support.guidesSettled();
+  const f = (await support.getCityGuide(tl1, { city: "Cambridge", state: "MA" }))!;
+  assert.equal(f.buildStatus, "failed"); assert.match(f.buildError!, /took longer than/);
+  jobs.limits.deadlineMs = 6 * 60_000;
+  next = GUIDE;
+  await support.buildCityGuide(tl1, { city: "Cambridge", state: "MA" }); await support.guidesSettled();
+  assert.equal((await support.getCityGuide(tl1, { city: "Cambridge", state: "MA" }))!.buildStatus, "done");
+});
+await check("city guide: a stuck build can be started again, and only the newest attempt saves", async () => {
+  let release = () => {};
+  next = () => new Promise((ok) => { release = () => ok({ ...GUIDE, summary: "From the old run." }); });
+  calls.length = 0;
+  const g = await support.buildCityGuide(tl1, { city: "Somerville", state: "MA" });
+  assert.equal(g.buildStatus, "running");
+  const again = await support.buildCityGuide(tl1, { city: "Somerville", state: "MA" });
+  assert.equal(again.buildStatus, "running"); assert.equal(calls.length, 1, "no second build while the first is within its deadline");
+  await pool.query("UPDATE platform.facilities_city_guides SET build_started_at = now() - interval '7 minutes' WHERE id = $1", [g.id]);
+  const stuck = (await support.getCityGuide(tl1, { id: g.id }))!;
+  assert.equal(stuck.buildStatus, "running"); assert.equal(stuck.stuck, true);
+  assert.ok((await support.listCityGuides(staff)).find((x) => x.id === g.id)!.stuck);
+  next = { ...GUIDE, summary: "From the new run." };
+  await support.buildCityGuide(tl1, { city: "Somerville", state: "MA" }); await support.guidesSettled();
+  assert.equal(calls.length, 2);
+  assert.equal((await support.getCityGuide(tl1, { id: g.id }))!.guide!.summary, "From the new run.");
+  release(); await settle();
+  const after = (await support.getCityGuide(tl1, { id: g.id }))!;
+  assert.equal(after.buildStatus, "done"); assert.equal(after.guide!.summary, "From the new run.", "the old run finished late and did not overwrite");
+});
+await check("city guide: one left running for ten minutes is marked failed when read and at startup", async () => {
+  const key = support.placeKey("Somerville", "MA");
+  await pool.query("UPDATE platform.facilities_city_guides SET build_status = 'running', build_started_at = now() - interval '11 minutes' WHERE place_key = $1", [key]);
+  const f = (await support.getCityGuide(tl1, { city: "Somerville", state: "MA" }))!;
+  assert.equal(f.buildStatus, "failed"); assert.match(f.buildError!, /stopped before it finished/);
+  assert.equal((await pool.query("SELECT build_status FROM platform.facilities_city_guides WHERE place_key = $1", [key])).rows[0].build_status, "failed");
+  const cam = support.placeKey("Cambridge", "MA");
+  await pool.query("UPDATE platform.facilities_city_guides SET build_status = 'running', build_started_at = now() - interval '11 minutes' WHERE place_key = $1", [cam]);
+  await pool.query("UPDATE platform.facilities_city_guides SET build_status = 'running', build_started_at = now() - interval '1 minute' WHERE place_key = $1", [key]);
+  await jobs.failStaleJobs();
+  const st = Object.fromEntries((await pool.query("SELECT place_key, build_status FROM platform.facilities_city_guides WHERE place_key IN ($1, $2)", [key, cam])).rows.map((r: any) => [r.place_key, r.build_status]));
+  assert.deepEqual(st, { [cam]: "failed", [key]: "running" }, "only the one past ten minutes");
+  await pool.query("UPDATE platform.facilities_city_guides SET build_status = 'done' WHERE place_key IN ($1, $2)", [key, cam]);
 });
 
 // ----- lessons, flagged answers, where schools get stuck -----

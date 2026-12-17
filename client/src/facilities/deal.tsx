@@ -6,8 +6,13 @@ import type { Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
 import { LOI_STATUSES, blanksIn, buildLoiLetter } from "@shared/facilities/letter";
 import type { FacilitiesState } from "@shared/facilities/model";
+import { tab } from "@shared/facilities/steps";
 import { api, type Asked, type DealInfo, type Doc, type DocKind, type DocNumbers, type Escalate, type Loi } from "./api";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money } from "./ui";
+import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money, since, useNow } from "./ui";
+import { aiFill } from "@shared/facilities/aiMarks";
+import { DraftLeaseExtras, ShareCheck } from "./helpers";
+import { askedChanges } from "@shared/facilities/dealFlow";
+import { DocFills, SchoolLoiReviewView, useAutoFill } from "./dealFlow";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -30,13 +35,19 @@ export function useDeal(id: string) {
   return info;
 }
 
+/** New letter versions saved elsewhere on the page (an uploaded LOI sent to facilities support): the letter card picks them up. */
+export function refreshLois(id: string, lois: Loi[]) {
+  dealCache.delete(id);
+  window.dispatchEvent(new CustomEvent("facilities-lois", { detail: { id, lois } }));
+}
+
 /** The letter with its [blanks] highlighted. */
 function Highlighted({ text }: { text: string }) {
   const parts = text.split(/(\[[^\]\n]{1,120}\])/g);
   return <div className="whitespace-pre-wrap break-words rounded-md border border-[#EAEAEA] bg-white p-4 text-sm leading-relaxed">{parts.map((p, i) => (/^\[[^\]\n]+\]$/.test(p) ? <mark key={i} className="rounded bg-[#fff200] px-0.5">{p}</mark> : p))}</div>;
 }
 
-function TalkFirst({ e }: { e: Escalate | { needed: boolean; reasons: string[] } }) {
+export function TalkFirst({ e }: { e: Escalate | { needed: boolean; reasons: string[] } }) {
   if (!e?.needed) return null;
   return (
     <Note tone="bad">
@@ -45,7 +56,7 @@ function TalkFirst({ e }: { e: Escalate | { needed: boolean; reasons: string[] }
     </Note>
   );
 }
-const Closing = ({ text }: { text: string }) => <p className="mt-3 border-t border-[#F0F0F0] pt-3 text-xs text-[#6B6B6B]">{text}</p>;
+export const Closing = ({ text }: { text: string }) => <p className="mt-3 border-t border-[#F0F0F0] pt-3 text-xs text-[#6B6B6B]">{text}</p>;
 
 // ---------- step 6: the letter of intent ----------
 export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
@@ -59,6 +70,13 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "good" | "bad" | "warn"; text: string } | null>(null);
   useEffect(() => { if (info && lois === null) { setLois(info.lois); setDraft(info.lois[0]?.body ?? ""); } }, [info, lois]);
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.id === P.id && Array.isArray(d.lois)) { setLois(d.lois); setDraft(d.lois[0]?.body ?? ""); setViewing(null); setEditing(false); } };
+    window.addEventListener("facilities-lois", on); return () => window.removeEventListener("facilities-lois", on);
+  }, [P.id]);
+  const { set } = useContext(EditCtx);
+  /** When the offer goes out, the negotiation tracker's What we asked fills itself from Your offer (empty cells only). */
+  const fillAsked = () => { const ch = askedChanges(s, c); if (ch.length) set(ch); };
   const latest = lois?.[0] ?? null;
   const dirty = !!draft.trim() && draft.trim() !== (latest?.body ?? "");
   const blanks = useMemo(() => blanksIn(draft), [draft]);
@@ -83,7 +101,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
     if (!P.shareWithWildflower && !window.confirm("This shares the whole project with Wildflower facilities support (they can see it, not change it) and tells them your letter is ready to look at. Go ahead?")) return;
     if (dirty) got(await api.saveLoi(P.id, draft));
     const r = await api.shareLoi(P.id);
-    got(r.lois); P.onShared();
+    got(r.lois); P.onShared(); fillAsked();
     setMsg({ tone: "good", text: r.emailed ? "Sent. Facilities support has an email with the link, and can see this project." : "Shared. Facilities support can see this project; send them a note too, because the email didn't go out." });
   });
   const copy = () => { void navigator.clipboard?.writeText(viewing?.body ?? draft).then(() => setMsg({ tone: "good", text: "Copied." })); };
@@ -104,7 +122,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
           <ol className="mb-4 flex flex-wrap gap-1.5 text-xs" aria-label="Where the letter stands">
             {LOI_STATUSES.map((st, i) => {
               const at = LOI_STATUSES.indexOf(latest?.status ?? "Draft");
-              return <li key={st}><button disabled={!canEdit || busy || !latest || st === latest.status} onClick={() => run(async () => got(await api.setLoiStatus(P.id, st)))}
+              return <li key={st}><button disabled={!canEdit || busy || !latest || st === latest.status} onClick={() => run(async () => { got(await api.setLoiStatus(P.id, st)); if (st === "Sent to landlord") fillAsked(); })}
                 className={`rounded-full border px-2.5 py-1 font-semibold ${i === at ? "border-[#007E77] bg-[#007E77] text-white" : i < at ? "border-[#7AD1CC] bg-[#E0F4F3] text-[#005651]" : "border-[#EAEAEA] bg-white text-[#6B6B6B]"} ${canEdit ? "hover:border-[#007E77]" : ""}`}>{i + 1}. {st}</button></li>;
             })}
           </ol>
@@ -141,7 +159,8 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
 // ---------- uploads and their reviews ----------
 const UPLOAD: Record<DocKind, { title: string; intro: string; button: string }> = {
   landlord_loi: { title: "The landlord's letter or counter", intro: "Upload what the landlord sent back. The review compares it with your offer above: what changed, what is missing, and what to push on.", button: "Upload the landlord's letter" },
-  draft_lease: { title: "Check a draft lease", intro: "Upload the draft lease. The review goes through the checklist below, quotes the lease on each term, marks it Meets, Gap or Missing, and suggests wording for the gaps.", button: "Upload the draft lease" },
+  draft_lease: { title: "Check a draft lease", intro: "Upload the draft lease. AI goes through the checklist above, quotes the lease on each term, marks it Meets, Gap or Missing, and suggests wording for the gaps. Then it reads the whole lease for what the checklist doesn't catch: terms that differ from what you offered or agreed, unusual or one-sided clauses, costs beyond rent, dates and numbers that don't add up, the lease in plain words, and questions for your lawyer. It is made by AI and it is not legal advice: your lawyer still reviews the lease before you sign.", button: "Upload the draft lease" },
+  school_loi: { title: "Already have an LOI? Upload it for feedback", intro: "Brokers often draft one. Upload it and the review checks it against the 16% guideline, your must-haves and the lease checklist's deal-breakers, before the landlord sees it. Its terms fill the negotiation tracker's What we asked column.", button: "Upload your LOI" },
   signed_lease: { title: "Pull the dates from your signed lease", intro: "Upload the signed lease. The review finds the key dates and numbers (rent start, rent steps, renewal notice, end date) for you to check and save below.", button: "Upload the signed lease" },
 };
 const NUMBER_ROWS: { key: keyof DocNumbers; label: string; field: string; kind: "num" | "money" | "pct" | "text" }[] = [
@@ -159,7 +178,7 @@ const NUMBER_ROWS: { key: keyof DocNumbers; label: string; field: string; kind: 
 const show = (v: unknown, kind: string) => (v === null || v === undefined || v === "" ? "–" : kind === "money" ? money(Number(v), Number(v) % 1 ? 2 : 0) : kind === "pct" ? `${+(Number(v) * 100).toFixed(2)}%` : String(v));
 
 /** "Here is what would change on step 4. Save it?" Nothing is saved until the team says so. */
-function NumbersToStep4({ n, s, c }: { n: DocNumbers; s: FacilitiesState; c: Computed }) {
+function NumbersToStep4({ n, s, c, source }: { n: DocNumbers; s: FacilitiesState; c: Computed; source: string }) {
   const { set, canEdit } = useContext(EditCtx);
   const i = c.lease.selectedIndex, sp: any = s.spaces[i];
   const rows = NUMBER_ROWS.map((r) => {
@@ -173,14 +192,14 @@ function NumbersToStep4({ n, s, c }: { n: DocNumbers; s: FacilitiesState; c: Com
   const on = (k: string) => picked[k] ?? true;
   return (
     <div className="mt-4 rounded-lg border border-[#EAEAEA] p-3">
-      <h4 className="text-sm font-semibold">Numbers for step 4{sp.address ? `: ${sp.address}` : ""}</h4>
+      <h4 className="text-sm font-semibold">Numbers for {tab("afford")}{sp.address ? `: ${sp.address}` : ""}</h4>
       {n.rentStart ? <p className="mt-1 text-sm">Rent starts: {n.rentStart}</p> : null}
-      {done ? <p className="mt-2 text-sm text-[#005651]">Saved to step 4.</p> : rows.length === 0 ? <p className="mt-2 text-sm text-[#6B6B6B]">Nothing in the document differs from what step 4 already has.</p> : (
+      {done ? <p className="mt-2 text-sm text-[#005651]">Saved to {tab("afford")}.</p> : rows.length === 0 ? <p className="mt-2 text-sm text-[#6B6B6B]">Nothing in the document differs from what {tab("afford")} already has.</p> : (
         <>
           <p className="mt-1 text-xs text-[#6B6B6B]">Check each one against the document. Only the ticked rows are saved.</p>
-          <table className="mt-2 w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th className="py-1"></th><th>Number</th><th>Step 4 now</th><th>In the document</th></tr></thead>
+          <table className="mt-2 w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th className="py-1"></th><th>Number</th><th>Now</th><th>In the document</th></tr></thead>
             <tbody className="divide-y divide-[#F0F0F0]">{rows.map((r) => <tr key={r.key}><td className="py-1.5 pr-2"><input type="checkbox" aria-label={`Save ${r.label}`} disabled={!canEdit} checked={on(r.key)} onChange={(e) => setPicked({ ...picked, [r.key]: e.target.checked })} /></td><td>{r.label}</td><td className="text-[#6B6B6B]">{show(r.now, r.kind)}</td><td className="font-semibold">{show(r.next, r.kind)}</td></tr>)}</tbody></table>
-          {canEdit ? <button className={`${btn} mt-3`} disabled={!rows.some((r) => on(r.key))} onClick={() => { set(rows.filter((r) => on(r.key)).map((r) => ({ path: `spaces.${i}.${r.field}`, value: r.next }))); setDone(true); }}>Save the ticked numbers to step 4</button> : null}
+          {canEdit ? <button className={`${btn} mt-3`} disabled={!rows.some((r) => on(r.key))} onClick={() => { set(aiFill(s, rows.filter((r) => on(r.key)).map((r) => ({ path: `spaces.${i}.${r.field}`, value: r.next, source })), { replace: true })); setDone(true); }}>Save the ticked numbers to {tab("afford")}</button> : null}
         </>
       )}
     </div>
@@ -224,13 +243,14 @@ function LeaseReviewView({ r, s }: { r: any; s: FacilitiesState }) {
           {x.quote ? <blockquote className="mt-1 border-l-2 border-[#EAEAEA] pl-2 text-xs italic text-[#6B6B6B]">"{x.quote}"</blockquote> : null}
           {x.suggested ? <p className="mt-1"><strong>Ask for:</strong> {x.suggested}</p> : null}</li>;
       })}</ul>
-      {done ? <p className="text-[#005651]">The checklist below now shows these results.</p> : canEdit && found.length ? <button className={btn2} onClick={apply}>Put these results in the checklist below</button> : null}
-      {s.lease.deal ? null : <p className="text-xs text-[#6B6B6B]">Tip: name the deal you're checking in the box above, so everyone knows which draft this was.</p>}
+      {done ? <p className="text-[#005651]">The checklist above now shows these results.</p> : canEdit && found.length ? <button className={btn2} onClick={apply}>Put these results in the checklist above</button> : null}
+      {s.lease.deal ? null : <p className="text-xs text-[#6B6B6B]">Tip: name the deal you're checking at the top of this tab, so everyone knows which draft this was.</p>}
+      <DraftLeaseExtras r={r} />
     </div>
   );
 }
 
-function SignedReviewView({ r, s }: { r: any; s: FacilitiesState }) {
+function SignedReviewView({ r, s, filename }: { r: any; s: FacilitiesState; filename: string }) {
   const { set, canEdit } = useContext(EditCtx);
   const labels = new Set(((CONTENT as any).after.fields as any[]).map((f) => f.label));
   const rows = (r.fields ?? []).filter((f: any) => labels.has(f.label) && f.value && f.value !== (s.after.fields[f.label] ?? ""));
@@ -246,7 +266,7 @@ function SignedReviewView({ r, s }: { r: any; s: FacilitiesState }) {
           <p className="text-xs text-[#6B6B6B]">Check each one against the lease. Only the ticked rows are saved.</p>
           <table className="w-full"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th></th><th className="py-1">Field</th><th>Now</th><th>From the lease</th></tr></thead>
             <tbody className="divide-y divide-[#F0F0F0]">{rows.map((f: any) => <tr key={f.label} className="align-top"><td className="py-1.5 pr-2"><input type="checkbox" aria-label={`Save ${f.label}`} disabled={!canEdit} checked={on(f.label)} onChange={(e) => setPicked({ ...picked, [f.label]: e.target.checked })} /></td><td className="py-1.5">{f.label}</td><td className="text-[#6B6B6B]">{s.after.fields[f.label] || "–"}</td><td><span className="font-semibold">{f.value}</span>{f.quote ? <blockquote className="mt-0.5 border-l-2 border-[#EAEAEA] pl-2 text-xs italic text-[#6B6B6B]">"{f.quote}"</blockquote> : null}</td></tr>)}</tbody></table>
-          {canEdit ? <button className={btn} disabled={!rows.some((f: any) => on(f.label))} onClick={() => { set(rows.filter((f: any) => on(f.label)).map((f: any) => ({ path: `after.fields.${f.label}`, value: String(f.value).slice(0, 1900) }))); setDone(true); }}>Save the ticked dates and numbers</button> : null}
+          {canEdit ? <button className={btn} disabled={!rows.some((f: any) => on(f.label))} onClick={() => { set(aiFill(s, rows.filter((f: any) => on(f.label)).map((f: any) => ({ path: `after.fields.${f.label}`, value: String(f.value).slice(0, 1900), source: `the signed lease (${filename}), read by AI. Check it against the lease` })), { replace: true })); setDone(true); }}>Save the ticked dates and numbers</button> : null}
         </>
       )}
     </div>
@@ -262,10 +282,21 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
   const [err, setErr] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ai = !!info?.features.ai;
-  const load = useCallback(() => api.documents(P.id).then((d) => setDocs(d.filter((x) => x.kind === kind))).catch((e) => setErr(e.message)), [P.id, kind]);
+  const autoFill = useAutoFill(s, c);
+  const load = useCallback(() => api.documents(P.id).then((d) => { const mine = d.filter((x) => x.kind === kind); autoFill(mine); setDocs(mine); }).catch((e) => setErr(e.message)), [P.id, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (ai) void load(); }, [ai, load]);
-  const running = !!docs?.some((d) => d.reviewStatus === "running");
-  useEffect(() => { if (!running) return; const t = setInterval(() => { void load(); }, 4000); return () => clearInterval(t); }, [running, load]);
+  const running = !!docs?.some((d) => d.reviewStatus === "running" && !d.stuck);
+  // Check on a running review every 4 seconds; after three failed checks in a row, stop (the error shows) until the next action.
+  const [pollOff, setPollOff] = useState(false);
+  useEffect(() => {
+    if (!running || pollOff) return;
+    let misses = 0;
+    const t = setInterval(() => { void api.documents(P.id).then((d) => { misses = 0; setErr(null); setDocs(d.filter((x) => x.kind === kind)); }).catch((e) => {
+      if (++misses >= 3) { setErr(`MyWildflower couldn't check on the review: ${e?.message ?? "no answer"}. Reload the page to try again.`); setPollOff(true); }
+    }); }, 4000);
+    return () => clearInterval(t);
+  }, [running, pollOff, P.id, kind]);
+  const now = useNow(running);
   if (!ai) return null;
   const U = UPLOAD[kind];
   const upload = async (f: File | undefined) => {
@@ -273,7 +304,7 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
     setBusy(true); setErr(null);
     try { await api.uploadDocument(P.id, kind, f); await load(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); if (input.current) input.current.value = ""; }
   };
-  const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); await load(); } catch (e: any) { setErr(e.message); } };
+  const act = async (fn: () => Promise<unknown>) => { setErr(null); setPollOff(false); try { await fn(); await load(); } catch (e: any) { setErr(e.message); } };
   return (
     <Card title={U.title} intro={U.intro}>
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
@@ -286,18 +317,22 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
         <details key={d.id} open={k === 0} className="mt-4 rounded-lg border border-[#EAEAEA] p-3">
           <summary className="cursor-pointer text-sm"><strong>{d.filename}</strong> <span className="text-[#6B6B6B]">· {d.by} · {when(d.at)}</span></summary>
           <div className="mt-3">
-            {d.reviewStatus === "running" ? <Note tone="warn">Reading it now. A long lease takes a minute or two; this fills in by itself.</Note> : null}
+            {d.reviewStatus === "running" && d.stuck ? <Note tone="bad">The review is taking longer than it should ({since(d.reviewStartedAt, now)} so far), so it has probably stopped. Run it again.</Note>
+              : d.reviewStatus === "running" ? <Note tone="warn">Reading it now{d.reviewStartedAt ? ` (${since(d.reviewStartedAt, now)} so far)` : ""}. A long lease takes a minute or two; this fills in by itself.</Note> : null}
             {d.reviewStatus === "failed" ? <Note tone="bad">{d.reviewError ?? "The review didn't work."}</Note> : null}
             {d.reviewStatus === "done" && d.review ? (
               <>
+                <div className="mb-2"><AiTag source={`${d.filename}, read by AI`} check={kind === "signed_lease" ? "Check every date against the lease." : "Check it against the document and with facilities support."} /></div>
                 <div className="mb-3"><TalkFirst e={d.review.escalate} /></div>
-                {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} />}
-                <NumbersToStep4 n={d.review.numbers} s={s} c={c} />
+                {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "school_loi" ? <SchoolLoiReviewView d={d} s={s} c={c} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} filename={d.filename} />}
+                <DocFills d={d} s={s} c={c} />
+                {kind !== "school_loi" ? <NumbersToStep4 n={d.review.numbers} s={s} c={c} source={`${d.filename}, read by AI`} /> : null}
                 <Closing text={d.disclaimer} />
+                {kind === "draft_lease" ? <ShareCheck d={d} onShared={() => { void load(); }} /> : null}
               </>
             ) : null}
             {canEdit ? <div className="mt-3 flex gap-4 text-xs">
-              {d.reviewStatus !== "running" ? <button className="underline" onClick={() => act(() => api.reviewDocument(P.id, d.id))}>{d.reviewStatus === "done" ? "Review it again" : "Review it"}</button> : null}
+              {d.reviewStatus !== "running" || d.stuck ? <button className="underline" onClick={() => act(() => api.reviewDocument(P.id, d.id))}>{d.reviewStatus === "done" ? "Review it again" : d.reviewStatus === "none" ? "Review it" : "Try again"}</button> : null}
               <button className="text-[#8a2a1f] underline" onClick={() => { if (window.confirm(`Remove ${d.filename} and its review from this project?`)) void act(() => api.removeDocument(P.id, d.id)); }}>Remove</button>
             </div> : null}
           </div>
@@ -316,8 +351,14 @@ export function AnswerView({ a, onFlag, head }: { a: Asked; onFlag?: (flagged: b
       {head}
       <p className="font-semibold">{a.question}</p>
       {a.escalated ? <div className="mt-2"><TalkFirst e={{ needed: true, reasons: a.reasons }} /></div> : null}
+      <div className="mt-1"><AiTag check="Check it against the sources below." /></div>
       <p className="mt-2 whitespace-pre-wrap">{a.answer}</p>
-      {a.quotes.map((q, i) => <blockquote key={i} className="mt-2 border-l-2 border-[#EAEAEA] pl-2 text-xs italic text-[#6B6B6B]">"{q}"</blockquote>)}
+      {(a.sources ?? a.quotes.map((text) => ({ text, source: "" }))).length ? (
+        <div className="mt-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">Where this comes from</p>
+          {(a.sources ?? a.quotes.map((text) => ({ text, source: "" }))).map((q, i) => <blockquote key={i} className="mt-1 border-l-2 border-[#EAEAEA] pl-2 text-xs text-[#6B6B6B]"><span className="italic">"{q.text}"</span>{q.source ? <span className="ml-1 font-semibold not-italic text-[#1A1A1A]">{q.source}</span> : null}</blockquote>)}
+        </div>
+      ) : <p className="mt-2 text-xs text-[#6B6B6B]">This answer doesn't name a source. Check it with facilities support before you act on it.</p>}
       <Closing text={a.disclaimer} />
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B6B6B]">
         <span>{a.by} · {when(a.at)}</span>

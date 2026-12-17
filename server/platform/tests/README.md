@@ -86,8 +86,15 @@ database: `npx tsx server/platform/tests/finance-gusto.test.ts`. `finance.test.t
 `facilities-deal.test.ts` runs the same way as `service.test.ts`. It covers the deal tools on steps 6 to 8 of the facilities
 toolkit: the letter of intent filled in from the toolkit (blanks kept and highlighted), saved versions and status, sharing
 with facilities support (email captured), the Google Doc (a stand-in), the "facilities_ai" switch, uploaded documents and
-their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
-model is a stand-in: nothing reaches the network.
+their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. It also
+covers a review that can't hang: stopped at its deadline, run again once stuck, only the newest run saving, and one
+left running marked failed when read and at startup. The model is a stand-in: nothing reaches the network.
+
+`facilities-helpers.test.ts` runs the same way. It covers the toolkit's AI helpers: licensing answers read from the
+city guide (kept with the guide until it is built again; the page fills only empty answers), a contractor quote split
+into required to open and nice to have, the zoning first read and local funding (run in the background, kept for the
+team, a stale run reads as failed), and the draft lease check: what it reads beyond the checklist (with the offer and the
+negotiation tracker) and sharing it with facilities support. The model and mail are stand-ins.
 
 `directory.test.ts` runs the same way. It covers the directory's link to Field Guide with a stand-in Field Guide (no
 network): linking people and schools (dry run first), copying Field Guide's facts in and then only what changed, a school
@@ -111,3 +118,15 @@ to Field Guide (once per request key, and never holding up the milestone). It cl
 schema). It covers the workflow editor saving a milestone the way the editor screens send it (changed fields without a
 `process` wrapper, as Rails accepted), a refused move answering with its reason, publishing a new version to a school,
 and a rollout that breaks part-way being marked "Needs support" instead of staying "in progress".
+
+`facilities-dealflow.test.ts` runs the same way as `facilities-deal.test.ts`. It covers the deal filling itself in on the
+server: an LOI the school uploads for feedback (reviewed against the guideline, its must-haves and the lease checklist's
+deal-breakers; sent to facilities support as the newest version of its letter, once), the tracker terms the landlord's
+letter and signed lease reviews return, the uploaded LOI in the question box, upload links and lessons for the new kind,
+and "Fill in from the listing" (editors only, the AI switch, a blocked site asking for the pasted text, nothing saved).
+
+`facilities-listing.test.ts` needs no database or network: `npx tsx server/platform/tests/facilities-listing.test.ts`. It
+covers reading a listing link safely: only public addresses (no localhost, private, link-local or cloud-metadata
+addresses, including numeric and IPv6 spellings and names that resolve to them), only http(s) on the usual ports, no
+credentials in the link, the page's words and structured data without its scripts, and the plain-language ask to paste
+the listing's text when a site blocks automated reads.
