@@ -211,18 +211,24 @@ await check("a resolution the board voted down comes back as not approved; a del
   await s.deleteVersion(tl.userId, again.id);
 });
 
-await check("a budget the board later rescinds stops being the approved one", async () => {
-  const draft = await s.createVersion(tl, { from: scenario.id, name: "Adopted, then rescinded" });
+await check("the board can't rescind the resolution that approved a budget; adopting a new one replaces it", async () => {
+  const draft = await s.createVersion(tl, { from: scenario.id, name: "Adopted, then replaced" });
   const sent = await s.sendToBoard(tl, draft.id, { scope: "budget" });
   await board.decideResolution(actor, boardId, sent.resolution.id, { status: "adopted", adoptedOn: "2026-12-10", votesYes: 2 });
-  const approved = await s.getVersion(tl.userId, draft.id);
-  assert.equal(approved.status, "approved");
-  const row = { resolution_id: sent.resolution.id };
-  await board.decideResolution(actor, boardId, row.resolution_id, { status: "rescinded" });
-  const after = await s.getVersion(tl.userId, approved.id);
-  assert.equal(after.status, "not_approved");
-  assert.equal(after.approvedOn, null);
-  assert.match(after.approvalNote, /rescinded/);
+  assert.equal((await s.getVersion(tl.userId, draft.id)).status, "approved");
+  for (const status of ["rescinded", "failed", "draft"]) await rejects(board.decideResolution(actor, boardId, sent.resolution.id, { status }), /can't be rescinded/, 409);
+  const still = await s.getVersion(tl.userId, draft.id);
+  assert.equal(still.status, "approved");
+  assert.equal(still.approvedOn, "2026-12-10");
+  const next = await s.createVersion(tl, { from: draft.id, name: "The new budget" });
+  const sent2 = await s.sendToBoard(tl, next.id, { scope: "budget" });
+  await board.decideResolution(actor, boardId, sent2.resolution.id, { status: "adopted", adoptedOn: "2026-12-12", votesYes: 2 });
+  assert.equal((await s.getVersion(tl.userId, next.id)).status, "approved");
+  assert.equal((await s.getVersion(tl.userId, draft.id)).status, "replaced");
+  // A resolution about anything else can still be rescinded.
+  const other = await board.saveResolution(actor, boardId, { title: "Open a bank account", body: "Resolved, that the school opens an account.", method: "meeting" });
+  await board.decideResolution(actor, boardId, other.id, { status: "adopted", adoptedOn: "2026-12-12", votesYes: 2 });
+  assert.equal((await board.decideResolution(actor, boardId, other.id, { status: "rescinded" })).status, "rescinded");
 });
 
 await check("the age group follows the program's name or the ages the startup plan names; warnings say what the result rests on", () => {

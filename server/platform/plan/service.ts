@@ -64,12 +64,12 @@ function shape(v: any, opts: { full?: boolean } = {}) {
 
 /**
  * Bring versions sent to the board up to date with their resolutions: adopted → approved (and the year's
- * earlier approved version becomes replaced), failed or rescinded → not approved, deleted → back to draft.
+ * earlier approved version becomes replaced), failed → not approved, deleted → back to draft. An approved budget
+ * or tuition schedule stays approved: the board can't rescind one (board/service.ts refuses), only replace it by
+ * adopting a new one.
  */
 async function syncWithBoard(rows: any[]) {
-  // Waiting on the board, or approved by a resolution the board may since have rescinded.
-  const live = (st: string) => st === "proposed" || st === "approved";
-  const waiting = rows.filter((v) => (live(v.status) && v.resolution_id) || (live(v.tuition_status) && v.tuition_resolution_id));
+  const waiting = rows.filter((v) => (v.status === "proposed" && v.resolution_id) || (v.tuition_status === "proposed" && v.tuition_resolution_id));
   if (!waiting.length) return false;
   let changed = false;
   await asSystem(async (q) => {
@@ -79,17 +79,8 @@ async function syncWithBoard(rows: any[]) {
       for (const which of ["budget", "tuition"] as const) {
         const st = which === "budget" ? v.status : v.tuition_status;
         const rid = which === "budget" ? v.resolution_id : v.tuition_resolution_id;
-        if (!rid) continue;
+        if (st !== "proposed" || !rid) continue;
         const r = res.get(rid);
-        if (st === "approved") {
-          // The board rescinded the resolution that approved this: it is no longer in force. The earlier version is
-          // not brought back by itself; the board decides what applies next. (It used to stay "approved" for good.)
-          if (r?.status !== "rescinded") continue;
-          await setStatus(q, v, which, "not_approved", { note: `The board rescinded the resolution that approved this${day(r.adopted_on) ? ` on ${day(r.adopted_on)}` : ""}.`, rescinded: true });
-          changed = true;
-          continue;
-        }
-        if (st !== "proposed") continue;
         const next: Status | null = !r ? "draft" : r.status === "adopted" ? "approved" : r.status === "failed" || r.status === "rescinded" ? "not_approved" : null;
         if (!next) continue;
         await setStatus(q, v, which, next, { on: r ? day(r.adopted_on) : null, clearResolution: !r });
@@ -103,16 +94,13 @@ async function syncWithBoard(rows: any[]) {
 }
 
 /** Write a status change (as the server). Approving one version replaces the earlier approved one for that year. */
-async function setStatus(q: Q, v: any, which: "budget" | "tuition", next: Status, o: { on?: string | null; note?: string | null; clearResolution?: boolean; rescinded?: boolean } = {}) {
+async function setStatus(q: Q, v: any, which: "budget" | "tuition", next: Status, o: { on?: string | null; note?: string | null; clearResolution?: boolean } = {}) {
   if (which === "budget") {
     if (next === "approved") {
       await q(`UPDATE plan_versions SET status = 'replaced', updated_at = now() WHERE school_key = $1 AND fiscal_year = $2 AND status = 'approved' AND id <> $3`, [v.school_key, v.fiscal_year, v.id]);
     }
     // A budget's approval carries its tuition schedule, unless that was decided on its own.
-    const tuitionFollows = o.rescinded
-      // a rescinded budget takes its tuition schedule with it when the same resolution adopted both
-      ? v.tuition_status === "approved" && (v.tuition_resolution_id ? v.tuition_resolution_id === v.resolution_id : day(v.tuition_approved_on) === day(v.approved_on))
-      : v.tuition_status === "draft" || (v.tuition_status === "proposed" && (!v.tuition_resolution_id || v.tuition_resolution_id === v.resolution_id));
+    const tuitionFollows = v.tuition_status === "draft" || (v.tuition_status === "proposed" && (!v.tuition_resolution_id || v.tuition_resolution_id === v.resolution_id));
     if (next === "approved" && tuitionFollows) {
       await q(`UPDATE plan_versions SET tuition_status = 'replaced', updated_at = now() WHERE school_key = $1 AND fiscal_year = $2 AND tuition_status = 'approved' AND id <> $3`, [v.school_key, v.fiscal_year, v.id]);
     }
