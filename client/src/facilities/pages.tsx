@@ -5,7 +5,9 @@ import { CityGuidesCard, FlaggedCard, LessonsCard, StuckCard } from "./round2";
 import { api, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
 import { AnswerView } from "./deal";
 import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search, StartHere, STEPS, Visit, type StepKey, type StepProps } from "./steps";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
+import { stepLabel } from "@shared/facilities/steps";
+import { AiCtx, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
+import { unconfirmedAi } from "@shared/facilities/aiMarks";
 import { useProject } from "./useProject";
 // The "App feedback" link (screenshot plus a note); the component lives with the feedback module's files.
 import { AppFrame, frameShell, pageBody, pageTitle, plainShell, tabClass, tabRow } from "@/components/AppFrame";
@@ -162,7 +164,7 @@ export function GuidancePage() {
             <CityGuidesCard />
             <Card title="What schools asked" intro="Questions and answers on the projects schools share with Wildflower, flagged answers first.">
               {asked === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : asked.length === 0 ? <p className="text-sm text-[#6B6B6B]">Nothing asked yet.</p>
-                : <ul className="space-y-3">{asked.map((a) => <AnswerView key={a.id} a={a} head={<p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{a.project} · step {a.step === "loi" ? 6 : 7}</p>} />)}</ul>}
+                : <ul className="space-y-3">{asked.map((a) => <AnswerView key={a.id} a={a} head={<p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{a.project} · {stepLabel(a.step === "loi" ? "loi" : "lease")}</p>} />)}</ul>}
             </Card>
           </>
         ) : null}
@@ -184,7 +186,7 @@ export function ProjectPage() {
   const [settings, setSettings] = useState(new URLSearchParams(window.location.search).get("step") === "settings");
   useEffect(() => { window.scrollTo(0, 0); const u = new URL(window.location.href); u.searchParams.set("step", settings ? "settings" : step); window.history.replaceState(null, "", u); }, [step, settings]);
   const ctx = useMemo(() => ({ set: P.set, canEdit: P.canEdit }), [P.set, P.canEdit]);
-  const info = useMemo(() => ({ id, role: P.project?.role ?? "viewer", shareWithWildflower: !!P.project?.shareWithWildflower, onShared: () => P.setProject((old) => old && { ...old, shareWithWildflower: true }) }), [id, P.project?.role, P.project?.shareWithWildflower, P.setProject]);
+  const info = useMemo(() => ({ id, role: P.project?.role ?? "viewer", shareWithWildflower: !!P.project?.shareWithWildflower, onShared: () => P.setProject((old) => old && { ...old, shareWithWildflower: true }), goTo: (k: StepKey) => { setSettings(false); setStep(k); } }), [id, P.project?.role, P.project?.shareWithWildflower, P.setProject]);
 
   if (P.loadError) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Note tone="bad">{P.loadError}</Note><p className="mt-4"><Link href="/facilities" className="text-[#007E77] underline">Back to your projects</Link></p></main></div>;
   if (!P.project || !P.state || !P.computed) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10 text-sm text-[#6B6B6B]">Loading…</main></div>;
@@ -202,6 +204,7 @@ export function ProjectPage() {
             <h1 className={pageTitle}>{P.project.name}</h1>
             <span className={`text-sm ${P.status === "error" ? "text-[#8a2a1f]" : "text-[#6B6B6B]"}`}>{P.canEdit ? saveText : P.project.role === "staff" ? "View only (shared with Wildflower)" : "View only"}</span>
           </div>
+          {unconfirmedAi(P.state).length ? <button className="mb-3 rounded-full border border-[#f0d58a] bg-[#fdf3d7] px-2 py-0.5 text-xs font-semibold text-[#7a5a00]" onClick={() => { setSettings(false); setStep("start"); }}>{unconfirmedAi(P.state).length} AI value{unconfirmedAi(P.state).length === 1 ? "" : "s"} to confirm</button> : null}
           <nav aria-label="Toolkit steps" className={tabRow}>
             {STEPS.map((s) => (
               <button key={s.key} onClick={() => { setSettings(false); setStep(s.key); }} aria-current={!settings && s.key === step ? "page" : undefined} className={tabClass(!settings && s.key === step)}>{s.label}</button>
@@ -220,7 +223,9 @@ export function ProjectPage() {
           <>
           <ProjectCtx.Provider value={info}>
           <EditCtx.Provider value={ctx}>
+          <AiCtx.Provider value={P.state.ai}>
             <View s={P.state} c={P.computed} canEdit={P.canEdit} set={P.set} removeRow={P.removeRow} />
+          </AiCtx.Provider>
           </EditCtx.Provider>
           </ProjectCtx.Provider>
           <div className="flex justify-between pt-2">
