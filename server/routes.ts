@@ -12,7 +12,8 @@ import { registerMessagingRoutes } from "./routes/messaging";
 import { registerAttendanceRoutes } from "./routes/attendance";
 import { registerContentRoutes } from "./routes/content";
 
-export async function registerRoutes(app: Express): Promise<Server> {
+/** Adds every route to the app. The caller may pass the server it is already listening on (server/index.ts does). */
+export async function registerRoutes(app: Express, server?: Server): Promise<Server> {
   await setupAuth(app);
   await (await import("./mywildflower/host")).mountMyWildflower(app);
   await setupPlatform(app);
@@ -40,7 +41,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerAttendanceRoutes(app as any, isAuthenticated);
   registerContentRoutes(app as any, isAuthenticated);
 
-  const httpServer = createServer(app);
+  const httpServer = server ?? createServer(app);
 
   // There was an open /ws socket here that took any connection without sign-in and sent every message
   // it received to every other connection. No page used it, so it is gone (commissioned review, Dec 2026).
