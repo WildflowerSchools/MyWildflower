@@ -72,7 +72,8 @@ async function status() {
         (SELECT count(*)::int FROM mywildflower.schools WHERE deleted_at IS NULL) AS schools,
         (SELECT count(*)::int FROM mywildflower.schools WHERE deleted_at IS NULL AND fg_school_id IS NOT NULL) AS "schoolsLinked"`))[0] : null;
     const edits = (await q(`SELECT count(*) FILTER (WHERE written_at IS NULL AND failed_at IS NULL)::int AS waiting,
-        count(*) FILTER (WHERE failed_at IS NOT NULL)::int AS failed, count(*) FILTER (WHERE in_review_at IS NOT NULL)::int AS "inReview"
+        count(*) FILTER (WHERE failed_at IS NOT NULL)::int AS failed,
+        count(*) FILTER (WHERE written_at IS NULL AND failed_at IS NULL AND attempts >= 50)::int AS "retryingSlowly", count(*) FILTER (WHERE in_review_at IS NOT NULL)::int AS "inReview"
         FROM directory_fg_writes`))[0];
     const runs = await q(`SELECT kind, changed_since AS "changedSince", last_run_at AS "lastRunAt", last_result AS "lastResult", last_error AS "lastError"
         FROM directory_sync_state ORDER BY kind`);
