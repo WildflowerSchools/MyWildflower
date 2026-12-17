@@ -288,6 +288,9 @@ export async function mountMyWildflower(app: Express): Promise<void> {
   const api = createMyWildflowerRouter(mwOptions);
   app.use("/mw", api);
   await mountLibraryModule(app, pool, jwtSecret, base);
+  // The database rules (server/platform) used to be set up only after the site below was prepared, which added their
+  // whole wait to the start. They begin here instead and run alongside; setupPlatform picks the same set-up up later.
+  void import("../platform").then((p) => p.startPlatformSetup()).catch(() => {});
   // The connector's tools use the same options, so their changes follow the same rules and hooks as the site's.
   await registerConnectorTools(mwOptions);
   // Each school's Open School Checklist gets the new school year's items by itself (off with MW_SCHOOL_YEAR_ROLLOVER=off).
