@@ -69,7 +69,8 @@ setFieldGuideFetch((async (url: string, init: any) => {
   calls.push({ method: init?.method, path: u.pathname + u.search, body, actingFor: init?.headers?.["x-acting-for"] ?? null });
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   const since = u.searchParams.get("changedSince");
-  const fresh = <T extends { changedAt: string }>(list: T[]) => (since ? list.filter((r) => r.changedAt > since) : list);
+  const byIds = u.searchParams.get("ids")?.split(",");
+  const fresh = <T extends { id: string; changedAt: string }>(list: T[]) => (byIds ? list.filter((r) => byIds.includes(r.id)) : since ? list.filter((r) => r.changedAt > since) : list);
   if (u.pathname === "/directory/people") return json({ people: fresh(fgPeople), next: null });
   if (u.pathname === "/directory/schools") return json({ schools: fresh(fgSchools), next: null });
   if (u.pathname === "/directory/match") return json({ schools: [], people: body.people.map((p: any) => {
@@ -207,6 +208,45 @@ await check("a refused edit is marked failed, and a waiting school edit holds th
   await asSystem((q) => q(`INSERT INTO directory_fg_writes(kind, fg_id, changes, acting_for) VALUES('school', $1, '{"phone":"1"}', 'x@dir.test')`, [S1]));
   const r = await d.refreshDirectory({ dryRun: true, full: true });
   assert.equal(r.schools.heldForEdits, 1);
+});
+
+await check("a school left alone for a waiting edit is read again once the edit is sent, however old its change", async () => {
+  const T2 = "2026-12-14T12:00:00.000Z";
+  fgSchools[0] = { ...fgSchools[0]!, website: "https://s1-later.test", changedAt: T2 };
+  const held = await d.refreshDirectory({ dryRun: false });
+  assert.equal(held.schools.heldForEdits, 1);
+  assert.equal((await row("schools", ids.s1!)).website, "https://s1-new.test");          // not copied while the edit waits
+  assert.equal(await d.sendDirectoryEdits(), 1);
+  calls.length = 0;
+  const after = await d.refreshDirectory({ dryRun: false });
+  assert.ok(calls.some((c) => c.path.includes(`ids=${S1}`)), JSON.stringify(calls.map((c) => c.path)));
+  assert.equal(after.schools.heldForEdits, 0);
+  assert.equal((await row("schools", ids.s1!)).website, "https://s1-later.test");
+  calls.length = 0;
+  await d.refreshDirectory({ dryRun: false });
+  assert.ok(!calls.some((c) => c.path.startsWith("/directory/schools") && c.path.includes("ids=")), "no school is read again once none is held");
+  assert.ok(calls.some((c) => c.path.startsWith("/directory/people") && c.path.includes(`ids=${P1}`)), "Ana, still in review, is read again each run");
+});
+
+await check("an edit Field Guide never takes is retried slowly, then marked failed, and stops holding its school", async () => {
+  refuse = false;
+  await asSystem(async (q) => {
+    await q(`INSERT INTO directory_fg_writes(kind, fg_id, changes, acting_for, attempts, last_error) VALUES('school', $1, '{"phone":"2"}', 'x@dir.test', 50, 'timed out')`, [S2]);
+  });
+  calls.length = 0;
+  assert.equal(await d.sendDirectoryEdits(), 0);                                           // tried within the hour: left for later
+  assert.equal(calls.filter((c) => c.method === "PATCH").length, 0);
+  assert.equal((await d.refreshDirectory({ dryRun: true, full: true })).schools.heldForEdits, 1);
+  await asSystem((q) => q(`UPDATE directory_fg_writes SET created_at = now() - interval '8 days', updated_at = now() - interval '2 hours' WHERE changes->>'phone' = '2'`));
+  await d.sendDirectoryEdits();
+  const [w] = await asSystem((q) => q(`SELECT failed_at, last_error FROM directory_fg_writes WHERE changes->>'phone' = '2'`));
+  assert.ok(w.failed_at); assert.match(w.last_error, /7 days.*timed out/);
+  assert.equal((await d.refreshDirectory({ dryRun: true, full: true })).schools.heldForEdits, 0);
+});
+
+await check("a person's edit Field Guide saved straight away holds nothing", async () => {
+  await asSystem((q) => q(`INSERT INTO directory_fg_writes(kind, fg_id, changes, acting_for, attempts, written_at) VALUES('person_profile', $1, '{"phone":"3"}', 'ben@dir.test', 1, now())`, [P2]));
+  assert.equal((await d.refreshDirectory({ dryRun: true, full: true })).people.heldForReview, 1);   // Ana's name, still in review
 });
 
 await check("your own profile comes from Field Guide, only for you", async () => {
