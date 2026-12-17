@@ -23,6 +23,32 @@ const pool = new pg.Pool({
 });
 pool.on("error", (err) => console.error("[platform] idle database connection error:", err.message));
 
+/**
+ * Wait until the database answers, for up to maxMs. A database that has been idle can take a while to wake, and the
+ * first connections of a start used to time out against it one by one in different parts of the app. Each try is its
+ * own short-lived connection, so a try that hangs is dropped instead of being waited on. Never throws: after maxMs the
+ * start goes on, and each part's own retries take over.
+ */
+export async function databaseAwake(maxMs = 90_000, log: (line: string) => void = () => {}): Promise<boolean> {
+  const began = Date.now();
+  for (let attempt = 1; ; attempt++) {
+    const client = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 8_000, query_timeout: 8_000 });
+    client.on("error", () => {});
+    try {
+      await client.connect();
+      await client.query("SELECT 1");
+      if (attempt > 1) log(`database answered on try ${attempt}, after ${Math.round((Date.now() - began) / 1000)}s`);
+      return true;
+    } catch (err) {
+      log(`database not answering yet (try ${attempt}): ${(err as Error).message}`);
+      if (Date.now() - began > maxMs) return false;
+      await new Promise((r) => setTimeout(r, Math.min(5_000, 1_000 * attempt)));
+    } finally {
+      void client.end().catch(() => {});
+    }
+  }
+}
+
 export type Q = <T = any>(text: string, params?: unknown[]) => Promise<T[]>;
 
 type Client = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>; release: () => void };
