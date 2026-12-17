@@ -41,6 +41,7 @@ import { eq, getDb, getPool, users } from "./db/index.js";
 import { migrateWisdom } from "./db/migrate.js";
 import { seed } from "./db/seed.js";
 import { loadVectors } from "./api/services/vectors.js";
+import { afterStart } from "../after-start";
 
 export const LIBRARY_PATH = "/library-api";
 export const LIBRARY_FEATURE = "library";
@@ -149,7 +150,9 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
 
   if (opts.connector) registerLibraryConnector(opts.connector);
   app.use(LIBRARY_PATH, lib as unknown as (req: Req4, res: Res4, next: Next4) => void);
-  void loadVectors().catch((e) => console.warn("[wisdom] search index load failed:", (e as Error).message));
+  // The search index is read once the app is up, not in the middle of getting ready: it is a large read that held
+  // every other start-up step back. A search that arrives before it is loaded loads it itself (search.ts).
+  afterStart(() => loadVectors().catch((e) => console.warn("[wisdom] search index load failed:", (e as Error).message)));
   console.log(`[wisdom] Library mounted at ${LIBRARY_PATH} (behind the "${LIBRARY_FEATURE}" switch)`);
   return true;
 }
