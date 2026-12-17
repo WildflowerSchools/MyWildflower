@@ -65,6 +65,7 @@ await check("licensing: read from the guide, kept with it, filled only where emp
   assert.equal(calls.length, before + 1);
   assert.match(calls[calls.length - 1].user, /35 square feet of indoor space and 75 square feet/);
   assert.match(calls[calls.length - 1].user, /ANSWER WITH ONE NUMBER: children per toilet/);
+  assert.match(calls[calls.length - 1].system, /Do not give advice/, "pulling answers out of the guide, not advising");
   assert.equal(r.cached, false); assert.equal(r.guide.city, "Minneapolis"); assert.equal(r.guide.reviewed, false);
   assert.deepEqual(r.reads.map((x) => x.row), [0, 3, 5, 7], "a row that isn't on the worksheet is dropped");
   assert.equal(r.reads[0].source, "Minnesota Rules 9503");
@@ -88,6 +89,7 @@ await check("quote: split by the model, with the school's must-haves", async () 
   const r = await helpers.splitQuote(tl1, p.id, 0, { buffer: Buffer.from(QUOTE), originalname: "acme.txt" }, "web");
   assert.equal(r.required, 52000); assert.equal(r.nice, 12000); assert.equal(r.filename, "acme.txt");
   assert.match(calls[calls.length - 1].user, /ACME BUILDERS QUOTE/); assert.match(calls[calls.length - 1].user, /Lake St \(sample\)/);
+  assert.match(calls[calls.length - 1].system, /Do not give advice/); assert.doesNotMatch(calls[calls.length - 1].user, /anything to check with the contractor/);
   await rejects(helpers.splitQuote(tl1, p.id, 0, { buffer: Buffer.from("tiny"), originalname: "q.txt" }, "web"), /ask the contractor for a PDF/);
   await rejects(helpers.splitQuote(tl1, p.id, 6, { buffer: Buffer.from(QUOTE), originalname: "q.txt" }, "web"), /Pick a space first/);
   await rejects(helpers.splitQuote(tl2, p.id, 0, { buffer: Buffer.from(QUOTE), originalname: "q.txt" }, "web"), /Only owners and editors/, 403);
@@ -95,20 +97,30 @@ await check("quote: split by the model, with the school's must-haves", async () 
 
 // ----- zoning first read and local funding -----
 await check("zoning read: runs in the background, kept for the team, sources checked", async () => {
+  await pool.query("UPDATE platform.facilities_guidance SET playbook = 'Playbook line for the zoning test.', disclaimer = 'A closing sentence from the settings.'");
   await svc.updateProject(tl1, p.id, [{ path: "prework1.cityState", value: "Minneapolis, MN" }], null, "web");
   let release!: () => void;
   const gate = new Promise<void>((r) => { release = r; });
-  next = async () => { await gate; return { district: "C1", allowed: "Needs a permit or hearing", summary: "Probably needs a permit.", points: [{ text: "Schools are conditional uses.", sources: [0] }], askTheZoningOffice: ["Can you confirm in writing?"], sources: [{ title: "Zoning code", url: "https://library.municode.com/mn/minneapolis", official: true }, { title: "bad", url: "javascript:alert(1)", official: false }] }; };
+  next = async () => { await gate; return { escalate: { needed: false, reasons: [] }, district: "C1", allowed: "Needs a permit or hearing", summary: "Probably needs a permit.", points: [{ text: "Schools are conditional uses.", sources: [0] }], askTheZoningOffice: ["Can you confirm in writing?"], sources: [{ title: "Zoning code", url: "https://library.municode.com/mn/minneapolis", official: true }, { title: "bad", url: "javascript:alert(1)", official: false }] }; };
   const h = await helpers.startHelper(tl1, p.id, { kind: "zoning_read", space: 0 }, "web");
   assert.equal(h.status, "running"); assert.equal(h.subject, "Lake St (sample)"); assert.equal(h.spaceIndex, 0);
   const same = await helpers.startHelper(tl1, p.id, { kind: "zoning_read", space: 0 }, "web");
   assert.equal(same.id, h.id, "asking again while it runs doesn't start a second one");
   const c = calls[calls.length - 1];
+  assert.match(c.system, /too important for you to advise on/, "the high-stakes rule, as for the document reviews");
+  assert.match(c.system, /Playbook line for the zoning test\./, "facilities support's playbook");
+  assert.match(c.system, /Rezoning, a variance or a special permit/);
+  assert.equal(h.disclaimer, "A closing sentence from the settings.");
   assert.equal(c.webSearch, true); assert.match(c.user, /Lake St \(sample\), Minneapolis, MN/); assert.match(c.user, /conditional use permit in residential districts/, "the city guide's zoning section goes along");
   assert.doesNotMatch(c.user, /35 square feet of indoor/, "only its zoning section");
   release(); await helpers.helpersSettled();
   const list = await helpers.listHelpers(tl2, p.id);
   const done = list.find((x) => x.id === h.id)!;
+  assert.equal(done.disclaimer, "A closing sentence from the settings.");
+  assert.equal(done.result.escalate.needed, true, "a permit or hearing raises the flag, whatever the model says");
+  assert.ok(done.result.escalate.reasons.includes(ai.HIGH_STAKES[2]));
+  await pool.query("UPDATE platform.facilities_guidance SET playbook = '', disclaimer = ''");
+  assert.equal((await helpers.listHelpers(tl1, p.id))[0].disclaimer, ai.DEFAULT_DISCLAIMER, "the default closing when none is saved");
   assert.equal(done.status, "done"); assert.equal(done.result.district, "C1"); assert.equal(done.result.sources.length, 1, "a source that isn't a web link is dropped");
   await rejects(helpers.startHelper(tl2, p.id, { kind: "zoning_read", space: 0 }, "web"), /Only owners and editors/, 403);
   await rejects(helpers.startHelper(tl1, p.id, { kind: "zoning_read", space: 6 }, "web"), /address first/);
@@ -123,12 +135,15 @@ await check("local funding: a failure is kept with its reason; a stale run reads
   await pool.query("UPDATE platform.facilities_ai_helpers SET status = 'running', started_at = now() - interval '20 minutes' WHERE id = $1", [f.id]);
   const stale = (await helpers.listHelpers(tl1, p.id)).find((x) => x.id === f.id)!;
   assert.equal(stale.status, "failed"); assert.match(stale.error!, /interrupted/);
-  next = { summary: "Two programs.", programs: [{ name: "City facility grant", who: "City of Minneapolis", what: "Renovation", amount: "Up to $50,000", howToApply: "Apply online.", sources: [0] }], sources: [{ title: "Grant page", url: "https://www.minneapolismn.gov/", official: true }] };
+  next = { escalate: { needed: false, reasons: [] }, summary: "Two programs.", programs: [{ name: "City facility grant", who: "City of Minneapolis", what: "Renovation", amount: "Up to $50,000", howToApply: "Apply online.", sources: [0] }], sources: [{ title: "Grant page", url: "https://www.minneapolismn.gov/", official: true }] };
   const again = await helpers.startHelper(tl1, p.id, { kind: "local_funding" }, "web");
   assert.notEqual(again.id, f.id, "a stale run can be started again");
   await helpers.helpersSettled();
   const got = (await helpers.listHelpers(tl1, p.id)).find((x) => x.kind === "local_funding")!;
   assert.equal(got.id, again.id); assert.equal(got.result.programs[0].name, "City facility grant");
+  assert.equal(got.result.escalate.needed, false);
+  assert.match(calls[calls.length - 1].system, /too important for you to advise on/);
+  assert.deepEqual(helpers.escalateFor("local_funding", { summary: "The Sunlight Loan Fund could help.", programs: [] }).reasons, [ai.HIGH_STAKES[7]], "the net under the model");
   await rejects(helpers.listHelpers(tl2, (await svc.createProject(tl1, { name: "Helpers other" }, "web")).id), /No facilities project/, 404);
 });
 

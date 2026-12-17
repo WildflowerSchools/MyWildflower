@@ -39,7 +39,7 @@ function Highlighted({ text }: { text: string }) {
   return <div className="whitespace-pre-wrap break-words rounded-md border border-[#EAEAEA] bg-white p-4 text-sm leading-relaxed">{parts.map((p, i) => (/^\[[^\]\n]+\]$/.test(p) ? <mark key={i} className="rounded bg-[#fff200] px-0.5">{p}</mark> : p))}</div>;
 }
 
-function TalkFirst({ e }: { e: Escalate | { needed: boolean; reasons: string[] } }) {
+export function TalkFirst({ e }: { e: Escalate | { needed: boolean; reasons: string[] } }) {
   if (!e?.needed) return null;
   return (
     <Note tone="bad">
@@ -48,7 +48,7 @@ function TalkFirst({ e }: { e: Escalate | { needed: boolean; reasons: string[] }
     </Note>
   );
 }
-const Closing = ({ text }: { text: string }) => <p className="mt-3 border-t border-[#F0F0F0] pt-3 text-xs text-[#6B6B6B]">{text}</p>;
+export const Closing = ({ text }: { text: string }) => <p className="mt-3 border-t border-[#F0F0F0] pt-3 text-xs text-[#6B6B6B]">{text}</p>;
 
 // ---------- step 6: the letter of intent ----------
 export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {

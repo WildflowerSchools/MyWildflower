@@ -36,9 +36,9 @@ export interface LessonRow { id: string; source: string; lesson: string; why: st
 
 export interface LicensingPrefill { guide: { id: string; city: string; state: string; status: string; reviewed: boolean }; reads: LicensingRead[]; cached: boolean }
 export interface HelperSource { title: string; url: string; official: boolean }
-export interface ZoningRead { district: string; allowed: "Allowed" | "Needs a permit or hearing" | "Not allowed" | "Unclear"; summary: string; points: { text: string; sources: number[] }[]; askTheZoningOffice: string[]; sources: HelperSource[] }
-export interface LocalFunding { summary: string; programs: { name: string; who: string; what: string; amount: string; howToApply: string; sources: number[] }[]; sources: HelperSource[] }
-export interface Helper { id: string; kind: "zoning_read" | "local_funding"; subject: string; spaceIndex: number | null; status: "running" | "done" | "failed"; result: any; error: string | null; startedAt: string; finishedAt: string | null }
+export interface ZoningRead { escalate?: Escalate; district: string; allowed: "Allowed" | "Needs a permit or hearing" | "Not allowed" | "Unclear"; summary: string; points: { text: string; sources: number[] }[]; askTheZoningOffice: string[]; sources: HelperSource[] }
+export interface LocalFunding { escalate?: Escalate; summary: string; programs: { name: string; who: string; what: string; amount: string; howToApply: string; sources: number[] }[]; sources: HelperSource[] }
+export interface Helper { id: string; kind: "zoning_read" | "local_funding"; subject: string; spaceIndex: number | null; status: "running" | "done" | "failed"; result: any; error: string | null; startedAt: string; finishedAt: string | null; disclaimer: string }
 
 export class ApiError extends Error { constructor(message: string, public status: number, public body: any) { super(message); } }
 

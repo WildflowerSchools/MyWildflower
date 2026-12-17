@@ -15,7 +15,7 @@ import { leaseCalendar, leaseEvents, licensingFills, licensingOfficeEmail, nextQ
 import type { FacilitiesState } from "@shared/facilities/model";
 import { tab } from "@shared/facilities/steps";
 import { api, type Doc, type Helper, type HelperSource, type LocalFunding, type ZoningRead } from "./api";
-import { useDeal } from "./deal";
+import { Closing, TalkFirst, useDeal } from "./deal";
 import { AiTag, Badge, Card, EditCtx, Note, ProjectCtx, TabLink, money } from "./ui";
 
 const C: any = CONTENT;
@@ -140,6 +140,7 @@ export function ZoningFirstRead({ s, i }: { s: FacilitiesState; i: number }) {
               : r ? (
                 <>
                   <AiTag source="the city's zoning map and code, read by AI" check="Confirm with the zoning office." />
+                  <TalkFirst e={r.escalate ?? { needed: false, reasons: [] }} />
                   <div className="flex flex-wrap items-center gap-2"><Badge tone={r.allowed === "Allowed" ? "good" : r.allowed === "Not allowed" ? "bad" : "warn"}>{r.allowed}</Badge>{r.district ? <span>District: <strong>{r.district}</strong></span> : <span className="text-[#566c66]">District not found for this address.</span>}</div>
                   <p>{r.summary}</p>
                   {r.points.length ? <ul className="list-disc space-y-1 pl-5">{r.points.map((p, k) => <li key={k}>{p.text}{cite(p.sources, r.sources)}</li>)}</ul> : null}
@@ -148,6 +149,7 @@ export function ZoningFirstRead({ s, i }: { s: FacilitiesState; i: number }) {
                   <Note tone="warn">This is AI's first read, not a zoning decision. Confirm with the zoning office, and get it in writing: Sunlight and most lenders need the zoning office's letter before a loan. The email to ask for it is on <TabLink to="visit">{tab("visit")}</TabLink>.</Note>
                   {canEdit && !sp.zoning ? <button className={btn2} onClick={() => set(aiFill(s, [{ path, value: ZONING_VALUE[r.allowed], source: `a first read of the city's zoning map and code, by AI${r.district ? ` (district ${r.district})` : ""}. Confirm with the zoning office` }]))}>Put "{ZONING_VALUE[r.allowed]}" in "Zoning: is a school already allowed?"</button> : null}
                   {canEdit ? <button className="ml-3 text-xs underline" disabled={busy} onClick={go}>Read it again</button> : null}
+                  <Closing text={h.disclaimer} />
                 </>
               ) : null}
       </div>
@@ -252,6 +254,7 @@ export function LocalFundingCard({ s }: { s: FacilitiesState }) {
               : r ? (
                 <div className="space-y-3 text-sm">
                   <AiTag source={`web sources found by AI for ${h.subject}`} check="Confirm availability and that you qualify." />
+                  <TalkFirst e={r.escalate ?? { needed: false, reasons: [] }} />
                   <p>{r.summary}</p>
                   {r.programs.length ? <ul className="divide-y divide-[#F0F0F0]">{r.programs.map((p, k) => (
                     <li key={k} className="py-2"><strong>{p.name}</strong>{cite(p.sources, r.sources)} <span className="text-[#566c66]">· {p.who}</span>
@@ -262,6 +265,7 @@ export function LocalFundingCard({ s }: { s: FacilitiesState }) {
                     {canEdit && r.programs.length && LOCAL_ROW >= 0 && !s.reno.funding[LOCAL_ROW]?.notes.trim() ? <button className={btn2} onClick={() => set(aiFill(s, [{ path: notesPath, value: notes, source: `local funding sources found by AI for ${h.subject}. Confirm availability` }]))}>Add these to the notes for "{C.reno.funding[LOCAL_ROW].source}"</button> : null}
                     {canEdit ? <button className="text-xs underline" disabled={busy} onClick={go}>Search again</button> : null}
                   </div>
+                  <Closing text={h.disclaimer} />
                 </div>
               ) : null}
     </Card>
