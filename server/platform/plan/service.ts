@@ -15,6 +15,7 @@ import {
 } from "./model";
 import { foundingPlan } from "./founding";
 import { adoptionStatus, queueAdoption, sendAdoptions } from "./adopt";
+import { ScenarioError, changeName, draftInputs, isEmptyChange, testChange } from "./scenario";
 
 export class BudgetError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -293,6 +294,58 @@ export async function deleteVersion(userId: string, id: string) {
   if (v.status !== "draft" || v.tuition_status !== "draft") throw new BudgetError(409, "Only drafts can be deleted. This one has gone to the board.");
   await run(userId, (q) => q("DELETE FROM plan_versions WHERE id = $1", [id]));
   return { deleted: true };
+}
+
+// Test a change (./scenario.ts): what a change would do to a version, and saving it as a draft.
+
+function tested(v: any, b: any) {
+  try { return testChange(v.inputs, b?.change, b?.basis); } catch (e) {
+    if (e instanceof ScenarioError) throw new BudgetError(400, e.message);
+    throw e;
+  }
+}
+const baseOf = (v: any) => ({ id: v.id, name: v.name, fiscalYear: v.fiscal_year, fiscalLabel: fiscalLabel(v.fiscal_year), status: v.status as Status, schoolKey: v.school_key });
+const dollarsOf = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
+
+/**
+ * What a change would do to a version: { change: { students?, openLateMonths?, leaving?, rentMonthly?, utilitiesMonthly? },
+ * basis?: { startingCash?, firstMonth?, teachingMonths? } }. Any version the person can see, in any status. Writes nothing.
+ */
+export async function previewChange(userId: string, id: string, b: any) {
+  const v = await readVersion(userId, id);
+  const { afterInputs: _afterInputs, ...p } = tested(v, b);
+  return { base: baseOf(v), nothingChanged: isEmptyChange(p.change), ...p };
+}
+
+/**
+ * Save a tested change as a new draft of the same school and year: the same body as the preview, plus the digest the
+ * preview returned and an optional name. The version it came from is not touched, and nothing goes to the board. If
+ * the plan has changed since the test (the digest no longer matches) it says so instead of saving. Sending the same
+ * save again gives back the draft already made.
+ */
+export async function saveChange(who: Person, id: string, b: any) {
+  const v = await readVersion(who.userId, id);
+  const p = tested(v, b);
+  if (isEmptyChange(p.change)) throw new BudgetError(400, "Change something first, then save it as a draft.");
+  if (typeof b?.digest !== "string" || b.digest !== p.digest) throw new BudgetError(409, "This plan has changed since you tested it. Test the change again to see today's numbers, then save.");
+  const name = (typeof b?.name === "string" && b.name.trim() ? b.name.trim() : changeName(p.change, p.after)).slice(0, 200);
+  const inputs = JSON.stringify(draftInputs(p));
+  const cash = p.basis.startingCash === null ? "" : ` Month-end cash was worked out from ${dollarsOf(p.basis.startingCash)} at the start of the school year.`;
+  const notes = `A tested change, saved ${today()} from "${v.name}". ${p.sentences.join(" ")}${cash} The plan it came from is unchanged.`.slice(0, 5000);
+  const [row] = await run(who.userId, async (q) => {
+    await canSee(q, v.school_key);
+    // One save at a time for a person and a source, so a second click or a retry finds the first draft.
+    await q("SELECT pg_advisory_xact_lock(hashtext($1))", [`plan-test-change:${who.userId}:${v.id}`]);
+    const again = await q(
+      `SELECT * FROM plan_versions WHERE copied_from = $1 AND created_by = wf_me() AND status = 'draft' AND name = $2 AND inputs = $3::jsonb
+          AND created_at > now() - interval '15 minutes' ORDER BY created_at DESC LIMIT 1`, [v.id, name, inputs]);
+    if (again[0]) return again;
+    return q(
+      `INSERT INTO plan_versions (school_key, school_name, fiscal_year, name, notes, inputs, copied_from, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, wf_me()) RETURNING *`,
+      [v.school_key, v.school_name, v.fiscal_year, name, notes, inputs, v.id]);
+  });
+  return shape(row, { full: true });
 }
 
 /** Several versions side by side: their lines and totals. */

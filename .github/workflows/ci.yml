@@ -37,5 +37,7 @@ jobs:
           for t in server/mywildflower/tests/mail-recipients.test.ts server/platform/tests/facilities-listing.test.ts; do
             if [ -f "$t" ]; then npx tsx "$t"; else echo "not on this branch: $t"; fi
           done
+      - name: plan scenario arithmetic
+        run: npx tsx server/platform/tests/plan-scenario.test.ts
       - name: build
         run: npm run build

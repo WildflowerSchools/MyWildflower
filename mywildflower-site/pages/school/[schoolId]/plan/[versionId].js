@@ -10,6 +10,7 @@ import useAuth from "@lib/utils/useAuth";
 import { planApi, STATUS, AGE_GROUPS, EXPENSE_GROUPS, LICENSED_ROLES, FUNDER_KINDS, FUNDER_STATUS, CAMPAIGN_KINDS, fiscalLabel, money } from "@lib/plan";
 import { stateCardsApi } from "@lib/stateCards";
 import { PlanFrame, Panel, Num, Rows, Summary } from "@components/plan/PlanParts";
+import TestChange from "@components/plan/TestChange";
 
 const PARTS = [
   ["enrollment", "Enrollment"],
@@ -33,6 +34,7 @@ export default function PlanVersion() {
   const [saving, setSaving] = useState("");
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [testing, setTesting] = useState(false);
   const timer = useRef(null);
   const latest = useRef(null);
 
@@ -105,6 +107,7 @@ export default function PlanVersion() {
           <Chip size="small" color={STATUS[v.status].color} label={STATUS[v.status].label} />
           {v.tuitionStatus !== "draft" && v.tuitionStatus !== v.status ? <Chip size="small" color={STATUS[v.tuitionStatus].color} label={`Tuition: ${STATUS[v.tuitionStatus].label.toLowerCase()}`} /> : null}
           <Box sx={{ ml: "auto", display: "flex", gap: 1 }}>
+            <Button small variant="light" onClick={() => setTesting(true)}><Typography variant="bodySmall" bold>Test a change</Typography></Button>
             <Button small variant="light" onClick={() => copy(false)}><Typography variant="bodySmall" bold>Copy as a new scenario</Typography></Button>
             {v.status === "approved" ? <Button small onClick={() => copy(true)}><Typography variant="bodySmall" bold light>Revise this budget</Typography></Button> : null}
           </Box>
@@ -118,6 +121,7 @@ export default function PlanVersion() {
         {locked ? <Alert severity="info">This version has gone to the board, so it no longer changes. Copy it to try something else{v.status === "approved" ? ", or revise it to change the approved budget" : ""}.</Alert> : null}
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
         {notice ? <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert> : null}
+        <TestChange version={{ ...v, inputs }} schoolId={schoolId} open={testing} onClose={() => setTesting(false)} />
         <Summary s={v.summary} saving={locked ? "" : saving} />
         <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
           {PARTS.map(([k, label]) => (

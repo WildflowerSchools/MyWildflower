@@ -12,6 +12,8 @@
 //   GET    /api/plan/:id                        one version, with its lines and totals
 //   PUT    /api/plan/:id                        { name?, notes?, fiscalYear?, inputs? } (drafts only)
 //   DELETE /api/plan/:id                        (drafts only)
+//   POST   /api/plan/:id/test-change           { change, basis? } what a change would do (children, opening late, leaving, rent); writes nothing
+//   POST   /api/plan/:id/test-change/save      the same body plus { digest, name? }: a new draft of that school and year
 //   POST   /api/plan/:id/send                   { scope: "budget" | "tuition", meetingId?, method? } as a resolution to the board
 //   POST   /api/plan/:id/decision               { scope, decision: "approved" | "not_approved", approvedOn?, note? } when the board isn't in MyWildflower
 //   POST   /api/plan/:id/withdraw               take it back from the board before the board acts
@@ -86,6 +88,8 @@ planRouter.post("/", handle((req) => svc.createVersion(who(req), req.body ?? {})
 planRouter.get("/:id", handle((req) => svc.getVersion(who(req).userId, req.params.id)));
 planRouter.put("/:id", handle((req) => svc.updateVersion(who(req).userId, req.params.id, req.body ?? {})));
 planRouter.delete("/:id", handle((req) => svc.deleteVersion(who(req).userId, req.params.id)));
+planRouter.post("/:id/test-change", handle((req) => svc.previewChange(who(req).userId, req.params.id, req.body ?? {})));
+planRouter.post("/:id/test-change/save", handle((req) => svc.saveChange(who(req), req.params.id, req.body ?? {}), 201));
 planRouter.post("/:id/send", handle((req) => svc.sendToBoard(who(req), req.params.id, req.body ?? {})));
 planRouter.post("/:id/decision", handle((req) => svc.recordDecision(who(req), req.params.id, req.body ?? {})));
 planRouter.post("/:id/withdraw", handle((req) => svc.withdraw(who(req), req.params.id)));
