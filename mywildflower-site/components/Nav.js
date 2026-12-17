@@ -336,6 +336,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
                 <NavItem icon="bookOpen" label="Wisdom" href="/library" indent selected={path.startsWith("/library")} />
                 <NavItem icon="buildingHouse" label="Facilities" href="/facilities" indent outside />
                 <NavItem icon="toggle" label="Beta access" href="/admin/beta" indent selected={path === "/admin/beta"} />
+                <NavItem icon="flag" label="Roadmap" href="/roadmap" indent selected={path === "/roadmap"} />
                 <NavItem icon="inbox" label="App feedback queue" href="/admin/feedback" indent selected={path === "/admin/feedback"} />
               </NavList>
             ) : (
