@@ -119,8 +119,12 @@ export function BoardsPage() {
   const showAll = new URLSearchParams(window.location.search).get("all") === "1";
   // The board of the school picked in the left menu, else your own school's.
   const menu = useMenu();
-  const chosenId = currentSchool(menu)?.boardId ?? null;
-  const own = (chosenId ? data?.boards.find((b) => b.id === chosenId) : undefined) ?? ownBoard(data?.boards ?? []);
+  const chosen = currentSchool(menu);
+  const chosenId = chosen?.boardId ?? null;
+  // A school picked in the menu that has no board here stays put: the page lists your boards and says so, instead of
+  // opening another school's board unasked. Your own board opens by itself only when no school is picked.
+  const noBoardYet = !!chosen && !chosenId && chosen.relation !== "board";
+  const own = (chosenId ? data?.boards.find((b) => b.id === chosenId) : undefined) ?? (noBoardYet ? null : ownBoard(data?.boards ?? []));
   // From a Wisdom resolution card (?resolution=<key>): open the board's Resolutions tab with that sample picked.
   const resolution = new URLSearchParams(window.location.search).get("resolution");
   const suffix = resolution ? `?tab=resolutions&resolution=${encodeURIComponent(resolution)}` : "";
@@ -132,6 +136,7 @@ export function BoardsPage() {
       <TopBar />
       <main className={`space-y-6 ${pageBody}`}>
         <Err msg={error || err} />
+        {noBoardYet && !showAll ? <Note>{chosen!.name} doesn&apos;t have a board here yet. {mine.length ? "The boards below are for other schools you serve." : ""} {fgOn ? "You can start its board below." : ""}</Note> : null}
         <Card title="Your boards" intro="Each school has one board. Teacher leaders and board members see the same calendar, meetings and minutes, here and in Claude.">
           {!data ? <p className={muted}>Loading…</p> : !mine.length ? <p className={muted}>You aren't on a board yet. If a teacher leader added you, use the link in their email.</p> : null}
           <ul className="divide-y divide-[#F0F0F0]">

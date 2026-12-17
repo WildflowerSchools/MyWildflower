@@ -179,7 +179,7 @@ await check("bylaws go to Field Guide; when it can't be reached the change waits
 });
 await check("an adopted resolution is recorded in Field Guide", async () => {
   const r = await b.saveResolution(tlA, boardId, { title: "Open a bank account", body: "Resolved, that the school opens an account." });
-  await b.decideResolution(tlA, boardId, r.id, { status: "adopted", adoptedOn: "2026-11-20" });
+  await b.decideResolution(tlA, boardId, r.id, { status: "adopted", votesYes: 2, adoptedOn: "2026-11-20" });
   await sendPending();
   const doc = sentFor("POST", `/schools/${S}/governance-docs`).at(-1)!.body;
   assert.equal(doc.type, "Board resolution"); assert.equal(doc.date, "2026-11-20"); assert.match(doc.link, /resolutions/);

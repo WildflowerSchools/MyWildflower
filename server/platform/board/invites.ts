@@ -63,8 +63,9 @@ const when = (m: InviteMeeting) => {
 };
 
 /** Email each person their invitation (or cancellation). Returns how many were sent. */
-export async function mailInvites(m: InviteMeeting, all: Invitee[], to: Invitee[], method: "REQUEST" | "CANCEL", base: string): Promise<number> {
-  if (!to.length) return 0;
+/** Sends to each person in turn; one address that fails does not stop the rest. Answers who got it and who did not. */
+export async function mailInvites(m: InviteMeeting, all: Invitee[], to: Invitee[], method: "REQUEST" | "CANCEL", base: string): Promise<{ sent: number; notSent: string[] }> {
+  if (!to.length) return { sent: 0, notSent: [] };
   const ics = Buffer.from(buildIcs(m, all, method, base)).toString("base64");
   const page = `${base}/board/${m.boardId}/meetings/${m.id}`;
   const cancel = method === "CANCEL";
@@ -75,7 +76,9 @@ export async function mailInvites(m: InviteMeeting, all: Invitee[], to: Invitee[
     : [`${update ? "Updated: " : ""}${m.title}, ${when(m)}.`, m.location ? `Where: ${m.location}` : "", m.videoLink ? `Join: ${m.videoLink}` : "",
        `Please say whether you'll be there, and find the agenda and packet, at ${page}`];
   let sent = 0;
+  const notSent: string[] = [];
   for (const p of to) {
+    try {
     await sendMail({
       to: p.email, subject,
       text: [...lines.filter(Boolean), "", "The attached invitation adds this to your calendar."].join("\n"),
@@ -83,6 +86,10 @@ export async function mailInvites(m: InviteMeeting, all: Invitee[], to: Invitee[
       attachments: [{ content: ics, filename: cancel ? "cancel.ics" : "invite.ics", type: `text/calendar; method=${method}`, disposition: "attachment" }],
     });
     sent++;
+    } catch (e: any) {
+      console.error(`board invitation to ${p.email} failed:`, e?.message ?? e);
+      notSent.push(p.email);
+    }
   }
-  return sent;
+  return { sent, notSent };
 }

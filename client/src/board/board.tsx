@@ -348,7 +348,7 @@ function People({ h, id, reload, canManage }: P) {
               <td className="py-2"><Link className={link} href={`/board/${id}/people/${m.id}`}>{m.name || m.email}</Link>{m.status === "invited" ? <span className="ml-2"><Badge tone="warn">Hasn't signed in</Badge></span> : null}{!m.emailConfirmed && m.confirmSentAt ? <span className="ml-2" title="We emailed them a link to confirm this address"><Badge tone="plain">Email not confirmed</Badge></span> : null}{h.fieldGuide.schoolId && m.inFieldGuide ? <span className="ml-2" title="Linked to this person in Field Guide"><Badge tone="plain">Field Guide</Badge></span> : null}</td>
               <td>{m.officer ? `${OFFICER_LABEL[m.officer]}, ` : ""}{KIND_LABEL[m.kind]}{!m.voting && m.kind !== "advisor" ? " (not voting)" : ""}{h.board.actingTreasurerId === m.id ? ", acting treasurer" : ""}</td>
               <td>{fmtDate(m.termEnd)}</td>
-              <td>{(() => { const r = rateOf(m.id); if (!r || !r.held) return <span className={muted}>—</span>; return <Link href={`/board/${id}/people/${m.id}`} className={`hover:underline ${r.rate !== null && r.rate < 0.75 ? "font-semibold text-[#8a2a1f]" : "text-[#1A1A1A]"}`} title={`${r.attended} of ${r.held} meetings held this school year`}>{pct(r.rate)} <span className="text-xs text-[#6B6B6B]">({r.attended}/{r.held})</span></Link>; })()}</td>
+              <td>{(() => { const r = rateOf(m.id); if (!r || !r.recorded) return <span className={muted} title={r?.held ? `Attendance not recorded for ${r.held} held meeting${r.held === 1 ? "" : "s"}` : undefined}>—</span>; return <Link href={`/board/${id}/people/${m.id}`} className={`hover:underline ${r.rate !== null && r.rate < 0.75 ? "font-semibold text-[#8a2a1f]" : "text-[#1A1A1A]"}`} title={`${r.attended} of ${r.recorded} meetings with attendance recorded this school year${r.unrecorded ? `; ${r.unrecorded} not recorded` : ""}`}>{pct(r.rate)} <span className="text-xs text-[#6B6B6B]">({r.attended}/{r.recorded})</span></Link>; })()}</td>
               <td>{m.access === "manage" ? "Manages" : m.access === "edit" ? "Edits" : "Reads"}</td>
               <td className="text-right">{canManage && m.status !== "former" ? <button className="text-xs text-[#007E77] hover:underline" disabled={busy} onClick={() => act(async () => { const r = await api.invite(id, m.id); setNotice(`Invitation emailed to ${r.email}.`); })}>{m.invitedAt ? "Invite again" : "Invite"}</button> : null}</td>
             </tr>
@@ -450,7 +450,7 @@ export function MemberPage() {
           <Card title="Attendance" intro="Plans to attend, and who was recorded at each meeting.">
             {row ? (
               <>
-                <p className="mb-3 text-sm">{row.attended} of {row.held} meetings held while on the board ({pct(row.rate)}).{row.saidYesThenAbsent ? ` Said they'd come and didn't: ${row.saidYesThenAbsent}.` : ""}</p>
+                <p className="mb-3 text-sm">{row.recorded ? `${row.attended} of ${row.recorded} meetings with attendance recorded while on the board (${pct(row.rate)}).` : "No attendance recorded yet."}{row.unrecorded ? ` Not recorded: ${row.unrecorded} held meeting${row.unrecorded === 1 ? "" : "s"}.` : ""}{row.saidYesThenAbsent ? ` Said they'd come and didn't: ${row.saidYesThenAbsent}.` : ""}</p>
                 <AttendanceTable cells={[...row.upcoming, ...row.record.filter((r) => r.status === "held").reverse()]} boardId={id} />
               </>
             ) : <p className={muted}>Loading…</p>}
