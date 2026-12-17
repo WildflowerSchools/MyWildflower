@@ -126,10 +126,15 @@ const list = <T>(v: unknown, f: (x: any) => T, max = 40): T[] => (Array.isArray(
 const pct = (v: unknown) => num(v, 0, 100);
 const time = (v: unknown, dflt: string) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? "").trim()); return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : dflt; };
 const minutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+/** The age group a program's name points to ("Toddler community", "Primary (3 to 6)"), or null when it says nothing about age. */
+export const ageGroupFromName = (name: string): AgeGroup | null => {
+  const n = name.toLowerCase();
+  return /nido|infant/.test(n) ? "infant" : /toddler|young child|months to 3|under 3|1 to 3|0 to 3/.test(n) ? "toddler" : /\btwos\b|two[- ]year/.test(n) ? "twos"
+    : /elementary|adolescen|school age|6 to|9 to|12 to/.test(n) ? "schoolage" : /primary|preschool|pre-k|children.s house|casa|3 to 6|kindergarten/.test(n) ? "preschool" : null;
+};
 const ageGroup = (v: unknown, name = ""): AgeGroup => {
   if (v === "infant" || v === "toddler" || v === "twos" || v === "preschool" || v === "schoolage") return v;
-  const n = name.toLowerCase();
-  return /nido|infant/.test(n) ? "infant" : /toddler/.test(n) ? "toddler" : /elementary|6 to|9 to/.test(n) ? "schoolage" : "preschool";
+  return ageGroupFromName(name) ?? "preschool";
 };
 export const DEFAULT_BLOCKS: Block[] = [
   { name: "Before care", start: "07:30", end: "08:30", attendance: 30 },
@@ -372,8 +377,17 @@ export function compute(i: Inputs): Computed {
   if (cov.outOfRatio) warnings.push(`${cov.outOfRatio} part${cov.outOfRatio === 1 ? "" : "s"} of the day ${cov.outOfRatio === 1 ? "doesn't" : "don't"} have enough adults for the ratios.`);
   const totalIncome = income.reduce((n, l) => n + l.amount, 0);
   const totalExpenses = expenses.reduce((n, l) => n + l.amount, 0);
+  // What the bottom line rests on, so "nothing to look at" can't sit beside a deficit, costs not entered yet, or a
+  // surplus that needs gifts nobody has agreed to yet.
+  const net = totalIncome - totalExpenses;
+  if (students && !salaries) warnings.unshift("No pay is entered yet, so the result is income before staff costs, not a surplus.");
+  else if (students && !totalExpenses) warnings.unshift("No costs are entered yet, so the result is income, not a surplus.");
+  if (net < 0) warnings.push(`Expenses are ${dollars(-net)} more than income.`);
+  const f = i.fundraising;
+  const notAgreed = f.people.reduce((n, x) => n + expectedFromPerson(x), 0) + f.institutions.filter((x) => x.status !== "awarded").reduce((n, x) => n + expectedFromFunder(x), 0);
+  if (net >= 0 && notAgreed > 0 && net - notAgreed < 0) warnings.push(`The result counts ${dollars(notAgreed)} of gifts and grants not awarded yet. Without them it is a deficit of ${dollars(notAgreed - net)}.`);
   return {
-    students, seats, income, expenses, totalIncome, totalExpenses, net: totalIncome - totalExpenses,
+    students, seats, income, expenses, totalIncome, totalExpenses, net,
     perStudent: { income: students ? round(totalIncome / students) : 0, expenses: students ? round(totalExpenses / students) : 0 },
     personnelShare: totalExpenses ? Math.round(((salaries + taxes + benefits) / totalExpenses) * 100) : 0,
     facilityShare: totalExpenses ? Math.round((facility / totalExpenses) * 100) : 0,
@@ -601,7 +615,11 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): 
   const programs = programsFor(answers, yearIndex, byYear[yearIndex] || capacity, capacity);
   const students = programs.reduce((n, p) => n + p.students, 0);
   const program = programs[0].name;
-  i.enrollment.programs = programs.map((p) => ({ name: p.name, seats: p.seats, students: p.students, ageGroup: ageGroup(undefined, p.name), rooms: 1 }));
+  // A program whose own name says nothing about age ("Program") takes the age the startup plan's "Which ages will
+  // you serve?" answer gives, when that names exactly one. It used to become preschool, which set the wrong staffing ratio.
+  const servedAges = Array.from(new Set(text(a(answers, "program"), 500).split(/\s*;\s*/).map(ageGroupFromName).filter((g): g is AgeGroup => !!g)));
+  i.enrollment.programs = programs.map((p) => ({ name: p.name, seats: p.seats, students: p.students,
+    ageGroup: ageGroupFromName(p.name) ?? (servedAges.length === 1 ? servedAges[0] : "preschool"), rooms: 1 }));
   i.ratios = i.enrollment.programs.map((p) => p.ageGroup).filter((g, k, all) => all.indexOf(g) === k).map((g) => ({ ageGroup: g, childrenPerAdult: 0, maxGroup: 0 }));
 
   if (kind === "independent") {

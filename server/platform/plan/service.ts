@@ -11,7 +11,7 @@ import { asSystem, asUser, type Q } from "../db";
 import * as board from "../board/service";
 import { menuFor } from "../menu/service";
 import {
-  EXERCISES, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
+  EXERCISES, ageGroupFromName, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
 } from "./model";
 import { foundingPlan } from "./founding";
 import { adoptionStatus, queueAdoption, sendAdoptions } from "./adopt";
@@ -64,7 +64,9 @@ function shape(v: any, opts: { full?: boolean } = {}) {
 
 /**
  * Bring versions sent to the board up to date with their resolutions: adopted → approved (and the year's
- * earlier approved version becomes replaced), failed or rescinded → not approved, deleted → back to draft.
+ * earlier approved version becomes replaced), failed → not approved, deleted → back to draft. An approved budget
+ * or tuition schedule stays approved: the board can't rescind one (board/service.ts refuses), only replace it by
+ * adopting a new one.
  */
 async function syncWithBoard(rows: any[]) {
   const waiting = rows.filter((v) => (v.status === "proposed" && v.resolution_id) || (v.tuition_status === "proposed" && v.tuition_resolution_id));
@@ -236,6 +238,7 @@ export async function createVersion(who: Person, b: any) {
   if (revise && (!source || source.status !== "approved")) throw new BudgetError(400, "Only an approved budget can be revised. Copy it to try another scenario.");
 
   let inputs: Inputs;
+  let ageNote = "";
   let name = typeof b?.name === "string" ? b.name.trim().slice(0, 200) : "";
   if (source) {
     inputs = cleanInputs(source.inputs);
@@ -247,6 +250,8 @@ export async function createVersion(who: Person, b: any) {
     const first = Number(answers.firstYear);
     inputs = fromExercises(answers, Number.isInteger(first) && first <= fy ? Math.min(6, fy - first) : 0);
     name ||= "First draft from the startup plan";
+    const unsure = inputs.enrollment.programs.filter((p) => !ageGroupFromName(p.name) && p.ageGroup === "preschool").map((p) => p.name);
+    if (unsure.length) ageNote = `Check the age group for ${unsure.join(", ")} under Enrollment: it was set to preschool (3 to 6) because the startup plan didn't say, and it decides the staffing ratio.`;
   } else if (from === "blank") {
     inputs = blankInputs(b?.kind === "charter" ? "charter" : "independent");
     name ||= "New budget";
@@ -258,7 +263,7 @@ export async function createVersion(who: Person, b: any) {
     return q(
       `INSERT INTO plan_versions (school_key, school_name, fiscal_year, name, notes, inputs, copied_from, revises, created_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, wf_me()) RETURNING *`,
-      [k, schoolName, fy, name, revise ? `Revises the budget the board approved${source.approved_on ? ` on ${day(source.approved_on)}` : ""}.` : "", JSON.stringify(inputs),
+      [k, schoolName, fy, name, revise ? `Revises the budget the board approved${source.approved_on ? ` on ${day(source.approved_on)}` : ""}.` : ageNote, JSON.stringify(inputs),
         source && !revise ? source.id : null, revise ? source.id : null]);
   });
   return shape(row, { full: true });

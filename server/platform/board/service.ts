@@ -1107,6 +1107,22 @@ export async function saveResolution(a: Actor, boardId: string, input: { id?: un
 }
 
 /** Record what the board did with a resolution. Web app only: the board's vote, not Claude's. */
+/**
+ * A board can't rescind (or otherwise take back) the resolution that approved the school's budget or tuition: a school
+ * always has the last budget its board adopted, until the board adopts a new one in its place.
+ */
+async function budgetStands(resolutionId: string) {
+  const rows = await asSystem(async (q) => {
+    const [t] = await q<{ ok: boolean }>("SELECT to_regclass('plan_versions') IS NOT NULL AS ok");
+    if (!t.ok) return [];
+    return q<{ budget: boolean }>(`SELECT (resolution_id = $1 AND status = 'approved') AS budget FROM plan_versions
+        WHERE (resolution_id = $1 AND status = 'approved') OR (tuition_resolution_id = $1 AND tuition_status = 'approved') LIMIT 1`, [resolutionId]);
+  });
+  if (!rows.length) return;
+  const what = rows[0].budget ? "budget" : "tuition schedule";
+  throw new BoardError(409, `This resolution approved the school's ${what}, and that can't be rescinded. To change it, send a new ${what} to the board from Planning: adopting the new one replaces this one.`);
+}
+
 export async function decideResolution(a: Actor, boardId: string, id: string, input: { status?: unknown; adoptedOn?: unknown; votesYes?: unknown; votesNo?: unknown; votesAbstain?: unknown }) {
   notThroughClaude(a);
   if (!isId(id)) throw new BoardError(404, "No such resolution.");
@@ -1115,6 +1131,7 @@ export async function decideResolution(a: Actor, boardId: string, id: string, in
   const adoptedOn = date(input.adoptedOn, "Date adopted");
   return run(a.userId, async (q) => {
     await need(q, boardId, "edit");
+    if (status !== "adopted") await budgetStands(id);
     const [r0] = await q("SELECT * FROM board_resolutions WHERE id = $1 AND board_id = $2", [id, boardId]);
     if (!r0) throw new BoardError(404, "No such resolution.");
     let number: string | undefined;
