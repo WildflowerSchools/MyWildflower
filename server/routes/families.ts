@@ -326,7 +326,7 @@ export function registerFamilyRoutes(app: Express, isAuthenticated: any) {
         raceEthnicityOther,
         primaryLanguages: primaryLanguageIds,
         primaryLanguageOther,
-      });
+      } as any);
       
       res.json(updatedUser);
     } catch (error) {

@@ -1,0 +1,39 @@
+name: CI
+
+# Type check, the tests that need no database, and the full production build (both front ends and the server)
+# on every pull request into main or staging and every push to them. The tests that need a database
+# (server/platform/tests/README.md) still run by hand against a throwaway Postgres.
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CYPRESS_INSTALL_BINARY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - name: install
+        run: npm ci
+      - name: type check
+        run: npm run check
+      - name: tests that need no database
+        run: |
+          npx tsx server/mywildflower/tests/mail-recipients.test.ts
+          npx tsx server/platform/tests/facilities-listing.test.ts
+      - name: build
+        run: npm run build
