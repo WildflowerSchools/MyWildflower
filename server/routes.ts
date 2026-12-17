@@ -1,6 +1,5 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { WebSocketServer, WebSocket } from "ws";
 import { setupAuth, isAuthenticated } from "./platform/auth";
 import { setupPlatform } from "./platform";
 import { registerAuthRoutes } from "./routes/auth";
@@ -43,29 +42,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   const httpServer = createServer(app);
 
-  // WebSocket server for real-time messaging
-  const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
-
-  wss.on("connection", (ws: WebSocket) => {
-    console.log("WebSocket client connected");
-
-    ws.on("message", (data: Buffer) => {
-      try {
-        const message = JSON.parse(data.toString());
-        wss.clients.forEach((client) => {
-          if (client.readyState === WebSocket.OPEN) {
-            client.send(JSON.stringify(message));
-          }
-        });
-      } catch (error) {
-        console.error("Error processing WebSocket message:", error);
-      }
-    });
-
-    ws.on("close", () => {
-      console.log("WebSocket client disconnected");
-    });
-  });
+  // There was an open /ws socket here that took any connection without sign-in and sent every message
+  // it received to every other connection. No page used it, so it is gone (commissioned review, Dec 2026).
 
   return httpServer;
 }

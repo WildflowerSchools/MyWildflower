@@ -79,8 +79,15 @@ export function UserProvider({ children }) {
   useEffect(() => {
     if (error) {
       console.error(error);
-      clearLoggedInState({});
-      router.push("/login");
+      // Sign out only when the sign-in itself is no good: the server refused it, the account
+      // is gone, or the saved token cannot be read. A server restart or a dropped connection
+      // is not a reason to sign someone out; the request is tried again by itself.
+      const status = error.response?.status;
+      const badToken = error.name === "InvalidTokenError";
+      if (badToken || status === 401 || status === 403 || status === 404) {
+        clearLoggedInState({});
+        router.push("/login");
+      }
     }
   }, [error]);
 

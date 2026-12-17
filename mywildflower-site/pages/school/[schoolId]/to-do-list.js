@@ -62,7 +62,7 @@ const ToDoListPage = ({}) => {
   const [activeWorkflow, setActiveWorkflow] = useState(null);
 
   // Only fetch assigned steps when we have an activeWorkflow
-  const { assignedSteps, isLoading } = useAssignedSteps(
+  const { assignedSteps, isLoading, isError } = useAssignedSteps(
     activeWorkflow ? activeWorkflow : null
   );
 
@@ -182,7 +182,21 @@ const ToDoListPage = ({}) => {
           )}
         </Grid>
 
-        {activeWorkflow && !isLoading && groupedSteps && (
+        {activeWorkflow && isError && (
+          <Card>
+            <Stack spacing={1} alignItems="center" sx={{ py: 8 }}>
+              <Typography variant="h3" align="center">
+                We could not load your to-do list
+              </Typography>
+              <Typography variant="bodyLarge" lightened align="center">
+                Please reload the page. If it keeps happening, use the App
+                feedback button to tell us.
+              </Typography>
+            </Stack>
+          </Card>
+        )}
+
+        {activeWorkflow && !isLoading && !isError && groupedSteps && (
           <Stack spacing={4}>
             {Object.keys(groupedSteps).length === 0 ? (
               <Card>
