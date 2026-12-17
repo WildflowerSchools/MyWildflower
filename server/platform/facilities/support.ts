@@ -8,6 +8,8 @@ import { FacilitiesError } from "./service";
 import { getCard, STATES } from "../statecards/service";
 import { fieldGuideConfigured } from "../fieldguide";
 import { parsePlace } from "./terms";
+import { randomUUID } from "node:crypto";
+import { DeadlineError, failStaleGuides, limits, minutes, withDeadline } from "./jobs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const checkId = (id: string, what: string) => { if (!UUID.test(id)) throw new FacilitiesError(`No ${what} with that id.`, 404); };
@@ -43,12 +45,18 @@ function place(input: { city?: unknown; state?: unknown; place?: unknown }): { c
 export interface CityGuideRow {
   id: string; city: string; state: string; stateName: string; buildStatus: "running" | "done" | "failed"; buildError: string | null; guide: ai.CityGuide | null;
   reviewStatus: "draft" | "reviewed"; reviewNote: string; reviewedBy: string; reviewedAt: string | null; builtAt: string | null; stateRulesAsOf: string; note: string; status: string;
+  /** When the latest build started (for "running for 2 minutes"). */
+  buildStartedAt: string | null;
+  /** Still "running" past the build's deadline: whoever was making it can no longer save it, so it may be started again. */
+  stuck: boolean;
 }
-const building = new Set<string>();
-const stalled = (r: any) => r.build_status === "running" && !building.has(r.id) && Date.now() - new Date(r.build_started_at).getTime() > 8 * 60_000;
+/** Builds this process is running: guide id → the attempt id that may save its result. */
+const building = new Map<string, string>();
+const pastDeadline = (startedAt: unknown) => !!startedAt && Date.now() - new Date(startedAt as string).getTime() > limits.deadlineMs;
 const guideOf = (r: any): CityGuideRow => ({
   id: r.id, city: r.city, state: r.state, stateName: STATES[r.state] ?? r.state,
-  buildStatus: stalled(r) ? "failed" : r.build_status, buildError: stalled(r) ? "Building the guide was interrupted. Build it again." : r.build_error, guide: r.guide,
+  buildStatus: r.build_status, buildError: r.build_error, guide: r.guide,
+  buildStartedAt: r.build_started_at ? new Date(r.build_started_at).toISOString() : null, stuck: r.build_status === "running" && pastDeadline(r.build_started_at),
   reviewStatus: r.review_status, reviewNote: r.review_note, reviewedBy: r.reviewer ?? "", reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
   builtAt: r.built_at ? new Date(r.built_at).toISOString() : null, stateRulesAsOf: r.state_rules_as_of,
   note: GUIDE_NOTE, status: r.review_status === "reviewed" ? "Reviewed by Wildflower" : DRAFT_NOTE,
@@ -57,8 +65,9 @@ const G_SELECT = "SELECT g.*, (SELECT lower(u.email) FROM users u WHERE u.id = g
 
 /** The kept guide for a city, if one has been built. Any signed-in person may read it. */
 export async function getCityGuide(userId: string, input: { city?: unknown; state?: unknown; place?: unknown; id?: unknown }): Promise<CityGuideRow | null> {
+  if (typeof input.id === "string" && input.id) checkId(input.id, "city guide");
+  await failStaleGuides();
   if (typeof input.id === "string" && input.id) {
-    checkId(input.id, "city guide");
     const [r] = await asSystem((q) => q(`${G_SELECT} WHERE g.id = $1`, [input.id]));
     return r ? guideOf(r) : null;
   }
@@ -93,16 +102,18 @@ async function stateRulesText(state: string): Promise<{ text: string; asOf: stri
 /**
  * Build the guide for a city, or answer the one already kept (each city's guide is built once and reused).
  * Building needs the toolkit's AI switched on for the person; staff may build a kept guide again (rebuild).
- * Building runs after this returns (a minute or three); buildStatus says when it is done.
+ * Building runs after this returns (a minute or three); buildStatus says when it is done. A build that is still
+ * "running" past its deadline, or failed, can be started again: the new attempt is the only one that may save.
  */
 export async function buildCityGuide(userId: string, input: { city?: unknown; state?: unknown; place?: unknown; rebuild?: unknown }): Promise<CityGuideRow> {
   const p = place(input);
   const rebuild = input.rebuild === true;
+  await failStaleGuides();
   const [existing] = await asSystem((q) => q(`${G_SELECT} WHERE g.place_key = $1`, [p.key]));
   const staff = await isStaff(userId);
   if (existing) {
     const g = guideOf(existing);
-    if (g.buildStatus === "running") return g;
+    if (g.buildStatus === "running" && !g.stuck) return g;
     if (g.buildStatus === "done" && !rebuild) return g;
     if (g.buildStatus === "done" && rebuild && !staff) throw new FacilitiesError("Only Wildflower staff can build a kept guide again.", 403);
   }
@@ -112,35 +123,45 @@ export async function buildCityGuide(userId: string, input: { city?: unknown; st
     const [{ n }] = await asSystem((q) => q<{ n: string }>("SELECT count(*) AS n FROM facilities_city_guides WHERE requested_by = $1 AND build_started_at > now() - interval '1 day'", [userId]));
     if (Number(n) >= 5) throw new FacilitiesError("That's a lot of new guides for one day. Try again tomorrow, or ask Wildflower facilities support.", 409);
   }
-  const id: string = await asSystem(async (q: Q) => {
-    const [r] = await q(`INSERT INTO facilities_city_guides (place_key, city, state, requested_by, model) VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (place_key) DO UPDATE SET build_status = 'running', build_error = NULL, build_started_at = now(), requested_by = EXCLUDED.requested_by
+  const attempt = randomUUID();
+  const started: { id: string } | undefined = await asSystem(async (q: Q) => {
+    const [r] = await q(`INSERT INTO facilities_city_guides (place_key, city, state, requested_by, model, build_attempt) VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (place_key) DO UPDATE SET build_status = 'running', build_error = NULL, build_started_at = now(), requested_by = EXCLUDED.requested_by,
+        build_attempt = EXCLUDED.build_attempt
         -- A rebuilt guide is new text: it is a draft again until staff review it.
         , review_status = 'draft', reviewed_by = NULL, reviewed_at = NULL
-      WHERE facilities_city_guides.build_status <> 'running' OR facilities_city_guides.build_started_at < now() - interval '8 minutes'
-      RETURNING id`, [p.key, p.city, p.state, userId, ai.model()]);
-    return r?.id ?? existing?.id;
+      WHERE facilities_city_guides.build_status <> 'running' OR facilities_city_guides.build_started_at < now() - make_interval(secs => $7)
+      RETURNING id`, [p.key, p.city, p.state, userId, ai.model(), attempt, limits.deadlineMs / 1000]);
+    return r;
   });
-  if (!building.has(id)) {
-    building.add(id);
-    void (async () => {
-      let guide: ai.CityGuide | null = null, error: string | null = null, asOf = "";
-      try {
+  // Someone else started a build a moment ago: show theirs.
+  if (!started) return guideOf((await asSystem((q) => q(`${G_SELECT} WHERE g.place_key = $1`, [p.key])))[0]);
+  const id = started.id;
+  building.set(id, attempt);
+  const t0 = Date.now();
+  console.log(`[facilities] city guide started: ${p.city}, ${p.state} (${id}, attempt ${attempt}, model ${ai.model()})`);
+  void (async () => {
+    let guide: ai.CityGuide | null = null, error: string | null = null, asOf = "";
+    try {
+      guide = await withDeadline((async () => {
         const rules = await stateRulesText(p.state);
         asOf = rules.asOf;
-        guide = await ai.buildCityGuide({ city: p.city, state: p.state, stateName: STATES[p.state], stateRules: rules.text });
-        guide = { ...guide, sources: (guide.sources ?? []).filter((s) => /^https?:\/\//i.test(s.url)) };
-      } catch (e: any) {
-        error = e instanceof ai.AiError ? e.message.replace(/review/g, "guide") : "Building the guide didn't work this time. Please try again.";
-        if (!(e instanceof ai.AiError)) console.error("[facilities] city guide failed:", e?.message ?? e);
-      }
-      try {
-        await asSystem((q) => q(`UPDATE facilities_city_guides SET build_status = $2, build_error = $3, guide = COALESCE($4, guide), state_rules_as_of = $5, model = $6,
-          built_at = CASE WHEN $4::jsonb IS NULL THEN built_at ELSE now() END WHERE id = $1`, [id, error ? "failed" : "done", error, guide ? JSON.stringify(guide) : null, asOf, ai.model()]));
-      } catch (e: any) { console.error("[facilities] could not save a city guide:", e?.message ?? e); }
-      finally { building.delete(id); }
-    })();
-  }
+        const g = await ai.buildCityGuide({ city: p.city, state: p.state, stateName: STATES[p.state], stateRules: rules.text });
+        return { ...g, sources: (g.sources ?? []).filter((s) => /^https?:\/\//i.test(s.url)) };
+      })(), limits.deadlineMs, `Making the guide took longer than ${minutes(limits.deadlineMs)} minutes, so it was stopped. Please try again.`);
+    } catch (e: any) {
+      error = e instanceof ai.AiError ? e.message.replace(/review/g, "guide") : e instanceof DeadlineError ? e.message : "Building the guide didn't work this time. Please try again.";
+      if (!(e instanceof ai.AiError)) console.error("[facilities] city guide failed:", e?.message ?? e);
+    }
+    try {
+      // Only this attempt may save: a newer start (Try again) or a stale mark has moved the row on.
+      const saved = await asSystem((q) => q(`UPDATE facilities_city_guides SET build_status = $2, build_error = $3, guide = COALESCE($4, guide), state_rules_as_of = $5, model = $6,
+        built_at = CASE WHEN $4::jsonb IS NULL THEN built_at ELSE now() END WHERE id = $1 AND build_attempt = $7 RETURNING id`,
+        [id, error ? "failed" : "done", error, guide ? JSON.stringify(guide) : null, asOf, ai.model(), attempt]));
+      console.log(`[facilities] city guide ${error ? "failed" : "done"}: ${p.city}, ${p.state} (${id}) after ${Math.round((Date.now() - t0) / 1000)} s${saved.length ? "" : "; not saved, a newer attempt replaced it"}${error ? `: ${error}` : ""}`);
+    } catch (e: any) { console.error("[facilities] could not save a city guide:", e?.message ?? e); }
+    finally { if (building.get(id) === attempt) building.delete(id); }
+  })();
   const [r] = await asSystem((q) => q(`${G_SELECT} WHERE g.id = $1`, [id]));
   return guideOf(r);
 }
@@ -150,6 +171,7 @@ export async function guidesSettled(): Promise<void> { while (building.size) awa
 /** Staff: every kept guide, drafts first. */
 export async function listCityGuides(userId: string): Promise<CityGuideRow[]> {
   await mustBeStaff(userId);
+  await failStaleGuides();
   return (await asSystem((q) => q(`${G_SELECT} ORDER BY (g.review_status = 'draft') DESC, g.created_at DESC LIMIT 500`))).map(guideOf);
 }
 

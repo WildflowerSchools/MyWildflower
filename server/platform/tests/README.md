@@ -42,8 +42,9 @@ writes and the background jobs. It needs no database: `npx tsx server/platform/t
 `facilities-deal.test.ts` runs the same way as `service.test.ts`. It covers the deal tools on steps 6 to 8 of the facilities
 toolkit: the letter of intent filled in from the toolkit (blanks kept and highlighted), saved versions and status, sharing
 with facilities support (email captured), the Google Doc (a stand-in), the "facilities_ai" switch, uploaded documents and
-their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. The
-model is a stand-in: nothing reaches the network.
+their reviews, the question box with its net for high-stakes questions, flagged answers, and the staff-only guidance. It also
+covers a review that can't hang: stopped at its deadline, run again once stuck, only the newest run saving, and one
+left running marked failed when read and at startup. The model is a stand-in: nothing reaches the network.
 
 `your-schools.test.ts` needs no database or network: `npx tsx server/platform/tests/your-schools.test.ts`. It covers Your
 Schools (server/mywildflower/api/supported.ts) with a stand-in Field Guide: only current support assignments count,

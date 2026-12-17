@@ -144,3 +144,21 @@ export function Linkify({ text }: { text: string }) {
   const parts = text.split(/(https?:\/\/\S+)/g);
   return <>{parts.map((p, i) => (/^https?:\/\//.test(p) ? <a key={i} className="text-[#137070] underline" href={p} target="_blank" rel="noreferrer">{p}</a> : p))}</>;
 }
+
+/** The time now, ticking every second while `on` (for "running for 2 min 10 s"). */
+export function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+/** "45 s", "2 min 05 s", since an ISO time. */
+export function since(iso: string | null | undefined, now: number): string {
+  if (!iso) return "";
+  const s = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+}

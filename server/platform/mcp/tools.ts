@@ -356,7 +356,9 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
   }, (a) => run(async () => {
     const g = a.build ? await support.buildCityGuide(uid, { city: a.city, state: a.state }) : await support.getCityGuide(uid, { city: a.city, state: a.state });
     if (!g) return ok({ guide: null, hint: "No guide is kept for this city yet. Offer to build one (build: true); it takes a minute or three." });
-    return ok({ ...g, ...(g.buildStatus === "running" ? { hint: "Being built now. Ask again in a minute." } : {}) });
+    const hint = g.buildStatus === "running" ? (g.stuck ? "This build is taking longer than it should. Offer to start it again (build: true)." : "Being built now. Ask again in a minute.")
+      : g.buildStatus === "failed" && !g.guide ? `Building it didn't work: ${g.buildError ?? "no reason given"}. Offer to try again (build: true).` : "";
+    return ok({ ...g, ...(hint ? { hint } : {}) });
   }));
 
   server.registerTool("facilities_other_schools", {

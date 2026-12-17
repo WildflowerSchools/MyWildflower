@@ -4,7 +4,7 @@
 // As in service.ts, every read and write runs as the signed-in person and Postgres decides what they may do
 // (sql/034_facilities_deal_tools.sql). A model call never runs inside a database transaction.
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import mammoth from "mammoth";
 import { asSystem, asUser, type Q } from "../db";
@@ -20,6 +20,7 @@ import { createDoc, gdocConfigured, GdocError } from "./gdoc";
 import { fetchGoogleDocText } from "../../wisdom/api/lib/google-docs";
 import { FacilitiesError, type Source } from "./service";
 import { otherSchoolsText } from "./terms";
+import { DeadlineError, failStaleReviews, limits, minutes, withDeadline } from "./jobs";
 
 const require = createRequire(import.meta.url);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -298,14 +299,23 @@ export async function loiGoogleDoc(userId: string, projectId: string, source: So
 
 // ---------- documents ----------
 
-const reviewing = new Set<string>();
-export interface Doc { id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer?: string }
+/** Reviews this process is running: document id → the attempt id that may save its result. */
+const reviewing = new Map<string, string>();
+export interface Doc { id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer?: string;
+  /** When the latest review started (for "running for 2 minutes"). */
+  reviewStartedAt: string | null;
+  /** Still "running" past the review's deadline: it may be started again. */
+  stuck: boolean }
 const DOC_SELECT = "SELECT d.id, d.kind, d.filename, length(d.body) AS chars, d.review_status, d.review_started_at, d.review, d.review_error, d.reviewed_at, d.uploaded_at, wf_facilities_person(d.project_id, d.uploaded_by) AS email FROM facilities_documents d";
-// A review cut short (the server restarted) would read "running" for ever: after six minutes it counts as failed.
-const stalled = (r: any) => r.review_status === "running" && !reviewing.has(r.id) && Date.now() - new Date(r.review_started_at ?? 0).getTime() > 6 * 60_000;
-const docOf = (r: any): Doc => ({ id: r.id, kind: r.kind, filename: r.filename, chars: Number(r.chars), reviewStatus: stalled(r) ? "failed" : r.review_status, review: r.review, reviewError: stalled(r) ? "The review was interrupted. Run it again." : r.review_error, reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null, by: r.email ?? "", at: new Date(r.uploaded_at).toISOString() });
+// A review that hangs or is cut short (the server restarted) can't read "running" for ever: each run has a deadline
+// (jobs.ts), a row running past it may be started again, and one left running too long is marked failed when read.
+const pastDeadline = (startedAt: unknown) => !startedAt || Date.now() - new Date(startedAt as string).getTime() > limits.deadlineMs;
+const docOf = (r: any): Doc => ({ id: r.id, kind: r.kind, filename: r.filename, chars: Number(r.chars), reviewStatus: r.review_status, review: r.review, reviewError: r.review_error, reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null, by: r.email ?? "", at: new Date(r.uploaded_at).toISOString(),
+  reviewStartedAt: r.review_started_at ? new Date(r.review_started_at).toISOString() : null, stuck: r.review_status === "running" && pastDeadline(r.review_started_at) });
 
 export async function listDocuments(userId: string, projectId: string): Promise<Doc[]> {
+  checkId(projectId);
+  await failStaleReviews(projectId);
   const d = await disclaimer();
   return run(userId, async (q) => { await project(q, projectId); return (await q(`${DOC_SELECT} WHERE d.project_id = $1 ORDER BY d.uploaded_at DESC`, [projectId])).map((r) => ({ ...docOf(r), disclaimer: d })); });
 }
@@ -373,46 +383,56 @@ export function toolkitText(s: FacilitiesState, c: Computed): { toolkit: string;
 
 /**
  * Start the review of an uploaded document. It runs after this returns (a long lease takes a minute or two);
- * the document's reviewStatus says when it is done.
+ * the document's reviewStatus says when it is done. A review still "running" past its deadline, or failed, can be
+ * started again: the new attempt is the only one that may save.
  */
 export async function startReview(userId: string, projectId: string, docId: string, source: Source): Promise<Doc> {
   checkId(docId, "document");
+  checkId(projectId);
+  await failStaleReviews(projectId);
+  const attempt = randomUUID();
   const ctx = await run(userId, async (q) => {
     const p = await project(q, projectId);
     mustEdit(p, "ask for a review");
     await mustHaveAi(q);
-    const [d] = await q("SELECT id, kind, body, review_status FROM facilities_documents WHERE id = $1 AND project_id = $2", [docId, projectId]);
+    const [d] = await q("SELECT id, kind, body, review_status, review_started_at FROM facilities_documents WHERE id = $1 AND project_id = $2 FOR UPDATE", [docId, projectId]);
     if (!d) throw new FacilitiesError("No document with that id on this project.", 404);
-    if (reviewing.has(docId)) return null;
-    await q("UPDATE facilities_documents SET review_status = 'running', review_error = NULL, review_started_at = now() WHERE id = $1", [docId]);
+    if (d.review_status === "running" && !pastDeadline(d.review_started_at)) return null;
+    await q("UPDATE facilities_documents SET review_status = 'running', review_error = NULL, review_started_at = now(), review_attempt = $2 WHERE id = $1", [docId, attempt]);
     await log(q, userId, projectId, source, "asked for a document review", { kind: d.kind });
     return { p, d };
   });
   if (ctx) {
-    reviewing.add(docId);
+    reviewing.set(docId, attempt);
+    const t0 = Date.now();
+    console.log(`[facilities] review started: ${ctx.d.kind} (${docId}, attempt ${attempt}, model ${ai.model()})`);
     void (async () => {
       let review: unknown = null, error: string | null = null;
       try {
-        const { playbook, lessons } = await guidanceForModel();
-        const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
-        const kind = ctx.d.kind as DocKind, document = ctx.d.body as string;
-        const { lesson, ...r }: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
-          : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document })
-            : await ai.reviewSignedLease({ playbook, lessons, toolkit, document });
-        await suggestLesson(kind, projectId, lesson);
-        // A net under the model: the document's own words can raise the flag too.
-        const net = ai.netReasons(document.slice(0, 200_000)).filter((x) => kind !== "signed_lease" || !/guarantee/i.test(x));
-        const reasons = Array.from(new Set([...(r.escalate?.needed ? r.escalate.reasons ?? [] : []), ...(kind === "signed_lease" ? [] : net)]));
-        review = { ...r, escalate: { needed: reasons.length > 0, reasons } };
+        review = await withDeadline((async () => {
+          const { playbook, lessons } = await guidanceForModel();
+          const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
+          const kind = ctx.d.kind as DocKind, document = ctx.d.body as string;
+          const { lesson, ...r }: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
+            : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document })
+              : await ai.reviewSignedLease({ playbook, lessons, toolkit, document });
+          await suggestLesson(kind, projectId, lesson);
+          // A net under the model: the document's own words can raise the flag too.
+          const net = ai.netReasons(document.slice(0, 200_000)).filter((x) => kind !== "signed_lease" || !/guarantee/i.test(x));
+          const reasons = Array.from(new Set([...(r.escalate?.needed ? r.escalate.reasons ?? [] : []), ...(kind === "signed_lease" ? [] : net)]));
+          return { ...r, escalate: { needed: reasons.length > 0, reasons } };
+        })(), limits.deadlineMs, `The review took longer than ${minutes(limits.deadlineMs)} minutes, so it was stopped. Please run it again.`);
       } catch (e: any) {
-        error = e instanceof ai.AiError ? e.message : "The review didn't work this time. Please try again.";
+        error = e instanceof ai.AiError || e instanceof DeadlineError ? e.message : "The review didn't work this time. Please try again.";
         if (!(e instanceof ai.AiError)) console.error("[facilities] review failed:", e?.message ?? e);
       }
       try {
-        await asUser(userId, (q) => q("UPDATE facilities_documents SET review_status = $2, review = $3, review_error = $4, reviewed_at = now() WHERE id = $1",
-          [docId, error ? "failed" : "done", review ? JSON.stringify(review) : null, error]));
+        // Only this attempt may save: a newer start (Run it again) or a stale mark has moved the row on.
+        const saved = await asUser(userId, (q) => q("UPDATE facilities_documents SET review_status = $2, review = $3, review_error = $4, reviewed_at = now() WHERE id = $1 AND review_attempt = $5 RETURNING id",
+          [docId, error ? "failed" : "done", review ? JSON.stringify(review) : null, error, attempt]));
+        console.log(`[facilities] review ${error ? "failed" : "done"}: ${ctx.d.kind} (${docId}) after ${Math.round((Date.now() - t0) / 1000)} s${saved.length ? "" : "; not saved, a newer attempt replaced it"}${error ? `: ${error}` : ""}`);
       } catch (e: any) { console.error("[facilities] could not save a review:", e?.message ?? e); }
-      finally { reviewing.delete(docId); }
+      finally { if (reviewing.get(docId) === attempt) reviewing.delete(docId); }
     })();
   }
   const d = await disclaimer();

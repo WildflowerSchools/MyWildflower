@@ -7,7 +7,7 @@ import { CONTENT } from "@shared/facilities/content";
 import { LOI_STATUSES, blanksIn, buildLoiLetter } from "@shared/facilities/letter";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { api, type Asked, type DealInfo, type Doc, type DocKind, type DocNumbers, type Escalate, type Loi } from "./api";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money } from "./ui";
+import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money, since, useNow } from "./ui";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -264,8 +264,18 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
   const ai = !!info?.features.ai;
   const load = useCallback(() => api.documents(P.id).then((d) => setDocs(d.filter((x) => x.kind === kind))).catch((e) => setErr(e.message)), [P.id, kind]);
   useEffect(() => { if (ai) void load(); }, [ai, load]);
-  const running = !!docs?.some((d) => d.reviewStatus === "running");
-  useEffect(() => { if (!running) return; const t = setInterval(() => { void load(); }, 4000); return () => clearInterval(t); }, [running, load]);
+  const running = !!docs?.some((d) => d.reviewStatus === "running" && !d.stuck);
+  // Check on a running review every 4 seconds; after three failed checks in a row, stop (the error shows) until the next action.
+  const [pollOff, setPollOff] = useState(false);
+  useEffect(() => {
+    if (!running || pollOff) return;
+    let misses = 0;
+    const t = setInterval(() => { void api.documents(P.id).then((d) => { misses = 0; setErr(null); setDocs(d.filter((x) => x.kind === kind)); }).catch((e) => {
+      if (++misses >= 3) { setErr(`MyWildflower couldn't check on the review: ${e?.message ?? "no answer"}. Reload the page to try again.`); setPollOff(true); }
+    }); }, 4000);
+    return () => clearInterval(t);
+  }, [running, pollOff, P.id, kind]);
+  const now = useNow(running);
   if (!ai) return null;
   const U = UPLOAD[kind];
   const upload = async (f: File | undefined) => {
@@ -273,7 +283,7 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
     setBusy(true); setErr(null);
     try { await api.uploadDocument(P.id, kind, f); await load(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); if (input.current) input.current.value = ""; }
   };
-  const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); await load(); } catch (e: any) { setErr(e.message); } };
+  const act = async (fn: () => Promise<unknown>) => { setErr(null); setPollOff(false); try { await fn(); await load(); } catch (e: any) { setErr(e.message); } };
   return (
     <Card title={U.title} intro={U.intro}>
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
@@ -286,7 +296,8 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
         <details key={d.id} open={k === 0} className="mt-4 rounded-lg border border-[#EAEAEA] p-3">
           <summary className="cursor-pointer text-sm"><strong>{d.filename}</strong> <span className="text-[#6B6B6B]">· {d.by} · {when(d.at)}</span></summary>
           <div className="mt-3">
-            {d.reviewStatus === "running" ? <Note tone="warn">Reading it now. A long lease takes a minute or two; this fills in by itself.</Note> : null}
+            {d.reviewStatus === "running" && d.stuck ? <Note tone="bad">The review is taking longer than it should ({since(d.reviewStartedAt, now)} so far), so it has probably stopped. Run it again.</Note>
+              : d.reviewStatus === "running" ? <Note tone="warn">Reading it now{d.reviewStartedAt ? ` (${since(d.reviewStartedAt, now)} so far)` : ""}. A long lease takes a minute or two; this fills in by itself.</Note> : null}
             {d.reviewStatus === "failed" ? <Note tone="bad">{d.reviewError ?? "The review didn't work."}</Note> : null}
             {d.reviewStatus === "done" && d.review ? (
               <>
@@ -297,7 +308,7 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
               </>
             ) : null}
             {canEdit ? <div className="mt-3 flex gap-4 text-xs">
-              {d.reviewStatus !== "running" ? <button className="underline" onClick={() => act(() => api.reviewDocument(P.id, d.id))}>{d.reviewStatus === "done" ? "Review it again" : "Review it"}</button> : null}
+              {d.reviewStatus !== "running" || d.stuck ? <button className="underline" onClick={() => act(() => api.reviewDocument(P.id, d.id))}>{d.reviewStatus === "done" ? "Review it again" : d.reviewStatus === "none" ? "Review it" : "Try again"}</button> : null}
               <button className="text-[#8a2a1f] underline" onClick={() => { if (window.confirm(`Remove ${d.filename} and its review from this project?`)) void act(() => api.removeDocument(P.id, d.id)); }}>Remove</button>
             </div> : null}
           </div>

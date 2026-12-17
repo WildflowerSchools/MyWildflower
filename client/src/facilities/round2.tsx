@@ -5,7 +5,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { api, type CityGuideRow, type Flagged, type LessonRow, type OtherSchools, type StuckReport, type TermsStatus } from "./api";
 import { useDeal } from "./deal";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
+import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, since, useNow } from "./ui";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -62,21 +62,32 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
   const [g, setG] = useState<CityGuideRow | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Checking on a running build: after three failed checks in a row, stop and say why.
+  const [pollErr, setPollErr] = useState<string | null>(null);
   const look = useCallback(async (ci: string, st: string) => {
     if (!ci.trim() || !st.trim()) { setG(null); return; }
-    try { setG(await api.findCityGuide(ci, st)); setErr(null); } catch (e: any) { setG(null); setErr(e.message); }
+    try { setG(await api.findCityGuide(ci, st)); setErr(null); setPollErr(null); } catch (e: any) { setG(null); setErr(e.message); }
   }, []);
   useEffect(() => { void look(c0, s0); }, [c0, s0, look]);
+  const polling = g?.buildStatus === "running" && !pollErr;
   useEffect(() => {
-    if (g?.buildStatus !== "running") return;
-    const t = setInterval(() => { void api.cityGuideById(g.id).then((x) => x && setG(x)).catch(() => {}); }, 5000);
+    if (!polling || !g) return;
+    let misses = 0;
+    const t = setInterval(() => {
+      void api.cityGuideById(g.id).then((x) => { misses = 0; if (x) setG(x); }).catch((e: any) => {
+        if (++misses >= 3) setPollErr(`MyWildflower couldn't check on the guide: ${e?.message ?? "no answer"}.`);
+      });
+    }, 5000);
     return () => clearInterval(t);
-  }, [g?.buildStatus, g?.id]);
+  }, [polling, g?.id]);
+  const now = useNow(g?.buildStatus === "running");
   const build = async () => {
-    setBusy(true); setErr(null);
-    try { setG(await api.buildCityGuide(city, state)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    setBusy(true); setErr(null); setPollErr(null);
+    try { setG(await api.buildCityGuide(g?.city ?? city, g?.state ?? state)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   const canBuild = !!info?.features.ai || !!info?.isStaff;
+  const tryAgain = canBuild ? <button className={btn2} disabled={busy} onClick={build}>{busy ? "Starting…" : "Try again"}</button>
+    : <p className="text-sm text-[#6B6B6B]">Ask Wildflower facilities support to make it again.</p>;
   return (
     <Card title="Licensing guide for your city" intro="Zoning, licensing and building rules vary by city. Enter your city and state: if Wildflower already has a guide for it, you'll see it here; if not, the toolkit can make one from your state's licensing rules and official city and state sources. Each city's guide is kept, so the next school there gets it too.">
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
@@ -89,9 +100,10 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
         {g === undefined ? null : g === null ? (
           canBuild ? <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-[#6B6B6B]">No guide for this city yet.</span><button className={btn} disabled={busy || !city.trim() || !state.trim()} onClick={build}>{busy ? "Starting…" : "Make a guide for my city"}</button></div>
             : <p className="text-sm text-[#6B6B6B]">No guide for this city yet. Ask Wildflower facilities support for one.</p>
-        ) : g.buildStatus === "running" ? <Note tone="warn">Making the guide for {g.city}, {g.stateName} now. It reads official sources, so it takes a minute or three; this fills in by itself.</Note>
-          : g.buildStatus === "failed" && !g.guide ? <div className="space-y-2"><Note tone="bad">{g.buildError ?? "Making the guide didn't work."}</Note>{canBuild ? <button className={btn2} disabled={busy} onClick={build}>Try again</button> : null}</div>
-            : <div className="space-y-4"><GuideStatus g={g} /><CityGuideView g={g} /></div>}
+        ) : g.buildStatus === "running" && (g.stuck || pollErr) ? <div className="space-y-2"><Note tone="bad">{pollErr ?? `Making the guide for ${g.city}, ${g.stateName} is taking longer than it should (${since(g.buildStartedAt, now)} so far), so it has probably stopped.`}</Note>{tryAgain}</div>
+          : g.buildStatus === "running" ? <Note tone="warn">Making the guide for {g.city}, {g.stateName} now{g.buildStartedAt ? ` (${since(g.buildStartedAt, now)} so far)` : ""}. It reads official sources, so it takes a minute or three; this fills in by itself.</Note>
+            : g.buildStatus === "failed" && !g.guide ? <div className="space-y-2"><Note tone="bad">{g.buildError ?? "Making the guide didn't work."}</Note>{tryAgain}</div>
+              : <div className="space-y-4">{g.buildStatus === "failed" ? <Note tone="bad">Making this guide again didn't work, so this is the earlier one. {g.buildError ?? ""}</Note> : null}<GuideStatus g={g} /><CityGuideView g={g} /></div>}
       </div>
     </Card>
   );
@@ -237,7 +249,9 @@ export function CityGuidesCard() {
   const [city, setCity] = useState(""); const [state, setState] = useState("");
   const load = () => api.cityGuides().then(setList).catch((e) => setErr(e.message));
   useEffect(() => { void load(); }, []);
-  useEffect(() => { if (!list?.some((g) => g.buildStatus === "running")) return; const t = setInterval(() => { void load(); }, 6000); return () => clearInterval(t); }, [list]);
+  const anyRunning = !!list?.some((g) => g.buildStatus === "running" && !g.stuck);
+  useEffect(() => { if (!anyRunning) return; const t = setInterval(() => { void load(); }, 6000); return () => clearInterval(t); }, [anyRunning]);
+  const now = useNow(anyRunning);
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); await load(); } catch (e: any) { setErr(e.message); } };
   return (
     <Card title="City licensing guides" intro="Guides schools made for their city, and any you make. Each reads 'Draft, not yet reviewed by Wildflower' until you mark it reviewed. Making a guide again replaces its text and makes it a draft again.">
@@ -251,10 +265,10 @@ export function CityGuidesCard() {
         <ul className="divide-y divide-[#F0F0F0]">{list.map((g) => (
           <li key={g.id} className="py-2 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex flex-wrap items-center gap-2"><strong>{g.city}, {g.state}</strong><Badge tone={g.buildStatus === "running" ? "plain" : g.buildStatus === "failed" ? "bad" : g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.buildStatus === "running" ? "Being made" : g.buildStatus === "failed" ? "Failed" : g.reviewStatus === "reviewed" ? "Reviewed" : "Draft"}</Badge><span className="text-xs text-[#6B6B6B]">{when(g.builtAt)}</span></span>
+              <span className="flex flex-wrap items-center gap-2"><strong>{g.city}, {g.state}</strong><Badge tone={g.buildStatus === "running" ? (g.stuck ? "bad" : "plain") : g.buildStatus === "failed" ? "bad" : g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.buildStatus === "running" ? (g.stuck ? "Stuck" : "Being made") : g.buildStatus === "failed" ? "Failed" : g.reviewStatus === "reviewed" ? "Reviewed" : "Draft"}</Badge><span className="text-xs text-[#6B6B6B]">{g.buildStatus === "running" ? `started ${since(g.buildStartedAt, now)} ago` : when(g.builtAt)}</span></span>
               <span className="flex gap-3 text-xs">
                 {g.guide ? <button className="underline" onClick={() => setOpen(open === g.id ? null : g.id)}>{open === g.id ? "Close" : "Read"}</button> : null}
-                {g.buildStatus !== "running" ? <button className="underline" onClick={() => { if (window.confirm(`Make the ${g.city} guide again? Its text is replaced and it becomes a draft again.`)) void act(() => api.buildCityGuide(g.city, g.state, true)); }}>Make again</button> : null}
+                {g.buildStatus !== "running" || g.stuck ? <button className="underline" onClick={() => { if (window.confirm(`Make the ${g.city} guide again? Its text is replaced and it becomes a draft again.`)) void act(() => api.buildCityGuide(g.city, g.state, true)); }}>Make again</button> : null}
               </span>
             </div>
             {g.buildStatus === "failed" ? <p className="text-xs text-[#8a2a1f]">{g.buildError}</p> : null}

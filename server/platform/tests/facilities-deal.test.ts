@@ -5,6 +5,7 @@ import { migratePlatform } from "../db";
 import * as svc from "../facilities/service";
 import * as deal from "../facilities/deal";
 import * as ai from "../facilities/ai";
+import * as jobs from "../facilities/jobs";
 import { setDocMaker } from "../facilities/gdoc";
 import { setMailer, type Mail } from "../mail";
 import { computeAll } from "@shared/facilities/calc";
@@ -34,7 +35,7 @@ const docsMade: { name: string; html: string; editors: string[] }[] = [];
 setDocMaker(async (name, html, editors) => { docsMade.push({ name, html, editors }); return "https://docs.google.com/document/d/abc123/edit"; });
 const calls: ai.AiCall[] = [];
 let next: any = null;
-ai.setModelCaller((async (c: ai.AiCall) => { calls.push(c); if (next instanceof Error) throw next; return next; }) as any);
+ai.setModelCaller((async (c: ai.AiCall) => { calls.push(c); if (typeof next === "function") return next(c); if (next instanceof Error) throw next; return next; }) as any);
 process.env.OPENAI_API_KEY = "test-not-a-key";
 process.env.GOOGLE_SERVICE_ACCOUNT_JSON = "{}";
 process.env.APP_BASE_URL = "https://example.test";
@@ -161,6 +162,44 @@ await check("a failed review says so and can be run again", async () => {
   got = (await deal.listDocuments(tl1, p.id)).find((x) => x.id === d.id)!;
   assert.equal(got.reviewStatus, "done"); assert.equal(got.review.fields[0].label, "Rent start date"); assert.equal(got.review.escalate.needed, false);
   assert.ok(ai.SIGNED_FIELDS.includes("Rent start date")); assert.ok(!ai.SIGNED_FIELDS.includes("Lease end"));
+});
+await check("a review can't hang: stopped at its deadline, a stuck one runs again, only the newest saves, one left running is marked failed", async () => {
+  const signed = (await deal.listDocuments(tl1, p.id)).find((x) => x.kind === "signed_lease")!;
+  const doneReview = signed.review;
+  const get = async () => (await deal.listDocuments(tl1, p.id)).find((x) => x.id === signed.id)!;
+  // A model call that never answers is given up on at the deadline, and the reason is saved.
+  jobs.limits.deadlineMs = 200;
+  next = () => new Promise(() => {});
+  await deal.startReview(tl1, p.id, signed.id, "web"); await deal.reviewsSettled();
+  let got = await get();
+  assert.equal(got.reviewStatus, "failed"); assert.match(got.reviewError!, /took longer than/); assert.ok(got.reviewStartedAt);
+  jobs.limits.deadlineMs = 6 * 60_000;
+  // A slow run: asking again while it runs starts nothing new.
+  let release = () => {};
+  next = () => new Promise((ok) => { release = () => ok({ ...doneReview, summary: "From the old run." }); });
+  const before = calls.length;
+  got = await deal.startReview(tl1, p.id, signed.id, "web");
+  assert.equal(got.reviewStatus, "running"); assert.equal(got.stuck, false);
+  await deal.startReview(tl1, p.id, signed.id, "web");
+  assert.equal(calls.length, before + 1, "no second run while the first is within its deadline");
+  // Past the deadline it reads as stuck and may be run again; the new run is the only one that saves.
+  await pool.query("UPDATE platform.facilities_documents SET review_started_at = now() - interval '7 minutes' WHERE id = $1", [signed.id]);
+  got = await get(); assert.equal(got.reviewStatus, "running"); assert.equal(got.stuck, true);
+  next = { ...doneReview, summary: "From the new run." };
+  await deal.startReview(tl1, p.id, signed.id, "web"); await deal.reviewsSettled();
+  assert.equal((await get()).review.summary, "From the new run.");
+  release(); await new Promise((r) => setTimeout(r, 150));
+  got = await get(); assert.equal(got.reviewStatus, "done"); assert.equal(got.review.summary, "From the new run.", "the old run finished late and did not overwrite");
+  // Left "running" for ten minutes (a restart): marked failed in the database when read, and at startup.
+  await pool.query("UPDATE platform.facilities_documents SET review_status = 'running', review_started_at = now() - interval '11 minutes' WHERE id = $1", [signed.id]);
+  got = await get(); assert.equal(got.reviewStatus, "failed"); assert.match(got.reviewError!, /stopped before it finished/);
+  assert.equal((await pool.query("SELECT review_status FROM platform.facilities_documents WHERE id = $1", [signed.id])).rows[0].review_status, "failed");
+  await pool.query("UPDATE platform.facilities_documents SET review_status = 'running', review_started_at = now() - interval '11 minutes' WHERE id = $1", [signed.id]);
+  await jobs.failStaleJobs();
+  assert.equal((await pool.query("SELECT review_status FROM platform.facilities_documents WHERE id = $1", [signed.id])).rows[0].review_status, "failed");
+  next = { ...doneReview, summary: "Done again." };
+  await deal.startReview(tl1, p.id, signed.id, "web"); await deal.reviewsSettled();
+  assert.equal((await get()).reviewStatus, "done");
 });
 await check("documents: a viewer and staff read, cannot upload or remove; others see nothing", async () => {
   await svc.addMember(tl1, p.id, "tl2@other.org", "viewer", "web");

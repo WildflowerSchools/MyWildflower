@@ -14,7 +14,7 @@ export interface DealInfo { features: { ai: boolean; googleDocs: boolean }; lois
 export type DocKind = "landlord_loi" | "draft_lease" | "signed_lease";
 export interface Escalate { needed: boolean; reasons: string[] }
 export interface DocNumbers { sqft: number | null; rentPerSqft: number | null; yearlyIncreasePct: number | null; nnnPerSqft: number | null; camPerSqft: number | null; freeMonths: number | null; leaseYears: number | null; tiDollars: number | null; depositDollars: number | null; personalGuarantee: "Yes" | "No" | null; rentStart: string | null }
-export interface Doc { id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer: string }
+export interface Doc { id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer: string; reviewStartedAt: string | null; stuck: boolean }
 export interface Asked { id: string; step: "loi" | "lease"; question: string; answer: string; quotes: string[]; escalated: boolean; reasons: string[]; flagged: boolean; flagNote: string; by: string; at: string; disclaimer: string; project?: string }
 export interface Guidance { playbook: string; disclaimer: string; defaultDisclaimer: string; sourceDoc: string; updatedAt: string | null; highStakes: string[] }
 
@@ -25,6 +25,8 @@ export interface CityGuide {
 export interface CityGuideRow {
   id: string; city: string; state: string; stateName: string; buildStatus: "running" | "done" | "failed"; buildError: string | null; guide: CityGuide | null;
   reviewStatus: "draft" | "reviewed"; reviewNote: string; reviewedBy: string; reviewedAt: string | null; builtAt: string | null; stateRulesAsOf: string; note: string; status: string;
+  /** When the latest build started. stuck: still "running" past the server's deadline, so it may be started again. */
+  buildStartedAt: string | null; stuck: boolean;
 }
 export interface TermsRow { state: string; stage: string; year: number; leaseType: string; sqft: number | null; rentPerSqft: number | null; increasePct: number | null; freeMonths: number | null; leaseYears: number | null; tiPerSqft: number | null; costsPerSqft: number | null; depositMonths: number | null; personalGuarantee: boolean | null }
 export interface TermsStatus { shared: boolean; sharedAt: string | null; canShare: boolean; why: string | null; preview: TermsRow | null }
