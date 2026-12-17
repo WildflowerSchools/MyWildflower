@@ -5,7 +5,7 @@ import { useUserContext } from "@lib/useUserContext";
 import { PageContainer, Typography, Stack } from "@ui";
 import Header from "@components/Header";
 import { SchoolHeaderStrip } from "@components/school/SchoolInfoCard";
-import AssignedStepsCard from "@components/school/AssignedStepsCard";
+import WhatsNextCard from "@components/school/WhatsNextCard";
 import WaysToWork from "@components/school/WaysToWork";
 import SchoolProgress from "@components/school/SchoolProgress";
 import useAssignedSteps from "@hooks/useAssignedSteps";
@@ -291,13 +291,10 @@ const SchoolPage = () => {
           </Typography>
 
           {currentUserViewOnly ? null : (
-            <AssignedStepsCard
+            <WhatsNextCard
               workflows={school?.data?.attributes?.workflowIds}
               selectedWorkflow={selectedWorkflow}
               schoolId={schoolId}
-              schoolStatus={school?.data?.attributes?.status}
-              currentPhase={school?.data?.attributes?.currentPhase}
-              currentUser={currentUser}
             />
           )}
 
@@ -307,6 +304,7 @@ const SchoolPage = () => {
               workflow={selectedWorkflow?.id}
               isOpen={isOpen}
               schoolId={schoolId}
+              currentPhase={school?.data?.attributes?.currentPhase}
             />
           )}
 

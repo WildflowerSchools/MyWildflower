@@ -56,56 +56,123 @@ const ProgressBar = ({ processes }) => {
   );
 };
 
-const PhaseProgressCard = ({ phase, processes, link, isCurrentPhase }) => {
-  const visioningImg = "/assets/images/ssj/visioning.jpg";
-  const planningImg = "/assets/images/ssj/planning.jpg";
-  const startupImg = "/assets/images/ssj/startup.jpg";
+const PHASE_IMAGES = {
+  visioning: "/assets/images/ssj/visioning.jpg",
+  planning: "/assets/images/ssj/planning.jpg",
+  startup: "/assets/images/ssj/startup.jpg",
+};
 
+// The Startup Journey as one strip of the three phase pictures. Each picture carries its phase's name,
+// how many milestones are done and a bar along its foot; the phase the school is in is wider and marked
+// "You are here". A click opens that phase's milestones.
+const PhaseStrip = ({ phases, currentPhase, schoolId, workflow }) => {
   const { t } = useTranslation("common");
+  const current =
+    (currentPhase || "").toLowerCase() ||
+    phases.find((p) => p.statuses.some((s) => s !== "done"))?.name;
   return (
-    <Link href={link}>
-      <Card
-        variant={isCurrentPhase ? "primaryOutlined" : "lightened"}
-        hoverable
-      >
-        <Stack spacing={6}>
-          <Typography variant="bodyLarge" bold capitalize>
-            {t(`ssj_phases.${phase.toLowerCase()}`)}
-          </Typography>
-          <ProgressBar processes={processes} />
-          <Stack spacing={2}>
-            <Card
-              size="small"
-              variant={isCurrentPhase && "lightened"}
-              noPadding
-              noBorder
-            >
-              <Box sx={{ width: "100%", height: "200px" }}>
+    <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+      {phases.map((phase) => {
+        const total = phase.statuses.length;
+        const done = phase.statuses.filter((s) => s === "done").length;
+        const isCurrent = phase.name === current;
+        return (
+          <Box key={phase.name} sx={{ flex: isCurrent ? 1.6 : 1, minWidth: 0 }}>
+            <Link href={`/school/${schoolId}/ssj/${workflow}/${phase.name}`}>
+              <Box
+                sx={{
+                  position: "relative",
+                  height: 160,
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  cursor: "pointer",
+                  outline: isCurrent ? "3px solid #00A69C" : "none",
+                  outlineOffset: "2px",
+                  "&:hover img": { transform: "scale(1.03)" },
+                }}
+              >
                 <img
-                  src={
-                    phase === "visioning"
-                      ? visioningImg
-                      : phase === "planning"
-                      ? planningImg
-                      : phase === "startup" && startupImg
-                  }
+                  src={PHASE_IMAGES[phase.name]}
+                  alt=""
                   style={{
                     width: "100%",
                     height: "100%",
                     objectFit: "cover",
-                    objectPosition: "center",
+                    transition: "transform .3s",
+                    filter: isCurrent || done < total ? "none" : "saturate(.6)",
                   }}
                 />
+                <Box
+                  sx={{
+                    position: "absolute",
+                    inset: 0,
+                    background:
+                      "linear-gradient(180deg, rgba(0,0,0,0) 30%, rgba(0,0,0,.65) 100%)",
+                  }}
+                />
+                {isCurrent ? (
+                  <Box
+                    sx={{
+                      position: "absolute",
+                      top: 12,
+                      left: 12,
+                      background: "#00A69C",
+                      color: "white",
+                      borderRadius: "999px",
+                      px: 1.5,
+                      py: 0.25,
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }}
+                  >
+                    You are here
+                  </Box>
+                ) : null}
+                <Box
+                  sx={{ position: "absolute", left: 16, right: 16, bottom: 14 }}
+                >
+                  <Typography variant="bodyLarge" bold light capitalize>
+                    {t(`ssj_phases.${phase.name.toLowerCase()}`)}
+                  </Typography>
+                  <Typography variant="bodySmall" light>
+                    {done === total && total > 0
+                      ? "All milestones done"
+                      : `${done} of ${total} milestones done`}
+                  </Typography>
+                  <Box
+                    sx={{
+                      mt: 1,
+                      height: 6,
+                      borderRadius: "3px",
+                      background: "rgba(255,255,255,.35)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        width: total ? `${(done / total) * 100}%` : 0,
+                        height: "100%",
+                        background: "white",
+                      }}
+                    />
+                  </Box>
+                </Box>
               </Box>
-            </Card>
-          </Stack>
-        </Stack>
-      </Card>
-    </Link>
+            </Link>
+          </Box>
+        );
+      })}
+    </Stack>
   );
 };
 
-const SchoolProgress = ({ progress, workflow, isOpen, schoolId }) => {
+const SchoolProgress = ({
+  progress,
+  workflow,
+  isOpen,
+  schoolId,
+  currentPhase,
+}) => {
   const { t } = useTranslation("common");
   const [viewSummaryProgress, setViewSummaryProgress] = useState(true);
 
@@ -125,7 +192,11 @@ const SchoolProgress = ({ progress, workflow, isOpen, schoolId }) => {
 
   return (
     <Stack spacing={6}>
-      <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+      <Stack
+        direction="row"
+        justifyContent="space-between"
+        alignItems="baseline"
+      >
         <Typography variant="h3" bold>
           {isOpen ? `It's ${currentMonth}!` : t("ssj_ui_content.progress")}
         </Typography>
@@ -183,17 +254,12 @@ const SchoolProgress = ({ progress, workflow, isOpen, schoolId }) => {
             </Grid>
           </Grid>
         ) : (
-          <Grid container spacing={3}>
-            {progress?.by_phase?.map((phase, index) => (
-              <Grid item xs={12} sm={4} key={index}>
-                <PhaseProgressCard
-                  phase={phase.name}
-                  link={`/school/${schoolId}/ssj/${workflow}/${phase.name}`}
-                  processes={phase.statuses}
-                />
-              </Grid>
-            ))}
-          </Grid>
+          <PhaseStrip
+            phases={progress?.by_phase || []}
+            currentPhase={currentPhase}
+            schoolId={schoolId}
+            workflow={workflow}
+          />
         )
       ) : (
         <Grid container spacing={3} alignItems="stretch">
