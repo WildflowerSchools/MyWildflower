@@ -7,7 +7,7 @@
 // Field Guide takes changes to a school's facts only from the school's current teacher leaders (by their email); for
 // anyone else the answers are saved here only, and the page says so.
 
-import { fieldGuide, fieldGuideConfigured, FieldGuideError } from "../fieldguide";
+import { fieldGuide, fieldGuideConfigured, FieldGuideError, unreachableNote } from "../fieldguide";
 import { EXERCISES, compute, fromExercises, indoorSquareFeet, outdoorSquareFeet } from "./model";
 import { foundingPlan } from "./founding";
 import { BudgetError, getExercises, saveExercises, type Person } from "./service";
@@ -70,7 +70,7 @@ export async function profile(who: Person, schoolKey: string) {
     if (!r.facts.some((f) => f.working || f.inForce)) return alone(base, true, true);
     return overlay(base, r.facts, true);
   } catch {
-    return alone(base, true, true, "Field Guide couldn't be reached, so this shows the answers saved in MyWildflower.");
+    return alone(base, true, true, unreachableNote("this shows the answers saved in MyWildflower."));
   }
 }
 
