@@ -45,6 +45,9 @@ import useWorkflow from "@hooks/useWorkflow";
 import { useFeedbackDialog } from "./FeedbackDialog";
 import { hasFeature } from "../lib/features";
 
+// The staging copy (built with MW_STAGING=1) shows the roadmap in the menu; the live site does not.
+const SHOW_ROADMAP = process.env.STAGING === "1" || process.env.STAGING === "true";
+
 // import AdviceProcessNavigation from "./page-content/advice/AdviceProcessNavigation";
 
 const StyledNav = styled(Box)`
@@ -690,15 +693,18 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
               {/* Roadmap and feedback queue: program staff and administrators (outside admin mode) */}
               {roadmapAccess?.canView && (!isAdmin || !router.asPath.startsWith("/admin")) && (
                 <>
-                  <NavListItemButton
-                    onClick={() => router.push("/roadmap")}
-                    selected={router.pathname === "/roadmap"}
-                  >
-                    <NavListItemIcon>
-                      <Icon type="flag" />
-                    </NavListItemIcon>
-                    <NavListItemText primary="Roadmap" bold />
-                  </NavListItemButton>
+                  {/* The roadmap shows only on the staging copy, not on the live site. */}
+                  {SHOW_ROADMAP && (
+                    <NavListItemButton
+                      onClick={() => router.push("/roadmap")}
+                      selected={router.pathname === "/roadmap"}
+                    >
+                      <NavListItemIcon>
+                        <Icon type="flag" />
+                      </NavListItemIcon>
+                      <NavListItemText primary="Roadmap" bold />
+                    </NavListItemButton>
+                  )}
                   {!isAdmin ? (
                     <NavListItemButton
                       onClick={() => router.push("/admin/feedback")}
