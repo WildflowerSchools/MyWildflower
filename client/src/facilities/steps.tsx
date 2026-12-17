@@ -6,7 +6,8 @@ import { CONTENT } from "@shared/facilities/content";
 import { MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import { DocReviews, LoiLetter, QuestionBox } from "./deal";
 import { CityGuideCard, CityGuideSummary, OtherSchoolsCard, ShareTermsCard } from "./round2";
-import { Badge, Card, Grid, Label, Linkify, Note, NumField, SelectField, Stat, TabLink, TextField, money, num, pct, toneOf } from "./ui";
+import { AiTag, Badge, Card, Grid, Label, Linkify, Note, NumField, SelectField, Stat, TabLink, TextField, money, num, pct, toneOf } from "./ui";
+import { aiFieldName, aiMarks } from "@shared/facilities/aiMarks";
 import { STEPS, tab, type StepKey } from "@shared/facilities/steps";
 
 export interface StepProps { s: FacilitiesState; c: Computed; canEdit: boolean; set: (c: any) => void; removeRow: (list: string, i: number) => void }
@@ -38,11 +39,12 @@ function Table({ head, children }: { head: string[]; children: React.ReactNode }
 }
 
 // ---------- Start here ----------
-export function StartHere() {
+export function StartHere({ s }: StepProps) {
   const sh = C.startHere;
   return (
     <div className="space-y-5">
       <Card title={sh.title} intro={<Intro sec={sh} />}><p className="text-sm text-[#566c66]">{sh.intro}</p></Card>
+      <AiToConfirm s={s} />
       <Card title="The steps">
         <ol className="space-y-3">{sh.steps.map((x: any) => <li key={x.n} className="flex gap-3 text-sm"><span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#137070] text-xs font-bold text-white">{x.n}</span><span><strong>{x.step}.</strong> {x.what}</span></li>)}</ol>
       </Card>
@@ -53,6 +55,30 @@ export function StartHere() {
       <Card title="What to look for in a space"><ul className="space-y-2 text-sm">{sh.factors.map((f: any) => <li key={f.n}><strong>{f.factor}</strong> {f.what}</li>)}</ul></Card>
       <Card title="Words you'll hear"><dl className="grid gap-3 text-sm sm:grid-cols-2">{sh.glossary.map((g: any) => <div key={g.term}><dt className="font-semibold">{g.term}</dt><dd className="text-[#566c66]">{g.meaning}</dd></div>)}</dl></Card>
     </div>
+  );
+}
+
+/** Every value the AI filled in, so the team can check them in one place. Hidden until there is one. */
+function AiToConfirm({ s }: { s: FacilitiesState }) {
+  const marks = aiMarks(s);
+  if (!marks.length) return null;
+  const open = marks.filter((m) => !m.confirmed).length;
+  const at = (path: string) => path.split(".").reduce<any>((o, p) => (o == null ? undefined : o[p]), s);
+  return (
+    <Card title="Values filled in by AI" right={<Badge tone={open ? "warn" : "good"}>{open ? `${open} to confirm` : "All confirmed"}</Badge>}
+      intro="AI read these from your documents. AI can be wrong: check each one against its source, then tick it. Typing over a value makes it yours.">
+      <ul className="divide-y divide-[#eef2ee]">
+        {marks.map((m) => {
+          const f = aiFieldName(m.path), v = at(m.path);
+          return (
+            <li key={m.path} className="py-2.5 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-2"><span><strong>{f.label}</strong>: {v === null || v === undefined || v === "" ? "–" : String(v)}</span><TabLink to={f.step}>{tab(f.step)}</TabLink></div>
+              <AiTag path={m.path} />
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
 
@@ -441,6 +467,8 @@ export function Afford({ s, c }: StepProps) {
           </details>
         </Card>
       ) : null}
+      {/* The same question box as on Making an offer: questions here are about the offer, so they are kept with it. */}
+      <QuestionBox step="loi" />
     </div>
   );
 }
@@ -502,6 +530,7 @@ export function Loi({ s, c }: StepProps) {
         <Note tone="good"><strong>The one thing to push on:</strong> {L.push}</Note>
         <div className="mt-3 flex flex-wrap gap-4 text-sm"><a className="font-semibold text-[#137070] underline" href={T.sampleLoiUrl} target="_blank" rel="noreferrer">Open the sample letter of intent</a></div>
         <p className="mt-3 text-sm text-[#566c66]">{T.involveNote}</p>
+        <div className="mt-3"><Note tone="warn">{T.lawyerNote}</Note></div>
       </Card>
       <LoiLetter s={s} c={c} />
       <Card title="Your offer" intro="The toolkit fills in each term from your numbers. Type over any of them to use your own wording.">
@@ -550,6 +579,7 @@ export function Lease({ s, c }: StepProps) {
   return (
     <div className="space-y-5">
       <Card title="Lease checklist" intro={<Intro sec={L} />}>
+        <div className="mb-4"><Note tone="warn">{L.lawyerNote}</Note></div>
         <div className="max-w-md"><TextField path="lease.deal" value={s.lease.deal} label="Which deal you're checking" /></div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <Stat label="Deal-breakers not yet OK" value={<Badge tone={r.dealBreakersOpen ? "bad" : "good"}>{String(r.dealBreakersOpen)}</Badge>} />

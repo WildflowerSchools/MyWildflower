@@ -179,7 +179,7 @@ export async function flaggedAnswers(userId: string): Promise<Flagged[]> {
     FROM facilities_questions x JOIN facilities_projects p ON p.id = x.project_id WHERE x.flagged ORDER BY (x.handled_at IS NULL) DESC, coalesce(x.flagged_at, x.asked_at) DESC LIMIT 300`));
   return rows.map((r: any) => ({
     id: r.id, project: r.shared ? r.project_name : `${r.project_name} (not shared with Wildflower: only this question)`, shared: r.shared, step: r.step, question: r.question, answer: r.answer,
-    quotes: r.quotes ?? [], escalated: r.escalated, reasons: r.reasons ?? [], flagNote: r.flag_note, flaggedAt: r.flagged_at ? new Date(r.flagged_at).toISOString() : null,
+    quotes: ai.answerSources(r.quotes).map((x) => (x.source ? `${x.text} (${x.source})` : x.text)), escalated: r.escalated, reasons: r.reasons ?? [], flagNote: r.flag_note, flaggedAt: r.flagged_at ? new Date(r.flagged_at).toISOString() : null,
     askedAt: new Date(r.asked_at).toISOString(), handled: !!r.handled_at, handledAt: r.handled_at ? new Date(r.handled_at).toISOString() : null, handledBy: r.handler ?? "", staffNote: r.staff_note,
   }));
 }

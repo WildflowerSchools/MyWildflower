@@ -6,7 +6,8 @@ import type { FacilitiesState } from "@shared/facilities/model";
 import { stepLabel, tab } from "@shared/facilities/steps";
 import { api, type CityGuideRow, type Flagged, type LessonRow, type OtherSchools, type StuckReport, type TermsStatus } from "./api";
 import { useDeal } from "./deal";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, TabLink } from "./ui";
+import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, TabLink } from "./ui";
+import { CONTENT } from "@shared/facilities/content";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -48,7 +49,9 @@ function GuideStatus({ g }: { g: CityGuideRow }) {
       <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{g.city}, {g.stateName}</strong>
         <Badge tone={g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.status}</Badge>
         {g.builtAt ? <span className="text-xs text-[#6B6B6B]">Made {when(g.builtAt)}{g.reviewedAt ? ` · reviewed ${when(g.reviewedAt)}` : ""}</span> : null}</div>
-      <Note tone="warn">{g.note}</Note>
+      <AiTag source="official city and state sources, read by AI" />
+      {/* The guide's intro for schools: made with AI, can be wrong, confirm with the offices. (g.note is the shorter server note.) */}
+      <Note tone="warn">{CONTENT.prework2.cityGuideIntro}</Note>
       {g.reviewNote ? <Note>From Wildflower: {g.reviewNote}</Note> : null}
     </div>
   );
@@ -252,6 +255,7 @@ export function LessonsCard() {
           {waiting.length === 0 ? <p className="text-sm text-[#6B6B6B]">No lessons waiting for you.</p> : <ul className="space-y-3">{waiting.map((l) => (
             <li key={l.id} className="rounded-lg border border-[#EAEAEA] p-3 text-sm">
               <p className="mb-1 text-xs text-[#6B6B6B]">{l.source} · {when(l.at)}</p>
+              <div className="mb-1"><AiTag check="Approving it is your confirmation." /></div>
               <GrowingText className={box} minRows={2} value={edits[l.id] ?? l.lesson} onChange={(e) => setEdits({ ...edits, [l.id]: e.target.value })} />
               {l.why ? <p className="mt-1 text-xs text-[#6B6B6B]">Why: {l.why}</p> : null}
               <div className="mt-2 flex gap-2"><button className={btn} onClick={() => decide(l, "approved")}>Approve</button><button className={btn2} onClick={() => decide(l, "declined")}>Decline</button></div>

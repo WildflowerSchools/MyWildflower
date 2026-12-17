@@ -136,7 +136,7 @@ export function screen(s: FacilitiesState, sp: Space, o: OurSchoolResult) {
   let why: string;
   if (sp.zoning === "No") why = "Zoning doesn't allow a school here.";
   else if (size === "Too small") why = `Too small for the space you need on ${tab("school")}.`;
-  else if (sp.zoning === "Needs a hearing") why = "Not zoned for a school. Wildflower strongly discourages spaces that need a hearing, variance or rezoning: it can take months, may not be approved, and Sunlight won't release loan funds until zoning is confirmed in writing. Keep looking for spaces already zoned for a school.";
+  else if (sp.zoning === "Needs a hearing") why = "Not zoned for a school. Wildflower strongly discourages spaces that need a hearing, variance or rezoning: it can take months, may not be approved, and Sunlight won't release loan funds until zoning is confirmed in writing. Keep looking for spaces already zoned for a school. If you still consider this one, work with a land-use lawyer.";
   else if (above) why = `Rough cost is about ${pct0(pctY3!)} of revenue in year 3, above the 16% guideline. Asking base rent would need to be about ${money2(N(fitRent))} per sq ft to fit. Check it against your budget, or ask whether the landlord will come down.`;
   else why = (
     (sp.cdfi === "No" ? "Not in a CDFI investment area: talk to Wildflower about loan options. " : sp.cdfi !== "Yes" ? "Check the CDFI map. " : "") +
@@ -199,7 +199,7 @@ export function visit(s: FacilitiesState, i: number, o: OurSchoolResult) {
     const rated = sp.checks.filter((c) => c !== "").length;
     next = (
       (sp.cdfi === "No" ? "Not in a CDFI investment area: talk to Wildflower about loan options. " : sp.cdfi !== "Yes" ? `Check the CDFI map on ${tab("search")}. ` : "") +
-      (sp.zoning === "Needs a hearing" ? "Not zoned for a school: Wildflower strongly discourages spaces that need a hearing, variance or rezoning. " : sp.zoning !== "Yes" ? `Ask the zoning office if a school can go here (see ${tab("search")}). ` : "") +
+      (sp.zoning === "Needs a hearing" ? "Not zoned for a school: Wildflower strongly discourages spaces that need a hearing, variance or rezoning. If you go ahead, work with a land-use lawyer. " : sp.zoning !== "Yes" ? `Ask the zoning office if a school can go here (see ${tab("search")}). ` : "") +
       (sp.zoningLetter !== "Yes" ? "Get zoning in writing. " : "") +
       (rated === 0 ? "Visit and rate the 10 checks. " :
         (problems > 0 ? `${problems} problem(s) from the visit to resolve. ` : "") + (unknown > 0 ? `${unknown} visit check(s) still unknown. ` : "")) +

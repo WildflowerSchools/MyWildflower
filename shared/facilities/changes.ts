@@ -8,6 +8,7 @@
 // The server applies the same function, so the browser and the database never disagree about shape.
 
 import { blankSpace, blankState, MAX_SPACES, type FacilitiesState } from "./model";
+import { dropMarksOfEditedFields } from "./aiMarks";
 
 export interface Change { path: string; value: unknown }
 
@@ -29,7 +30,8 @@ const ROW: Record<string, Record<string, string | null>> = {
   "prework2.requirements": { name: "", kind: "", sqft: null, notes: "" },
 };
 // Maps whose keys the team chooses (text values only).
-const FREE_MAPS = new Set(["loi.overrides", "after.fields"]);
+// ai.filled and ai.confirmed are keyed by field path (see aiMarks.ts).
+const FREE_MAPS = new Set(["loi.overrides", "after.fields", "ai.filled", "ai.confirmed"]);
 const TEMPLATE = blankState();
 
 function templateAt(parts: string[]): unknown {
@@ -124,6 +126,7 @@ export function applyChanges(state: FacilitiesState, changes: Change[]): Facilit
       if (Object.keys(obj).length > 200) throw new ChangeError(`${parentPath} holds at most 200 entries`);
     } else obj[last] = value;
   }
+  dropMarksOfEditedFields(next, changes);
   return next as FacilitiesState;
 }
 

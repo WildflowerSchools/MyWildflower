@@ -106,7 +106,14 @@ export interface Lesson { text: string; why: string }
 export interface LoiReview { lesson?: Lesson; summary: string; changes: { term: string; ours: string; theirs: string; kind: "Changed" | "Missing" | "Added" | "Same"; quote: string; advice: string }[]; pushOn: string[]; escalate: Escalate; numbers: Numbers }
 export interface LeaseReview { lesson?: Lesson; summary: string; items: { n: number; status: "Meets" | "Gap" | "Missing"; quote: string; note: string; suggested: string }[]; escalate: Escalate; numbers: Numbers }
 export interface SignedReview { lesson?: Lesson; summary: string; fields: { label: string; value: string; quote: string }[]; rentSteps: string[]; escalate: Escalate; numbers: Numbers }
-export interface Answer { answer: string; quotes: string[]; escalate: Escalate }
+/** What an answer rests on: the words it drew on and where they are (a document, the toolkit, the offer, the checklist). */
+export interface AnswerSource { text: string; source: string }
+export interface Answer { answer: string; sources: AnswerSource[]; escalate: Escalate }
+/** An answer's sources, from this shape or the older one (quotes as plain text, no source). */
+export function answerSources(x: unknown): AnswerSource[] {
+  const list = Array.isArray(x) ? x : [];
+  return list.map((q: any) => (typeof q === "string" ? { text: q, source: "" } : { text: String(q?.text ?? ""), source: String(q?.source ?? "") })).filter((q) => q.text || q.source);
+}
 
 const clip = (t: string, n = 180_000) => (t.length > n ? `${t.slice(0, n)}\n[The document is longer than this; the rest was not read.]` : t);
 
@@ -143,8 +150,8 @@ export function answerQuestion(a: { playbook: string; lessons?: string[]; toolki
   const docs = a.documents.length ? a.documents.map((d) => `${d.title.toUpperCase()}\n${clip(d.text, 120_000)}`).join("\n\n") : "NO DOCUMENT HAS BEEN UPLOADED YET. Answer from the toolkit numbers and the checklist, and say that uploading the letter or lease would let you quote it.";
   return callModel<Answer>({
     system: systemPrompt(a.playbook, a.lessons),
-    user: `A teacher leader asks about their ${a.step === "loi" ? "letter of intent" : "lease"}. Answer in six sentences at most, practical, the recommendation first. quotes: the exact clauses from their documents that your answer rests on (none when there is no document).\n\nWILDFLOWER'S LEASE CHECKLIST\n${checklist()}\n\nTHE SCHOOL'S TOOLKIT NUMBERS\n${a.toolkit}\n\nTHE SCHOOL'S OFFER\n${a.offer}\n\n${docs}\n\nTHE QUESTION\n${a.question}`,
-    schema: { name: "answer", schema: S({ answer: str, quotes: strs, escalate: ESCALATE }) },
+    user: `A teacher leader asks about their ${a.step === "loi" ? "letter of intent" : "lease"}. Answer in six sentences at most, practical, the recommendation first. sources: everything your answer rests on, at least one. For each, text is the exact words (a clause quoted word for word, or a toolkit line or offer term as written below) and source says where they are: the document's title exactly as given below, "Toolkit: " and the line, "Your offer: " and the term, or "Wildflower's lease checklist: " and the term.\n\nWILDFLOWER'S LEASE CHECKLIST\n${checklist()}\n\nTHE SCHOOL'S TOOLKIT NUMBERS\n${a.toolkit}\n\nTHE SCHOOL'S OFFER\n${a.offer}\n\n${docs}\n\nTHE QUESTION\n${a.question}`,
+    schema: { name: "answer", schema: S({ answer: str, sources: { type: "array", items: S({ text: str, source: str }) }, escalate: ESCALATE }) },
     maxOutput: 3000, timeoutMs: 90_000,
   });
 }

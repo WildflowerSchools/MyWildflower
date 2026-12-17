@@ -141,6 +141,8 @@ export interface FacilitiesState {
   loi: Loi;
   lease: LeaseCheck;
   after: AfterSign;
+  /** Fields the AI filled (path with "/" for ".", to where the value came from) and the team's ticks (to when). See aiMarks.ts. */
+  ai: { filled: Record<string, string>; confirmed: Record<string, string> };
 }
 
 export function blankSpace(): Space {
@@ -214,6 +216,7 @@ export function blankState(): FacilitiesState {
       licensing: C.after.licensing.filter((l: any) => l.question).map(() => ({ answer: "" })),
       checklist: C.after.checklist.map(() => ({ done: "", notes: "", owner: "" })),
     },
+    ai: { filled: {}, confirmed: {} },
   };
 }
 

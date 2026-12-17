@@ -424,8 +424,9 @@ export async function reviewsSettled(): Promise<void> { while (reviewing.size) a
 
 // ---------- the question box ----------
 
-export interface Asked { id: string; step: "loi" | "lease"; question: string; answer: string; quotes: string[]; escalated: boolean; reasons: string[]; flagged: boolean; flagNote: string; by: string; at: string; disclaimer: string; project?: string }
-const askedOf = (r: any, d: string): Asked => ({ id: r.id, step: r.step, question: r.question, answer: r.answer, quotes: r.quotes ?? [], escalated: r.escalated, reasons: r.reasons ?? [], flagged: r.flagged, flagNote: r.flag_note, by: r.email ?? "", at: new Date(r.asked_at).toISOString(), disclaimer: d, ...(r.project_name ? { project: r.project_name } : {}) });
+/** quotes: the words the answer drew on (kept for older callers); sources: the same, each with where it is. */
+export interface Asked { id: string; step: "loi" | "lease"; question: string; answer: string; quotes: string[]; sources: ai.AnswerSource[]; escalated: boolean; reasons: string[]; flagged: boolean; flagNote: string; by: string; at: string; disclaimer: string; project?: string }
+const askedOf = (r: any, d: string): Asked => ({ id: r.id, step: r.step, question: r.question, answer: r.answer, quotes: ai.answerSources(r.quotes).map((x) => x.text), sources: ai.answerSources(r.quotes), escalated: r.escalated, reasons: r.reasons ?? [], flagged: r.flagged, flagNote: r.flag_note, by: r.email ?? "", at: new Date(r.asked_at).toISOString(), disclaimer: d, ...(r.project_name ? { project: r.project_name } : {}) });
 const Q_SELECT = "SELECT x.*, wf_facilities_person(x.project_id, x.asked_by) AS email FROM facilities_questions x";
 
 export async function ask(userId: string, projectId: string, step: string, question: string, source: Source): Promise<Asked> {
@@ -459,7 +460,7 @@ export async function ask(userId: string, projectId: string, step: string, quest
   const reasons = Array.from(new Set([...(a.escalate?.needed ? a.escalate.reasons ?? [] : []), ...ai.netReasons(text)])).slice(0, 8);
   return run(userId, async (q) => {
     const [r] = await q("INSERT INTO facilities_questions(project_id, step, question, answer, quotes, escalated, reasons, asked_by) VALUES ($1, $2, $3, $4, $5, $6, $7, wf_me()) RETURNING id",
-      [projectId, step, text, String(a.answer ?? "").slice(0, 20_000), JSON.stringify((a.quotes ?? []).slice(0, 12)), reasons.length > 0, JSON.stringify(reasons)]);
+      [projectId, step, text, String(a.answer ?? "").slice(0, 20_000), JSON.stringify(ai.answerSources((a as any).sources ?? (a as any).quotes).slice(0, 12)), reasons.length > 0, JSON.stringify(reasons)]);
     return askedOf((await q(`${Q_SELECT} WHERE x.id = $1`, [r.id]))[0], g.disclaimer);
   });
 }

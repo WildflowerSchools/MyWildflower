@@ -185,6 +185,13 @@ await check("ask: answered from the documents, logged, with the closing sentence
   const c = calls[calls.length - 1];
   assert.match(c.user, /THE DRAFT LEASE\nLEASE AGREEMENT/); assert.match(c.user, /THE SIGNED LEASE/); assert.match(c.user, /THE SCHOOL'S OWN LETTER OF INTENT/); assert.match(c.user, /THE QUESTION\nWhat should I push on\?/);
   assert.equal((await deal.listQuestions(tl1, p.id, "lease")).length, 1); assert.equal((await deal.listQuestions(tl1, p.id, "loi")).length, 0);
+  // An answer says where each quote comes from; older answers (plain quotes) still read.
+  assert.deepEqual(asked.quotes, ["Tenant shall pay Base Rent of $20.00"]); assert.deepEqual(asked.sources, [{ text: "Tenant shall pay Base Rent of $20.00", source: "" }]);
+  assert.match(c.user, /sources: everything your answer rests on/);
+  next = { answer: "Rent starts at signing.", sources: [{ text: "Rent Commencement Date: the date of this Lease", source: "The draft lease" }, { text: "Rent starts: When the school opens", source: "Your offer: Rent starts" }], escalate: { needed: false, reasons: [] } };
+  const cited = await deal.ask(tl1, p.id, "lease", "When does rent start?", "web");
+  assert.deepEqual(cited.sources.map((x) => x.source), ["The draft lease", "Your offer: Rent starts"]);
+  assert.deepEqual((await deal.listQuestions(tl1, p.id, "lease"))[0].sources, cited.sources);
 });
 await check("ask: a high-stakes question is flagged even when the model doesn't flag it", async () => {
   const a = await deal.ask(tl2, p.id, "loi", "The landlord wants a personal guarantee and we sign tomorrow. OK?", "web");

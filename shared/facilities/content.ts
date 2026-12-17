@@ -67,7 +67,7 @@ export const CONTENT = {
    {
     "n": 10,
     "step": "Negotiate and sign the lease",
-    "what": "Have Wildflower help with negotiations. Check the lease against the lease checklist. Have a lawyer review it. Your board approves it.",
+    "what": "Have Wildflower help with negotiations. Check the lease against the lease checklist. Have a lawyer review it before you sign. Your board approves it, and you sign in the school's legal name (the nonprofit or company), never your own.",
     "where": `${Tab("lease")}`
    },
    {
@@ -141,12 +141,13 @@ export const CONTENT = {
   ],
   "groundRules": [
    "Never sign a personal guarantee.",
+   "Have a lawyer review the lease before you sign. The lease is signed in the school's legal name, with your board's approval.",
    "As a guideline, keep the cost of the space (rent, NNN, CAM, utilities, repairs) around 16% of revenue in every year of the lease, not just year one. Run the numbers through your budget.",
-   "Find out what it costs to make a space licensable before you negotiate. Get at least two contractors to walk it and quote.",
+   "Find out what it costs to make a space licensable before you negotiate. Get at least two contractors to walk it and quote. Have a lawyer review a contractor's contract before you sign it, too.",
    "Fund what's required to get licensed and open first. Nice-to-haves can wait until you can afford them.",
    "Keep at least three spaces in play. Having other options is your leverage.",
    "Rent should ideally start when you open, not when you sign. At the least, not until you're licensed.",
-   "Look for spaces already zoned for a school. Avoid spaces that need a hearing, variance or rezoning.",
+   "Look for spaces already zoned for a school. Avoid spaces that need a hearing, variance or rezoning. If you still consider one, work with a land-use lawyer.",
    "Confirm zoning and licensing before you sign, or have the right to walk away if they fall through.",
    "Sunlight loan funds are not released until the space is zoned for your school, confirmed in writing by the city.",
    `Check every address on the CDFI map first: the link is on ${tab("search")}. Spaces outside a CDFI investment area may not qualify for Sunlight or other CDFI loans.`,
@@ -170,13 +171,13 @@ export const CONTENT = {
    },
    {
     "when": "Anytime",
-    "what": "If rent gets hard to pay, the landlord sends a notice, or you're thinking about moving or growing."
+    "what": "If rent gets hard to pay, the landlord sends a notice, or you're thinking about moving or growing. Talk to your lawyer too, especially before you answer a notice from the landlord."
    }
   ],
   "glossary": [
    {
     "term": "Letter of intent (LOI)",
-    "meaning": "A short, usually non-binding offer that sets out the main deal terms before the full lease is written."
+    "meaning": "A short, usually non-binding offer that sets out the main deal terms before the full lease is written. Some clauses in it can be binding, such as exclusivity, confidentiality and a deposit."
    },
    {
     "term": "NNN (triple net)",
@@ -458,6 +459,7 @@ export const CONTENT = {
    }
   ],
   "aiGuideNote": "Zoning, licensing and building rules vary widely by city and state. As a national network, Wildflower doesn't have guidance for every location. The licensing guide for your city (on Prework 2) is made with AI from official city and state sources. Treat it as a starting point and confirm the details directly with each office.",
+  "cityGuideIntro": "This guide is made with AI, and AI can be wrong. Treat it as a starting point: do your own research, and confirm every rule with the licensing office, the zoning office and the building department before you rely on it.",
   "connectNote": "Ask Wildflower to connect you with a TL who has opened in your state.",
   "licensingCall": "We're planning a Montessori school for about [number] children ages [ages]. Can you walk us through your rules on square feet per child, bathrooms, exits, outdoor space and parking?",
   "licensing": [
@@ -791,7 +793,7 @@ export const CONTENT = {
  },
  "reno": {
   "whatFor": `What this is for: A rough renovation estimate for spaces where you don't have contractor quotes yet, split into what's required to get licensed and open and what's nice to have. Also where to look for money. Optional. The totals flow to ${tab("visit")} and ${tab("afford")} until you have quotes.`,
-  "whatToDo": `What to do: Mark each item Required or Nice to have, then enter how much of it each space needs (square feet or a count). As soon as you have contractor quotes, enter them on ${tab("visit")} instead. Sunlight requires at least two quotes.`,
+  "whatToDo": `What to do: Mark each item Required or Nice to have, then enter how much of it each space needs (square feet or a count). As soon as you have contractor quotes, enter them on ${tab("visit")} instead. Sunlight requires at least two quotes. Before you sign a contractor's contract, have a lawyer review it.`,
   "items": [
    {
     "item": "Paint and flooring",
@@ -941,6 +943,7 @@ export const CONTENT = {
   "whatToDo": `What to do: Copy 'Your offer' into the sample LOI. Send the draft to Wildflower facilities support before the landlord. Record each round in the tracker. Next: check the lease against the checklist on ${tab("lease")}.`,
   "sampleLoiUrl": "https://docs.google.com/document/d/1BDFqbTM0-izh-_fSYImrxy1kEaQK-1he81X2mQoh2cQ/edit",
   "involveNote": "Involve Wildflower facilities support in your landlord negotiations. Send them your draft LOI before the landlord.",
+  "lawyerNote": "A letter of intent is mostly non-binding, but some clauses can bind you: exclusivity, confidentiality and a deposit. Have a lawyer read it before you sign, and say in the letter which parts are binding.",
   "brochureNote": "Send it to the landlord with your LOI. Get the latest version from Wildflower facilities support.",
   "terms": [
    {
@@ -1092,6 +1095,7 @@ export const CONTENT = {
  "lease": {
   "whatFor": "What this is for: What a good letter of intent and lease should say for a Wildflower school.",
   "whatToDo": "What to do: Go down the list with your letter of intent or lease and mark each item. Settle deal-breakers in the letter of intent; they are much harder to fix later. Share with Wildflower before you send it.",
+  "lawyerNote": "Have a lawyer review the lease before you sign. The same goes for a church use agreement, a sublease or a license agreement: these need a lawyer too. Sign in the school's legal name (the nonprofit or company), never your own, once your board approves it.",
   "items": [
    {
     "n": 1,

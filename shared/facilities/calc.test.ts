@@ -33,7 +33,7 @@ near("t2 C23", s1.screen!.pctY3, 0.1405800394); near("t2 D23", s2.screen!.pctY3,
 near("t2 C24", s1.screen!.fitRent, 20.74031891); near("t2 D24", s2.screen!.fitRent, 20.53246865);
 near("t2 C26", s1.screen!.result, "Visit"); near("t2 D26", s2.screen!.result, "Not zoned");
 near("t2 C27", s1.screen!.why, "Worth a visit. Use tab 3 (Visit and check).");
-near("t2 D27", s2.screen!.why, "Not zoned for a school. Wildflower strongly discourages spaces that need a hearing, variance or rezoning: it can take months, may not be approved, and Sunlight won't release loan funds until zoning is confirmed in writing. Keep looking for spaces already zoned for a school.");
+near("t2 D27", s2.screen!.why, "Not zoned for a school. Wildflower strongly discourages spaces that need a hearing, variance or rezoning: it can take months, may not be approved, and Sunlight won't release loan funds until zoning is confirmed in writing. Keep looking for spaces already zoned for a school. If you still consider this one, work with a land-use lawyer.");
 near("t3 C39", s1.visit!.quotesCount, 0);
 near("t3 C40", s1.visit!.requiredEst, 127575); near("t3 D40", s2.visit!.requiredEst, 319680);
 near("t3 C41", s1.visit!.niceEst, 53730); near("t3 D41", s2.visit!.niceEst, 80595);
@@ -42,7 +42,7 @@ near("t3 C44", s1.visit!.outdoorKids, 24); near("t3 D44", s2.visit!.outdoorKids,
 near("t3 C45", s1.visit!.approvals, "Not yet"); near("t3 D45", s2.visit!.approvals, "Not yet");
 near("t3 C46", s1.visit!.result, "Not yet"); near("t3 D46", s2.visit!.result, "Not yet");
 near("t3 C47", s1.visit!.next, "Get zoning in writing. 1 visit check(s) still unknown. Get the licensing office's OK. Outdoor space is small for a full class. Get at least two contractor quotes.");
-near("t3 D47", s2.visit!.next, "Not in a CDFI investment area: talk to Wildflower about loan options. Not zoned for a school: Wildflower strongly discourages spaces that need a hearing, variance or rezoning. Get zoning in writing. 1 problem(s) from the visit to resolve. 1 visit check(s) still unknown. Get the licensing office's OK. Check the park meets licensing rules. Check it against your must-haves (Prework 2). Get at least two contractor quotes.");
+near("t3 D47", s2.visit!.next, "Not in a CDFI investment area: talk to Wildflower about loan options. Not zoned for a school: Wildflower strongly discourages spaces that need a hearing, variance or rezoning. If you go ahead, work with a land-use lawyer. Get zoning in writing. 1 problem(s) from the visit to resolve. 1 visit check(s) still unknown. Get the licensing office's OK. Check the park meets licensing rules. Check it against your must-haves (Prework 2). Get at least two contractor quotes.");
 const L = c.lease;
 near("t4 C5", L.selectedName, "Lake St (sample)");
 near("t4 B8", L.status, "Close to the guideline");

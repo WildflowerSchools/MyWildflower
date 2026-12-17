@@ -8,7 +8,8 @@ import { LOI_STATUSES, blanksIn, buildLoiLetter } from "@shared/facilities/lette
 import type { FacilitiesState } from "@shared/facilities/model";
 import { tab } from "@shared/facilities/steps";
 import { api, type Asked, type DealInfo, type Doc, type DocKind, type DocNumbers, type Escalate, type Loi } from "./api";
-import { Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money } from "./ui";
+import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money } from "./ui";
+import { aiFill } from "@shared/facilities/aiMarks";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -160,7 +161,7 @@ const NUMBER_ROWS: { key: keyof DocNumbers; label: string; field: string; kind: 
 const show = (v: unknown, kind: string) => (v === null || v === undefined || v === "" ? "–" : kind === "money" ? money(Number(v), Number(v) % 1 ? 2 : 0) : kind === "pct" ? `${+(Number(v) * 100).toFixed(2)}%` : String(v));
 
 /** "Here is what would change on step 4. Save it?" Nothing is saved until the team says so. */
-function NumbersToStep4({ n, s, c }: { n: DocNumbers; s: FacilitiesState; c: Computed }) {
+function NumbersToStep4({ n, s, c, source }: { n: DocNumbers; s: FacilitiesState; c: Computed; source: string }) {
   const { set, canEdit } = useContext(EditCtx);
   const i = c.lease.selectedIndex, sp: any = s.spaces[i];
   const rows = NUMBER_ROWS.map((r) => {
@@ -181,7 +182,7 @@ function NumbersToStep4({ n, s, c }: { n: DocNumbers; s: FacilitiesState; c: Com
           <p className="mt-1 text-xs text-[#6B6B6B]">Check each one against the document. Only the ticked rows are saved.</p>
           <table className="mt-2 w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th className="py-1"></th><th>Number</th><th>Now</th><th>In the document</th></tr></thead>
             <tbody className="divide-y divide-[#F0F0F0]">{rows.map((r) => <tr key={r.key}><td className="py-1.5 pr-2"><input type="checkbox" aria-label={`Save ${r.label}`} disabled={!canEdit} checked={on(r.key)} onChange={(e) => setPicked({ ...picked, [r.key]: e.target.checked })} /></td><td>{r.label}</td><td className="text-[#6B6B6B]">{show(r.now, r.kind)}</td><td className="font-semibold">{show(r.next, r.kind)}</td></tr>)}</tbody></table>
-          {canEdit ? <button className={`${btn} mt-3`} disabled={!rows.some((r) => on(r.key))} onClick={() => { set(rows.filter((r) => on(r.key)).map((r) => ({ path: `spaces.${i}.${r.field}`, value: r.next }))); setDone(true); }}>Save the ticked numbers to {tab("afford")}</button> : null}
+          {canEdit ? <button className={`${btn} mt-3`} disabled={!rows.some((r) => on(r.key))} onClick={() => { set(aiFill(s, rows.filter((r) => on(r.key)).map((r) => ({ path: `spaces.${i}.${r.field}`, value: r.next, source })), { replace: true })); setDone(true); }}>Save the ticked numbers to {tab("afford")}</button> : null}
         </>
       )}
     </div>
@@ -231,7 +232,7 @@ function LeaseReviewView({ r, s }: { r: any; s: FacilitiesState }) {
   );
 }
 
-function SignedReviewView({ r, s }: { r: any; s: FacilitiesState }) {
+function SignedReviewView({ r, s, filename }: { r: any; s: FacilitiesState; filename: string }) {
   const { set, canEdit } = useContext(EditCtx);
   const labels = new Set(((CONTENT as any).after.fields as any[]).map((f) => f.label));
   const rows = (r.fields ?? []).filter((f: any) => labels.has(f.label) && f.value && f.value !== (s.after.fields[f.label] ?? ""));
@@ -247,7 +248,7 @@ function SignedReviewView({ r, s }: { r: any; s: FacilitiesState }) {
           <p className="text-xs text-[#6B6B6B]">Check each one against the lease. Only the ticked rows are saved.</p>
           <table className="w-full"><thead><tr className="text-left text-xs uppercase tracking-wide text-[#6B6B6B]"><th></th><th className="py-1">Field</th><th>Now</th><th>From the lease</th></tr></thead>
             <tbody className="divide-y divide-[#F0F0F0]">{rows.map((f: any) => <tr key={f.label} className="align-top"><td className="py-1.5 pr-2"><input type="checkbox" aria-label={`Save ${f.label}`} disabled={!canEdit} checked={on(f.label)} onChange={(e) => setPicked({ ...picked, [f.label]: e.target.checked })} /></td><td className="py-1.5">{f.label}</td><td className="text-[#6B6B6B]">{s.after.fields[f.label] || "–"}</td><td><span className="font-semibold">{f.value}</span>{f.quote ? <blockquote className="mt-0.5 border-l-2 border-[#EAEAEA] pl-2 text-xs italic text-[#6B6B6B]">"{f.quote}"</blockquote> : null}</td></tr>)}</tbody></table>
-          {canEdit ? <button className={btn} disabled={!rows.some((f: any) => on(f.label))} onClick={() => { set(rows.filter((f: any) => on(f.label)).map((f: any) => ({ path: `after.fields.${f.label}`, value: String(f.value).slice(0, 1900) }))); setDone(true); }}>Save the ticked dates and numbers</button> : null}
+          {canEdit ? <button className={btn} disabled={!rows.some((f: any) => on(f.label))} onClick={() => { set(aiFill(s, rows.filter((f: any) => on(f.label)).map((f: any) => ({ path: `after.fields.${f.label}`, value: String(f.value).slice(0, 1900), source: `the signed lease (${filename}), read by AI. Check it against the lease` })), { replace: true })); setDone(true); }}>Save the ticked dates and numbers</button> : null}
         </>
       )}
     </div>
@@ -291,9 +292,10 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
             {d.reviewStatus === "failed" ? <Note tone="bad">{d.reviewError ?? "The review didn't work."}</Note> : null}
             {d.reviewStatus === "done" && d.review ? (
               <>
+                <div className="mb-2"><AiTag source={`${d.filename}, read by AI`} check={kind === "signed_lease" ? "Check every date against the lease." : "Check it against the document and with facilities support."} /></div>
                 <div className="mb-3"><TalkFirst e={d.review.escalate} /></div>
-                {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} />}
-                <NumbersToStep4 n={d.review.numbers} s={s} c={c} />
+                {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} filename={d.filename} />}
+                <NumbersToStep4 n={d.review.numbers} s={s} c={c} source={`${d.filename}, read by AI`} />
                 <Closing text={d.disclaimer} />
               </>
             ) : null}
@@ -317,8 +319,14 @@ export function AnswerView({ a, onFlag, head }: { a: Asked; onFlag?: (flagged: b
       {head}
       <p className="font-semibold">{a.question}</p>
       {a.escalated ? <div className="mt-2"><TalkFirst e={{ needed: true, reasons: a.reasons }} /></div> : null}
+      <div className="mt-1"><AiTag check="Check it against the sources below." /></div>
       <p className="mt-2 whitespace-pre-wrap">{a.answer}</p>
-      {a.quotes.map((q, i) => <blockquote key={i} className="mt-2 border-l-2 border-[#EAEAEA] pl-2 text-xs italic text-[#6B6B6B]">"{q}"</blockquote>)}
+      {(a.sources ?? a.quotes.map((text) => ({ text, source: "" }))).length ? (
+        <div className="mt-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">Where this comes from</p>
+          {(a.sources ?? a.quotes.map((text) => ({ text, source: "" }))).map((q, i) => <blockquote key={i} className="mt-1 border-l-2 border-[#EAEAEA] pl-2 text-xs text-[#6B6B6B]"><span className="italic">"{q.text}"</span>{q.source ? <span className="ml-1 font-semibold not-italic text-[#294844]">{q.source}</span> : null}</blockquote>)}
+        </div>
+      ) : <p className="mt-2 text-xs text-[#6B6B6B]">This answer doesn't name a source. Check it with facilities support before you act on it.</p>}
       <Closing text={a.disclaimer} />
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B6B6B]">
         <span>{a.by} · {when(a.at)}</span>
