@@ -69,7 +69,7 @@ export interface MeetingView {
 export interface Vote { memberId: string; vote: "yes" | "no" | "abstain" }
 export interface AttendanceRow {
   member: { id: string; name: string | null; email: string; kind: string; voting: boolean; officer: string | null; status: string };
-  held: number; attended: number; absent: number; unrecorded: number; rate: number | null; saidYesThenAbsent: number;
+  held: number; attended: number; absent: number; recorded: number; unrecorded: number; rate: number | null; saidYesThenAbsent: number;
   upcoming: AttendanceCell[]; record: AttendanceCell[];
 }
 export interface AttendanceCell { meetingId: string; title: string; meetsOn: string; status: string; plan: string | null; planNote: string; attended: string | null }

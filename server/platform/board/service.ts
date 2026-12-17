@@ -820,6 +820,12 @@ export async function updateMeeting(a: Actor, boardId: string, meetingId: string
     await patch(q, "board_meetings", meetingId, boardId, cols);
     const [r] = await q("SELECT * FROM board_meetings WHERE id = $1", [meetingId]);
     if (r.confirmed && r.status === "planned" && !r.start_time) throw new BoardError(400, "Set a start time before confirming the meeting.");
+    // Minutes record a meeting that happened. Approving them for one still planned (or cancelled) put a "Board
+    // minutes" document in Field Guide for a meeting that had not taken place.
+    if (cols.minutes_status === "approved" && before.minutes_status !== "approved") {
+      if (r.status !== "held") throw new BoardError(400, "Mark the meeting as held before approving its minutes.");
+      if (day(r.meets_on)! > today()) throw new BoardError(400, "This meeting's date is still ahead. Minutes can be approved once it has been held.");
+    }
     const changed = Object.keys(cols).filter((k) => (cols as any)[k] !== undefined);
     await log(q, a, boardId, cols.minutes_status === "approved" ? `approved the minutes of "${r.title}"` : `updated the meeting "${r.title}"`, changed);
     if (cols.minutes_status === "approved" && before.minutes_status !== "approved") {
@@ -1117,15 +1123,30 @@ export async function decideResolution(a: Actor, boardId: string, id: string, in
     await need(q, boardId, "edit");
     const [r0] = await q("SELECT * FROM board_resolutions WHERE id = $1 AND board_id = $2", [id, boardId]);
     if (!r0) throw new BoardError(404, "No such resolution.");
+    const yesIn = int(input.votesYes, "Yes votes", 0, 50), noIn = int(input.votesNo, "No votes", 0, 50);
+    if (status === "adopted" && r0.status !== "adopted") {
+      // An adopted resolution is a legal record that also goes to Field Guide: it needs real text and a vote that carried.
+      if (!String(r0.title ?? "").trim() || !String(r0.body ?? "").trim()) throw new BoardError(400, "Give the resolution a title and its text before recording it as adopted.");
+      const blanks = String(r0.body).match(/\[[^\]\n]{1,80}\]/g);
+      if (blanks) throw new BoardError(400, `Fill in the blanks in the text before recording it as adopted: ${Array.from(new Set(blanks)).slice(0, 4).join(", ")}${new Set(blanks).size > 4 ? " and more" : ""}.`);
+      if (adoptedOn && adoptedOn > today()) throw new BoardError(400, "The date adopted can't be in the future.");
+      // the counts on the resolution already follow the votes members cast on its page (wf_board_vote)
+      const yes = yesIn ?? r0.votes_yes ?? 0;
+      const no = noIn ?? r0.votes_no ?? 0;
+      if (yes < 1) throw new BoardError(400, "Record the vote before recording it as adopted: how many voted yes, no and abstained.");
+      if (yes <= no) throw new BoardError(400, `With ${yes} in favor and ${no} against, the resolution did not carry. Record it as failed, or correct the vote.`);
+    }
     let number: string | undefined;
     if (status === "adopted" && !r0.number) {
+      // The next number after the highest one used this year (not a count: a count repeats a number once a resolution is deleted).
       const y = (adoptedOn ?? today()).slice(0, 4);
-      const [{ n }] = await q<{ n: number }>("SELECT count(*)::int AS n FROM board_resolutions WHERE board_id = $1 AND status IN ('adopted', 'rescinded') AND number LIKE $2", [boardId, `${y}-%`]);
-      number = `${y}-${String(n + 1).padStart(2, "0")}`;
+      const used = await q<{ number: string }>("SELECT number FROM board_resolutions WHERE board_id = $1 AND number LIKE $2", [boardId, `${y}-%`]);
+      const top = used.reduce((m, u) => Math.max(m, parseInt(u.number.slice(5), 10) || 0), 0);
+      number = `${y}-${String(top + 1).padStart(2, "0")}`;
     }
     await patch(q, "board_resolutions", id, boardId, {
       status, number, adopted_on: status === "adopted" ? adoptedOn ?? today() : undefined,
-      votes_yes: int(input.votesYes, "Yes votes", 0, 50), votes_no: int(input.votesNo, "No votes", 0, 50), votes_abstain: int(input.votesAbstain, "Abstentions", 0, 50),
+      votes_yes: yesIn, votes_no: noIn, votes_abstain: int(input.votesAbstain, "Abstentions", 0, 50),
     });
     const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [id]);
     await log(q, a, boardId, `recorded the resolution "${r.title}" as ${status}`);
@@ -1315,9 +1336,11 @@ export async function sendInvites(a: Actor, boardId: string, meetingId: string, 
     await need(q, boardId, "edit");
     const [b] = await q("SELECT * FROM board_boards WHERE id = $1", [boardId]);
     if (!b.auto_invites) return null;
-    const [r] = await q(`UPDATE board_meetings SET invite_sequence = invite_sequence + 1, invites_sent_at = coalesce(invites_sent_at, now())
-      WHERE id = $1 AND board_id = $2 RETURNING *`, [meetingId, boardId]);
-    if (!r || !r.start_time) return null;
+    // The "sent" time is set below, once at least one invitation has gone out. It used to be set here, before any
+    // mail was tried, so a meeting read "Invitations sent" even when every send failed.
+    const [r] = await q(`UPDATE board_meetings SET invite_sequence = invite_sequence + 1
+      WHERE id = $1 AND board_id = $2 AND start_time IS NOT NULL RETURNING *`, [meetingId, boardId]);
+    if (!r) return null;
     const people = (await q<Invitee & { id: string }>("SELECT id, email, name FROM board_members WHERE board_id = $1 AND status IN ('invited', 'active') ORDER BY coalesce(name, email)", [boardId]));
     const agenda = await q<{ m: number | null }>("SELECT sum(minutes)::int AS m FROM board_agenda_items WHERE meeting_id = $1", [meetingId]);
     const m: InviteMeeting = {
@@ -1327,10 +1350,15 @@ export async function sendInvites(a: Actor, boardId: string, meetingId: string, 
     return { m, people, to: onlyMemberIds ? people.filter((p) => onlyMemberIds.includes(p.id)) : people };
   });
   if (!data) return 0;
-  let sent = 0;
-  try { sent = await mailInvites(data.m, data.people, data.to, method, siteBase()); }
+  let sent = 0, notSent: string[] = data.to.map((p) => p.email);
+  try { ({ sent, notSent } = await mailInvites(data.m, data.people, data.to, method, siteBase())); }
   catch (e: any) { console.error("board invitations failed:", e?.message ?? e); }
-  await run(a.userId, (q) => log(q, a, boardId, `${method === "CANCEL" ? "sent a cancellation" : "sent calendar invitations"} for "${data.m.title}" to ${sent} ${sent === 1 ? "person" : "people"}`));
+  await run(a.userId, async (q) => {
+    if (sent) await q("UPDATE board_meetings SET invites_sent_at = coalesce(invites_sent_at, now()) WHERE id = $1 AND board_id = $2", [meetingId, boardId]);
+    const what = method === "CANCEL" ? "a cancellation" : "calendar invitations";
+    await log(q, a, boardId, `sent ${what} for "${data.m.title}" to ${sent} ${sent === 1 ? "person" : "people"}`
+      + (notSent.length ? `; the email did not go out to ${notSent.join(", ")} (use "Send invitations again" on the meeting)` : ""));
+  });
   return sent;
 }
 const siteBase = () => process.env.APP_BASE_URL?.replace(/\/+$/, "") || ((process.env.REPLIT_DOMAINS ?? process.env.REPLIT_DEV_DOMAIN ?? "").split(",")[0].trim() ? `https://${(process.env.REPLIT_DOMAINS ?? process.env.REPLIT_DEV_DOMAIN ?? "").split(",")[0].trim()}` : "http://localhost:5000");
@@ -1381,10 +1409,13 @@ export async function attendance(userId: string, boardId: string, opts: { member
       });
       const held = record.filter((r) => r.status === "held");
       const there = held.filter((r) => r.attended === "present" || r.attended === "remote").length;
+      // The rate is over meetings where this member's attendance was written down. A held meeting with nothing
+      // recorded is unknown, not an absence: it used to count against the member.
+      const recorded = held.filter((r) => r.attended).length;
       return {
         member: { id: m.id, name: m.name, email: m.email, kind: m.kind, voting: m.voting, officer: m.officer, status: m.status },
         held: held.length, attended: there, absent: held.filter((r) => r.attended === "absent").length,
-        unrecorded: held.filter((r) => !r.attended).length, rate: held.length ? there / held.length : null,
+        recorded, unrecorded: held.length - recorded, rate: recorded ? there / recorded : null,
         saidYesThenAbsent: held.filter((r) => r.plan === "yes" && r.attended === "absent").length,
         upcoming: record.filter((r) => r.status === "planned"), record,
       };

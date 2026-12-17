@@ -321,6 +321,14 @@ await check("record attendance, the vote, and a draft of the minutes", async () 
   assert.match(d.text, /Motion: To approve the 2026-27 budget/);
   assert.match(d.text, /Quorum: present/);
 });
+await check("minutes can't be approved for a meeting that hasn't been held", async () => {
+  const ahead = await b.createMeeting(tlA, boardId, { meetsOn: "2027-05-06", title: "Test not held yet", startTime: "18:30" });
+  await b.updateMeeting(tlA, boardId, ahead.meeting.id, { minutes: "Written early", minutesStatus: "draft" });
+  await rejects(b.updateMeeting(tlA, boardId, ahead.meeting.id, { minutesStatus: "approved" }, { allowApprove: true }), /Mark the meeting as held/, 400);
+  assert.equal((await b.getMeeting(tl, boardId, ahead.meeting.id)).meeting.minutesStatus, "draft");
+  await b.updateMeeting(tlA, boardId, ahead.meeting.id, { minutes: "", minutesStatus: "none" });
+  await b.deleteMeeting(tlA, boardId, ahead.meeting.id);
+});
 await check("Claude can't approve minutes; approving locks them", async () => {
   await rejects(b.updateMeeting({ ...tlA, source: "claude" }, boardId, mt.meeting.id, { minutesStatus: "approved" }), /approved by the board/, 403);
   await rejects(b.updateMeeting(tlA, boardId, mt.meeting.id, { minutesStatus: "approved" }, { allowApprove: true }), /Write the minutes/, 400);
@@ -364,12 +372,31 @@ await check("resolution cards in Wisdom: search finds the right sample, sub-jobs
   assert.deepEqual(resolutionsForSubjob("enroll.comms"), []);
 });
 
+await check("a meeting reads as invited only once an invitation has gone out, and unknown attendance isn't an absence", async () => {
+  setMailer(async () => { throw new Error("mail is down"); });
+  const quiet = await b.createMeeting(tlA, boardId, { meetsOn: "2027-06-03", title: "Test mail down", startTime: "18:30", confirmed: true });
+  assert.equal((await b.getMeeting(tl, boardId, quiet.meeting.id)).meeting.invitesSentAt, null);
+  assert.match(JSON.stringify(await b.history(tl, boardId)), /did not go out to/);
+  setMailer(async (m) => { sent.push(m); });
+  assert.ok((await b.sendInvites(tlA, boardId, quiet.meeting.id, "REQUEST")) >= 1);
+  assert.ok((await b.getMeeting(tl, boardId, quiet.meeting.id)).meeting.invitesSentAt);
+  await b.archiveMeeting(tlA, boardId, quiet.meeting.id, true);
+  const rows = (await b.attendance(tl, boardId)).members;
+  for (const r of rows) { assert.equal(r.recorded + r.unrecorded, r.held); assert.equal(r.rate, r.recorded ? r.attended / r.recorded : null); }
+});
+
 // Resolutions.
 await check("resolutions: draft from a template, adopt, numbered and locked", async () => {
   await rejects(b.saveResolution(tlA, boardId, { templateKey: "nope" }), /No such template/, 400);
   const r = await b.saveResolution(tlA, boardId, { templateKey: "open_bank_account" });
   assert.match(r.body, /^WHEREAS[\s\S]*RESOLVED, that/);
   await rejects(b.saveResolution(memberA(), boardId, { templateKey: "approve_budget" }), /read this board/, 403);
+  // A template still holding its blanks, a resolution with no vote, and one that lost can't be recorded as adopted.
+  await rejects(b.decideResolution(tlA, boardId, r.id, { status: "adopted", adoptedOn: "2026-12-03", votesYes: 3 }), /Fill in the blanks.*\[School name\]/, 400);
+  await b.saveResolution(tlA, boardId, { id: r.id, body: "WHEREAS, Test School desires to open a bank account;\n\nRESOLVED, that the treasurer is authorized to open it." });
+  await rejects(b.decideResolution(tlA, boardId, r.id, { status: "adopted", adoptedOn: "2026-12-03" }), /Record the vote/, 400);
+  await rejects(b.decideResolution(tlA, boardId, r.id, { status: "adopted", adoptedOn: "2026-12-03", votesYes: 1, votesNo: 2 }), /did not carry/, 400);
+  await rejects(b.decideResolution(tlA, boardId, r.id, { status: "adopted", adoptedOn: "2999-01-01", votesYes: 3 }), /future/, 400);
   const adopted = await b.decideResolution(tlA, boardId, r.id, { status: "adopted", adoptedOn: "2026-12-03", votesYes: 3 });
   assert.equal(adopted.number, "2026-01");
   await rejects(b.saveResolution(tlA, boardId, { id: r.id, body: "RESOLVED, something else" }), /adopted and is locked/, 400);
