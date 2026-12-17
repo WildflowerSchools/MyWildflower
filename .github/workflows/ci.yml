@@ -32,8 +32,10 @@ jobs:
       - name: type check
         run: npm run check
       - name: tests that need no database
+        # main and staging do not always hold the same test files, so a file that is not on this branch is skipped
         run: |
-          npx tsx server/mywildflower/tests/mail-recipients.test.ts
-          npx tsx server/platform/tests/facilities-listing.test.ts
+          for t in server/mywildflower/tests/mail-recipients.test.ts server/platform/tests/facilities-listing.test.ts; do
+            if [ -f "$t" ]; then npx tsx "$t"; else echo "not on this branch: $t"; fi
+          done
       - name: build
         run: npm run build
