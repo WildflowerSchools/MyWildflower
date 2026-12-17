@@ -5,7 +5,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { stepLabel, tab } from "@shared/facilities/steps";
 import { api, type CityGuideRow, type Flagged, type LessonRow, type OtherSchools, type StuckReport, type TermsStatus } from "./api";
-import { useDeal } from "./deal";
+
 import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, since, TabLink, useNow } from "./ui";
 import { CONTENT } from "@shared/facilities/content";
 
@@ -59,7 +59,6 @@ function GuideStatus({ g }: { g: CityGuideRow }) {
 
 export function CityGuideCard({ s }: { s: FacilitiesState }) {
   const P = useContext(ProjectCtx);
-  const info = useDeal(P.id);
   const [c0, s0] = splitPlace(s.prework1.cityState);
   const [city, setCity] = useState(c0);
   const [state, setState] = useState(s0);
@@ -89,9 +88,7 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
     setBusy(true); setErr(null); setPollErr(null);
     try { setG(await api.buildCityGuide(g?.city ?? city, g?.state ?? state)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
-  const canBuild = !!info?.features.ai || !!info?.isStaff;
-  const tryAgain = canBuild ? <button className={btn2} disabled={busy} onClick={build}>{busy ? "Starting…" : "Try again"}</button>
-    : <p className="text-sm text-[#6B6B6B]">Ask Wildflower facilities support to make it again.</p>;
+  const tryAgain = <button className={btn2} disabled={busy} onClick={build}>{busy ? "Starting…" : "Try again"}</button>;
   return (
     <Card title="Licensing guide for your city" intro={<>Zoning, licensing and building rules vary by city. Enter your city and state: if Wildflower already has a guide for it, you'll see it here; if not, the toolkit can make one from your state's licensing rules and official city and state sources. Each city's guide is kept, so the next school there gets it too.<ExampleGuide city={city} state={state} /></>}>
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
@@ -102,8 +99,7 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
       </div>
       <div className="mt-4">
         {g === undefined ? null : g === null ? (
-          canBuild ? <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-[#6B6B6B]">No guide for this city yet.</span><button className={btn} disabled={busy || !city.trim() || !state.trim()} onClick={build}>{busy ? "Starting…" : "Make a guide for my city"}</button></div>
-            : <p className="text-sm text-[#6B6B6B]">No guide for this city yet. Ask Wildflower facilities support for one.</p>
+          <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-[#6B6B6B]">No guide for this city yet.</span><button className={btn} disabled={busy || !city.trim() || !state.trim()} onClick={build}>{busy ? "Starting…" : "Make a guide for my city"}</button></div>
         ) : g.buildStatus === "running" && (g.stuck || pollErr) ? <div className="space-y-2"><Note tone="bad">{pollErr ?? `Making the guide for ${g.city}, ${g.stateName} is taking longer than it should (${since(g.buildStartedAt, now)} so far), so it has probably stopped.`}</Note>{tryAgain}</div>
           : g.buildStatus === "running" ? <Note tone="warn">Making the guide for {g.city}, {g.stateName} now{g.buildStartedAt ? ` (${since(g.buildStartedAt, now)} so far)` : ""}. It reads official sources, so it takes a minute or three; this fills in by itself.</Note>
             : g.buildStatus === "failed" && !g.guide ? <div className="space-y-2"><Note tone="bad">{g.buildError ?? "Making the guide didn't work."}</Note>{tryAgain}</div>
