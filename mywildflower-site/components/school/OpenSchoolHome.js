@@ -353,6 +353,9 @@ const ProjectionCard = ({ schoolId, fin }) => {
           Fiscal year {o.year}: a year-end {net >= 0 ? "surplus" : "deficit"} of {money(Math.abs(net))} is projected
           {budgetNet != null ? <> (the budget planned {money(Math.abs(budgetNet))}{budgetNet < 0 ? " deficit" : ""}).</> : real ? ", at the pace so far: no budget is adopted for this year yet." : "."}
         </Typography>
+        {o.needsReview ? (
+          <Typography variant="bodySmall" sx={{ color: "#C2410C" }} data-cy="projection-needs-review">{o.needsReview}</Typography>
+        ) : null}
         {line("Income", o.income, "earned")}
         {line("Expenses", o.expenses, "spent")}
         <Stack spacing={1}>

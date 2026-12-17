@@ -107,12 +107,14 @@ export function cashOutlookFromBooks(qb, budget) {
   }));
   // the month in progress counts as actual so far; the projection starts after it
   const left = Math.max(0, qb.fiscal.end - (months.length ? months[months.length - 1].key : qb.fiscal.start - 1));
-  const pace = (annual, toDate) => {
-    if (annual != null) return Math.max(0, (annual - toDate) / Math.max(1, left));
-    return months.length ? toDate / months.length : 0;
-  };
+  const soFar = (toDate) => (months.length ? toDate / months.length : 0);
+  const pace = (annual, toDate) => (annual != null ? Math.max(0, (annual - toDate) / Math.max(1, left)) : soFar(toDate));
   const inPace = pace(budget?.income ?? null, qb.ytd.income);
-  const outPace = pace(budget?.expenses ?? null, qb.ytd.expenses);
+  // Spending that has already passed the year's budget does not stop: the months left are projected at the pace so
+  // far, and the card says the budget needs a look. Before, they were projected at zero, which showed a rosier
+  // year end the more a school overspent. (Income past its budget still projects no more: the cautious reading.)
+  const overBudget = budget?.expenses != null && left > 0 && qb.ytd.expenses >= budget.expenses;
+  const outPace = overBudget ? soFar(qb.ytd.expenses) : pace(budget?.expenses ?? null, qb.ytd.expenses);
   let balance = qb.cash.total;
   const last = months.length ? months[months.length - 1].key : qb.fiscal.start - 1;
   for (let i = 1; i <= left; i++) {
@@ -127,5 +129,9 @@ export function cashOutlookFromBooks(qb, budget) {
     year: qb.fiscal.label, endLabel: `${MONTHS[qb.fiscal.end % 12]} ${Math.floor(qb.fiscal.end / 12)}`, months, low,
     income: { budget: budget?.income ?? null, projected: Math.round(sum("inflow")), toDate: qb.ytd.income },
     expenses: { budget: budget?.expenses ?? null, projected: Math.round(sum("outflow")), toDate: qb.ytd.expenses },
+    // set when the projection could not follow the budget, with the reason in words
+    needsReview: overBudget
+      ? `Spending so far (${Math.round(qb.ytd.expenses).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })}) has passed the year's budget with ${left} month${left === 1 ? "" : "s"} to go, so the months left are projected at the pace so far. The budget needs a review.`
+      : null,
   };
 }

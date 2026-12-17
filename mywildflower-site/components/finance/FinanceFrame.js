@@ -112,11 +112,21 @@ export const Panel = ({ title, action, children }) => (
   </Box>
 );
 
-export const Bar = ({ value, max, color = "#00A69C" }) => (
-  <Box sx={{ height: 8, bgcolor: "#EEF2F1", borderRadius: 4, overflow: "hidden" }}>
-    <Box sx={{ width: `${Math.min(100, Math.round((value / Math.max(1, max)) * 100))}%`, height: "100%", bgcolor: color }} />
-  </Box>
-);
+// A value past its maximum (spending over budget) fills the bar, with a mark where the maximum sits and the
+// percentage beside it. Before, the bar stopped at 100%, so 101% and 180% of budget looked the same.
+export const Bar = ({ value, max, color = "#00A69C" }) => {
+  const pct = Math.round((value / Math.max(1, max)) * 100);
+  const over = max > 0 && value > max;
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }} title={`${pct}%`}>
+      <Box sx={{ flex: 1, position: "relative", height: 8, bgcolor: "#EEF2F1", borderRadius: 4, overflow: "hidden" }}>
+        <Box sx={{ width: `${Math.max(0, Math.min(100, pct))}%`, height: "100%", bgcolor: color }} />
+        {over ? <Box sx={{ position: "absolute", top: 0, bottom: 0, left: `${Math.round((max / value) * 100)}%`, width: "2px", bgcolor: "#fff" }} /> : null}
+      </Box>
+      {over ? <Typography variant="bodyMini" sx={{ color: "#C2410C", whiteSpace: "nowrap" }}>{pct}%</Typography> : null}
+    </Box>
+  );
+};
 
 export const Row = ({ left, right, sub }) => (
   <Box sx={{ display: "flex", gap: 2, py: 1, borderTop: "1px solid #F0F0F0", "&:first-of-type": { borderTop: 0 } }}>
