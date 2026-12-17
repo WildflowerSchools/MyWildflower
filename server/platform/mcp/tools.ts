@@ -8,7 +8,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { computeAll, type Computed } from "@shared/facilities/calc";
+import { computeAll, LICENSING_BLANK, type Computed } from "@shared/facilities/calc";
 import { applyChanges, ChangeError } from "@shared/facilities/changes";
 import { CONTENT } from "@shared/facilities/content";
 import { blankState, MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
@@ -73,7 +73,7 @@ export function overview(p: svc.Project, base: string) {
       name: s.prework1.schoolName, city_state: s.prework1.cityState, program: s.prework1.program, type: s.prework1.schoolType, licensed: s.prework1.licensed, opening_date: s.prework1.openingDate || null,
       children_by_year: c.school.children.slice(0, 5), year1_tuition: s.school.tuition,
     },
-    space_needed: { sqft: r0(c.school.spaceNeeded), range: [r0(c.school.rangeLow), r0(c.school.rangeHigh)], with_nice_to_haves: r0(c.school.withNice), toilets: c.school.toilets, outdoor_sqft: r0(c.school.outdoorNeeded) },
+    space_needed: { sqft: r0(c.school.spaceNeeded), range: [r0(c.school.rangeLow), r0(c.school.rangeHigh)], with_nice_to_haves: r0(c.school.withNice), toilets: c.school.missing.toilets ? LICENSING_BLANK : c.school.toilets, outdoor_sqft: c.school.missing.outdoor ? LICENSING_BLANK : r0(c.school.outdoorNeeded) },
     space_cost_guideline: { pct_of_revenue: pct(s.school.guidelinePct), year3_yearly: r0(c.school.guidelineYear3), year3_monthly: r0(c.school.guidelineYear3Monthly) },
     timeline: { overdue: open.filter((m) => m.overdue).map(({ name, date }) => ({ name, date })), next: open.filter((m) => !m.overdue).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3).map(({ name, date }) => ({ name, date })) },
     spaces,

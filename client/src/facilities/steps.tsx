@@ -1,7 +1,7 @@
 // The toolkit's steps, one screen each, following Amy's tabs. Inputs bind to state paths; every
 // number and result shown comes from computeAll (@shared/facilities/calc), never from this file.
 import { useState } from "react";
-import type { Computed } from "@shared/facilities/calc";
+import { LICENSING_BLANK, type Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
 import { MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import { DocReviews, LoiLetter, QuestionBox } from "./deal";
@@ -214,8 +214,8 @@ export function OurSchool({ s, c }: StepProps) {
           <Stat big label="Space needed, sq ft" value={num(o.spaceNeeded)} help={N.spaceNeeded} />
           <Stat label="Range that works" value={`${num(o.rangeLow)} to ${num(o.rangeHigh)}`} help={N.range} />
           <Stat label="With nice-to-haves" value={num(o.withNice)} help={N.withNice} />
-          <Stat label="Child-size toilets" value={o.toilets} help={N.toilets} />
-          <Stat label="Outdoor play, sq ft" value={num(o.outdoorNeeded)} help={N.outdoor} />
+          <Stat label="Child-size toilets" value={o.missing.toilets ? <span className="text-sm">{LICENSING_BLANK}</span> : o.toilets} help={N.toilets} />
+          <Stat label="Outdoor play, sq ft" value={o.missing.outdoor ? <span className="text-sm">{LICENSING_BLANK}</span> : num(o.outdoorNeeded)} help={N.outdoor} />
           <Stat big label="Guideline for space, year 3" value={`${money(o.guidelineYear3Monthly)}/mo`} help={`${money(o.guidelineYear3)} a year. ${N.guideline}`} />
         </Grid>
       </Card>
@@ -390,7 +390,7 @@ export function Afford({ s, c }: StepProps) {
               <Stat label="Base rent that fits, year 1" value={money(r.fitRent, 2)} />
               <Stat label="Required renovations, after landlord money" value={money(r.requiredReno)} />
               <Stat label="All renovations, after landlord money" value={money(r.allReno)} />
-              <Stat label="NNN and CAM used" value={`${money(r.nnn + r.cam, 2)}/sq ft`} help={H["NNN used ($ per sq ft)"]} />
+              <Stat label="NNN and CAM used" value={<>{money(r.nnn + r.cam, 2)}/sq ft{r.nnnCamEstimate.label ? <span className="block text-xs font-normal">{r.nnnCamEstimate.label}</span> : null}</>} help={H["NNN used ($ per sq ft)"]} />
             </div>
             <div className="mt-3"><TextField path={`spaces.${i}.offerNotes`} value={sp.offerNotes} multiline label="Notes on the offer" /></div>
             <div className="mt-3"><Note tone={toneOf(r.result)}>{r.next}</Note></div>

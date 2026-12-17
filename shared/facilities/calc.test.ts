@@ -77,9 +77,61 @@ near("t6 B22", l.terms["Year 2 rent (ramp)"], "Full rent, or ramp");
 near("t6 C22", l.notes["Year 2 rent (ramp)"], "Slightly above the guideline in year 2 (16.7%). OK if your budget can carry it, or ask for $17.25 per sq ft in year 2.");
 near("t6 B26", l.numbers.ti, 127575); near("t6 B27", l.terms["Same, per sq ft ($)"], "$53.16");
 near("t6 B28", l.terms["Landlord's work"], "Fire alarm");
-near("t6 C29", l.notes["NNN and CAM"], "Tab 4 is using $5.00 per sq ft. Replace it with the landlord's number.");
+near("t6 C29", l.notes["NNN and CAM"], "Afford is using $5.00 per sq ft for NNN and CAM (NNN $3.00 and CAM $2.00, as entered). Make sure it matches the landlord's numbers.");
 near("t6 B30", l.numbers.deposit, 3600);
 near("t7 C26", c.leaseChecklist.dealBreakersOpen, 3); near("t7 C27", c.leaseChecklist.mustNegotiateProblems, 1); near("t7 C28", c.leaseChecklist.notChecked, 12);
 near("t8 B42", c.after.checklistDone, "0 of 27");
+// NNN and CAM: the offer's note uses the numbers the offer uses, says where they came from, and is never a bare $0.00.
+const withSpace = (f: (s: ReturnType<typeof sampleState>) => void) => { const s = sampleState(); f(s); return computeAll(s, "2026-12-10"); };
+const nnnNote = (x: ReturnType<typeof computeAll>) => x.loi.notes["NNN and CAM"];
+{
+  const x = withSpace((s) => { s.spaces[0].nnn = null; s.spaces[0].cam = null; });
+  near("nnn both blank: estimated (Afford)", x.spaces[0].offer!.nnn + x.spaces[0].offer!.cam, 5.4);
+  near("nnn both blank: label", x.spaces[0].offer!.nnnCamEstimate.label, "estimated from lease type (NNN: 30% of rent)");
+  near("nnn both blank: note", nnnNote(x), "Afford is using $5.40 per sq ft for NNN and CAM, estimated from lease type (NNN: 30% of rent). Replace it with the landlord's number.");
+}
+{
+  const x = withSpace((s) => { s.spaces[0].nnn = null; s.spaces[0].cam = null; s.spaces[0].leaseType = "Gross"; });
+  near("nnn gross: used", x.lease.used.nnn + x.lease.used.cam, 0);
+  near("nnn gross: label", x.spaces[0].offer!.nnnCamEstimate.label, "Gross lease: included in rent");
+  near("nnn gross: note", nnnNote(x), "Afford is using $0.00 per sq ft for NNN and CAM. Gross lease: included in rent. Check with the landlord that rent includes taxes, insurance and upkeep.");
+}
+{
+  const x = withSpace((s) => { s.spaces[0].nnn = null; s.spaces[0].cam = null; s.spaces[0].askingRent = null; s.spaces[0].rentOffered = null; });
+  near("nnn no rent: label", x.spaces[0].offer!.nnnCamEstimate.label, "no rent entered yet");
+  near("nnn no rent: note", nnnNote(x), "Afford is using $0.00 per sq ft for NNN and CAM: there's no rent entered yet for this space, so there's nothing to estimate them from. Enter the rent for this space, or the landlord's NNN and CAM, on Afford.");
+}
+{
+  // Only one filled in: the blank one is estimated from the lease type, not counted as $0.
+  const x = withSpace((s) => { s.spaces[0].nnn = null; s.spaces[0].cam = 0; });
+  near("nnn blank, cam 0: nnn estimated", x.spaces[0].offer!.nnn, 5.4); near("nnn blank, cam 0: cam", x.spaces[0].offer!.cam, 0);
+  near("nnn blank, cam 0: Afford uses it", x.lease.years[0].nnn, -2400 * 5.4);
+  near("nnn blank, cam 0: label", x.spaces[0].offer!.nnnCamEstimate.label, "NNN: estimated from lease type (NNN: 30% of rent)");
+  near("nnn blank, cam 0: note", nnnNote(x), "Afford is using $5.40 per sq ft for NNN and CAM: NNN $5.40 estimated from lease type (NNN: 30% of rent), CAM $0.00 as entered. Replace it with the landlord's number.");
+  const y = withSpace((s) => { s.spaces[0].nnn = 0; s.spaces[0].cam = null; });
+  near("nnn 0, cam blank: cam estimated", y.spaces[0].offer!.cam, 5.4);
+  near("nnn 0, cam blank: note", nnnNote(y), "Afford is using $5.40 per sq ft for NNN and CAM: NNN $0.00 as entered, CAM $5.40 estimated from lease type (NNN: 30% of rent). Replace it with the landlord's number.");
+}
+{
+  // A counteroffer: the note uses the numbers the offer's rent math uses.
+  const x = withSpace((s) => { s.spaces[0].nnn = null; s.spaces[0].cam = null; s.afford.counter.nnn = 4; });
+  near("nnn counter: used", x.lease.used.nnn + x.lease.used.cam, 4);
+  near("nnn counter: note", nnnNote(x), "Afford is using $4.00 per sq ft for NNN and CAM: NNN $4.00 from your counteroffer, CAM $0.00 (not entered; Afford's estimate from lease type puts it all under NNN). Replace it with the landlord's number.");
+  const y = withSpace((s) => { s.afford.counter.nnn = 4; s.afford.counter.cam = 1; });
+  near("nnn counter both: note", nnnNote(y), "Afford is using $5.00 per sq ft for NNN and CAM (NNN $4.00 and CAM $1.00, from your counteroffer).");
+}
+near("nnn no space: no note", nnnNote(withSpace((s) => { s.afford.selected = 3; })), "");
+
+// Licensing rules left blank on Prework 2: the numbers worked out from them say so instead of 0.
+near("licensing filled: toilets", o.missing.toilets, false); near("licensing filled: outdoor", o.missing.outdoor, false);
+{
+  const x = withSpace((s) => { s.prework2.licensing[3].answer = ""; s.prework2.licensing[5].answer = " "; });
+  near("licensing blank: toilets missing", x.school.missing.toilets, true); near("licensing blank: outdoor missing", x.school.missing.outdoor, true);
+  const y = withSpace((s) => { s.prework2.licensing[3].answer = "0"; s.prework2.licensing[5].answer = "0"; });
+  near("licensing 0: toilets not missing", y.school.missing.toilets, false); near("licensing 0: outdoor not missing", y.school.missing.outdoor, false);
+  near("licensing 0: outdoor 0", y.school.outdoorNeeded, 0);
+  const z = withSpace((s) => { s.prework2.licensing[4].answer = "Not required"; s.prework2.licensing[5].answer = ""; });
+  near("outdoor not required: not missing", z.school.missing.outdoor, false);
+}
 console.log(fails === 0 ? "ALL CHECKS PASS" : `${fails} check(s) failed`);
 process.exit(fails ? 1 : 0);
