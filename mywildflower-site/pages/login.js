@@ -119,8 +119,10 @@ const Login = ({}) => {
           message: error.response.data,
         });
       } else {
-        // General error handler
+        // Anything else (the server is restarting, the network dropped): say so and let the
+        // person try again. Without an error on the form, the button stayed off for good.
         console.error("An error occurred:", error);
+        setError("root.serverError", { type: "server" });
       }
     }
   };
@@ -245,6 +247,12 @@ const Login = ({}) => {
                         errors?.password?.type === "invalid") && (
                         <FormHelperText error={true}>
                           Email or password is invalid
+                        </FormHelperText>
+                      )}
+                      {errors?.root?.serverError && (
+                        <FormHelperText error={true}>
+                          We could not sign you in just now. Please try again in
+                          a moment.
                         </FormHelperText>
                       )}
                     </Stack>
