@@ -1,5 +1,6 @@
 /** Changes to steps: the services under app/services/workflow/instance in the Rails app. */
 import { personMayActForWorkflow } from "../access";
+import { isAssignable } from "./assignable";
 import { ts } from "../db";
 import type { Row } from "../jsonapi";
 import { insert, newExternalId, nowOf, update, type Db } from "../records";
@@ -181,8 +182,12 @@ export async function selectOption(db: Db, opts: MwOptions, step: Row, personId:
 
 export async function assignStep(db: Db, opts: MwOptions, step: Row, person: Row) {
   const process = await processOf(db, step);
-  // The person given the step must be someone who may act for this school themselves (access.ts).
-  if (!(await personMayActForWorkflow(opts, db, person.id, process.workflow_id))) {
+  // The person given the step must be someone who may act for this school themselves (access.ts), or one of the
+  // school's current teacher leaders as Field Guide lists them (assignable.ts).
+  if (
+    !(await personMayActForWorkflow(opts, db, person.id, process.workflow_id)) &&
+    !(await isAssignable(opts, db, process.workflow_id, person.id))
+  ) {
     throw new NotAllowed(`Person email ${person.email} cannot be assigned to this step because not part of the team/school`, 403);
   }
   await findOrCreateAssignment(db, opts, step, person.id);

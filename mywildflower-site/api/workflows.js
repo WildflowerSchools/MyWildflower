@@ -23,6 +23,21 @@ export const showWorkflow = {
   },
 };
 
+// The people a step of this checklist or journey can be given to: the school's current
+// teacher leaders and emerging teacher leaders (server: workflow/assignable.ts).
+export const showAssignablePeople = {
+  key: (workflowId) => `/workflows/${workflowId}/assignable_people`,
+  fetcher: (workflowId) => {
+    const config = getAuthHeader();
+    return workflowsApi
+      .get(`/workflows/${workflowId}/assignable_people`, config)
+      .then((response) => response)
+      .catch((error) => {
+        wildflowerApi.handleErrors(error);
+      });
+  },
+};
+
 export const showResources = {
   key: (workflowId, params = {}) => {
     const queryString = new URLSearchParams(params).toString();
