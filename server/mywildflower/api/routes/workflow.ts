@@ -14,6 +14,8 @@ import {
   processProgress, ProcessSerializer, ResourceSerializer, resourcesByCategory, StepSerializer, WorkflowSerializer,
 } from "../workflow/serializers";
 import { NOT_FOUND, present, railsQuery, wrap } from "./util";
+import { PersonSerializer } from "../serializers";
+import { assignablePeople } from "../workflow/assignable";
 import { currentUser } from "../../../platform/auth";
 import { milestoneCompleted, milestoneWrites } from "../../../platform/plan/journey";
 
@@ -154,6 +156,29 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
       if (present(railsQuery(req).phase)) return res.json(await resourcesByCategory(documents, ctx));
       await data.primeDocumentTags(ctx, documents);
       res.json(await serialize(ResourceSerializer, documents, ctx));
+    }),
+  );
+
+  // Who a step of this checklist or journey can be given to: the school's current teacher leaders and emerging
+  // teacher leaders (workflow/assignable.ts). Anyone who may act for the school reads it, so an ops guide sees the names.
+  workflow.get(
+    "/workflows/:workflow_id/assignable_people",
+    wrap(async (req, res) => {
+      const ctx = ctxFor(req);
+      const wf = await data.workflowByExt(ctx, String(req.params.workflow_id));
+      if (!wf) return res.status(404).json(NOT_FOUND);
+      if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
+      const found = await assignablePeople(opts, opts.pool, wf.id);
+      const { rows } = await opts.pool.query(
+        "SELECT * FROM people WHERE id = ANY($1::int[]) AND deleted_at IS NULL ORDER BY lower(coalesce(last_name, '')), lower(coalesce(first_name, '')), id",
+        [found.personIds],
+      );
+      res.json(
+        await serialize(PersonSerializer, rows, ctx, {
+          fields: { person: ["first_name", "last_name", "image_url"] },
+          meta: { field_guide: found.fieldGuide, not_in_mywildflower: found.notInMyWildflower },
+        }),
+      );
     }),
   );
 

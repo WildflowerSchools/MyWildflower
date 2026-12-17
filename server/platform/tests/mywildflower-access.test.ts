@@ -188,6 +188,53 @@ try {
     }
   });
 
+  await check("anyone who supports the school can give a step to any of its teacher leaders, Field Guide's included", async () => {
+    await pool.query(`ALTER TABLE people ADD COLUMN fg_person_id text; ALTER TABLE people ADD COLUMN image_url text;
+      ALTER TABLE schools ADD COLUMN fg_school_id text;
+      CREATE TABLE IF NOT EXISTS active_storage_blobs (id serial PRIMARY KEY, filename text, content_type text, key text, byte_size int, ${STAMPS});
+      CREATE TABLE IF NOT EXISTS active_storage_attachments (id serial PRIMARY KEY, name text, record_type text, record_id int, blob_id int, ${STAMPS});
+      INSERT INTO people (external_identifier, email, first_name, last_name, fg_person_id) VALUES ('p-fgtl', 'fgtl@a.org', 'Field', 'Guide', 'fg-tl');
+      UPDATE schools SET fg_school_id = 'fg-a' WHERE external_identifier = 'sch-a';`);
+    const names = (r: { body: any }) => r.body.data.map((p: any) => p.id).sort();
+    // Without Field Guide: the school's current teacher leaders and its startup team's active members.
+    const plain = await call("GET", "/v1/workflow/workflows/wf-a/assignable_people", "u-og");
+    assert.equal(plain.status, 200, JSON.stringify(plain.body));
+    assert.deepEqual(names(plain), ["p-etla", "p-tla"]);
+    assert.equal(plain.body.data[0].attributes.firstName !== undefined, true);
+    // The same list for the school's own teacher leader, the growth lead, staff and admins; not for another school's.
+    for (const u of ["u-tla", "u-rgl", "u-staff", "u-admin"]) {
+      assert.deepEqual(names(await call("GET", "/v1/workflow/workflows/wf-a/assignable_people", u)), ["p-etla", "p-tla"], u);
+    }
+    await forbidden("GET", "/v1/workflow/workflows/wf-b/assignable_people", "u-tla");
+    assert.deepEqual(names(await call("GET", "/v1/workflow/workflows/wf-b/assignable_people", "u-tlb")), ["p-etlb", "p-tlb"]);
+
+    // With Field Guide: its current teacher leaders join the list (one of them has no MyWildflower person yet).
+    const calls: string[] = [];
+    (opts as any).fieldGuide = async (_m: string, path: string) => {
+      calls.push(path);
+      return { teacherLeaders: [{ personId: "fg-tl" }, { personId: "fg-nobody" }] };
+    };
+    const fg = await call("GET", "/v1/workflow/workflows/wf-a/assignable_people", "u-og");
+    assert.deepEqual(names(fg), ["p-etla", "p-fgtl", "p-tla"]);
+    assert.deepEqual(fg.body.meta, { field_guide: "used", not_in_mywildflower: 1 });
+    assert.deepEqual(calls, ["/schools/fg-a"]);
+
+    // The ops guide gives steps to a teacher leader and to Field Guide's teacher leader; the board member is still refused.
+    assert.equal((await call("PUT", "/v1/workflow/steps/st-a1/assign", "u-og", { person_id: "p-tla" })).status, 200);
+    assert.equal((await call("PUT", "/v1/workflow/steps/st-a1/assign", "u-og", { person_id: "p-fgtl" })).status, 200);
+    assert.equal((await call("PUT", "/v1/workflow/steps/st-a1/assign", "u-og", { person_id: "p-board" })).status, 403);
+    const given = (await pool.query(`SELECT p.external_identifier AS ext FROM workflow_instance_step_assignments a
+      JOIN people p ON p.id = a.assignee_id JOIN workflow_instance_steps s ON s.id = a.step_id WHERE s.external_identifier = 'st-a1' ORDER BY 1`)).rows;
+    assert.deepEqual(given.map((r) => r.ext), ["p-fgtl", "p-tla"]);
+
+    // When Field Guide doesn't answer, MyWildflower's own list still works.
+    (opts as any).fieldGuide = async () => { throw new Error("asleep"); };
+    const down = await call("GET", "/v1/workflow/workflows/wf-a/assignable_people", "u-og");
+    assert.deepEqual(names(down), ["p-etla", "p-tla"]);
+    assert.equal(down.body.meta.field_guide, "unavailable");
+    delete (opts as any).fieldGuide;
+    await pool.query("DELETE FROM workflow_instance_step_assignments");
+  });
   await check("a milestone that waits on unfinished ones cannot be completed, and the answer names them", async () => {
     const r = await call("PUT", "/v1/workflow/steps/st-a2/complete", "u-tla");
     assert.equal(r.status, 409);

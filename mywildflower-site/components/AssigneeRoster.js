@@ -78,7 +78,7 @@ const AssigneeRoster = ({
           <Stack direction="row" spacing={1} aria-describedby={id}>
             {assignees
               .sort((a, b) =>
-                a.attributes.lastName.localeCompare(b.attributes.lastName)
+                (a.attributes?.lastName || "").localeCompare(b.attributes?.lastName || "")
               )
               .map((assignee) => (
                 <AvatarWrapper
@@ -128,7 +128,7 @@ const AssigneeRoster = ({
           </ListItem>
           {assignableUsers
             ?.sort((a, b) =>
-              a.attributes.lastName.localeCompare(b.attributes.lastName)
+              (a.attributes?.lastName || "").localeCompare(b.attributes?.lastName || "")
             )
             .map((user, i) => (
               <ListItem

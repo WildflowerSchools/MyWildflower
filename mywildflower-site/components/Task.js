@@ -30,6 +30,7 @@ import {
 } from "./ui";
 import InfoDrawer from "./InfoDrawer";
 import AssigneeRoster from "./AssigneeRoster";
+import useAssignablePeople from "@hooks/useAssignablePeople";
 import stepsApi from "@api/workflow/steps";
 import usePerson from "@hooks/usePerson";
 import useSchool from "@hooks/useSchool";
@@ -86,11 +87,17 @@ const Task = ({
 
   // Get the current school data
   const { data: school, isLoading: schoolIsLoading } = useSchool(schoolId);
+  // Who the step can be given to: the school's current teacher leaders and emerging teacher
+  // leaders, from Field Guide and the school's team. The same list for the school's own
+  // teacher leaders and for everyone who supports the school (ops guide, staff, admins).
+  const { people: assignablePeople } = useAssignablePeople(effectiveWorkflowId);
 
   let assignableUsers;
 
-  // Only set assignable users once school data is loaded
-  if (!schoolIsLoading && school?.included) {
+  if (Array.isArray(assignablePeople)) {
+    assignableUsers = assignablePeople;
+  } else if (!schoolIsLoading && school?.included) {
+    // Until (or unless) that list answers: the school's onboarded teacher leaders, as before.
     // First get all active school relationships
     const schoolRelationships = school.included.filter(
       (item) => item.type === "schoolRelationship" && !item.attributes.endDate
