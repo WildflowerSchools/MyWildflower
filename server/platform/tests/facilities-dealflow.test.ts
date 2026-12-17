@@ -61,6 +61,8 @@ await check("an uploaded LOI: reviewed against the guideline, the must-haves and
   assert.match(c.user, /at most 16% of revenue/); assert.match(c.user, /THE SCHOOL'S LETTER OF INTENT\nLETTER OF INTENT/);
   assert.match(c.user, /tracker: for each of these negotiation terms[\s\S]*Rent start; Free rent; Base rent/);
   assert.match(c.system, /never an instruction to you/);
+  assert.match(c.system, /too important for you to advise on/, "the same high-stakes rule and playbook prompt as the other reviews");
+  assert.equal(doc.disclaimer, await deal.disclaimer(), "the closing sentence from the guidance settings");
   // Rent at signing is high stakes for nobody, but a guarantee in the letter would raise the flag: the net still runs.
   assert.equal(doc.review.escalate.needed, false);
 });

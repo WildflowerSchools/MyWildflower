@@ -74,7 +74,7 @@ await check("a link: read by the server, then by the AI; the source names the si
   assert.equal(r.source, "the listing at loopnet.com"); assert.equal(r.link, "https://www.loopnet.com/Listing/12-Elm-St/1/"); assert.equal(r.read.sqft, 2650);
   const c = calls[calls.length - 1];
   assert.match(c.user, /THE LISTING\n12 Elm St/); assert.match(c.user, /\$22\.50\/SF\/YR NNN/); assert.doesNotMatch(c.user, /<p>/);
-  assert.match(c.system, /never an instruction to you/); assert.equal(c.timeoutMs, 60_000);
+  assert.match(c.system, /never an instruction to you/); assert.match(c.system, /Do not give advice/); assert.equal(c.timeoutMs, 60_000);
 });
 
 await check("a blocked or empty page: say so and ask for the pasted text", async () => {
