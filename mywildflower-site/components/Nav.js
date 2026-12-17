@@ -617,6 +617,7 @@ const Nav = ({ toggleNavOpen, navOpen }) => {
           p: 2,
           zIndex: 10,
         }}
+        PaperProps={{ id: "main-navigation", "aria-label": "Main navigation" }}
       >
         <Stack
           justifyContent="space-between"

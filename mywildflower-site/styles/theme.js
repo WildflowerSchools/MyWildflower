@@ -26,13 +26,16 @@ export const theme = createTheme({
   color: {
     text: {
       light: "#FFFFFF",
-      lightened: "#999999",
+      // Secondary text (dates, hints). #999999 was 2.85:1 on white; this is 5.7:1, and still passes on the tinted cards.
+      lightened: "#666666",
       main: "#1A1A1A",
     },
     primary: {
       lightest: "#E0F4F3",
       lightened: "#7AD1CC",
       main: "#00A69C",
+      // Teal for words on white or a light tint: main is 3:1 there, this is 5.9:1. main stays for fills and accents.
+      text: "#006F69",
       darkened: "#007E77",
       dark: "#005651",
     },

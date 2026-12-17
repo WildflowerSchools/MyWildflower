@@ -66,7 +66,7 @@ const CustomTypography = styled(MaterialTypography, {
   ${(props) =>
     props.highlight &&
     css`
-      color: ${props.theme.color.primary.main};
+      color: ${props.theme.color.primary.text};
     `}
 
   /* transparent */
@@ -122,10 +122,10 @@ const CustomTypography = styled(MaterialTypography, {
   ${(props) =>
     props.link &&
     css`
-      color: ${props.theme.color.primary.main};
+      color: ${props.theme.color.primary.text};
       cursor: pointer;
       &:hover {
-        color: ${props.theme.color.primary.darkened};
+        color: ${props.theme.color.primary.dark};
         cursor: pointer;
       }
     `}

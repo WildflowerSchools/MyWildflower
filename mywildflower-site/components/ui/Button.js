@@ -28,12 +28,12 @@ const CustomButton = styled(MaterialButton, {
     css`
       background: transparent;
       * {
-        color: ${props.theme.color.primary.main};
+        color: ${props.theme.color.primary.text};
       }
       &:hover {
         background: ${props.theme.color.primary.lightest};
         * {
-          color: ${props.theme.color.primary.light};
+          color: ${props.theme.color.primary.dark};
         }
       }
     `}
@@ -44,12 +44,12 @@ const CustomButton = styled(MaterialButton, {
     css`
       background: ${props.theme.color.primary.lightest};
       * {
-        color: ${props.theme.color.primary.main} !important;
+        color: ${props.theme.color.primary.text} !important;
       }
       &:hover {
         background: ${props.theme.color.primary.lightened};
         * {
-          color: ${props.theme.color.primary.darkened};
+          color: ${props.theme.color.primary.dark};
         }
       }
     `}
@@ -60,12 +60,12 @@ const CustomButton = styled(MaterialButton, {
     css`
       background: ${props.theme.color.neutral.lightest};
       * {
-        color: ${props.theme.color.primary.main};
+        color: ${props.theme.color.primary.text};
       }
       &:hover {
         background: ${props.theme.color.neutral.lightened};
         * {
-          color: ${props.theme.color.primary.main};
+          color: ${props.theme.color.primary.text};
         }
       }
     `}
@@ -75,12 +75,12 @@ const CustomButton = styled(MaterialButton, {
     css`
       background: ${props.theme.color.neutral.lightened};
       * {
-        color: ${props.theme.color.primary.main};
+        color: ${props.theme.color.primary.text};
       }
       &:hover {
         background: ${props.theme.color.neutral.main};
         * {
-          color: ${props.theme.color.primary.main};
+          color: ${props.theme.color.primary.text};
         }
       }
     `}

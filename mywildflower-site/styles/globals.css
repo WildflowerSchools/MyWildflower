@@ -14,3 +14,14 @@ a {
 * {
   box-sizing: border-box;
 }
+
+/* Jumps to a part of a page (links with #) stop below the fixed bars at the top instead of underneath them:
+   one bar on a wide screen, two on a small one (components/AppBar.js, 64px each). */
+html {
+  scroll-padding-top: 80px;
+}
+@media (max-width: 600px) {
+  html {
+    scroll-padding-top: 144px;
+  }
+}
