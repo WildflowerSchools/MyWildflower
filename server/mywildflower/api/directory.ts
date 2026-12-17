@@ -74,13 +74,19 @@ export const SCHOOL_COLUMNS = [
 ];
 
 /** School#update as the signed-in user, who must be someone who may act for the school (access.ts). Answers the saved row. */
+const BLANK_IS_NULL = ["opened_on", "expected_start_date", "max_enrollment", "num_classrooms"];
+
 export async function updateSchoolAs(opts: MwOptions, me: UserRow | undefined, schoolId: string, params: Row): Promise<Row> {
   const school = await schoolByExt(newCtx(opts), String(schoolId));
   if (!school) throw new Refused(404, { message: "Record not found" });
   if (!(await mayActForSchool(opts, me, school.id))) throw new Refused(403, NOT_YOUR_SCHOOL);
   const p = obj(params);
   const after = await rec.transaction(opts, async (db) => {
-    const saved = await rec.update(db, opts, "schools", school.id, pick(p, SCHOOL_COLUMNS));
+    // A form sends a date or number it left blank as "", which the database refuses for those columns
+    // ("Failed to update school details" when the opening date was empty). Blank means not set.
+    const changes = pick(p, SCHOOL_COLUMNS);
+    for (const col of BLANK_IS_NULL) if (typeof changes[col] === "string" && !changes[col].trim()) changes[col] = null;
+    const saved = await rec.update(db, opts, "schools", school.id, changes);
     if (Array.isArray(p.ages_served_list)) await rec.setTags(db, opts, "School", school.id, "ages_served", p.ages_served_list);
     if (p.address_attributes) await rec.saveAddress(db, opts, "School", school.id, obj(p.address_attributes));
     await attach(db, opts, "School", school.id, "logo_image", p.logo_image);
