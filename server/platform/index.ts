@@ -6,6 +6,7 @@ import type { Express, NextFunction, Request, Response } from "express";
 import express from "express";
 import { migratePlatform } from "./db";
 import { facilitiesRouter } from "./facilities/routes";
+import { failStaleJobs } from "./facilities/jobs";
 import { mountConnector } from "./mcp";
 import { startStaffSync } from "./staff";
 
@@ -27,6 +28,8 @@ async function prepare(): Promise<void> {
       try { await Promise.race([migratePlatform(), giveUp]); } finally { clearTimeout(timer); }
       ready = true;
       console.log(`[platform] database rules in place (attempt ${attempt})`);
+      // Builds and reviews this process might have been running died with the last one: don't leave them "running".
+      void failStaleJobs();
     } catch (err) {
       console.error(`[platform] database setup failed (attempt ${attempt}); facilities and the Claude connector are off until it succeeds:`, err);
       await wait(Math.min(60_000, 5_000 * attempt));

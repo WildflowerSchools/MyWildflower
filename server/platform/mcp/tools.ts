@@ -8,9 +8,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { computeAll, type Computed } from "@shared/facilities/calc";
+import { computeAll, LICENSING_BLANK, type Computed } from "@shared/facilities/calc";
 import { applyChanges, ChangeError } from "@shared/facilities/changes";
 import { CONTENT } from "@shared/facilities/content";
+import { tab } from "@shared/facilities/steps";
 import { blankState, MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import * as svc from "../facilities/service";
 import * as deal from "../facilities/deal";
@@ -73,7 +74,7 @@ export function overview(p: svc.Project, base: string) {
       name: s.prework1.schoolName, city_state: s.prework1.cityState, program: s.prework1.program, type: s.prework1.schoolType, licensed: s.prework1.licensed, opening_date: s.prework1.openingDate || null,
       children_by_year: c.school.children.slice(0, 5), year1_tuition: s.school.tuition,
     },
-    space_needed: { sqft: r0(c.school.spaceNeeded), range: [r0(c.school.rangeLow), r0(c.school.rangeHigh)], with_nice_to_haves: r0(c.school.withNice), toilets: c.school.toilets, outdoor_sqft: r0(c.school.outdoorNeeded) },
+    space_needed: { sqft: r0(c.school.spaceNeeded), range: [r0(c.school.rangeLow), r0(c.school.rangeHigh)], with_nice_to_haves: r0(c.school.withNice), toilets: c.school.missing.toilets ? LICENSING_BLANK : c.school.toilets, outdoor_sqft: c.school.missing.outdoor ? LICENSING_BLANK : r0(c.school.outdoorNeeded) },
     space_cost_guideline: { pct_of_revenue: pct(s.school.guidelinePct), year3_yearly: r0(c.school.guidelineYear3), year3_monthly: r0(c.school.guidelineYear3Monthly) },
     timeline: { overdue: open.filter((m) => m.overdue).map(({ name, date }) => ({ name, date })), next: open.filter((m) => !m.overdue).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3).map(({ name, date }) => ({ name, date })) },
     spaces,
@@ -143,7 +144,7 @@ export function section(p: svc.Project, which: Section, space: number | null) {
   }
 }
 
-/** A stateless first look at one space, without saving anything (tab 2's screen). */
+/** A stateless first look at one space, without saving anything (the Search and screen tab's screen). */
 export function quickScreen(input: { children: number[]; tuition: number; other_revenue?: number; classrooms?: number; sqft: number; asking_rent: number; lease_type?: string; zoning?: string; cdfi?: string; licensing_sqft_per_child?: number }) {
   const s: FacilitiesState = blankState();
   s.school.children = [0, 1, 2, 3, 4].map((i) => input.children[i] ?? input.children[input.children.length - 1] ?? null);
@@ -323,14 +324,14 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_upload_link", {
     title: "A link to upload a lease document",
-    description: "Owners and editors, with reviews switched on. A tool call can't carry a file, so this gives a one-time link (one file, half an hour) for the person to open and pick the document from their device: the landlord's letter or counter (landlord_loi), the draft lease or the signed lease. It is added to the project as if uploaded there, and its review starts. Give the person the link; read the review afterwards with facilities_documents.",
-    inputSchema: { project_id: projectId, kind: z.enum(["landlord_loi", "draft_lease", "signed_lease"]) },
+    description: "Owners and editors, with reviews switched on. A tool call can't carry a file, so this gives a one-time link (one file, half an hour) for the person to open and pick the document from their device: the landlord's letter or counter (landlord_loi), the school's own letter of intent for feedback before it is sent (school_loi, often drafted by a broker), the draft lease or the signed lease. It is added to the project as if uploaded there, and its review starts. Give the person the link; read the review afterwards with facilities_documents.",
+    inputSchema: { project_id: projectId, kind: z.enum(["landlord_loi", "school_loi", "draft_lease", "signed_lease"]) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   }, (a) => run(async () => ok(await deal.createUploadLink(uid, a.project_id, a.kind, base))));
 
   server.registerTool("facilities_ask", {
     title: "Ask about the letter of intent or the lease",
-    description: "Ask the project's question box on step 6 (loi) or 7 (lease): it answers from facilities support's guidance, the toolkit and the project's own letter and uploaded documents, quoting them. High-stakes questions (personal guarantees, zoning, signing) are marked for facilities support, who read the questions on projects shared with Wildflower. Not legal advice. Ask only what the person asked.",
+    description: `Ask the project's question box on ${tab("loi")} (step: loi) or ${tab("lease")} (step: lease): it answers from facilities support's guidance, the toolkit and the project's own letter and uploaded documents, quoting them. High-stakes questions (personal guarantees, zoning, signing) are marked for facilities support, who read the questions on projects shared with Wildflower. Not legal advice. Ask only what the person asked.`,
     inputSchema: { project_id: projectId, step: z.enum(["loi", "lease"]), question: z.string().min(1).max(2000) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, (a) => run(async () => ok(await deal.ask(uid, a.project_id, a.step, a.question, "claude"))));
@@ -356,7 +357,9 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
   }, (a) => run(async () => {
     const g = a.build ? await support.buildCityGuide(uid, { city: a.city, state: a.state }) : await support.getCityGuide(uid, { city: a.city, state: a.state });
     if (!g) return ok({ guide: null, hint: "No guide is kept for this city yet. Offer to build one (build: true); it takes a minute or three." });
-    return ok({ ...g, ...(g.buildStatus === "running" ? { hint: "Being built now. Ask again in a minute." } : {}) });
+    const hint = g.buildStatus === "running" ? (g.stuck ? "This build is taking longer than it should. Offer to start it again (build: true)." : "Being built now. Ask again in a minute.")
+      : g.buildStatus === "failed" && !g.guide ? `Building it didn't work: ${g.buildError ?? "no reason given"}. Offer to try again (build: true).` : "";
+    return ok({ ...g, ...(hint ? { hint } : {}) });
   }));
 
   server.registerTool("facilities_other_schools", {
@@ -367,7 +370,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_share_terms", {
     title: "Share this school's terms with other schools (no names)",
-    description: "Owners only, once the letter of intent is Agreed or Signed. Without share, answers exactly what would be shared (the terms of the space picked on step 4, the state and the year; never the school's, landlord's or building's name or address) and whether it is shared now. share: true shares or updates it, after the owner says yes to what will be shared; share: false takes it back.",
+    description: `Owners only, once the letter of intent is Agreed or Signed. Without share, answers exactly what would be shared (the terms of the space picked on ${tab("afford")}, the state and the year; never the school's, landlord's or building's name or address) and whether it is shared now. share: true shares or updates it, after the owner says yes to what will be shared; share: false takes it back.`,
     inputSchema: { project_id: projectId, share: z.boolean().optional() },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   }, (a) => run(async () => ok(a.share === undefined ? await terms.termsStatus(uid, a.project_id) : a.share ? await terms.shareTerms(uid, a.project_id, "claude") : await terms.withdrawTerms(uid, a.project_id, "claude"))));
