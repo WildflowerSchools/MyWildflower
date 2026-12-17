@@ -51,7 +51,9 @@ await check("own school first, with its board; then guided schools; then other b
   assert.equal(daisy.home, `/board/${daisy.boardId}`);
   const clover = m.schools.find((s) => s.name === "Clover")!;
   assert.equal(clover.stage, "startup");
-  assert.ok(clover.sections.some((s) => s.label === "Startup Journey"));
+  assert.ok(!clover.sections.some((s) => s.label === "Startup Journey"), "no journey section; the home page leads into it");
+  const cloverHome = clover.sections.flatMap((s) => s.items).find((i) => i.key === "home")!;
+  assert.ok(cloverHome.match.some((m) => m.endsWith("/ssj/")), "Home stays selected inside the journey");
   assert.ok(m.wildflower.some((i) => i.key === "your-schools"), "guides see Your Schools");
 });
 
