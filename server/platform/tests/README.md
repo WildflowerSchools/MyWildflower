@@ -106,3 +106,8 @@ else), the Library's staff tools (listed only for staff, refused at call time ot
 paths without a key), that no tool approves minutes, adopts, votes or records an outcome, school facts and the staffing
 check (own school only), state rules and providers, starting a board, and the stage requests a finished milestone sends
 to Field Guide (once per request key, and never holding up the milestone). It cleans up the board and project it makes.
+
+`workflow-editor.test.ts` runs the same way and needs no platform tables (it seeds its own workflow tables in a throwaway
+schema). It covers the workflow editor saving a milestone the way the editor screens send it (changed fields without a
+`process` wrapper, as Rails accepted), a refused move answering with its reason, publishing a new version to a school,
+and a rollout that breaks part-way being marked "Needs support" instead of staying "in progress".
