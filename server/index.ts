@@ -3,6 +3,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { createServer } from "http";
 import { registerRoutes } from "./routes";
 import { databaseAwake } from "./platform/db";
+import { startUpDone } from "./after-start";
 import { setupVite, serveStatic, log } from "./vite";
 import { installStagingGuards } from "./staging";
 
@@ -88,6 +89,7 @@ server.listen({
   }
 
   started = true;
+  startUpDone();
   log(`ready in ${Math.round((Date.now() - began) / 1000)}s`);
 })().catch((err) => {
   // A start that cannot finish must not sit behind the "starting" page for good: stop, so the host starts it again.
