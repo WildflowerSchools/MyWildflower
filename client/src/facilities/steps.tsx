@@ -299,7 +299,7 @@ export function Search({ s, c, set, canEdit }: StepProps) {
               <Stat label="Costs on top of rent" value={r.extra === null ? "–" : `${money(r.extra, 2)}/sq ft`} />
               <Stat label="Rough monthly, year 1" value={money(r.monthly)} />
               <Stat label="% of revenue, year 3" value={pct(r.pctY3)} />
-              <Stat label="Asking rent that fits" value={money(r.fitRent, 2)} />
+              <Stat label="Asking rent that fits by year 3" value={money(r.fitRent, 2)} help="A first look: base rent only, before repairs, with the cost at the guideline in year 3." />
             </div>
             <div className="mt-3"><Note tone={toneOf(r.result)}>{r.why}</Note></div>
             <ListingFill s={s} i={i} on="search" />
@@ -430,7 +430,7 @@ export function Afford({ s, c }: StepProps) {
               <Stat label="Monthly cost, year 1" value={money(r.monthlyY1)} />
               <Stat label="% of revenue, year 1" value={pct(r.pctY1)} />
               <Stat label="% of revenue, year 3" value={pct(r.pctY3)} />
-              <Stat label="Base rent that fits, year 1" value={money(r.fitRent, 2)} />
+              <Stat label="Starting rent that fits by year 3" value={money(r.fitRent, 2)} help="The year 1 base rent that puts the cost at the guideline in year 3, before repairs. The every-year table below adds repairs, so its number can be lower, and years 1 and 2 can still be above the guideline." />
               <Stat label="Required renovations, after landlord money" value={money(r.requiredReno)} source={renoSource(v, "required")} />
               <Stat label="All renovations, after landlord money" value={money(r.allReno)} source={v.quotesCount > 0 ? renoSource(v, "required") : "Estimate"} />
               <Stat label="NNN and CAM used" value={<>{money(r.nnn + r.cam, 2)}/sq ft{r.nnnCamEstimate.label ? <span className="block text-xs font-normal">{r.nnnCamEstimate.label}</span> : null}</>} help={H["NNN used ($ per sq ft)"]} />

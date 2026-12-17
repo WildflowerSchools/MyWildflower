@@ -1,6 +1,7 @@
 // One project in the browser. Edits apply instantly on screen (the same applyChanges and computeAll
 // the server uses), then save in the background. If someone else saved first, the latest version is
-// loaded and the edits not yet saved are reapplied on top.
+// loaded and the edits not yet saved are reapplied on top, one by one: an edit that no longer fits (its row was
+// removed, say) is set aside and named to the person, and the rest are kept.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeAll } from "@shared/facilities/calc";
 import { applyChanges, type Change } from "@shared/facilities/changes";
@@ -21,6 +22,8 @@ export function useProject(id: string) {
   const version = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(false);
+  // Edits sent to the server and not yet confirmed: still unsaved as far as closing the tab goes.
+  const sending = useRef(0);
 
   const load = useCallback(async () => {
     try {
@@ -28,7 +31,11 @@ export function useProject(id: string) {
       version.current = p.version;
       setProject(p);
       let s = p.state;
-      if (pending.current.size) { try { s = applyChanges(s, toChanges(pending.current)); } catch { pending.current.clear(); } }
+      const dropped: string[] = [];
+      for (const c of toChanges(pending.current)) {
+        try { s = applyChanges(s, [c]); } catch { pending.current.delete(c.path); dropped.push(`${c.path}: ${shown(c.value)}`); }
+      }
+      if (dropped.length) setMessage(`The project changed while you were editing, and ${dropped.length === 1 ? "one of your changes" : `${dropped.length} of your changes`} no longer fit${dropped.length === 1 ? "s" : ""} and ${dropped.length === 1 ? "was" : "were"} not saved. Enter ${dropped.length === 1 ? "it" : "them"} again: ${dropped.join("; ")}`);
       setState(s);
       setLoadError(null);
       return p;
@@ -42,19 +49,24 @@ export function useProject(id: string) {
     inFlight.current = true;
     const batch = new Map(pending.current);
     pending.current.clear();
+    sending.current = batch.size;
     setStatus("saving");
     try {
       const p = await api.update(id, toChanges(batch), version.current);
+      sending.current = 0;
       version.current = p.version;
       setProject((old) => old && { ...old, version: p.version, updatedAt: p.updatedAt });
       setStatus(pending.current.size ? "unsaved" : "saved");
     } catch (e: any) {
       // Put the batch back in front of anything typed since.
       pending.current = new Map([...batch, ...pending.current]);
+      sending.current = 0;
       if (e instanceof ApiError && e.status === 409 && retry) {
-        setMessage("Someone else just saved this project. Their changes are loaded and yours are kept on top.");
         inFlight.current = false;
-        await load();
+        setMessage(null);
+        const p = await load();
+        // load() says so itself when a change no longer fits; otherwise everything was kept.
+        if (p) setMessage((m) => m ?? "Someone else just saved this project. Their changes are loaded and yours are kept on top.");
         return flush(false);
       }
       setStatus("error");
@@ -70,7 +82,7 @@ export function useProject(id: string) {
 
   // Save before the tab closes.
   useEffect(() => {
-    const h = (e: BeforeUnloadEvent) => { if (pending.current.size) { void flush(); e.preventDefault(); } };
+    const h = (e: BeforeUnloadEvent) => { if (pending.current.size || sending.current) { void flush(); e.preventDefault(); } };
     window.addEventListener("beforeunload", h);
     return () => window.removeEventListener("beforeunload", h);
   }, [flush]);
@@ -94,6 +106,8 @@ export function useProject(id: string) {
 
   const removeRow = useCallback(async (list: string, index: number) => {
     await flush();
+    // Rows are numbered: removing one while edits are unsaved would put those edits on the wrong rows.
+    if (pending.current.size || sending.current) { setMessage("Your last changes haven't saved yet, so the row wasn't removed. Try again once they have."); return; }
     try { await api.removeRow(id, list, index, version.current); await load(); } catch (e: any) { setMessage(e.message); }
   }, [flush, id, load]);
 
@@ -102,3 +116,4 @@ export function useProject(id: string) {
 }
 
 const toChanges = (m: Map<string, unknown>): Change[] => [...m].map(([path, value]) => ({ path, value }));
+const shown = (v: unknown) => (v === null || v === undefined || v === "" ? "(blank)" : typeof v === "object" ? JSON.stringify(v) : String(v)).slice(0, 80);
