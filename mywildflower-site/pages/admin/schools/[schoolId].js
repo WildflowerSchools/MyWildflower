@@ -226,9 +226,9 @@ const SchoolIdPage = () => {
     const allPeople = Array.from(peopleMap.values());
 
     return {
-      activePeople: allPeople.filter(
-        (person) => !person.endDate && person.startDate
-      ),
+      // Invited people (no start date yet) are current too: founders start when they finish
+      // onboarding, and left out of this list they looked missing and were offered again in Add Person.
+      activePeople: allPeople.filter((person) => !person.endDate),
       formerPeople: allPeople.filter((person) => person.endDate),
     };
   }, [school]);
@@ -454,7 +454,12 @@ const SchoolIdPage = () => {
                       </ListItemIcon>
                       <ListItemText
                         primary={`${person.firstName} ${person.lastName}`}
-                        secondary={person.roleList.join(", ")}
+                        secondary={[
+                          person.roleList.join(", "),
+                          person.startDate ? null : "Invited, not started yet",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                         primaryTypographyProps={{
                           variant: "bodyRegular",
                         }}

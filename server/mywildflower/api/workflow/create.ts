@@ -375,9 +375,14 @@ export async function inviteSchool(db: Db, opts: MwOptions, params: Row, fg: Inv
   });
   const member = (personId: number, role: string) =>
     insert(db, opts, "ssj_team_members", { person_id: personId, ssj_team_id: team.id, role, status: "active" }, false);
-  await member(opsGuide.id, "ops_guide");
-  await member(rgl.id, "regional_growth_lead");
-  for (const { person } of users) await member(person.id, "partner");
+  // One membership per person: the same person can be both the guide and the regional lead (the team row above names
+  // them in both places), and a founder who is also support staff stays on the team once. A second row for the same
+  // person was refused by the database, which failed the whole invite at its last step.
+  const onTeam = new Set<number>();
+  const memberOnce = async (personId: number, role: string) => { if (!onTeam.has(personId)) { onTeam.add(personId); await member(personId, role); } };
+  await memberOnce(opsGuide.id, "ops_guide");
+  await memberOnce(rgl.id, "regional_growth_lead");
+  for (const { person } of users) await memberOnce(person.id, "partner");
   const name = await tempName(db, team.id);
   await update(db, opts, "ssj_teams", team.id, { temp_name: name });
 
@@ -386,14 +391,21 @@ export async function inviteSchool(db: Db, opts: MwOptions, params: Row, fg: Inv
     ...(fgInvite ? { fg_school_id: fgInvite.school.id } : {}),
   });
   await update(db, opts, "workflow_instance_workflows", workflow.id, { school_id: school.id });
-  const relate = async (person: Row, role: string, attrs: Row = {}) => {
-    const sr = await rec.createRelationship(db, opts, school, person, attrs);
-    await rec.addTag(db, opts, "SchoolRelationship", sr.id, "roles", role);
-    await rec.copyRolesToPerson(db, opts, sr);
+  // One relationship per person and school, carrying every role that person holds there.
+  const related = new Map<number, Row>();
+  const relateOnce = async (person: Row, role: string, attrs: Row = {}) => {
+    const sr = related.get(person.id);
+    if (!sr) { related.set(person.id, await rec.createRelationship(db, opts, school, person, attrs)); }
+    else if (attrs.start_date && !sr.start_date) related.set(person.id, await update(db, opts, "school_relationships", sr.id, attrs));
+    const now = related.get(person.id)!;
+    await rec.addTag(db, opts, "SchoolRelationship", now.id, "roles", role);
+    await rec.copyRolesToPerson(db, opts, now);
   };
-  for (const { person } of users) await relate(person, ROLES.ETL);
-  await relate(opsGuide, ROLES.OPS_GUIDE, { start_date: today(opts) });
-  await relate(rgl, ROLES.RGL, { start_date: today(opts) });
+  // A founder who has not finished onboarding starts when they do (records.ts). One who already has (they lead or led
+  // another school) will never finish it again, so they start today; without a date they never appeared on the roster.
+  for (const { person } of users) await relateOnce(person, ROLES.ETL, person.is_onboarded ? { start_date: today(opts) } : {});
+  await relateOnce(opsGuide, ROLES.OPS_GUIDE, { start_date: today(opts) });
+  await relateOnce(rgl, ROLES.RGL, { start_date: today(opts) });
 
   for (const entry of users) entry.user = await rec.newEmailToken(db, opts, entry.user);
   return { school, users, opsGuideUser, fieldGuide: fgInvite };
