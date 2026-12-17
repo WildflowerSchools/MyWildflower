@@ -130,3 +130,8 @@ covers reading a listing link safely: only public addresses (no localhost, priva
 addresses, including numeric and IPv6 spellings and names that resolve to them), only http(s) on the usual ports, no
 credentials in the link, the page's words and structured data without its scripts, and the plain-language ask to paste
 the listing's text when a site blocks automated reads.
+
+`invite-fieldguide.test.ts` runs the same way and needs no platform tables (it seeds its own MyWildflower tables in a
+throwaway schema, with a stand-in for Field Guide). It covers a school invite asking Field Guide first: the school and
+founders linked to the records Field Guide finds or adds, the preview sending nothing, a second school for the same Field
+Guide school refused, the choice when the founders lead more than one school, and nothing written when Field Guide fails.

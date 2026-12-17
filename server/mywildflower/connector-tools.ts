@@ -14,7 +14,7 @@ import { fingerprint, previewThenSend } from "../platform/confirm";
 import { fieldGuide } from "../platform/fieldguide";
 import { getCard, loadEntries, STATES, TOPICS } from "../platform/statecards/service";
 import { GROUPS, currentServices, lastCheckedYear, loadProviders, providerGroups, type Provider } from "../platform/providers/service";
-import { connector, connectorActions, CreateError, createWorkflowForSchool, inviteSchool, newWorkflowMail, setFeatureFor, ssjInviteMail, type Mail, type MwOptions } from "./api";
+import { connector, connectorActions, CreateError, mailError, createWorkflowForSchool, inviteSchool, newWorkflowMail, setFeatureFor, ssjInviteMail, type Mail, type MwOptions } from "./api";
 import { transaction } from "./api/records";
 
 type Me = connector.Me;
@@ -81,16 +81,17 @@ export function registerMoreTools(env: MoreToolsEnv): void {
     change,
   );
 
-  type InviteArgs = { ops_guide_id: string; rgl_id: string; journey_definition_id: number; founders: { email: string; first_name?: string; last_name?: string }[]; confirmation_key?: string };
+  type InviteArgs = { ops_guide_id: string; rgl_id: string; journey_definition_id: number; founders: { email: string; first_name?: string; last_name?: string }[]; fg_school_id?: string; confirmation_key?: string };
   tool<InviteArgs>(
     "mywildflower_admin_invite_school",
     "Admin: invite a new emerging school",
-    `MyWildflower administrators only. Start a new emerging school as Admin > Invite a school does: its founders (emerging teacher leaders), its startup team with the Operations Guide and Regional Growth Lead, its School Startup Journey, and a welcome email to each founder (copied to the Operations Guide and Wildflower support). ${sendNote}`,
+    `MyWildflower administrators only. Start a new emerging school as Admin > Invite a school does: its founders (emerging teacher leaders), its startup team with the Operations Guide and Regional Growth Lead, its School Startup Journey, and a welcome email to each founder (copied to the Operations Guide and Wildflower support). On sending, the school is found in Field Guide (a not-yet-open school the founders already lead there; a founder of an open school gets a new one) or added to it, and linked; if the founders lead more than one school there, it says which, and you invite again with fg_school_id. ${sendNote}`,
     {
       ops_guide_id: z.string().max(80).describe("The Operations Guide's person id (mywildflower_find_person)"),
       rgl_id: z.string().max(80).describe("The Regional Growth Lead's person id"),
       journey_definition_id: z.number().int().positive().describe("The published, latest School Startup Journey definition's id"),
       founders: z.array(z.object({ email: z.string().email(), first_name: z.string().max(100).optional(), last_name: z.string().max(100).optional() })).min(1).max(6),
+      fg_school_id: z.string().uuid().optional().describe("Only when Field Guide said the founders lead more than one school: the Field Guide school to link"),
       ...keyField,
     },
     async (me, a) => {
@@ -98,7 +99,9 @@ export function registerMoreTools(env: MoreToolsEnv): void {
       const params = {
         ops_guide_id: a.ops_guide_id, rgl_id: a.rgl_id, workflow_id: a.journey_definition_id,
         etl_people_params: a.founders.map((f) => ({ email: f.email.trim().toLowerCase(), first_name: f.first_name, last_name: f.last_name })),
+        ...(a.fg_school_id ? { fg_school_id: a.fg_school_id } : {}),
       };
+      const actingFor = (await userEmail(me)) || undefined;
       const appName = opts.appName ?? "My Wildflower";
       // The preview runs the invitation itself in a transaction that is rolled back, so it shows exactly the school
       // and the emails that sending would make, and refuses what sending would refuse.
@@ -106,7 +109,8 @@ export function registerMoreTools(env: MoreToolsEnv): void {
       let preview: Record<string, unknown> | null = null;
       try {
         await transaction(opts, async (db) => {
-          const inv = await inviteSchool(db, opts, params);
+          // The preview leaves Field Guide alone: it is rolled back, and Field Guide's school would not be.
+          const inv = await inviteSchool(db, opts, params, { preview: true });
           preview = {
             school: { name: inv.school.name, status: inv.school.status },
             emails: inv.users.map(({ user, person }) => shown(ssjInviteMail(user, person as never, inv.opsGuideUser.email, opts.frontendUrl, appName))),
@@ -119,21 +123,30 @@ export function registerMoreTools(env: MoreToolsEnv): void {
       return previewThenSend(ctx.user.id, a.confirmation_key, { action: "mywildflower_admin_invite_school", record: `new-school:${fingerprint(params)}`, version: fingerprint(preview), preview: preview! }, async () => {
         let inv;
         try {
-          inv = await transaction(opts, (db) => inviteSchool(db, opts, params));
+          inv = await transaction(opts, (db) => inviteSchool(db, opts, params, { actingFor }));
         } catch (err) {
           if (err instanceof CreateError) throw new ConnectorError(`MyWildflower refused this: ${err.message}. Nothing was changed.`);
           throw err;
         }
         const sent: string[] = [];
+        const notSent: string[] = [];
         for (const { user, person } of inv.users) {
           try {
             await opts.sendMail(ssjInviteMail(user, person as never, inv.opsGuideUser.email, opts.frontendUrl, appName));
             sent.push(user.email);
           } catch (err) {
-            console.error("[mw] invite mail failed", err);
+            notSent.push(user.email);
+            console.error("[mw] invite mail failed", user.email, mailError(err));
           }
         }
-        return { school: { id: inv.school.external_identifier, name: inv.school.name }, emailed: sent, link: site(`/school/${inv.school.external_identifier}`) };
+        const fgs = inv.fieldGuide;
+        return {
+          school: { id: inv.school.external_identifier, name: inv.school.name }, emailed: sent,
+          ...(notSent.length ? { emailFailed: notSent, warning: `The invite email did not go out to ${notSent.join(", ")}. The school was added; resend the invitation from the school's page.` } : {}), link: site(`/school/${inv.school.external_identifier}`),
+          fieldGuide: fgs
+            ? { schoolId: fgs.school.id, name: fgs.school.name, added: fgs.created, supportNotFound: fgs.supports.filter((x) => !x.added).map((x) => `${x.type}: ${x.email}`) }
+            : null,
+        };
       });
     },
     sends,

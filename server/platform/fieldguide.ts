@@ -7,7 +7,7 @@
 //   WFTLS_MYWILDFLOWER_API_TOKEN    the same secret Field Guide has under that name
 
 export class FieldGuideError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
+  constructor(public status: number, public code: string, message: string, public details?: unknown) { super(message); }
   /** Worth trying again later: Field Guide could not be reached, was busy, or failed on its side. */
   get retryable(): boolean { return this.status === 0 || this.status === 408 || this.status === 429 || this.status >= 500; }
 }
@@ -41,6 +41,6 @@ export async function fieldGuide<T = any>(method: "GET" | "POST" | "PATCH" | "PU
   const text = await res.text();
   let body: any = null;
   try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-  if (!res.ok) throw new FieldGuideError(res.status, body?.code ?? "error", body?.error ?? `Field Guide answered ${res.status}.`);
+  if (!res.ok) throw new FieldGuideError(res.status, body?.code ?? "error", body?.error ?? `Field Guide answered ${res.status}.`, body?.details);
   return body as T;
 }

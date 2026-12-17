@@ -271,10 +271,29 @@ async function tempName(db: Db, teamId: number): Promise<string> {
   return `${name ? `${name}-` : ""}school`;
 }
 
-export interface Invited { school: Row; users: { user: UserRow; person: Row }[]; opsGuideUser: UserRow }
+export interface Invited { school: Row; users: { user: UserRow; person: Row }[]; opsGuideUser: UserRow; fieldGuide: FieldGuideInvite | null }
+
+/** The school Field Guide has for an invite (Field Guide's POST /schools/for-invite). */
+export interface FieldGuideInvite {
+  school: { id: string; name: string | null; status: string | null; stage: string | null };
+  created: boolean;
+  how: "chosen" | "founders" | "created";
+  founders: { email: string; personId: string; created: boolean }[];
+  supports: { type: string; email: string; personId: string | null; added: boolean }[];
+}
+
+/**
+ * How an invite reaches Field Guide: a school created in MyWildflower is created in Field Guide too, and an invite checks
+ * Field Guide first and links the school it already has.
+ *   actingFor  the inviting administrator's email, which Field Guide records with the change (and checks is staff).
+ *   preview    true for the connector's preview: nothing is sent to Field Guide, as the preview is rolled back.
+ */
+export interface InviteFieldGuide { actingFor?: string; preview?: boolean }
+
+const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
 /** SSJ::InviteSchool: a new emerging school with its team, startup journey and invitations. */
-export async function inviteSchool(db: Db, opts: MwOptions, params: Row): Promise<Invited> {
+export async function inviteSchool(db: Db, opts: MwOptions, params: Row, fg: InviteFieldGuide = {}): Promise<Invited> {
   const personByExt = (ext: unknown) => first(db, "SELECT * FROM people WHERE external_identifier = $1 AND deleted_at IS NULL", [String(ext ?? "")]);
   const opsGuide = await personByExt(params.ops_guide_id);
   const rgl = await personByExt(params.rgl_id);
@@ -292,14 +311,55 @@ export async function inviteSchool(db: Db, opts: MwOptions, params: Row): Promis
   }
 
   const list: Row[] = Array.isArray(params.etl_people_params) ? params.etl_people_params : Object.values(params.etl_people_params ?? {});
+  for (const p of list) if (!String(p?.email ?? "").trim()) throw new CreateError("Validation failed: Email can't be blank");
+  const chosenFgSchool = params.fg_school_id == null || params.fg_school_id === "" ? null : String(params.fg_school_id);
+  if (chosenFgSchool && !isUuid(chosenFgSchool)) throw new CreateError("fg_school_id must be a Field Guide school id");
+
+  // Field Guide first: the school it already has for these founders, or a new one there. Done before anything is written
+  // here, so a refusal leaves nothing behind; a retry finds the same Field Guide school through its founders.
+  let fgInvite: FieldGuideInvite | null = null;
+  if (opts.fieldGuide && !fg.preview) {
+    try {
+      fgInvite = await opts.fieldGuide<FieldGuideInvite>("POST", "/schools/for-invite", {
+        actingFor: fg.actingFor,
+        body: {
+          founders: list.map((p) => ({
+            firstName: String(p.first_name ?? "").trim() || String(p.email).trim().split("@")[0],
+            lastName: String(p.last_name ?? "").trim(),
+            email: String(p.email).trim().toLowerCase(),
+          })),
+          ...(opsGuide.email ? { opsGuideEmail: String(opsGuide.email) } : {}),
+          ...(rgl.email ? { growthLeadEmail: String(rgl.email) } : {}),
+          ...(chosenFgSchool ? { schoolId: chosenFgSchool } : {}),
+        },
+      });
+    } catch (err: any) {
+      // A copy of MyWildflower that isn't connected to Field Guide (a dev workspace) invites here only, as before.
+      if (err?.code === "not_configured") fgInvite = null;
+      else if (err?.code === "school_ambiguous") {
+        const options = (err.details?.schools ?? []) as { id: string; name: string | null; status: string | null }[];
+        throw new CreateError(`These founders lead more than one school in Field Guide (${options.map((o) => `${o.name ?? "Unnamed"}, ${o.status ?? "?"}: ${o.id}`).join("; ")}). Invite again with fg_school_id set to the right one`);
+      }
+      else throw new CreateError(`Field Guide couldn't record this school (${err?.message ?? "unknown error"}), so nothing was changed`);
+    }
+    // One school here per Field Guide school: an invite for a school MyWildflower already has goes to that school.
+    const taken = fgInvite && await first(db, "SELECT external_identifier, name FROM schools WHERE fg_school_id = $1 AND deleted_at IS NULL LIMIT 1", [fgInvite.school.id]);
+    if (taken) throw new CreateError(`MyWildflower already has this Field Guide school as ${taken.name} (${taken.external_identifier}); add the founders to that school instead`);
+  }
+  const fgPersonFor = (email: string) => fgInvite?.founders.find((f) => f.email.trim().toLowerCase() === email)?.personId ?? null;
+
   const users: Invited["users"] = [];
   for (const p of list) {
     const email = String(p?.email ?? "").trim().toLowerCase();
     if (!email) throw new CreateError("Validation failed: Email can't be blank");
     let person = await first(db, "SELECT * FROM people WHERE email = $1 AND deleted_at IS NULL ORDER BY id LIMIT 1", [email]);
     person ??= await insert(db, opts, "people", { email, external_identifier: await newExternalId(db, "people") });
+    let fgPersonId = fgPersonFor(email);
+    if (fgPersonId && (await first(db, "SELECT 1 FROM people WHERE fg_person_id = $1 AND id <> $2 AND deleted_at IS NULL LIMIT 1", [fgPersonId, person.id]))) fgPersonId = null;
     person = await update(db, opts, "people", person.id, {
       first_name: person.first_name ?? p.first_name ?? null, last_name: person.last_name ?? p.last_name ?? null, active: false,
+      // Linked to the founder's Field Guide record, unless this person is already linked (to them, or someone else).
+      ...(fgPersonId && !person.fg_person_id ? { fg_person_id: fgPersonId } : {}),
     });
     await rec.addTag(db, opts, "Person", person.id, "roles", ROLES.ETL);
     users.push({ user: await rec.findOrCreateUser(db, opts, person), person });
@@ -322,7 +382,8 @@ export async function inviteSchool(db: Db, opts: MwOptions, params: Row): Promis
   await update(db, opts, "ssj_teams", team.id, { temp_name: name });
 
   const school = await insert(db, opts, "schools", {
-    name, affiliated: false, status: "Emerging", external_identifier: await newExternalId(db, "schools"),
+    name: fgInvite?.school.name?.trim() || name, affiliated: false, status: "Emerging", external_identifier: await newExternalId(db, "schools"),
+    ...(fgInvite ? { fg_school_id: fgInvite.school.id } : {}),
   });
   await update(db, opts, "workflow_instance_workflows", workflow.id, { school_id: school.id });
   const relate = async (person: Row, role: string, attrs: Row = {}) => {
@@ -335,7 +396,7 @@ export async function inviteSchool(db: Db, opts: MwOptions, params: Row): Promis
   await relate(rgl, ROLES.RGL, { start_date: today(opts) });
 
   for (const entry of users) entry.user = await rec.newEmailToken(db, opts, entry.user);
-  return { school, users, opsGuideUser };
+  return { school, users, opsGuideUser, fieldGuide: fgInvite };
 }
 
 /**
