@@ -268,11 +268,23 @@ const same = (a: unknown, b: unknown) => {
  */
 export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean } = {}): Promise<RefreshResult> {
   const dryRun = opts.dryRun !== false, full = opts.full === true;
-  const since = full ? {} as Record<string, string | null> : await asSystem(async (q) => Object.fromEntries(
-    (await q<{ kind: string; changed_since: Date | null }>(`SELECT kind, changed_since FROM directory_sync_state`))
-      .map((r) => [r.kind, r.changed_since ? r.changed_since.toISOString() : null])));
+  const state = full ? [] : await asSystem((q) => q<{ kind: string; changed_since: Date | null; last_result: { heldIds?: unknown } | null }>(
+    `SELECT kind, changed_since, last_result FROM directory_sync_state`));
+  const since = Object.fromEntries(state.map((r) => [r.kind, r.changed_since ? r.changed_since.toISOString() : null])) as Record<string, string | null>;
   const fgPeople = await allPages<FgPerson>("/directory/people", "people", since.people ? { changedSince: since.people } : { includeArchived: "1" });
   const fgSchools = await allPages<FgSchool>("/directory/schools", "schools", since.schools ? { changedSince: since.schools } : { includeArchived: "1" });
+  // A record the last run left alone (an edit was on its way, or in review) is read again by id, however long ago it
+  // changed in Field Guide. Without this the run after the hold ends would not ask for it: its change is older than
+  // where the last run got to, so Field Guide's value would never be copied.
+  for (const [kind, list] of [["people", fgPeople], ["schools", fgSchools]] as const) {
+    if (!since[kind]) continue;                       // everything was just read
+    const have = new Set(list.map((r: { id: string }) => r.id));
+    const again = heldIdsOf(state.find((r) => r.kind === kind)?.last_result).filter((id) => !have.has(id));
+    for (let i = 0; i < again.length; i += 200) {
+      const page = await fieldGuide<Record<string, Array<FgPerson & FgSchool>>>("GET", `/directory/${kind}?${new URLSearchParams({ ids: again.slice(i, i + 200).join(","), limit: "500" })}`);
+      (list as Array<FgPerson | FgSchool>).push(...(page[kind] ?? []));
+    }
+  }
   const result: RefreshResult = {
     dryRun, full,
     people: { fromFieldGuide: fgPeople.length, linked: 0, changed: 0, archivedInFieldGuide: 0, heldForReview: 0 },
@@ -282,8 +294,12 @@ export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean 
   };
   await asSystem(async (q) => {
     if (!(await legacyReady(q))) throw new Error("The directory's Field Guide link columns aren't in the database yet (sql/036).");
+    // a person's edit that Field Guide doesn't have yet, or that its staff are reviewing (for up to 30 days). An edit
+    // Field Guide saved straight away holds nothing: its value is already there.
     const held = new Set((await q<{ fg_id: string }>(`SELECT DISTINCT fg_id FROM directory_fg_writes
-      WHERE kind = 'person_profile' AND failed_at IS NULL AND created_at > now() - interval '30 days'`)).map((r) => r.fg_id));
+      WHERE kind = 'person_profile' AND failed_at IS NULL
+        AND (written_at IS NULL OR (in_review_at IS NOT NULL AND created_at > now() - interval '30 days'))`)).map((r) => r.fg_id));
+    const heldPeople: string[] = [], heldSchools: string[] = [];
     const rows = fgPeople.length ? await q<Record<string, any>>(`SELECT id, fg_person_id, first_name, middle_name, last_name, preferred_name, phone, pronouns, pronouns_other
       FROM mywildflower.people WHERE deleted_at IS NULL AND fg_person_id = ANY($1::uuid[])`, [fgPeople.map((p) => p.id)]) : [];
     const byFg = new Map(rows.map((r) => [r.fg_person_id, r]));
@@ -299,7 +315,7 @@ export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean 
       else if (mine && theirs && mine !== theirs && result.pronouns.conflicts.length < 1000) {
         result.pronouns.conflicts.push({ personId: row.id, name: [row.first_name, row.last_name].filter(Boolean).join(" "), myWildflower: mine, fieldGuide: theirs });
       }
-      if (held.has(p.id)) { result.people.heldForReview++; continue; }
+      if (held.has(p.id)) { result.people.heldForReview++; heldPeople.push(p.id); continue; }
       await apply(q, "people", row, personColumns(p), dryRun, result);
       if (!dryRun) await q(`UPDATE mywildflower.people SET fg_synced_at = now() WHERE id = $1`, [row.id]);
     }
@@ -315,7 +331,7 @@ export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean 
       if (!row) continue;
       result.schools.linked++;
       if (s.archived) { result.schools.archivedInFieldGuide++; continue; }
-      if (waitingSchools.has(s.id)) { result.schools.heldForEdits++; continue; }
+      if (waitingSchools.has(s.id)) { result.schools.heldForEdits++; heldSchools.push(s.id); continue; }
       await apply(q, "schools", row, schoolColumns(s), dryRun, result);
       if (!dryRun) await q(`UPDATE mywildflower.schools SET fg_synced_at = now() WHERE id = $1`, [row.id]);
     }
@@ -325,11 +341,17 @@ export async function refreshDirectory(opts: { dryRun?: boolean; full?: boolean 
         await q(`INSERT INTO directory_sync_state(kind, changed_since, last_run_at, last_result, last_error) VALUES($1, $2, now(), $3, NULL)
           ON CONFLICT (kind) DO UPDATE SET changed_since = coalesce(EXCLUDED.changed_since, directory_sync_state.changed_since),
             last_run_at = now(), last_result = EXCLUDED.last_result, last_error = NULL`,
-          [kind, latest(list), JSON.stringify(kind === "people" ? result.people : result.schools)]);
+          [kind, latest(list), JSON.stringify(kind === "people" ? { ...result.people, heldIds: heldPeople } : { ...result.schools, heldIds: heldSchools })]);
       }
     }
   });
   return result;
+}
+
+/** The Field Guide ids the last run left alone, as it recorded them (at most 2,000, so one bad row can't flood a run). */
+function heldIdsOf(lastResult: { heldIds?: unknown } | null | undefined): string[] {
+  const ids = Array.isArray(lastResult?.heldIds) ? lastResult!.heldIds : [];
+  return ids.filter((id): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)).slice(0, 2000);
 }
 
 async function apply(q: Q, table: "people" | "schools", row: Record<string, any>, wanted: Record<string, unknown>, dryRun: boolean, result: RefreshResult) {
@@ -377,12 +399,20 @@ export async function directoryEdited(o: { table: "people" | "schools"; before: 
   }
 }
 
+const GIVE_UP_DAYS = 7;
+
 /** Send waiting edits, oldest first. Returns how many Field Guide took. */
 export async function sendDirectoryEdits(): Promise<number> {
   if (!fieldGuideConfigured()) return 0;
+  // An edit Field Guide could not take is tried every run for its first 50 tries, then once an hour, and after
+  // GIVE_UP_DAYS days it is marked failed so staff see it. Before, it stopped at 50 tries without being marked, and
+  // went on holding its school out of the copy for good.
+  await asSystem((q) => q(`UPDATE directory_fg_writes SET failed_at = now(), updated_at = now(),
+      last_error = left('Not sent after ${GIVE_UP_DAYS} days of trying. Last answer: ' || coalesce(last_error, 'none'), 1000)
+    WHERE written_at IS NULL AND failed_at IS NULL AND attempts >= 50 AND created_at < now() - interval '${GIVE_UP_DAYS} days'`));
   const waiting = await asSystem((q) => q<{ id: string; kind: string; fg_id: string; changes: Record<string, unknown>; acting_for: string }>(
     `SELECT id, kind, fg_id, changes, acting_for FROM directory_fg_writes WHERE written_at IS NULL AND failed_at IS NULL
-      AND attempts < 50 ORDER BY created_at LIMIT 100`));
+      AND (attempts < 50 OR updated_at < now() - interval '1 hour') ORDER BY created_at LIMIT 100`));
   let sent = 0;
   for (const w of waiting) {
     try {
@@ -413,9 +443,12 @@ export async function sendDirectoryEdits(): Promise<number> {
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
+let lastFullAt = 0;
 /**
  * Every five minutes on the live app: send waiting edits, then copy what changed in Field Guide. The copy runs only once
- * an administrator has turned it on (DIRECTORY_FROM_FIELD_GUIDE=on), after checking a dry run.
+ * an administrator has turned it on (DIRECTORY_FROM_FIELD_GUIDE=on), after checking a dry run. Once a day (and on the
+ * first run after a start) the copy reads everything instead of only what changed, so anything an earlier run missed
+ * is put right within a day.
  */
 export function startDirectorySync(): void {
   if (timer || !fieldGuideConfigured() || !backgroundJobsAllowed()) return;
@@ -425,7 +458,11 @@ export function startDirectorySync(): void {
     void (async () => {
       try {
         await sendDirectoryEdits();
-        if (process.env.DIRECTORY_FROM_FIELD_GUIDE === "on") await refreshDirectory({ dryRun: false });
+        if (process.env.DIRECTORY_FROM_FIELD_GUIDE === "on") {
+          const full = Date.now() - lastFullAt > 24 * 60 * 60_000;
+          await refreshDirectory({ dryRun: false, full });
+          if (full) lastFullAt = Date.now();
+        }
       } catch (e: any) {
         console.error("directory sync failed:", e?.message ?? e);
         await asSystem((q) => q(`UPDATE directory_sync_state SET last_error = $1, last_run_at = now()`, [String(e?.message ?? e).slice(0, 1000)])).catch(() => {});
