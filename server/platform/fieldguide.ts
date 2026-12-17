@@ -5,6 +5,7 @@
 // Settings (Replit Secrets):
 //   FIELD_GUIDE_API_URL             Field Guide's address, e.g. https://wftls.replit.app
 //   WFTLS_MYWILDFLOWER_API_TOKEN    the same secret Field Guide has under that name
+import { isStaging } from "../staging";
 
 export class FieldGuideError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown) { super(message); }
@@ -43,4 +44,12 @@ export async function fieldGuide<T = any>(method: "GET" | "POST" | "PATCH" | "PU
   try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!res.ok) throw new FieldGuideError(res.status, body?.code ?? "error", body?.error ?? `Field Guide answered ${res.status}.`, body?.details);
   return body as T;
+}
+
+/** What to say when Field Guide doesn't answer a read. Staging's Field Guide is the Field Guide development
+ *  workspace, which goes to sleep when no one has it open, so there it says that instead. */
+export function unreachableNote(shows: string): string {
+  return isStaging()
+    ? `Staging's test copy of Field Guide is asleep, so ${shows} Ask for it to be woken.`
+    : `Field Guide couldn't be reached, so ${shows}`;
 }

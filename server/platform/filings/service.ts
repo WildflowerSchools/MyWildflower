@@ -11,7 +11,7 @@
 // current teacher leaders, so for anyone else the record is saved here only, and the page says so.
 
 import { asUser, type Q } from "../db";
-import { fieldGuide, fieldGuideConfigured, FieldGuideError } from "../fieldguide";
+import { fieldGuide, fieldGuideConfigured, FieldGuideError, unreachableNote } from "../fieldguide";
 import { fieldGuideSchool } from "../plan/staff";
 import { STATES } from "../statecards/service";
 import { payrollHome, type Payroll } from "../staff/service";
@@ -124,7 +124,7 @@ export async function fgContext(who: Person, schoolKey: string): Promise<Context
     ]);
     return { connected: true, linked: true, fgId, school, facts: facts.facts ?? [], message: null };
   } catch {
-    return { connected: true, linked: true, fgId, school: null, facts: [], message: "Field Guide couldn't be reached, so this shows what's saved in MyWildflower." };
+    return { connected: true, linked: true, fgId, school: null, facts: [], message: unreachableNote("this shows what's saved in MyWildflower.") };
   }
 }
 const factValue = (ctx: Context, key: string): unknown => {
