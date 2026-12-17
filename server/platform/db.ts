@@ -67,39 +67,99 @@ export function asSystem<T>(fn: (q: Q) => Promise<T>): Promise<T> {
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** Apply the platform's SQL (idempotent) if it has changed, and check the restricted role. Called at startup. */
-export async function migratePlatform(): Promise<void> {
+type SqlFile = { name: string; text: string; hash: string };
+
+/** The platform's SQL files in name order (001_platform.sql first), each with a hash of its text. */
+function platformSqlFiles(): SqlFile[] {
   // The bundled server (esbuild, dist/index.js) does not carry .sql files, so look beside the source too.
-  // Every .sql file in the folder runs, in name order (001_platform.sql first); each must be safe to run again.
-  const dirs = [join(here, "sql"), join(process.cwd(), "server", "platform", "sql")];
-  let sql: string | null = null;
-  for (const d of dirs) {
+  for (const d of [join(here, "sql"), join(process.cwd(), "server", "platform", "sql")]) {
     try {
-      const files = readdirSync(d).filter((f) => f.endsWith(".sql")).sort();
-      if (!files.includes("001_platform.sql")) continue;
-      sql = files.map((f) => `-- ${f}\n${readFileSync(join(d, f), "utf8")}`).join("\n");
-      break;
+      const names = readdirSync(d).filter((f) => f.endsWith(".sql")).sort();
+      if (!names.includes("001_platform.sql")) continue;
+      return names.map((name) => {
+        const text = readFileSync(join(d, name), "utf8");
+        return { name, text, hash: createHash("sha256").update(text).digest("hex") };
+      });
     } catch { /* try next */ }
   }
-  if (!sql) throw new Error("platform migration file not found");
-  const version = createHash("sha256").update(sql).digest("hex");
-  // The SQL changes table definitions, which needs exclusive locks. Run it only when it has changed
-  // since the last start, so an ordinary restart or publish never waits on (or blocks) people using the app.
-  const applied = await asSystem(async (q) => {
-    const [t] = await q<{ ok: boolean }>("SELECT to_regclass('platform.platform_meta') IS NOT NULL AS ok");
-    if (!t?.ok) return null;
-    const [m] = await q<{ value: string }>("SELECT value FROM platform.platform_meta WHERE key = 'sql_version'");
-    return m?.value ?? null;
+  throw new Error("platform migration file not found");
+}
+
+/** How this was recorded before each file was tracked: one hash for all the files joined together. */
+const bundleVersion = (files: SqlFile[]) => createHash("sha256").update(files.map((f) => `-- ${f.name}\n${f.text}`).join("\n")).digest("hex");
+
+/**
+ * The SQL files this database has not run yet, or whose text has changed since it ran them. Reads only.
+ * A database last set up by the older code (one hash for everything) counts as having run every file when that
+ * hash matches these files, so the change to per-file tracking runs nothing by itself.
+ */
+export async function pendingPlatformSql(): Promise<string[]> {
+  const files = platformSqlFiles();
+  return asSystem(async (q) => {
+    const [t] = await q<{ files: boolean; meta: boolean }>(
+      "SELECT to_regclass('platform.platform_sql_files') IS NOT NULL AS files, to_regclass('platform.platform_meta') IS NOT NULL AS meta");
+    if (t?.files) {
+      const done = new Map((await q<{ name: string; hash: string }>("SELECT name, hash FROM platform.platform_sql_files")).map((r) => [r.name, r.hash]));
+      return files.filter((f) => done.get(f.name) !== f.hash).map((f) => f.name);
+    }
+    if (t?.meta) {
+      const [m] = await q<{ value: string }>("SELECT value FROM platform.platform_meta WHERE key = 'sql_version'");
+      if (m?.value === bundleVersion(files)) return [];
+    }
+    return files.map((f) => f.name);
   });
-  if (applied !== version) {
+}
+
+/**
+ * Bring the database up to date with the platform's SQL files, then check the restricted role.
+ *
+ * Each file is recorded by name with a hash of its text (platform.platform_sql_files), and a file runs only when it is
+ * new or its text changed, in its own transaction. Before, every file was joined into one script that ran in one
+ * transaction whenever any file changed: one new file re-ran all of them under exclusive locks, which is what made
+ * publishes time out, and a run that failed part-way kept nothing. Every file must still be safe to run again.
+ *
+ * It is meant to be run on purpose before a publish that carries new SQL (npm run db:platform, see migrate-cli.ts), so
+ * the new server starts with nothing to do. A start still applies what is waiting unless PLATFORM_SQL_AT_START=check,
+ * which makes the start refuse instead and say which files are waiting.
+ */
+export async function migratePlatform(opts: { apply?: boolean; lockTimeout?: string; log?: (line: string) => void } = {}): Promise<{ applied: string[] }> {
+  const apply = opts.apply ?? process.env.PLATFORM_SQL_AT_START !== "check";
+  const lockTimeout = /^\d+(ms|s|min)$/.test(opts.lockTimeout ?? "") ? opts.lockTimeout! : "15s";
+  const files = platformSqlFiles();
+  const waiting = new Set(await pendingPlatformSql());
+  const applied: string[] = [];
+  if (waiting.size && !apply) {
+    throw new Error(`the database has not run ${Array.from(waiting).join(", ")}; run "npm run db:platform" against it, then start again`);
+  }
+  if (waiting.size || !(await trackingInPlace())) {
+    for (const f of files) {
+      await asSystem(async (q) => {
+        await q(`SET LOCAL lock_timeout = '${lockTimeout}'`); // give up rather than queue behind (and block) live requests; the caller retries
+        // one process at a time per file; the other waits here, then finds the file done
+        await q("SELECT pg_advisory_xact_lock(hashtext('platform_sql'), hashtext($1))", [f.name]);
+        if (waiting.has(f.name)) {
+          const [t] = await q<{ ok: boolean }>("SELECT to_regclass('platform.platform_sql_files') IS NOT NULL AS ok");
+          const [done] = t?.ok ? await q<{ hash: string }>("SELECT hash FROM platform.platform_sql_files WHERE name = $1", [f.name]) : [];
+          if (done?.hash !== f.hash) { await q(f.text); applied.push(f.name); opts.log?.(`ran ${f.name}`); }
+        }
+        await q("CREATE TABLE IF NOT EXISTS platform.platform_sql_files (name text PRIMARY KEY, hash text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())");
+        await q(`INSERT INTO platform.platform_sql_files(name, hash) VALUES ($1, $2)
+          ON CONFLICT (name) DO UPDATE SET hash = EXCLUDED.hash, applied_at = now() WHERE platform_sql_files.hash <> EXCLUDED.hash`, [f.name, f.hash]);
+      });
+    }
+    // The one-hash record is kept up to date too, so the older code (after a rollback) finds nothing to do.
     await asSystem(async (q) => {
-      await q("SET LOCAL lock_timeout = '15s'"); // give up rather than queue behind (and block) live requests; the caller retries
-      await q(sql!);
       await q("CREATE TABLE IF NOT EXISTS platform.platform_meta (key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())");
-      await q("INSERT INTO platform.platform_meta(key, value) VALUES ('sql_version', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()", [version]);
+      await q("INSERT INTO platform.platform_meta(key, value) VALUES ('sql_version', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()", [bundleVersion(files)]);
     });
   }
   // Fail closed: if the restricted role is missing, nothing that depends on it may start.
   const [r] = await asSystem((q) => q<{ ok: boolean }>("SELECT pg_has_role(current_user, 'wf_app', 'MEMBER') AS ok"));
   if (!r?.ok) throw new Error("database role wf_app is not available to the app's user; access rules cannot be enforced");
+  return { applied };
 }
+
+const trackingInPlace = async () => (await asSystem((q) => q<{ ok: boolean }>("SELECT to_regclass('platform.platform_sql_files') IS NOT NULL AS ok")))[0]?.ok === true;
+
+/** For scripts: let the process end once it has finished with the database. */
+export const closePlatformPool = () => pool.end();
