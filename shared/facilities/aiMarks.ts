@@ -12,6 +12,7 @@
 
 import type { Change } from "./changes";
 import type { FacilitiesState } from "./model";
+import { CONTENT } from "./content";
 
 export interface AiMark { path: string; source: string; confirmed: boolean; confirmedAt: string }
 export interface AiFill { path: string; value: unknown; source: string }
@@ -74,8 +75,12 @@ const SPACE_FIELDS: Record<string, string> = {
   leaseType: "Lease type", link: "Listing link",
 };
 /** A field's name for a person, and the tab it is on (a StepKey). */
-export function aiFieldName(path: string): { label: string; step: "afford" | "after" | "prework2" | "search" | "start" } {
+const TRACKER_COLUMN: Record<string, string> = { asked: "What we asked", response: "Landlord's response", agreed: "Agreed" };
+const COUNTER_FIELDS: Record<string, string> = { sqft: "Rentable sq ft", rent: "Rent per sq ft", increase: "Rent increase each year", nnn: "NNN per sq ft", cam: "CAM per sq ft", utilities: "Utilities per year", freeMonths: "Free rent (months)", leaseYears: "Lease length (years)", monthsBeforeOpening: "Months of rent before opening" };
+export function aiFieldName(path: string): { label: string; step: "afford" | "after" | "prework2" | "search" | "start" | "loi" } {
   const p = path.split(".");
+  if (p[0] === "loi" && p[1] === "tracker") return { label: `Negotiation tracker: ${(CONTENT as any).loi.tracker[Number(p[2])] ?? `row ${Number(p[2]) + 1}`} (${TRACKER_COLUMN[p[3]] ?? p[3]})`, step: "loi" };
+  if (p[0] === "afford" && p[1] === "counter") return { label: `Your own numbers: ${COUNTER_FIELDS[p[2]] ?? p[2]}`, step: "afford" };
   if (p[0] === "spaces") return { label: `Space ${Number(p[1]) + 1}: ${SPACE_FIELDS[p[2]] ?? p.slice(2).join(" ")}`, step: ["askingRent", "address", "leaseType", "link"].includes(p[2]) ? "search" : "afford" };
   if (p[0] === "after" && p[1] === "fields") return { label: p.slice(2).join("."), step: "after" };
   if (p[0] === "prework2") return { label: `Licensing answer ${Number(p[2]) + 1}`, step: "prework2" };

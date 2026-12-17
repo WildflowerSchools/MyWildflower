@@ -324,8 +324,8 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_upload_link", {
     title: "A link to upload a lease document",
-    description: "Owners and editors, with reviews switched on. A tool call can't carry a file, so this gives a one-time link (one file, half an hour) for the person to open and pick the document from their device: the landlord's letter or counter (landlord_loi), the draft lease or the signed lease. It is added to the project as if uploaded there, and its review starts. Give the person the link; read the review afterwards with facilities_documents.",
-    inputSchema: { project_id: projectId, kind: z.enum(["landlord_loi", "draft_lease", "signed_lease"]) },
+    description: "Owners and editors, with reviews switched on. A tool call can't carry a file, so this gives a one-time link (one file, half an hour) for the person to open and pick the document from their device: the landlord's letter or counter (landlord_loi), the school's own letter of intent for feedback before it is sent (school_loi, often drafted by a broker), the draft lease or the signed lease. It is added to the project as if uploaded there, and its review starts. Give the person the link; read the review afterwards with facilities_documents.",
+    inputSchema: { project_id: projectId, kind: z.enum(["landlord_loi", "school_loi", "draft_lease", "signed_lease"]) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   }, (a) => run(async () => ok(await deal.createUploadLink(uid, a.project_id, a.kind, base))));
 

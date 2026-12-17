@@ -21,6 +21,7 @@ const GROWABLE: Record<string, number> = {
   "prework1.team": 40,
   "prework1.charterMilestones": 20,
   "prework2.requirements": 40,
+  "loi.history": 420, // 30 rounds of the 14 tracker terms
 };
 // A blank row for each growable list (the toolkit's own rows carry sample text and numbers).
 const ROW: Record<string, Record<string, string | null>> = {
@@ -28,6 +29,7 @@ const ROW: Record<string, Record<string, string | null>> = {
   "prework1.team": { role: "", name: "", contact: "", status: "", notes: "" },
   "prework1.charterMilestones": { weeks: null, status: "", who: "", notes: "" },
   "prework2.requirements": { name: "", kind: "", sqft: null, notes: "" },
+  "loi.history": { round: null, term: "", asked: "", response: "", agreed: "", at: "" },
 };
 // Maps whose keys the team chooses (text values only).
 // ai.filled and ai.confirmed are keyed by field path (see aiMarks.ts).

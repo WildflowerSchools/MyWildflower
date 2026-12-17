@@ -21,14 +21,16 @@ import { createDoc, gdocConfigured, GdocError } from "./gdoc";
 import { fetchGoogleDocText } from "../../wisdom/api/lib/google-docs";
 import { FacilitiesError, type Source } from "./service";
 import { otherSchoolsText } from "./terms";
+import { readListing } from "./listing";
 
 const require = createRequire(import.meta.url);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const checkId = (id: string, what = "facilities project") => { if (!UUID.test(id)) throw new FacilitiesError(`No ${what} with that id.`, 404); };
 
-export type DocKind = "landlord_loi" | "draft_lease" | "signed_lease";
-const KINDS: DocKind[] = ["landlord_loi", "draft_lease", "signed_lease"];
-const KIND_NAME: Record<DocKind, string> = { landlord_loi: "The landlord's letter or counter", draft_lease: "The draft lease", signed_lease: "The signed lease" };
+// school_loi: a letter of intent the school already has (often drafted by a broker), uploaded for feedback before it is sent.
+export type DocKind = "landlord_loi" | "draft_lease" | "signed_lease" | "school_loi";
+const KINDS: DocKind[] = ["landlord_loi", "draft_lease", "signed_lease", "school_loi"];
+const KIND_NAME: Record<DocKind, string> = { landlord_loi: "The landlord's letter or counter", draft_lease: "The draft lease", signed_lease: "The signed lease", school_loi: "The school's own letter of intent (uploaded)" };
 
 async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> {
   try { return await asUser(userId, fn); } catch (e: any) {
@@ -230,6 +232,40 @@ export async function loiSharePreview(userId: string, projectId: string) {
   };
 }
 
+/**
+ * "Send to Wildflower facilities support" for an LOI the school uploaded: its words are saved as the newest version of
+ * the school's letter (unless they already are), then shared the same way as a letter made here.
+ */
+export async function shareUploadedLoi(userId: string, projectId: string, docId: string, source: Source) {
+  checkId(docId, "document");
+  await run(userId, async (q) => {
+    const p = await project(q, projectId);
+    mustEdit(p, "share the letter");
+    const [d] = await q("SELECT filename, body FROM facilities_documents WHERE id = $1 AND project_id = $2 AND kind = 'school_loi'", [docId, projectId]);
+    if (!d) throw new FacilitiesError("No uploaded letter of intent with that id on this project.", 404);
+    const body = String(d.body).replace(/\r\n/g, "\n").trim();
+    if (body.length > 100_000) throw new FacilitiesError("That letter is longer than 100,000 characters. Send it to facilities support by email instead.");
+    await q("SELECT id FROM facilities_projects WHERE id = $1 FOR UPDATE", [projectId]);
+    const [last] = await q("SELECT n, status, body FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
+    if (last?.body !== body) {
+      const n = (last?.n ?? 0) + 1;
+      await q("INSERT INTO facilities_lois(project_id, n, status, body, note, created_by) VALUES ($1, $2, 'Draft', $3, $4, wf_me())", [projectId, n, body, `Uploaded: ${String(d.filename).slice(0, 300)}`]);
+      await log(q, userId, projectId, source, "saved a letter of intent", { version: n, note: "uploaded", filename: d.filename });
+    }
+  });
+  return shareLoiWithSupport(userId, projectId, source);
+}
+
+/** "Fill in from the listing": only someone who may edit, with the AI switched on. Nothing is saved here. */
+export async function readListingFor(userId: string, projectId: string, input: { url?: unknown; text?: unknown }) {
+  await run(userId, async (q) => {
+    const p = await project(q, projectId);
+    mustEdit(p, "fill in from a listing");
+    await mustHaveAi(q);
+  });
+  return readListing(input);
+}
+
 // ---------- sending a document from the person's device (through Claude) ----------
 
 const UPLOAD_MINUTES = 30;
@@ -372,6 +408,16 @@ export function toolkitText(s: FacilitiesState, c: Computed): { toolkit: string;
   return { toolkit, offer };
 }
 
+/** The school's must-haves (Prework 2 and the state's licensing rules there), in words, for an LOI review. */
+export function mustHavesText(s: FacilitiesState): string {
+  const rows = s.prework2.requirements.filter((r) => r.name.trim() && /must/i.test(r.kind));
+  const lic = (CONTENT.prework2.licensing as any[]).map((l, i) => ({ q: String(l.topic ?? ""), a: s.prework2.licensing[i]?.answer ?? "" })).filter((x) => x.q && x.a.trim());
+  return [
+    ...rows.map((r) => `- ${r.name}${r.sqft ? ` (${r.sqft} sq ft)` : ""}${r.notes ? `: ${r.notes}` : ""}`),
+    ...lic.map((x) => `- Licensing, ${x.q.toLowerCase()}: ${x.a}`),
+  ].join("\n").slice(0, 8000);
+}
+
 /**
  * Start the review of an uploaded document. It runs after this returns (a long lease takes a minute or two);
  * the document's reviewStatus says when it is done.
@@ -398,6 +444,7 @@ export async function startReview(userId: string, projectId: string, docId: stri
         const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
         const kind = ctx.d.kind as DocKind, document = ctx.d.body as string;
         const { lesson, ...r }: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
+          : kind === "school_loi" ? await ai.reviewSchoolLoi({ playbook, lessons, toolkit, offer, mustHaves: mustHavesText(ctx.p.state), document })
           : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document })
             : await ai.reviewSignedLease({ playbook, lessons, toolkit, document });
         await suggestLesson(kind, projectId, lesson);
@@ -441,7 +488,7 @@ export async function ask(userId: string, projectId: string, step: string, quest
     const [{ count }] = await q<{ count: string }>("SELECT count(*) FROM facilities_questions WHERE project_id = $1 AND asked_at > now() - interval '1 day'", [projectId]);
     if (Number(count) >= 60) throw new FacilitiesError("That's a lot of questions for one day. Try again tomorrow, or ask Wildflower facilities support.", 409);
     // The newest of each kind of document that belongs to this step.
-    const kinds = step === "loi" ? ["landlord_loi"] : ["draft_lease", "signed_lease", "landlord_loi"];
+    const kinds = step === "loi" ? ["landlord_loi", "school_loi"] : ["draft_lease", "signed_lease", "landlord_loi"];
     const docs = await q<{ kind: DocKind; body: string }>("SELECT DISTINCT ON (kind) kind, body FROM facilities_documents WHERE project_id = $1 AND kind = ANY($2) ORDER BY kind, uploaded_at DESC", [projectId, kinds]);
     const [loi] = await q<{ body: string }>("SELECT body FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
     return { p, docs, loi: loi?.body ?? null };

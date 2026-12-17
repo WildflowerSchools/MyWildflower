@@ -117,7 +117,11 @@ export interface Loi {
   overrides: Record<string, string>; // the team's own edits to "Your offer", by term name
   credibility: { status: string; notes: string }[];
   tracker: { asked: string; response: string; agreed: string }[];
+  /** Earlier rounds of the negotiation tracker, one row per term per round (dealFlow.ts saveRound). */
+  history: TrackerHistoryRow[];
 }
+
+export interface TrackerHistoryRow { round: Num; term: string; asked: string; response: string; agreed: string; at: string }
 
 export interface LeaseCheck {
   deal: string;
@@ -209,6 +213,7 @@ export function blankState(): FacilitiesState {
       overrides: {},
       credibility: C.loi.credibility.map(() => ({ status: "", notes: "" })),
       tracker: C.loi.tracker.map(() => ({ asked: "", response: "", agreed: "" })),
+      history: [],
     },
     lease: { deal: "", items: C.lease.items.map(() => ({ status: "", notes: "" })) },
     after: {

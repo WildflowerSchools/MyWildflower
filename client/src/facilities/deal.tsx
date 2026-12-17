@@ -10,6 +10,8 @@ import { tab } from "@shared/facilities/steps";
 import { api, type Asked, type DealInfo, type Doc, type DocKind, type DocNumbers, type Escalate, type Loi } from "./api";
 import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, money } from "./ui";
 import { aiFill } from "@shared/facilities/aiMarks";
+import { askedChanges } from "@shared/facilities/dealFlow";
+import { DocFills, SchoolLoiReviewView, useAutoFill } from "./dealFlow";
 
 const btn = "rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-[#FFFFFF] hover:bg-[#005651] disabled:opacity-50";
 const btn2 = "rounded-md border border-[#EAEAEA] bg-white px-4 py-2 text-sm font-semibold text-[#007E77] hover:bg-[#F7F7F7] disabled:opacity-50";
@@ -30,6 +32,12 @@ export function useDeal(id: string) {
     return () => { on = false; };
   }, [id]);
   return info;
+}
+
+/** New letter versions saved elsewhere on the page (an uploaded LOI sent to facilities support): the letter card picks them up. */
+export function refreshLois(id: string, lois: Loi[]) {
+  dealCache.delete(id);
+  window.dispatchEvent(new CustomEvent("facilities-lois", { detail: { id, lois } }));
 }
 
 /** The letter with its [blanks] highlighted. */
@@ -61,6 +69,13 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "good" | "bad" | "warn"; text: string } | null>(null);
   useEffect(() => { if (info && lois === null) { setLois(info.lois); setDraft(info.lois[0]?.body ?? ""); } }, [info, lois]);
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.id === P.id && Array.isArray(d.lois)) { setLois(d.lois); setDraft(d.lois[0]?.body ?? ""); setViewing(null); setEditing(false); } };
+    window.addEventListener("facilities-lois", on); return () => window.removeEventListener("facilities-lois", on);
+  }, [P.id]);
+  const { set } = useContext(EditCtx);
+  /** When the offer goes out, the negotiation tracker's What we asked fills itself from Your offer (empty cells only). */
+  const fillAsked = () => { const ch = askedChanges(s, c); if (ch.length) set(ch); };
   const latest = lois?.[0] ?? null;
   const dirty = !!draft.trim() && draft.trim() !== (latest?.body ?? "");
   const blanks = useMemo(() => blanksIn(draft), [draft]);
@@ -85,7 +100,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
     if (!P.shareWithWildflower && !window.confirm("This shares the whole project with Wildflower facilities support (they can see it, not change it) and tells them your letter is ready to look at. Go ahead?")) return;
     if (dirty) got(await api.saveLoi(P.id, draft));
     const r = await api.shareLoi(P.id);
-    got(r.lois); P.onShared();
+    got(r.lois); P.onShared(); fillAsked();
     setMsg({ tone: "good", text: r.emailed ? "Sent. Facilities support has an email with the link, and can see this project." : "Shared. Facilities support can see this project; send them a note too, because the email didn't go out." });
   });
   const copy = () => { void navigator.clipboard?.writeText(viewing?.body ?? draft).then(() => setMsg({ tone: "good", text: "Copied." })); };
@@ -106,7 +121,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
           <ol className="mb-4 flex flex-wrap gap-1.5 text-xs" aria-label="Where the letter stands">
             {LOI_STATUSES.map((st, i) => {
               const at = LOI_STATUSES.indexOf(latest?.status ?? "Draft");
-              return <li key={st}><button disabled={!canEdit || busy || !latest || st === latest.status} onClick={() => run(async () => got(await api.setLoiStatus(P.id, st)))}
+              return <li key={st}><button disabled={!canEdit || busy || !latest || st === latest.status} onClick={() => run(async () => { got(await api.setLoiStatus(P.id, st)); if (st === "Sent to landlord") fillAsked(); })}
                 className={`rounded-full border px-2.5 py-1 font-semibold ${i === at ? "border-[#007E77] bg-[#007E77] text-white" : i < at ? "border-[#7AD1CC] bg-[#E0F4F3] text-[#005651]" : "border-[#EAEAEA] bg-white text-[#6B6B6B]"} ${canEdit ? "hover:border-[#007E77]" : ""}`}>{i + 1}. {st}</button></li>;
             })}
           </ol>
@@ -144,6 +159,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
 const UPLOAD: Record<DocKind, { title: string; intro: string; button: string }> = {
   landlord_loi: { title: "The landlord's letter or counter", intro: "Upload what the landlord sent back. The review compares it with your offer above: what changed, what is missing, and what to push on.", button: "Upload the landlord's letter" },
   draft_lease: { title: "Check a draft lease", intro: "Upload the draft lease. The review goes through the checklist below, quotes the lease on each term, marks it Meets, Gap or Missing, and suggests wording for the gaps.", button: "Upload the draft lease" },
+  school_loi: { title: "Already have an LOI? Upload it for feedback", intro: "Brokers often draft one. Upload it and the review checks it against the 16% guideline, your must-haves and the lease checklist's deal-breakers, before the landlord sees it. Its terms fill the negotiation tracker's What we asked column.", button: "Upload your LOI" },
   signed_lease: { title: "Pull the dates from your signed lease", intro: "Upload the signed lease. The review finds the key dates and numbers (rent start, rent steps, renewal notice, end date) for you to check and save below.", button: "Upload the signed lease" },
 };
 const NUMBER_ROWS: { key: keyof DocNumbers; label: string; field: string; kind: "num" | "money" | "pct" | "text" }[] = [
@@ -264,7 +280,8 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
   const [err, setErr] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ai = !!info?.features.ai;
-  const load = useCallback(() => api.documents(P.id).then((d) => setDocs(d.filter((x) => x.kind === kind))).catch((e) => setErr(e.message)), [P.id, kind]);
+  const autoFill = useAutoFill(s, c);
+  const load = useCallback(() => api.documents(P.id).then((d) => { const mine = d.filter((x) => x.kind === kind); autoFill(mine); setDocs(mine); }).catch((e) => setErr(e.message)), [P.id, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (ai) void load(); }, [ai, load]);
   const running = !!docs?.some((d) => d.reviewStatus === "running");
   useEffect(() => { if (!running) return; const t = setInterval(() => { void load(); }, 4000); return () => clearInterval(t); }, [running, load]);
@@ -294,8 +311,9 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
               <>
                 <div className="mb-2"><AiTag source={`${d.filename}, read by AI`} check={kind === "signed_lease" ? "Check every date against the lease." : "Check it against the document and with facilities support."} /></div>
                 <div className="mb-3"><TalkFirst e={d.review.escalate} /></div>
-                {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} filename={d.filename} />}
-                <NumbersToStep4 n={d.review.numbers} s={s} c={c} source={`${d.filename}, read by AI`} />
+                {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "school_loi" ? <SchoolLoiReviewView d={d} s={s} c={c} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} filename={d.filename} />}
+                <DocFills d={d} s={s} c={c} />
+                {kind !== "school_loi" ? <NumbersToStep4 n={d.review.numbers} s={s} c={c} source={`${d.filename}, read by AI`} /> : null}
                 <Closing text={d.disclaimer} />
               </>
             ) : null}

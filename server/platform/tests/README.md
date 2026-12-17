@@ -72,3 +72,15 @@ Guide school refused, the choice when the founders lead more than one school, an
 schema). It covers the workflow editor saving a milestone the way the editor screens send it (changed fields without a
 `process` wrapper, as Rails accepted), a refused move answering with its reason, publishing a new version to a school,
 and a rollout that breaks part-way being marked "Needs support" instead of staying "in progress".
+
+`facilities-dealflow.test.ts` runs the same way as `facilities-deal.test.ts`. It covers the deal filling itself in on the
+server: an LOI the school uploads for feedback (reviewed against the guideline, its must-haves and the lease checklist's
+deal-breakers; sent to facilities support as the newest version of its letter, once), the tracker terms the landlord's
+letter and signed lease reviews return, the uploaded LOI in the question box, upload links and lessons for the new kind,
+and "Fill in from the listing" (editors only, the AI switch, a blocked site asking for the pasted text, nothing saved).
+
+`facilities-listing.test.ts` needs no database or network: `npx tsx server/platform/tests/facilities-listing.test.ts`. It
+covers reading a listing link safely: only public addresses (no localhost, private, link-local or cloud-metadata
+addresses, including numeric and IPv6 spellings and names that resolve to them), only http(s) on the usual ports, no
+credentials in the link, the page's words and structured data without its scripts, and the plain-language ask to paste
+the listing's text when a site blocks automated reads.

@@ -2,6 +2,7 @@
 import type { Computed } from "@shared/facilities/calc";
 import type { Change } from "@shared/facilities/changes";
 import type { FacilitiesState } from "@shared/facilities/model";
+import type { ListingRead } from "@shared/facilities/dealFlow";
 
 export type Role = "owner" | "editor" | "viewer" | "staff";
 export interface ProjectSummary { id: string; name: string; role: Role; version: number; shareWithWildflower: boolean; schoolName: string; updatedAt: string; archived: boolean }
@@ -11,7 +12,7 @@ export interface HistoryEntry { at: string; who: string; source: "web" | "claude
 export type LoiStatus = "Draft" | "Sent to Wildflower" | "Sent to landlord" | "Landlord countered" | "Agreed" | "Signed";
 export interface Loi { id: string; n: number; status: LoiStatus; body: string; note: string; googleDocUrl: string | null; by: string; at: string }
 export interface DealInfo { features: { ai: boolean; googleDocs: boolean }; lois: Loi[]; isStaff: boolean }
-export type DocKind = "landlord_loi" | "draft_lease" | "signed_lease";
+export type DocKind = "landlord_loi" | "draft_lease" | "signed_lease" | "school_loi";
 export interface Escalate { needed: boolean; reasons: string[] }
 export interface DocNumbers { sqft: number | null; rentPerSqft: number | null; yearlyIncreasePct: number | null; nnnPerSqft: number | null; camPerSqft: number | null; freeMonths: number | null; leaseYears: number | null; tiDollars: number | null; depositDollars: number | null; personalGuarantee: "Yes" | "No" | null; rentStart: string | null }
 export interface Doc { id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer: string }
@@ -68,6 +69,8 @@ export const api = {
     return data as Doc;
   },
   reviewDocument: (id: string, doc: string) => call<Doc>("POST", `/projects/${id}/documents/${doc}/review`, {}),
+  shareUploadedLoi: (id: string, doc: string) => call<{ lois: Loi[]; shareWithWildflower: true; emailed: boolean }>("POST", `/projects/${id}/documents/${doc}/share`, {}),
+  readListing: (id: string, input: { url?: string; text?: string }) => call<{ read: ListingRead; source: string; link: string | null }>("POST", `/projects/${id}/listing`, input),
   removeDocument: (id: string, doc: string) => call<{ removed: true }>("DELETE", `/projects/${id}/documents/${doc}`),
   questions: (id: string, step: "loi" | "lease") => call<Asked[]>("GET", `/projects/${id}/questions?step=${step}`),
   ask: (id: string, step: "loi" | "lease", question: string) => call<Asked>("POST", `/projects/${id}/questions`, { step, question }),

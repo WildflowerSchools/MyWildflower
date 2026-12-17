@@ -6,6 +6,7 @@ import { CONTENT } from "@shared/facilities/content";
 import { MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import { DocReviews, LoiLetter, QuestionBox } from "./deal";
 import { CityGuideCard, CityGuideSummary, OtherSchoolsCard, ShareTermsCard } from "./round2";
+import { AgreedTerms, AskForNote, ListingFill, Tracker } from "./dealFlow";
 import { AiTag, Badge, Card, Grid, Label, Linkify, Note, NumField, SelectField, Stat, TabLink, TextField, money, num, pct, toneOf } from "./ui";
 import { aiFieldName, aiMarks } from "@shared/facilities/aiMarks";
 import { STEPS, tab, type StepKey } from "@shared/facilities/steps";
@@ -297,6 +298,7 @@ export function Search({ s, c, set, canEdit }: StepProps) {
               <Stat label="Asking rent that fits" value={money(r.fitRent, 2)} />
             </div>
             <div className="mt-3"><Note tone={toneOf(r.result)}>{r.why}</Note></div>
+            <ListingFill s={s} i={i} on="search" />
           </Card>
         );
       })}
@@ -307,6 +309,7 @@ export function Search({ s, c, set, canEdit }: StepProps) {
             <button className="rounded-md bg-[#137070] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!adding.trim()} onClick={() => { set({ path: `spaces.${next}.address`, value: adding.trim() }); setAdding(""); }}>Add</button>
           </div>
           <p className="mt-2 text-xs text-[#566c66]">Up to {MAX_SPACES} spaces. Keep at least three in play.</p>
+          <ListingFill key={next} s={s} i={next} on="search" creating />
         </Card>
       ) : null}
     </div>
@@ -394,6 +397,7 @@ export function Afford({ s, c }: StepProps) {
   const H = C.afford.help, SH = C.afford.summaryHelp, TH = C.afford.termHelp;
   const { filled } = useSpaces(s);
   const L = c.lease;
+  const ownNumbers = Object.values(s.afford.counter).some((v) => v !== null);
   return (
     <div className="space-y-5">
       <Card title="Can we afford this space?" intro={<Intro sec={C.afford} />} />
@@ -427,6 +431,7 @@ export function Afford({ s, c }: StepProps) {
             </div>
             <div className="mt-3"><TextField path={`spaces.${i}.offerNotes`} value={sp.offerNotes} multiline label="Notes on the offer" /></div>
             <div className="mt-3"><Note tone={toneOf(r.result)}>{r.next}</Note></div>
+            <ListingFill s={s} i={i} on="afford" />
           </Card>
         );
       })}
@@ -436,10 +441,13 @@ export function Afford({ s, c }: StepProps) {
             <SelectField path="afford.selected" value={String(s.afford.selected)} options={filled.map(({ i }) => String(i + 1))} label="Space to look at" />
             <p className="mt-1 text-xs text-[#566c66]">{L.selectedName}</p>
           </div>
-          <details className="mb-4 rounded-lg border border-[#cbdad4] p-3"><summary className="cursor-pointer text-sm font-semibold">Try a counteroffer (leave blank to use the landlord's numbers)</summary>
+          {/* Lead with what to ask for; the what-if inputs are tucked away under "Try your own numbers". */}
+          <AskForNote s={s} />
+          <details className="mb-4 rounded-lg border border-[#cbdad4] p-3" open={ownNumbers || undefined}><summary className="cursor-pointer text-sm font-semibold">Try your own numbers{ownNumbers ? " (in use below)" : ""}</summary>
+            <p className="mt-2 text-xs text-[#566c66]">Leave a box blank to use the landlord's number. The table below uses what you type here.</p>
             <div className="mt-3"><Grid cols={3}>{COUNTER.map(([k, label, kind]) => <NumField key={k} path={`afford.counter.${k}`} value={s.afford.counter[k]} kind={kind} label={label} help={TH[label]} placeholder={String(L.from[k] ?? "")} />)}</Grid></div>
           </details>
-          <Note tone={toneOf(L.status)}>{L.message}</Note>
+          <Note tone={toneOf(L.status)}>{ownNumbers ? <strong>With your own numbers: </strong> : null}{L.message}</Note>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Required renovations" value={money(L.summary.requiredReno)} help={SH["Required renovations, after landlord money ($)"]} source={c.spaces[L.selectedIndex]?.visit ? renoSource(c.spaces[L.selectedIndex].visit!, "required") : undefined} />
             <Stat label="Rent before opening" value={money(L.summary.rentBeforeOpening)} help={SH["Rent before opening ($)"]} />
@@ -533,6 +541,7 @@ export function Loi({ s, c }: StepProps) {
         <div className="mt-3"><Note tone="warn">{T.lawyerNote}</Note></div>
       </Card>
       <LoiLetter s={s} c={c} />
+      <DocReviews kind="school_loi" s={s} c={c} />
       <Card title="Your offer" intro="The toolkit fills in each term from your numbers. Type over any of them to use your own wording.">
         <Table head={["Term", "Your offer", "Why"]}>
           {T.terms.map((t: any) => {
@@ -559,16 +568,7 @@ export function Loi({ s, c }: StepProps) {
       <DocReviews kind="landlord_loi" s={s} c={c} />
       <QuestionBox step="loi" />
       <OtherSchoolsCard s={s} />
-      <Card title="Negotiation tracker">
-        <Table head={["Term", "What we asked", "Landlord's response", "Agreed"]}>
-          {s.loi.tracker.map((x, k) => (
-            <tr key={k}><td className={`${td} font-medium`}>{T.tracker[k]}</td>
-              <td className={td}><TextField path={`loi.tracker.${k}.asked`} value={x.asked} /></td>
-              <td className={td}><TextField path={`loi.tracker.${k}.response`} value={x.response} /></td>
-              <td className={td}><TextField path={`loi.tracker.${k}.agreed`} value={x.agreed} /></td></tr>
-          ))}
-        </Table>
-      </Card>
+      <Tracker s={s} c={c} />
     </div>
   );
 }
@@ -593,7 +593,7 @@ export function Lease({ s, c }: StepProps) {
       {L.items.map((it: any, k: number) => (
         <Card key={k} title={`${it.n}. ${it.term}`} right={<Badge tone={it.priority === "Deal-breaker" ? "bad" : it.priority === "Must negotiate" ? "warn" : "plain"}>{it.priority}</Badge>}>
           <div className="grid gap-4 text-sm lg:grid-cols-[1fr_16rem]">
-            <div className="space-y-1.5"><p>{it.means}</p><p className="text-[#566c66]"><strong>Why it matters:</strong> {it.why}</p><p><strong>Ask for:</strong> {it.ask}</p></div>
+            <div className="space-y-1.5"><p>{it.means}</p><p className="text-[#566c66]"><strong>Why it matters:</strong> {it.why}</p><p><strong>Ask for:</strong> {it.ask}</p><AgreedTerms s={s} n={it.n} /></div>
             <div className="space-y-2"><SelectField path={`lease.items.${k}.status`} value={s.lease.items[k].status} options={L.status} label="Status" /><TextField path={`lease.items.${k}.notes`} value={s.lease.items[k].notes} multiline label="Notes" /></div>
           </div>
         </Card>

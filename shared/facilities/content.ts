@@ -723,7 +723,7 @@ export const CONTENT = {
  },
  "afford": {
   "whatFor": "What this is for: The landlord's offer for each space, how it compares with Wildflower's 16% guideline every year of the lease, and the numbers to run through your school budget.",
-  "whatToDo": `What to do: Enter each landlord's terms in the offer table below. Then pick a space here to see the answer and every year of the lease. To test a better offer, use the 'Your counteroffer' column. Next: make your offer on ${tab("loi")}.`,
+  "whatToDo": `What to do: Enter each landlord's terms in the offer table below. Then pick a space here to see the answer and every year of the lease. Lead with what to ask for under the year-by-year table, or test your own numbers under 'Try your own numbers'. Next: make your offer on ${tab("loi")}.`,
   "help": {
    "Rent offered per sq ft per year, year 1 ($)": `Leave blank to use the asking rent from ${tab("search")}.`,
    "Rent increase each year": "Also called an escalator. 3% means rent goes up 3% every year.",

@@ -224,7 +224,7 @@ export async function stuckReport(userId: string, days = 90): Promise<StuckRepor
 // ---------- playbook lessons ----------
 
 export interface LessonRow { id: string; source: string; lesson: string; why: string; status: "suggested" | "approved" | "declined"; decidedBy: string; decidedAt: string | null; at: string }
-const SOURCE_NAME: Record<string, string> = { landlord_loi: "A landlord's letter review", draft_lease: "A draft lease review", signed_lease: "A signed lease review", flagged_answer: "A flagged answer" };
+const SOURCE_NAME: Record<string, string> = { landlord_loi: "A landlord's letter review", draft_lease: "A draft lease review", signed_lease: "A signed lease review", school_loi: "A review of a school's own letter", flagged_answer: "A flagged answer" };
 const lessonOf = (r: any): LessonRow => ({ id: r.id, source: SOURCE_NAME[r.source] ?? r.source, lesson: r.lesson, why: r.why, status: r.status, decidedBy: r.decider ?? "", decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null, at: new Date(r.created_at).toISOString() });
 
 /** Staff: suggested lessons waiting for a decision, then the approved ones (which reviews and answers follow), then declined. */

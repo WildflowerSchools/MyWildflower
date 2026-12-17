@@ -107,6 +107,8 @@ facilitiesRouter.post("/projects/:id/documents", oneFile, handle(async (req) => 
 }));
 facilitiesRouter.post("/projects/:id/documents/:doc/review", handle((req) => deal.startReview(uid(req), req.params.id, req.params.doc, "web")));
 facilitiesRouter.delete("/projects/:id/documents/:doc", handle((req) => deal.removeDocument(uid(req), req.params.id, req.params.doc, "web")));
+facilitiesRouter.post("/projects/:id/documents/:doc/share", handle((req) => deal.shareUploadedLoi(uid(req), req.params.id, req.params.doc, "web")));
+facilitiesRouter.post("/projects/:id/listing", handle((req) => deal.readListingFor(uid(req), req.params.id, { url: req.body?.url, text: req.body?.text })));
 
 facilitiesRouter.get("/projects/:id/questions", handle((req) => deal.listQuestions(uid(req), req.params.id, typeof req.query.step === "string" ? req.query.step : undefined)));
 facilitiesRouter.post("/projects/:id/questions", handle((req) => deal.ask(uid(req), req.params.id, String(req.body?.step ?? ""), String(req.body?.question ?? ""), "web")));
