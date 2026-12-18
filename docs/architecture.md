@@ -95,7 +95,7 @@ board service, school facts (filings, licensing, enrollment plans), state rules 
 
 | System | Used for | Where |
 | --- | --- | --- |
-| SendGrid | all email (`MW_MAIL_FROM`) | `server/platform/mail.ts`, `server/mywildflower/api/mail.ts` |
+| SendGrid | all email (`MW_MAIL_FROM`); each email is logged with its delivery status from SendGrid's signed Event Webhook (`POST /api/sendgrid/events`, key in `SENDGRID_EVENT_WEBHOOK_KEY`) | `server/platform/mail.ts`, `server/mywildflower/api/mail.ts`, `server/platform/emaillog/` |
 | Replit App Storage, S3 (old files, read only) | uploads, pictures | `server/mywildflower/api/routes/files.ts` |
 | OpenAI | Library search embeddings and answers | `server/wisdom/` |
 | Google Drive | Library documents; school documents on staging | `server/wisdom/`, `server/platform/docs/` |

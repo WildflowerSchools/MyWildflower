@@ -9,7 +9,7 @@ import { inviteSchool } from "../workflow/create";
 import * as rec from "../records";
 import { Invalid } from "../records";
 import { PersonSerializer, SchoolRelationshipSerializer, SchoolSerializer } from "../serializers";
-import { ROLES, personByExt, schoolByExt, schoolPeopleWithRole } from "../store";
+import { ROLES, personByExt, schoolByExt, schoolPeopleWithRole, taggedWith } from "../store";
 import type { Mail, MwOptions, PersonRow, UserRow } from "../types";
 import { SCHOOL_INCLUDE } from "./schools";
 import { Refused, updatePersonAs, updateSchoolAs } from "../directory";
@@ -106,6 +106,110 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
   people.put("/:id", updatePerson);
   people.patch("/:id", updatePerson);
 
+  // ---------------- email delivery ----------------
+  // Every email is logged by the host with what SendGrid reported about it (server/platform/emaillog). Administrators
+  // and the ops guide of the person's school or startup team see the latest ones on the person's page, and can send a
+  // bounced or dropped invitation again. Nobody else sees them, not even the person.
+  const INVITE_KINDS = ["network_invite", "school_added", "startup_invite", "startup_partner_invite", "school_partner_invite"];
+  const PROBLEMS = ["bounced", "dropped", "spam_report", "failed"];
+
+  /** Administrators, and the ops guide of a school or startup team this person belongs to. */
+  const mayWatchEmailsOf = async (viewer: UserRow | undefined, person: Row): Promise<boolean> => {
+    if (!viewer) return false;
+    if (viewer.is_admin === true) return true;
+    if (viewer.person_id == null) return false;
+    const r = await opts.pool.query(
+      `SELECT (
+         EXISTS (SELECT 1 FROM ssj_teams t
+                  WHERE t.deleted_at IS NULL AND t.ops_guide_id = $2
+                    AND (EXISTS (SELECT 1 FROM ssj_team_members m WHERE m.ssj_team_id = t.id AND m.person_id = $1 AND m.deleted_at IS NULL)
+                         OR EXISTS (SELECT 1 FROM school_relationships sr JOIN schools s ON s.id = sr.school_id
+                                     WHERE sr.person_id = $1 AND sr.deleted_at IS NULL AND s.deleted_at IS NULL
+                                       AND (s.workflow_id = t.workflow_id
+                                            OR EXISTS (SELECT 1 FROM workflow_instance_workflows tw WHERE tw.id = t.workflow_id AND tw.school_id = s.id)))))
+         OR EXISTS (SELECT 1 FROM school_relationships guide
+                     WHERE guide.person_id = $2 AND guide.deleted_at IS NULL AND guide.end_date IS NULL
+                       AND ${taggedWith("Person", "guide.person_id", "$3")}
+                       AND (EXISTS (SELECT 1 FROM school_relationships mine
+                                     WHERE mine.school_id = guide.school_id AND mine.person_id = $1 AND mine.deleted_at IS NULL)
+                            OR EXISTS (SELECT 1 FROM ssj_team_members m JOIN ssj_teams t ON t.id = m.ssj_team_id AND t.deleted_at IS NULL
+                                         JOIN schools s ON s.id = guide.school_id AND s.deleted_at IS NULL
+                                        WHERE m.person_id = $1 AND m.deleted_at IS NULL
+                                          AND (s.workflow_id = t.workflow_id
+                                               OR EXISTS (SELECT 1 FROM workflow_instance_workflows tw WHERE tw.id = t.workflow_id AND tw.school_id = s.id)))))
+       ) AS ok`,
+      [person.id, viewer.person_id, [ROLES.OPS_GUIDE.toLowerCase()]],
+    );
+    return r.rows[0]?.ok === true;
+  };
+  const emailsOf = async (person: Row): Promise<string[]> => {
+    const users = await opts.pool.query("SELECT email FROM users WHERE person_id = $1 AND deleted_at IS NULL", [person.id]);
+    return [person.email, ...users.rows.map((u) => u.email)].filter((e): e is string => typeof e === "string" && e.trim() !== "");
+  };
+  const NOT_WATCHER = { status: 403, error: "Only administrators and the school's ops guide can see this person's emails." };
+  const asTime = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
+
+  people.get(
+    "/:id/email_status",
+    wrap(async (req, res) => {
+      if (!opts.emailLog) return res.status(404).json(NOT_FOUND);
+      const person = await personByExt(ctx(), String(req.params.id));
+      if (!person) return res.status(404).json(NOT_FOUND);
+      if (!(await mayWatchEmailsOf(req.mwUser, person))) return res.status(403).json(NOT_WATCHER);
+      const rows = await opts.emailLog.recentFor(await emailsOf(person), 10);
+      const emails = rows.map((r) => ({
+        id: r.id, email: r.email, kind: r.kind, subject: r.subject, status: r.status, status_at: asTime(r.status_at),
+        detail: r.status_detail, opened_at: asTime(r.opened_at), sent_at: asTime(r.sent_at),
+        is_invite: INVITE_KINDS.includes(String(r.kind)), problem: PROBLEMS.includes(r.status),
+      }));
+      const invite = emails.find((e) => e.is_invite) ?? null;
+      res.json({ data: emails, latest_invite: invite, can_resend_invite: !!invite?.problem });
+    }),
+  );
+
+  // Sends the person's latest invitation again (a new sign-in link), the same kind and for the same school.
+  people.post(
+    "/:id/resend_invite",
+    wrap(async (req, res) => {
+      if (!opts.emailLog) return res.status(404).json(NOT_FOUND);
+      const person = await personByExt(ctx(), String(req.params.id));
+      if (!person) return res.status(404).json(NOT_FOUND);
+      if (!(await mayWatchEmailsOf(req.mwUser, person))) return res.status(403).json(NOT_WATCHER);
+      const last = (await opts.emailLog.recentFor(await emailsOf(person), 50)).find((r) => INVITE_KINDS.includes(String(r.kind)));
+      if (!last) return res.status(422).json({ error: "There is no invitation on record for this person. Invite them from their school's page." });
+      const school = last.school_id == null
+        ? null
+        : ((await opts.pool.query("SELECT * FROM schools WHERE id = $1 AND deleted_at IS NULL", [last.school_id])).rows[0] ?? null);
+      let user: UserRow;
+      try {
+        user = await rec.transaction(opts, async (db) => rec.newEmailToken(db, opts, await rec.findOrCreateUser(db, opts, person)));
+      } catch (err) {
+        return res.status(422).json({ error: message(err) });
+      }
+      let mail: Mail;
+      if (school && last.kind === "startup_invite") {
+        const guide = (await opts.pool.query(
+          `SELECT p.email FROM ssj_teams t JOIN people p ON p.id = t.ops_guide_id
+            WHERE t.deleted_at IS NULL AND (t.workflow_id = $2
+                  OR EXISTS (SELECT 1 FROM workflow_instance_workflows tw WHERE tw.id = t.workflow_id AND tw.school_id = $1))
+            ORDER BY t.id DESC LIMIT 1`,
+          [school.id, school.workflow_id ?? null],
+        )).rows[0]?.email ?? (await schoolPeopleWithRole(ctx(), school.id, [ROLES.OPS_GUIDE], "active"))[0]?.email ?? "";
+        mail = { ...ssjInviteMail(user, person as PersonRow, guide, opts.frontendUrl, appName), schoolId: school.id };
+      } else if (school && last.kind === "school_added") {
+        mail = { ...addPartnerMail(user, person as PersonRow, school.name, opts.frontendUrl, appName), schoolId: school.id };
+      } else if (school && (last.kind === "startup_partner_invite" || last.kind === "school_partner_invite") && school.status) {
+        mail = await invitationMail(school, user, person, req);
+      } else {
+        mail = networkInviteMail(user, person as PersonRow, opts.frontendUrl, appName);
+      }
+      if (!(await send(mail))) {
+        return res.status(502).json({ error: `The invitation did not go out to ${user.email}. Check the address and try again.` });
+      }
+      res.json({ sent: true, to: user.email });
+    }),
+  );
+
   // People::Offboard
   people.delete(
     "/:id",
@@ -164,7 +268,7 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
       } catch (err) {
         return res.status(422).json({ error: message(err) });
       }
-      const failed = await sendAll([addPartnerMail(out.user, out.person as PersonRow, out.school.name, opts.frontendUrl, appName)]);
+      const failed = await sendAll([{ ...addPartnerMail(out.user, out.person as PersonRow, out.school.name, opts.frontendUrl, appName), schoolId: out.school.id }]);
       res.status(201).json(withEmailFailed(await serialize(SchoolRelationshipSerializer, await findSr(out.sr.external_identifier), ctx(), { include }), failed));
     }),
   );
@@ -225,7 +329,7 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
         return res.status(422).json({ message: message(err) });
       }
       const failed = await sendAll(
-        invited.users.map(({ user, person }) => ssjInviteMail(user, person as never, invited.opsGuideUser.email, opts.frontendUrl, appName)),
+        invited.users.map(({ user, person }) => ({ ...ssjInviteMail(user, person as never, invited.opsGuideUser.email, opts.frontendUrl, appName), schoolId: invited.school.id })),
       );
       const id = invited.school.external_identifier;
       res.json(
@@ -273,9 +377,9 @@ export function writeRoutes(opts: MwOptions): { people: Router; schools: Router;
     const inviter = await inviterOf(req);
     if (school.status === "Emerging") {
       const guide = (await schoolPeopleWithRole(ctx(), school.id, [ROLES.OPS_GUIDE], "active"))[0];
-      return ssjInvitePartnerMail(user, person as PersonRow, inviter, guide?.email ?? null, opts.frontendUrl, appName);
+      return { ...ssjInvitePartnerMail(user, person as PersonRow, inviter, guide?.email ?? null, opts.frontendUrl, appName), schoolId: school.id };
     }
-    return openTlInvitePartnerMail(user, person as PersonRow, inviter, school.name, opts.frontendUrl, appName);
+    return { ...openTlInvitePartnerMail(user, person as PersonRow, inviter, school.name, opts.frontendUrl, appName), schoolId: school.id };
   };
 
   // School::InvitePartner

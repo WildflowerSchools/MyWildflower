@@ -135,3 +135,10 @@ the listing's text when a site blocks automated reads.
 throwaway schema, with a stand-in for Field Guide). It covers a school invite asking Field Guide first: the school and
 founders linked to the records Field Guide finds or adds, the preview sending nothing, a second school for the same Field
 Guide school refused, the choice when the founders lead more than one school, and nothing written when Field Guide fails.
+
+`email-log.test.ts` runs the same way (it adds stand-in `public.users` and `mywildflower.users` tables if there are none,
+and seeds its own MyWildflower tables in a throwaway schema). It covers the email log: each email logged per recipient
+with SendGrid's message id, a failed send logged as failed, SendGrid's events moving the status forward only (a bounce
+always wins, duplicates and other apps' events ignored), the signed webhook (refused without its key or a good
+signature), invitations no longer copying support@, who sees a person's emails (administrators and the ops guide only),
+and "Send invite again".

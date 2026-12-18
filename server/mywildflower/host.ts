@@ -13,6 +13,7 @@ import { existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { MailService } from "@sendgrid/mail";
+import { logSend, recentFor } from "../platform/emaillog/service";
 import * as platformAuth from "../platform/auth";
 import { signIn, signOutEverywhere } from "../platform/auth";
 import { isStaffEmail } from "../platform/staffList";
@@ -72,7 +73,14 @@ function mailer(): MwOptions["sendMail"] {
   service.setApiKey(key);
   return async (mail: Mail) => {
     const m = tidyRecipients(mail);
-    await service.send({ to: m.to, from, subject: m.subject, text: m.text, html: m.html, ...(m.cc?.length ? { cc: m.cc } : {}), ...(m.bcc ? { bcc: m.bcc } : {}) });
+    // Each email is logged with SendGrid's message id, so its delivery shows on the person's page (platform/emaillog).
+    await logSend({ to: m.to, subject: m.subject, kind: m.kind, schoolId: m.schoolId }, (customArgs) =>
+      service.send({
+        to: m.to, from, subject: m.subject, text: m.text, html: m.html,
+        ...(m.cc?.length ? { cc: m.cc } : {}), ...(m.bcc ? { bcc: m.bcc } : {}),
+        ...(Object.keys(customArgs).length ? { customArgs } : {}),
+      }),
+    );
   };
 }
 
@@ -257,6 +265,8 @@ export async function mountMyWildflower(app: Express): Promise<void> {
     apiUrl: `${base}/mw`,
     appName: process.env.MW_APP_NAME || "My Wildflower",
     sendMail: mailer(),
+    // Delivery status of the emails sent to a person (platform/emaillog), for their page.
+    emailLog: { recentFor },
     storage: mwStorage,
     resizeImage: mwResize,
     // A school invite finds or adds the school in Field Guide first (FIELD_GUIDE_API_URL and its token in Secrets).
