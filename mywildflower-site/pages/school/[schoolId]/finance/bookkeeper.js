@@ -19,7 +19,7 @@ const EXAMPLES = [
 
 export default function AskBookkeeper() {
   const router = useRouter();
-  const { schoolId, about } = router.query;
+  const { schoolId, about, period, topic } = router.query;
   const { data: school } = useSchool(schoolId);
   const me = useSupportMe();
   const [list, setList] = useState(null);
@@ -31,7 +31,18 @@ export default function AskBookkeeper() {
 
   useEffect(() => {
     if (about) setTitle(`Question about ${about}`);
-  }, [about]);
+    else if (/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+      const topics = new Map([
+        ["student", "earned tuition, per-pupil funding and care fees"],
+        ["cash", "bank balances and restricted cash"], ["facilities", "rent, utilities and expensed repairs"],
+        ["giving", "fundraising income"], ["loans", "outstanding loans and the next payment"],
+        ["receivables", "uncollected invoices"], ["payables", "unpaid bills and credit cards"],
+      ]);
+      const item = topics.get(topic) || "the month-end figures";
+      setTitle(`Board update for ${period} · ${item}`);
+      setBody(`Could you check ${item} for the period ending ${period} and confirm how far the books have been reconciled?`);
+    }
+  }, [about, period, topic]);
   const load = useCallback(() => {
     if (!schoolId) return;
     supportApi.list({ school: schoolId, topic: "bookkeeping", status: "all", limit: 20 }).then(setList).catch((e) => setError(e.message));

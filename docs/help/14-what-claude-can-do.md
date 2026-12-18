@@ -14,6 +14,9 @@ Through the connector Claude can, as you and only for your own schools:
 - work on facilities projects and boards you belong to: write and track a letter of intent, list a project's
   documents and give you a link to upload one, ask facilities support a question; set up your school's board, add
   members and invite them;
+- help with a board financial update within your role. Teacher leaders can preview and prepare it, the assigned
+  reviewer can record their checks or request changes, and a teacher leader can attach the reviewed version to a
+  meeting. Current board members can read the summary in that meeting’s packet.
 - for Wildflower staff, work the Library's staff tools; for MyWildflower administrators, turn beta features on or off,
   invite a new school, start a checklist and run the directory sync;
 - send app feedback for you.
@@ -22,6 +25,9 @@ Before any change Claude reads back exactly what it will do and waits for your y
 that you did not say was done. MyWildflower checks every change itself: whatever Claude asks, it refuses another
 school's records, a step whose milestone is waiting on earlier ones, and anything you could not do in the web app, and
 Claude tells you when it was refused.
+
+For a financial update, confirm each step separately. Reviewers must say which records they actually checked.
+Preparing, reviewing and attaching a report send no email. The private review note stays out of the packet.
 
 Anything that emails other people (inviting a school or a board member, sharing a letter of intent) takes two steps.
 Claude first shows you exactly who will get what; only after your yes does it send, with a short-lived key that works

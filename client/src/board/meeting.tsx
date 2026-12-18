@@ -5,6 +5,7 @@ import { Link, useRoute } from "wouter";
 import { Card, Grid, Note, Stat } from "@/facilities/ui";
 import { api, type AgendaItem, type MeetingView } from "./api";
 import { ActionList } from "./board";
+import { FinancialDeskLink, MeetingFinancialUpdates } from "./FinancialDesk";
 import { VoteBox } from "./votes";
 import {
   ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, link, muted, Num, OFFICER_LABEL, pageBody, pageTitle, RSVP_LABEL,
@@ -18,6 +19,10 @@ export function MeetingPage() {
   const [, params] = useRoute("/board/:id/meetings/:mid");
   const id = params?.id ?? "";
   const mid = params?.mid ?? "";
+  return <MeetingById key={`${id}/${mid}`} id={id} mid={mid} />;
+}
+
+function MeetingById({ id, mid }: { id: string; mid: string }) {
   const { data: g } = useLoad(() => api.guidance(), []);
   const v = useLoad(() => api.meeting(id, mid), [id, mid]);
   useMovedBoard(id, v.error);
@@ -282,8 +287,10 @@ function Packet({ d, reload, canEdit }: P) {
         <Field label="Packet sent"><Text type="date" value={m.packetSentOn} disabled={!canEdit} onSave={(v) => save({ packetSentOn: v || null })} /></Field>
         <Field label="Books reconciled through" help="The treasurer's check that the bank and the books agree."><Text type="date" value={m.booksReconciledThrough} disabled={!canEdit} onSave={(v) => save({ booksReconciledThrough: v || null })} /></Field>
       </div>
+      <MeetingFinancialUpdates boardId={id} meetingId={m.id} />
+      {m.status === "planned" && !m.archivedAt ? <FinancialDeskLink boardId={id} meetingId={m.id} /> : null}
       <div className="mt-4">
-        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">Packet</div>
+        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">Linked documents</div>
         {!m.packetLinks.length ? <p className={muted}>No documents linked yet.</p> : (
           <ul className="space-y-1 text-sm">
             {m.packetLinks.map((l, i) => (
@@ -293,7 +300,7 @@ function Packet({ d, reload, canEdit }: P) {
         )}
         {canEdit ? (
           <form className="mt-2 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void act(() => api.updateMeeting(id, m.id, { packetLinks: [...m.packetLinks, { title: t || u, url: u }] }), () => { setT(""); setU(""); }); }}>
-            <input className={`${input} sm:w-56`} placeholder="Title (e.g. Financials)" value={t} onChange={(e) => setT(e.target.value)} />
+            <input className={`${input} sm:w-56`} placeholder="Document title" value={t} onChange={(e) => setT(e.target.value)} />
             <input className={`${input} flex-1`} placeholder="https://docs.google.com/…" value={u} onChange={(e) => setU(e.target.value)} />
             <button className={btn2} disabled={!/^https:\/\//.test(u)}>Add link</button>
           </form>

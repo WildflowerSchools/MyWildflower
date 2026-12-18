@@ -9,6 +9,7 @@ import {
   RSVP_LABEL, SECTION_LABEL, Select, shell, Source, tabClass, tabRow, Text, todayIso, TopBar, useAct, useGuidance, useLoad, useMovedBoard,
 } from "./shared";
 import { FieldGuideCard } from "./fieldguide";
+import { FinancialDeskLink } from "./FinancialDesk";
 import { VoteBox } from "./votes";
 
 const TABS = [
@@ -20,6 +21,10 @@ type Tab = (typeof TABS)[number][0];
 export function BoardPage() {
   const [, params] = useRoute("/board/:id");
   const id = params?.id ?? "";
+  return <BoardView key={id} id={id} />;
+}
+
+function BoardView({ id }: { id: string }) {
   const { data: g } = useLoad(() => api.guidance(), []);
   const home = useLoad(() => api.get(id), [id]);
   useMovedBoard(id, home.error);
@@ -59,6 +64,7 @@ export function BoardPage() {
               {TABS.filter(([k]) => k !== "settings" || canManage).map(([k, l]) => (
                 <button key={k} onClick={() => setTab(k)} aria-current={k === tab ? "page" : undefined} className={tabClass(k === tab)}>{l}</button>
               ))}
+              <FinancialDeskLink boardId={id} />
             </nav>
             {h.board.role === "staff" ? <span className="pb-2.5 text-sm text-[#6B6B6B]">View only (shared with Wildflower)</span> : !canEdit ? <span className="pb-2.5 text-sm text-[#6B6B6B]">View only</span> : null}
           </div>

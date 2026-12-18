@@ -559,8 +559,10 @@ export async function planSchoolYear(a: Actor, boardId: string, schoolYear: numb
     const [row] = await q("SELECT * FROM board_boards WHERE id = $1", [boardId]);
     const board = shapeBoard(row, null);
     const plan = planYear(facts(board), schoolYear);
-    const first = plan.meetings[0]?.meetsOn ?? `${schoolYear}-01-01`;
-    const yearStart = addDays(first, -120), yearEnd = addDays(first, 400);
+    // Quarter keys repeat each fiscal year. Including the previous June in a
+    // July-start year silently removed the next Q4 meeting from packet choices.
+    const start = (y: number) => `${y}-${pad(board.fiscalYearStartMonth)}-01`;
+    const yearStart = start(schoolYear), yearEnd = addDays(start(schoolYear + 1), -1);
     const existing = await q("SELECT id, plan_key, meets_on FROM board_meetings WHERE board_id = $1 AND plan_key IS NOT NULL AND meets_on BETWEEN $2 AND $3", [boardId, yearStart, yearEnd]);
     const byKey = new Map<string, string>(existing.map((m: any) => [m.plan_key, m.id]));
     let addedMeetings = 0, addedItems = 0;

@@ -32,6 +32,11 @@ sign-in link for board members, RSVPs and attendance, the custom agenda template
 resolutions, cross-board protection, documents and policies, the public page and the history. Mail is
 captured, never sent. It adds a stub `mywildflower.users` table if the test database has none.
 
+Run `board-financial-updates.test.ts` and `board-sources.test.ts` after support, calendar and menu
+in a disposable database. They exercise the dated report, independent review, meeting-only access,
+and plan and enrollment history. `finance-board-months.test.ts` and `board-projection.test.ts` run
+without a database. No provider credentials are needed for these four tests.
+
 `board-fieldguide.test.ts` runs after `board.test.ts`, the same way. It covers the Field Guide link with a stand-in
 Field Guide (no network): starting a board from a Field Guide school, updating from it again, and sending back a new
 director, an officer change, a name correction, someone leaving, bylaws (with a retry when Field Guide can't be

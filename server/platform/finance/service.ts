@@ -332,7 +332,7 @@ export async function readQuickBooks(userId: string, key: string, deps: { fetch?
       const client = qbo.qboClient(c, realmId, token, deps.fetch);
       const [name, snap] = await Promise.all([
         qbo.companyName(client, realmId),
-        qbo.readSnapshot(client, { fyEndMonth: fy.month, today: deps.today ?? today(), environment: c.environment }),
+        qbo.readSnapshot(client, { boardHistory: true, fyEndMonth: fy.month, today: deps.today ?? today(), environment: c.environment }),
       ]);
       snap.company.name = name;
       return { snap, name };
