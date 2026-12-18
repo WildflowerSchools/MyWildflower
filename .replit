@@ -59,11 +59,15 @@ MW_STORAGE_BUCKET_ID = "replit-objstore-646fa0da-151d-49ac-a7a3-0a6300efcdbd"
 S3_BUCKET = "ssj-production"
 AWS_REGION = "us-east-1"
 MW_MAIL_FROM = "My Wildflower <info@wildflowerschools.org>"
+MW_LIBRARY = "1"
+FIELD_GUIDE_API_URL = "https://wftls.replit.app"
+GOOGLE_SHARED_DRIVE_ID = "1z_z2L9QIKDil2vTUaOMZRAmktL0OJLl5"
 
 [userenv.production]
 APP_BASE_URL = "https://mywildflower.replit.app"
 EMAIL_LOGIN_PATH = "/login"
 MW_STORAGE_BUCKET_ID = "replit-objstore-646fa0da-151d-49ac-a7a3-0a6300efcdbd"
+DIRECTORY_FROM_FIELD_GUIDE = "on"
 
 [objectStorage]
 defaultBucketID = "replit-objstore-646fa0da-151d-49ac-a7a3-0a6300efcdbd"
