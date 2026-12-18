@@ -286,10 +286,10 @@ function fullMonthColumns(report: any, asOf: string, balance: boolean) {
 
 const LOAN_ACCOUNTS = new Set(["LoanPayable", "LineOfCredit", "NotesPayable", "ShareholderNotesPayable",
   "MortgagePayable", "LoanFromOfficers", "LoanUnderOtherCurrentLiability"]);
-const ACADEMIC = /\b(?:tuition|student fees?|school fees?|(?:child ?care|day ?care|preschool|after ?care|before ?care|extended day|summer school|summer program|after school|before school) (?:fees?|income|revenue|subsid(?:y|ies)|vouchers?)|(?:student|school|child ?care) vouchers?|ccap|per (?:pupil|student) (?:funding|income|revenue|aid))\b/;
+const ACADEMIC = /\b(?:tuition|student fees?|school fees?|(?:child ?care|day ?care|preschool|after ?care|before ?care|extended day|summer school|summer program|after school|before school) (?:fees?|income|revenue|subsid(?:y|ies)|vouchers?)|(?:student|school|child ?care) vouchers?|ccap|ppr|per (?:pupil|student) (?:funding|income|revenue|aid)|after ?care|before ?care)\b/;
 const GIVING = /\b(?:fund ?raising|philanthropy|donations?|contributions?|annual (?:fund|giving)|charitable gifts?|gifts? received|individual gifts?)\b/;
 const EXCLUDED = /\b(?:grants?|reimburs\w*|refunds?|deposits?|prepaid|deferred|unearned|unapplied|interest)\b/;
-const BUILDING = /\b(?:facilit(?:y|ies)|occupancy|rent|building (?:lease|maintenance|repairs?)|utilities|janitorial|common area maintenance)\b/;
+const BUILDING = /\b(?:facilit(?:y|ies)|occupancy|rent|building (?:lease|maintenance|repairs?)|utilities|janitorial|renovations?|common area maintenance)\b/;
 const DEBT = /\b(?:loans?|mortgages?|notes? payable|lines? of credit)\b/;
 const label = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const groupKey = (v: unknown) => label(v).replace(/ /g, "");

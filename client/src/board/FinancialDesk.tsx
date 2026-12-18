@@ -59,7 +59,7 @@ export function FinancialDeskPage() {
   const id = params?.id ?? "";
   return <div className={shell}>
     <TopBar />
-    <main className={`mx-auto max-w-5xl space-y-5 ${pageBody}`}>
+    <main className={`mx-auto max-w-5xl space-y-5 ${pageBody} !pb-24 print:!pb-0`}>
       <div className="print:hidden">
         <Link href={`/board/${id}`} className={`text-sm ${link}`}>← Board overview</Link>
         <h1 className={`mt-1 ${pageTitle}`}>Financial updates</h1>

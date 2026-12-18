@@ -32,7 +32,7 @@ export function PrepareFinancialUpdate() {
   const period = query.get("period") || latest();
   return <div className={shell}>
     <TopBar />
-    <main className={`mx-auto max-w-[1320px] space-y-5 ${pageBody}`}>
+    <main className={`mx-auto max-w-[1320px] space-y-5 ${pageBody} !pb-24 print:!pb-0`}>
       {!school ? <p>Open Finance → Month-end at your school to prepare an update.</p>
         : <Prepare key={school + "/" + period} school={school} period={period} />}
     </main>

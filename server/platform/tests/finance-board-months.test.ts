@@ -90,6 +90,14 @@ assert.equal(months[1].cashEnd, 100);
 assert.equal(months[1].loans, 370);
 assert.doesNotMatch(JSON.stringify(months), /private|lender-id|999999|888888|33333|99999|payroll|tuition/i);
 
+const labels = readBoardMonths(report([jan, feb], [
+  section("Income", "Income", [line("PPR", "500", "0"), line("Aftercare", "140", "10"),
+    line("Prepaid aftercare", "80", "30"), line("PPR reimbursement", "25", "0")], "745", "40"),
+  section("Expenses", "Expenses", [line("Renovations", "210", "0")], "210", "0"),
+]), null, "2028-03-16");
+assert.equal(labels[0].studentEarnings, 640);
+assert.equal(labels[0].facilities, 210);
+
 const plain = report([jan, feb], [
   section("Income", "Income", [line("Income", "15000", "660"), line("Rent reimbursement", "7", "3")], "15007", "663"),
   section("Expenses", "Expenses", [line("Supplies", "6", "0")], "6", "-"),
