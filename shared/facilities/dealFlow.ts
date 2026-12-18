@@ -8,7 +8,7 @@
 // Also here: what to ask for when an offer is over the guideline (Can we afford this space?).
 
 import { aiFill, aiMark, type AiFill } from "./aiMarks";
-import { computeAll, money2, pct0, type Computed } from "./calc";
+import { computeAll, money2, pct1, type Computed } from "./calc";
 import { applyChanges, type Change } from "./changes";
 import { CONTENT } from "./content";
 import type { FacilitiesState, Space } from "./model";
@@ -223,7 +223,7 @@ export interface AskFor {
   /** What to lead with, in one or two sentences. Empty when no space is picked. */
   text: string;
   tone: "good" | "warn" | "bad";
-  /** A starting base rent that fits the guideline once enrollment has grown (year 3), when rent is the problem. */
+  /** Starting base rent that gets to 13% of Year 5 operating expenses at full enrollment. */
   rent: number | null;
   /** The landlord's rent now. */
   currentRent: number;
@@ -238,58 +238,27 @@ export interface AskFor {
 const withCounter = (s: FacilitiesState, counter: Partial<FacilitiesState["afford"]["counter"]>) => {
   const t: FacilitiesState = structuredClone(s);
   t.afford.counter = { ...Object.fromEntries(Object.keys(t.afford.counter).map((k) => [k, null])) as FacilitiesState["afford"]["counter"], ...counter };
-  const c = computeAll(t);
-  return Object.assign(c.lease, { loiNumbers: c.loi.numbers });
+  return computeAll(t).lease;
 };
 
-/**
- * What to ask the landlord for, so the space fits the guideline. Works from the landlord's own numbers (the team's
- * "Try your own numbers" are left out):
- *   - from year 3 on (enrollment has grown): the starting base rent that fits the guideline in year 3, the same
- *     "base rent that fits" the toolkit shows for each space;
- *   - years 1 and 2 (enrollment still growing): free rent at the start, or a rent ramp, to cover the gap.
- */
+/** Use the landlord's own offer, independently of the team's experiments.
+ * Free months help with opening cash but don't lower steady-state base rent. */
 export function askFor(s: FacilitiesState): AskFor {
   const L = withCounter(s, {});
-  const g = s.school.guidelinePct;
-  const none: AskFor = { text: "", tone: "good", rent: null, currentRent: L.used.rent, freeMonths: null, ramp: null, rentStartAtOpening: false };
-  if (!L.used.sqft) return none;
-  const over = (x: typeof L, from = 1) => x.years.filter((y) => y.year >= from && y.compare === "Over").map((y) => y.year);
-  const now = over(L);
-  const rentBefore = L.rentBeforeOpening < 0;
-  if (!now.length) {
-    if (rentBefore) return { ...none, tone: "warn", rentStartAtOpening: true, text: `This offer fits the ${pct0(g)} guideline once you open. Ask for rent to start when you open, so you don't pay rent before any tuition comes in.` };
-    return { ...none, text: `This offer fits the ${pct0(g)} guideline every year. Ask for terms, not a lower price: no personal guarantee, rent that starts when you open, and a way out if approvals fail.` };
+  const a: AskFor = { text: "", tone: "good", rent: null, currentRent: L.used.rent, freeMonths: null, ramp: null, rentStartAtOpening: false };
+  if (!L.used.sqft) return a;
+  a.rentStartAtOpening = L.rentBeforeOpening < 0;
+  const timing = a.rentStartAtOpening ? " Ask for rent to start when you open." : "";
+  if (L.rentShare == null) {
+    return { ...a, tone: "warn", text: "Check the base rent and projected expenses in Planning before comparing this offer." + timing };
   }
-  // Later years: the toolkit's own guideline rent (the year 3 rule the rest of the toolkit uses), so the numbers agree.
-  let rent: number | null = null, at = L;
-  if (over(L, 3).length && L.summary.fitRentY1 > 0) {
-    rent = Math.round(Math.min(L.summary.fitRentY1, L.used.rent) * 100) / 100;
-    at = withCounter(s, { rent });
+  const lead = `Base rent would be ${pct1(L.rentShare)} of Year 5 operating expenses at full enrollment.`;
+  if (L.rentShare <= 0.13) {
+    return { ...a, tone: a.rentStartAtOpening ? "warn" : "good", text: lead + " Ask to avoid a personal guarantee and to walk away if approvals fall through." + timing };
   }
-  // Early years, at that rent: the money over the guideline in years 1 and 2, as months of free rent or a ramp.
-  let freeMonths: number | null = null, ramp: AskFor["ramp"] = null;
-  const early = at.years.slice(0, 2).filter((y) => y.inLease && y.compare === "Over");
-  if (early.length) {
-    const gap = early.reduce((sum, y) => sum + Math.max(0, y.total - g * y.revenue), 0);
-    const monthly = at.used.sqft * at.used.rent / 12;
-    const extra = monthly > 0 ? Math.ceil(gap / monthly) : 0;
-    if (extra > 0 && extra <= 24) freeMonths = (at.used.freeMonths || 0) + extra;
-    const n = at.loiNumbers;
-    if (n.y1Ramp < at.used.rent || n.y2Ramp < at.used.rent * (1 + at.used.increase)) ramp = { y1: Math.max(0, Math.min(n.y1Ramp, at.used.rent)), y2: Math.max(0, Math.min(n.y2Ramp, at.used.rent * (1 + at.used.increase))) };
-  }
-  const yearsText = (ys: number[]) => (ys.length === 1 ? `year ${ys[0]}` : ys.length === L.years.filter((y) => y.inLease).length ? "every year of the lease" : `years ${ys.slice(0, -1).join(", ")} and ${ys[ys.length - 1]}`);
-  const free = freeMonths !== null ? `about ${freeMonths} months of free rent${L.used.freeMonths ? ` (the offer has ${L.used.freeMonths})` : ""}` : "";
-  const rampText = ramp ? `a rent ramp: about ${money2(ramp.y1)} per sq ft in year 1 and ${money2(ramp.y2)} in year 2, then full rent` : "";
-  let text: string;
-  if (rent !== null) text = `To fit the ${pct0(g)} guideline, rent would need to be about ${money2(rent)} per sq ft (the landlord asks ${money2(L.used.rent)})${free ? `, plus ${free} while enrollment grows` : ""}.${rampText ? ` Or, for the first two years, ask for ${rampText}.` : ""}`;
-  else if (over(L, 3).length) text = `This space is over the ${pct0(g)} guideline in ${yearsText(now)}, and a lower rent alone doesn't bring it down. Look again at the size, NNN and CAM, or the space itself, and talk with Wildflower facilities support.`;
-  else if (free) text = `To fit the ${pct0(g)} guideline while enrollment grows, ask for ${free}.${rampText ? ` Or ask for ${rampText}.` : ""}`;
-  else if (rampText) text = `To fit the ${pct0(g)} guideline while enrollment grows, ask for ${rampText}.`;
-  else text = `This space is a little over the ${pct0(g)} guideline in ${yearsText(now)}, while enrollment grows. Check it against your budget.`;
-  text += ` With the landlord's numbers, the cost is over the guideline in ${yearsText(now)}.`;
-  if (rentBefore) text += " Also ask for rent to start when you open.";
-  return { text, tone: over(L, 3).length ? "bad" : "warn", rent, currentRent: L.used.rent, freeMonths, ramp, rentStartAtOpening: rentBefore };
+  const rent = L.fitRent == null ? null : Math.floor(L.fitRent * 100) / 100;
+  const ask = rent != null ? ` Starting at ${money2(rent)} per sq ft per year would bring it to about 13%.` : " Check the extra charges before setting a lower offer.";
+  return { ...a, tone: L.rentShare >= 0.2 ? "bad" : "warn", text: lead + ask + timing, rent };
 }
 
 /** Carry the asks into Your offer on Making an offer (the team's own wording there, which they confirm first). */
@@ -318,11 +287,12 @@ export function counterFills(n: DocNumbersLike | null | undefined, source: strin
 }
 
 /** What the toolkit's own math says about an LOI's numbers (for the space picked on Can we afford this space?). */
-export function loiAgainstGuideline(s: FacilitiesState, n: DocNumbersLike | null | undefined): { status: string; pctY3: number; highest: number; message: string } | null {
+export function loiAgainstGuideline(s: FacilitiesState, n: DocNumbersLike | null | undefined): { status: string; rentShare: number | null; message: string } | null {
+  // Do not silently attribute the listing's rent to a letter that omits it.
+  if (n?.rentPerSqft == null || !Number.isFinite(n.rentPerSqft) || n.rentPerSqft < 0) return null;
   const fills = counterFills(n, "");
-  if (!fills.length) return null;
   const counter = Object.fromEntries(fills.map((f) => [f.path.split(".")[2], f.value]));
   const L = withCounter(s, counter);
   if (!L.used.sqft) return null;
-  return { status: L.status, pctY3: L.summary.pctY3, highest: Math.max(...L.years.filter((y) => y.inLease).map((y) => y.pct)), message: L.message };
+  return { status: L.status, rentShare: L.rentShare, message: L.message };
 }

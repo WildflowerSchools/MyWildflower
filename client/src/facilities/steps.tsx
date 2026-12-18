@@ -1,9 +1,10 @@
 // The toolkit's steps, one screen each, following Amy's tabs. Inputs bind to state paths; every
 // number and result shown comes from computeAll (@shared/facilities/calc), never from this file.
-import { useState } from "react";
+import { searchJurisdiction } from "@shared/facilities/jurisdiction";
+import { VisitPriorities } from "./Priorities";
 import { LICENSING_BLANK, type Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
-import { MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
+import { type FacilitiesState } from "@shared/facilities/model";
 import { DocReviews, LoiLetter, QuestionBox } from "./deal";
 import { CityGuideCard, CityGuideSummary, OtherSchoolsCard, ShareTermsCard } from "./round2";
 import { CdfiCheck, DraftEmails, LeaseCalendar, LicensingFromGuide, LocalFundingCard, QuoteReader, ZoningFirstRead } from "./helpers";
@@ -12,7 +13,7 @@ import { AiTag, Badge, Card, Grid, Label, Linkify, Note, NumField, SelectField, 
 import { aiFieldName, aiMarks } from "@shared/facilities/aiMarks";
 import { STEPS, tab, type StepKey } from "@shared/facilities/steps";
 
-export interface StepProps { s: FacilitiesState; c: Computed; canEdit: boolean; set: (c: any) => void; removeRow: (list: string, i: number) => void }
+export interface StepProps { index?: number; linked?: boolean; s: FacilitiesState; c: Computed; canEdit: boolean; set: (c: any) => void; removeRow: (list: string, i: number) => void }
 const C: any = CONTENT;
 
 // The tabs, their order and their numbers live in @shared/facilities/steps, so the server and the copy agree.
@@ -40,28 +41,7 @@ function Table({ head, children }: { head: string[]; children: React.ReactNode }
   );
 }
 
-// ---------- Start here ----------
-export function StartHere({ s }: StepProps) {
-  const sh = C.startHere;
-  return (
-    <div className="space-y-5">
-      <Card title={sh.title} intro={<Intro sec={sh} />}><p className="text-sm text-[#6B6B6B]">{sh.intro}</p></Card>
-      <AiToConfirm s={s} />
-      <Card title="The steps">
-        <ol className="space-y-3">{sh.steps.map((x: any) => <li key={x.n} className="flex gap-3 text-sm"><span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#007E77] text-xs font-bold text-white">{x.n}</span><span><strong>{x.step}.</strong> {x.what}</span></li>)}</ol>
-      </Card>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card title="Ground rules"><ul className="list-disc space-y-2 pl-5 text-sm">{sh.groundRules.map((r: string) => <li key={r}>{r}</li>)}</ul></Card>
-        <Card title="Check in with Wildflower"><ul className="space-y-3 text-sm">{sh.checkIns.map((x: any) => <li key={x.when}><strong>{x.when}.</strong> {x.what}</li>)}</ul></Card>
-      </div>
-      <Card title="What to look for in a space"><ul className="space-y-2 text-sm">{sh.factors.map((f: any) => <li key={f.n}><strong>{f.factor}</strong> {f.what}</li>)}</ul></Card>
-      <Card title="Words you'll hear"><dl className="grid gap-3 text-sm sm:grid-cols-2">{sh.glossary.map((g: any) => <div key={g.term}><dt className="font-semibold">{g.term}</dt><dd className="text-[#6B6B6B]">{g.meaning}</dd></div>)}</dl></Card>
-    </div>
-  );
-}
-
-/** Every value the AI filled in, so the team can check them in one place. Hidden until there is one. */
-function AiToConfirm({ s }: { s: FacilitiesState }) {
+export function AiToConfirm({ s }: { s: FacilitiesState }) {
   const marks = aiMarks(s);
   if (!marks.length) return null;
   const open = marks.filter((m) => !m.confirmed).length;
@@ -85,42 +65,15 @@ function AiToConfirm({ s }: { s: FacilitiesState }) {
 }
 
 // ---------- Prework 1 ----------
-export function Prework1({ s, c }: StepProps) {
+export function Timeline({ s, c }: StepProps) {
   const p = s.prework1, o = C.prework1.options;
   return (
     <div className="space-y-5">
-      <Card title="Our school" intro={<Intro sec={C.prework1} />}>
-        <Grid>
-          <TextField path="prework1.schoolName" value={p.schoolName} label="School name" />
-          <TextField path="prework1.cityState" value={p.cityState} label="City and state" />
-          <SelectField path="prework1.program" value={p.program} options={o.program} label="Program" />
-          <SelectField path="prework1.schoolType" value={p.schoolType} options={o.schoolType} label="School type" />
-          <SelectField path="prework1.licensed" value={p.licensed} options={o.licensed} label="Licensed program?" help={C.prework1.licensedNote} />
-          <TextField path="prework1.openingDate" value={p.openingDate} type="date" label="Opening date" help={C.prework1.openingNote} />
-          <TextField path="prework1.facilitiesContact" value={p.facilitiesContact} label="Wildflower facilities contact" />
-        </Grid>
-      </Card>
-      <Card title="Roles" intro={C.prework1.rolesIntro}>
-        {/* One box per role, full width, so the boxes are wide enough to read and grow as you type. */}
-        <div className="space-y-4">
-          {p.roles.map((r, i) => (
-            <div key={i} className="rounded-lg border border-[#F0F0F0] p-3">
-              <div className="grid gap-3 md:grid-cols-3">
-                <TextField path={`prework1.roles.${i}.role`} value={r.role} label="Role" multiline />
-                <TextField path={`prework1.roles.${i}.who`} value={r.who} label="Who" multiline />
-                <TextField path={`prework1.roles.${i}.adviceFrom`} value={r.adviceFrom} label="Advice from" multiline />
-              </div>
-              {r.bigPicture || r.year0 || r.onceOpen ? (
-                <dl className="mt-3 grid gap-3 text-sm md:grid-cols-3">
-                  {([["Big picture", r.bigPicture], ["Year 0", r.year0], ["Once open", r.onceOpen]] as const).map(([k, v]) => v ? <div key={k}><dt className="text-xs font-semibold uppercase tracking-wide text-[#6B6B6B]">{k}</dt><dd className="mt-0.5 leading-relaxed text-[#1A1A1A]">{v}</dd></div> : null)}
-                </dl>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      </Card>
+      <div className="rounded-xl bg-white p-4"><Grid cols={3}>{ASSUMPTIONS.filter(([key]) => key.startsWith("months")).map(([key,row]) =>
+        <NumField key={key} path={`school.${key}`} value={s.school[key] as number} label={C.ourSchool.assumptionLabels[row]} help={C.ourSchool.assumptionNotes[row]} />
+      )}</Grid></div>
       <Card title="Timeline" intro={C.prework1.timelineIntro}>
-        {!p.openingDate ? <Note tone="warn">Enter your opening date above to see dates.</Note> : null}
+        {!p.openingDate ? <Note tone="warn">Complete the opening date in Planning to see dates.</Note> : null}
         <Table head={["Milestone", "Weeks before opening", "Date", "Status", "Who", "Notes"]}>
           {p.milestones.map((m, i) => {
             const r = c.timeline.milestones[i];
@@ -153,7 +106,16 @@ export function Prework1({ s, c }: StepProps) {
           </Table>
         </Card>
       ) : null}
-      <Card title="Your team" intro={C.prework1.teamIntro}>
+    </div>
+  );
+}
+
+export function Contacts({s}: StepProps) {
+  const p = s.prework1, o = C.prework1.options;
+  return (
+    <div className="space-y-5">
+      <Card title="People to call" intro={C.prework1.teamIntro}>
+        <TextField path="prework1.facilitiesContact" value={p.facilitiesContact} label="Wildflower facilities contact" />
         <Table head={["Role", "Name", "Contact", "Status", "Notes"]}>
           {p.team.map((t, i) => (
             <tr key={i}>
@@ -171,60 +133,59 @@ export function Prework1({ s, c }: StepProps) {
 }
 
 // ---------- Prework 2 ----------
-export function Prework2({ s, c, set, canEdit, removeRow }: StepProps) {
+export function LocalRules({ s }: StepProps) {
   const P = C.prework2;
   return (
     <div className="space-y-5">
-      <Card title="Licensing rules in your state" intro={<Intro sec={P} />}>
+      <Card title="Licensing rules in your state" intro="Check requirements with your licensor. Verify the building, zoning and outdoor access separately for each address.">
+        <div className="mb-4">
+          <Grid cols={2}>
+            <TextField path="prework2.jurisdiction" label="Where are you checking the rules?" placeholder="City, ST" value={s.prework2.jurisdiction} help="For this search only. Enter a city and state to find a local guide." />
+            <TextField path="prework2.jurisdictionNotes" label="Source, date and ages covered" value={s.prework2.jurisdictionNotes} multiline />
+          </Grid>
+          <p className="mt-2 text-xs text-[#606060]">If you change your search area or the ages you serve, check the answers below with your licensor again.</p>
+        </div>
         <div className="mb-4 space-y-2 text-sm">
           <div className="flex flex-wrap gap-3">{P.links.map((l: any, k: number) => <a key={k} className="text-[#007E77] underline" href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}</div>
-          <details className="rounded-lg border border-[#EAEAEA] p-3"><summary className="cursor-pointer font-semibold">What to say when you call the licensing office</summary><p className="mt-2 text-[#6B6B6B]">{P.licensingCall}</p></details>
+          <details className="rounded-lg border border-[#EAEAEA] p-3"><summary className="cursor-pointer font-semibold">What to say when you call the licensing office</summary><p className="mt-2 text-[#6B6B6B]">We’re planning a Montessori school{searchJurisdiction(s) ? ` in ${searchJurisdiction(s)}` : ""}{s.prework1.program ? ` with a ${s.prework1.program} program` : ""}. {P.licensingCall}</p></details>
           <p className="text-[#6B6B6B]">{P.connectNote}</p>
         </div>
         <LicensingFromGuide s={s} />
-        <Table head={["Topic", "Question", "Answer", "Notes"]}>
-          {s.prework2.licensing.map((l, i) => (
-            <tr key={i}>
-              <td className={`${td} font-medium`}>{P.licensing[i].topic}</td>
-              <td className={`${td} text-xs text-[#6B6B6B]`}>{P.licensing[i].question}</td>
-              <td className={`${td} w-48`}>{i === 4 ? <SelectField path={`prework2.licensing.${i}.answer`} value={l.answer} options={P.outdoorOptions} /> : <TextField path={`prework2.licensing.${i}.answer`} value={l.answer} placeholder={[0, 3, 5].includes(i) ? "number" : ""} />}</td>
-              <td className={td}><TextField path={`prework2.licensing.${i}.notes`} value={l.notes} multiline /></td>
-            </tr>
-          ))}
-        </Table>
+        <div className="mt-3 divide-y">
+          {s.prework2.licensing.map((l, i) => i === 12 && s.prework1.schoolType !== "Charter" ? null :
+            <details key={i} className="py-3">
+              <summary className="cursor-pointer text-sm font-medium">{P.licensing[i].topic} <span className="ml-2 font-normal text-[#606060]">{l.answer || "To check"}</span></summary>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {i === 4 ? <SelectField path={`prework2.licensing.${i}.answer`} label={P.licensing[i].question} value={l.answer} options={P.outdoorOptions} /> : <TextField label={P.licensing[i].question} path={`prework2.licensing.${i}.answer`} value={l.answer} placeholder={[0, 3, 5].includes(i) ? "Enter a number" : ""} />}
+                <TextField path={`prework2.licensing.${i}.notes`} value={l.notes} label="Who confirmed this, when and where?" multiline />
+              </div>
+            </details>)}
+        </div>
         <p className="mt-3 text-xs text-[#6B6B6B]">{P.staffingNote}</p>
       </Card>
       <CityGuideCard s={s} />
-      <Card title="Must-haves and nice-to-haves" intro={P.requirementsIntro}>
-        <Table head={["Space or feature", "Kind", "Sq ft", "Notes", ""]}>
-          {s.prework2.requirements.map((r, i) => (
-            <tr key={i}>
-              <td className={td}><TextField path={`prework2.requirements.${i}.name`} value={r.name} /></td>
-              <td className={`${td} w-40`}><SelectField path={`prework2.requirements.${i}.kind`} value={r.kind} options={["Must have", "Nice to have"]} /></td>
-              <td className={`${td} w-24`}><NumField path={`prework2.requirements.${i}.sqft`} value={r.sqft} /></td>
-              <td className={td}><TextField path={`prework2.requirements.${i}.notes`} value={r.notes} multiline /></td>
-              <td className={td}>{canEdit ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => removeRow("prework2.requirements", i)}>Remove</button> : null}</td>
-            </tr>
-          ))}
-        </Table>
-        {canEdit ? <button className="mt-3 text-sm font-semibold text-[#007E77] hover:underline" onClick={() => set({ path: `prework2.requirements.${s.prework2.requirements.length}`, value: { name: "", kind: "Must have", sqft: null, notes: "" } })}>+ Add a row</button> : null}
-        <div className="mt-4"><Grid><Stat label="Must-haves, sq ft" value={num(c.prework2.mustHaveSqft)} /><Stat label="Nice-to-haves, sq ft" value={num(c.prework2.niceSqft)} /></Grid></div>
-      </Card>
     </div>
   );
 }
 
-// ---------- Our school ----------
 const ASSUMPTIONS: [keyof FacilitiesState["school"], string, "num" | "pct" | "money"][] = [
-  ["guidelinePct", "38", "pct"], ["closePts", "39", "pct"], ["yearlyIncrease", "40", "pct"], ["sqftPerChild", "41", "num"], ["bathrooms", "43", "num"], ["sqftPerBathroom", "44", "num"],
+  ["yearlyIncrease", "40", "pct"], ["sqftPerChild", "41", "num"], ["bathrooms", "43", "num"], ["sqftPerBathroom", "44", "num"],
   ["wallsPct", "45", "pct"], ["rangeLowPct", "46", "pct"], ["rangeHighPct", "47", "pct"], ["monthsLicensing", "50", "num"], ["monthsConstruction", "51", "num"], ["monthsDesign", "52", "num"],
   ["monthsLoiToLease", "53", "num"], ["monthsSearch", "54", "num"], ["nnnPct", "64", "pct"], ["modGrossPct", "65", "pct"], ["grossPct", "66", "pct"], ["utilitiesPerSqft", "67", "money"],
 ];
-export function OurSchool({ s, c }: StepProps) {
+export function OurSchool({ s, c, linked }: StepProps) {
   const t = s.school, o = c.school, N = C.ourSchool.notes;
   return (
     <div className="space-y-5">
-      <Card title="Enrollment and revenue" intro={<Intro sec={C.ourSchool} />}>
+      {!linked && <Card title="Standalone project" intro="These estimates belong to this project. Link a school to use its Planning information.">
+        <Grid>
+          <TextField path="prework1.schoolName" value={s.prework1.schoolName} label="School name" />
+          <TextField path="prework1.cityState" value={s.prework1.cityState} label="City and state" />
+          <SelectField path="prework1.program" value={s.prework1.program} options={C.prework1.options.program} label="Program" />
+          <SelectField path="prework1.schoolType" value={s.prework1.schoolType} options={C.prework1.options.schoolType} label="School type" />
+          <SelectField path="prework1.licensed" value={s.prework1.licensed} options={C.prework1.options.licensed} label="Licensed program?" />
+          <TextField path="prework1.openingDate" value={s.prework1.openingDate} type="date" label="Opening date" />
+        </Grid>
         <Label label="Children enrolled, years 1 to 5" help={N.children}>
           <div className="grid grid-cols-5 gap-2">{t.children.map((k, i) => <NumField key={i} path={`school.children.${i}`} value={k} placeholder={`Year ${i + 1}`} />)}</div>
         </Label>
@@ -233,7 +194,7 @@ export function OurSchool({ s, c }: StepProps) {
           <NumField path="school.otherRevenue" value={t.otherRevenue} kind="money" label="Other reliable revenue per year" help={N.otherRevenue} />
           <NumField path="school.classrooms" value={t.classrooms} label="Classrooms" />
         </Grid></div>
-      </Card>
+      </Card>}
       <Card title="What you need">
         <Grid cols={4}>
           <Stat big label="Space needed, sq ft" value={num(o.spaceNeeded)} help={N.spaceNeeded} />
@@ -241,19 +202,19 @@ export function OurSchool({ s, c }: StepProps) {
           <Stat label="With nice-to-haves" value={num(o.withNice)} help={N.withNice} />
           <Stat label="Child-size toilets" value={o.missing.toilets ? <span className="text-sm">{LICENSING_BLANK}</span> : o.toilets} help={N.toilets} />
           <Stat label="Outdoor play, sq ft" value={o.missing.outdoor ? <span className="text-sm">{LICENSING_BLANK}</span> : num(o.outdoorNeeded)} help={N.outdoor} />
-          <Stat big label="Guideline for space, year 3" value={`${money(o.guidelineYear3Monthly)}/mo`} help={`${money(o.guidelineYear3)} a year. ${N.guideline}`} />
+          <Stat big label="Base rent target per month" value={o.rentTargetMonthly === null ? "Needs Planning" : money(o.rentTargetMonthly)} help="13% of Year 5 operating expenses at full enrollment." />
         </Grid>
       </Card>
-      <Card title="Revenue by year">
+      {!linked && <Card title="Revenue by year">
         <Table head={["", ...o.children.map((_, i) => `Yr ${i + 1}`)]}>
           <tr><td className={`${td} font-medium`}>Children</td>{o.children.map((k, i) => <td key={i} className={td}>{k}</td>)}</tr>
           <tr><td className={`${td} font-medium`}>Tuition revenue</td>{o.tuitionRevenue.map((k, i) => <td key={i} className={td}>{money(k)}</td>)}</tr>
           <tr><td className={`${td} font-medium`}>Total revenue</td>{o.totalRevenue.map((k, i) => <td key={i} className={`${td} font-semibold`}>{money(k)}</td>)}</tr>
         </Table>
-      </Card>
+      </Card>}
       <Card title="Assumptions">
         <details><summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Wildflower's defaults (change only if you have better numbers)</summary>
-          <div className="mt-4"><Grid cols={3}>{ASSUMPTIONS.map(([k, row, kind]) => <NumField key={k} path={`school.${k}`} value={t[k] as number} kind={kind} label={C.ourSchool.assumptionLabels[row]} help={C.ourSchool.assumptionNotes?.[row]} />)}</Grid></div>
+          <div className="mt-4"><Grid cols={3}>{ASSUMPTIONS.filter(([k]) => !k.startsWith("months") && (!linked || k!=="yearlyIncrease")).map(([k, row, kind]) => <NumField key={k} path={`school.${k}`} value={t[k] as number} kind={kind} label={C.ourSchool.assumptionLabels[row]} help={C.ourSchool.assumptionNotes?.[row]} />)}</Grid></div>
         </details>
       </Card>
     </div>
@@ -261,16 +222,15 @@ export function OurSchool({ s, c }: StepProps) {
 }
 
 // ---------- spaces ----------
-function useSpaces(s: FacilitiesState) {
-  const filled = s.spaces.map((sp, i) => ({ sp, i })).filter((x) => x.sp.address);
+function spacesInView(s: FacilitiesState, index?: number) {
+  const filled = s.spaces.map((sp, i) => ({ sp, i })).filter((x) => x.sp.address && (index === undefined || x.i === index));
   const next = s.spaces.findIndex((sp) => !sp.address);
   return { filled, next };
 }
 
-export function Search({ s, c, set, canEdit }: StepProps) {
+export function Search({ s, c, index }: StepProps) {
   const H = C.search.help, O = C.search.options;
-  const { filled, next } = useSpaces(s);
-  const [adding, setAdding] = useState("");
+  const { filled } = spacesInView(s, index);
   return (
     <div className="space-y-5">
       <Card title="Search and screen" intro={<Intro sec={C.search} />}>
@@ -298,24 +258,14 @@ export function Search({ s, c, set, canEdit }: StepProps) {
               <Stat label="Size" value={r.size || "–"} />
               <Stat label="Costs on top of rent" value={r.extra === null ? "–" : `${money(r.extra, 2)}/sq ft`} />
               <Stat label="Rough monthly, year 1" value={money(r.monthly)} />
-              <Stat label="% of revenue, year 3" value={pct(r.pctY3)} />
-              <Stat label="Asking rent that fits by year 3" value={money(r.fitRent, 2)} help="A first look: base rent only, before repairs, with the cost at the guideline in year 3." />
+              <Stat label="Year 5 rent share" value={pct(r.rentShare)} />
+              <Stat label="Target starting rent per sq ft" value={money(r.fitRent, 2)} help="Annual base rent per square foot at the 13% target." />
             </div>
             <div className="mt-3"><Note tone={toneOf(r.result)}>{r.why}</Note></div>
             <ListingFill s={s} i={i} on="search" />
           </Card>
         );
       })}
-      {canEdit && next >= 0 ? (
-        <Card title={filled.length ? "Add another space" : "Add your first space"}>
-          <div className="flex gap-2">
-            <input className="flex-1 rounded-md border border-[#EAEAEA] px-3 py-2 text-sm" placeholder="Address or name of the space" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) { set({ path: `spaces.${next}.address`, value: adding.trim() }); setAdding(""); } }} />
-            <button className="rounded-md bg-[#007E77] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!adding.trim()} onClick={() => { set({ path: `spaces.${next}.address`, value: adding.trim() }); setAdding(""); }}>Add</button>
-          </div>
-          <p className="mt-2 text-xs text-[#6B6B6B]">Up to {MAX_SPACES} spaces. Keep at least three in play.</p>
-          <ListingFill key={next} s={s} i={next} on="search" creating />
-        </Card>
-      ) : null}
     </div>
   );
 }
@@ -330,9 +280,9 @@ function renoSource(v: { quotesCount: number; niceQuotesCount: number; reno: { r
   return v.reno.required === 0 && v.reno.nice === 0 ? "Estimate (nothing entered yet)" : "Estimate";
 }
 
-export function Visit({ s, c }: StepProps) {
+export function Visit({ s, c, index }: StepProps) {
   const H = C.visit.help, O = C.visit.options;
-  const { filled } = useSpaces(s);
+  const { filled } = spacesInView(s, index);
   return (
     <div className="space-y-5">
       <Card title="Visit and check" intro={<Intro sec={C.visit} />}>
@@ -348,21 +298,13 @@ export function Visit({ s, c }: StepProps) {
         const r = c.spaces[i].visit!;
         return (
           <Card key={i} title={`Space ${i + 1}: ${sp.address}`} right={<Badge>{r.result}</Badge>}>
-            <h4 className="mb-2 text-sm font-semibold">The 10 checks</h4>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {C.visit.checks.map((ck: any, k: number) => (
-                <div key={k} className="flex items-center justify-between gap-3 rounded-md border border-[#F0F0F0] px-3 py-1.5">
-                  <span className="text-sm" title={ck.help}>{ck.label}</span>
-                  <div className="w-36 shrink-0"><SelectField path={`spaces.${i}.checks.${k}`} value={sp.checks[k]} options={O.check} /></div>
-                </div>
-              ))}
-            </div>
+            <VisitPriorities s={s} i={i} />
             <div className="mt-4"><Grid cols={3}>
-              <SelectField path={`spaces.${i}.mustHaves`} value={sp.mustHaves} options={O.mustHaves} label="Meets our must-haves?" help={C.visit.mustHaveHelp} />
               <SelectField path={`spaces.${i}.zoningLetter`} value={sp.zoningLetter} options={O.zoningLetter} label="Zoning in writing?" help={H["Do you have zoning in writing?"]} />
               <TextField path={`spaces.${i}.cityWork`} value={sp.cityWork} label="Work the city requires" help={H["What work does the city require?"]} />
               <SelectField path={`spaces.${i}.licensingOk`} value={sp.licensingOk} options={O.licensingOk} label="Licensing office says it can work?" help={H["Has the licensing office said the space can work?"]} />
               <NumField path={`spaces.${i}.classroomSqft`} value={sp.classroomSqft} label="Classroom sq ft in this space" help={H["Classroom square feet in this space"]} />
+              <SelectField path={`spaces.${i}.outdoorAccess`} value={sp.outdoorAccess} options={["On site","Nearby park","None","Don't know"]} label="Outdoor play" />
               <NumField path={`spaces.${i}.outdoorSqft`} value={sp.outdoorSqft} label="Outdoor play sq ft here" help={H["Outdoor play square feet at this space"]} />
             </Grid></div>
             <h4 className="mb-2 mt-5 text-sm font-semibold">Contractor quotes</h4>
@@ -399,9 +341,9 @@ const COUNTER: [keyof FacilitiesState["afford"]["counter"], string, "num" | "mon
   ["sqft", "Rentable sq ft", "num"], ["rent", "Rent per sq ft per year, year 1 ($)", "money"], ["increase", "Rent increase each year", "pct"], ["nnn", "NNN per sq ft per year, year 1 ($)", "money"],
   ["cam", "CAM per sq ft per year, year 1 ($)", "money"], ["utilities", "Utilities per year ($)", "money"], ["freeMonths", "Free rent in the offer (months)", "num"], ["leaseYears", "Length of lease (years)", "num"], ["monthsBeforeOpening", "Months between rent start and opening", "num"],
 ];
-export function Afford({ s, c }: StepProps) {
+export function Afford({ s, c, index, linked }: StepProps) {
   const H = C.afford.help, SH = C.afford.summaryHelp, TH = C.afford.termHelp;
-  const { filled } = useSpaces(s);
+  const { filled } = spacesInView(s, index);
   const L = c.lease;
   const ownNumbers = Object.values(s.afford.counter).some((v) => v !== null);
   return (
@@ -427,10 +369,9 @@ export function Afford({ s, c }: StepProps) {
               <NumField path={`spaces.${i}.ranking`} value={sp.ranking} label="Our ranking" />
             </Grid>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat label="Monthly cost, year 1" value={money(r.monthlyY1)} />
-              <Stat label="% of revenue, year 1" value={pct(r.pctY1)} />
-              <Stat label="% of revenue, year 3" value={pct(r.pctY3)} />
-              <Stat label="Starting rent that fits by year 3" value={money(r.fitRent, 2)} help="The year 1 base rent that puts the cost at the guideline in year 3, before repairs. The every-year table below adds repairs, so its number can be lower, and years 1 and 2 can still be above the guideline." />
+              <Stat label="Monthly cost including repairs" value={money(r.monthlyTotal)} />
+              <Stat label="Year 5 base rent share" value={pct(r.rentShare)} />
+              <Stat label="Starting rent per sq ft at 13%" value={money(r.fitRent, 2)} help="Annual base rent per square foot at the Year 5 target." />
               <Stat label="Required renovations, after landlord money" value={money(r.requiredReno)} source={renoSource(v, "required")} />
               <Stat label="All renovations, after landlord money" value={money(r.allReno)} source={v.quotesCount > 0 ? renoSource(v, "required") : "Estimate"} />
               <Stat label="NNN and CAM used" value={<>{money(r.nnn + r.cam, 2)}/sq ft{r.nnnCamEstimate.label ? <span className="block text-xs font-normal">{r.nnnCamEstimate.label}</span> : null}</>} help={H["NNN used ($ per sq ft)"]} />
@@ -443,10 +384,6 @@ export function Afford({ s, c }: StepProps) {
       })}
       {filled.length ? (
         <Card title="Every year of the lease" right={L.status ? <Badge>{L.status}</Badge> : null}>
-          <div className="mb-4 max-w-xs">
-            <SelectField path="afford.selected" value={String(s.afford.selected)} options={filled.map(({ i }) => String(i + 1))} label="Space to look at" />
-            <p className="mt-1 text-xs text-[#6B6B6B]">{L.selectedName}</p>
-          </div>
           {/* Lead with what to ask for; the what-if inputs are tucked away under "Try your own numbers". */}
           <AskForNote s={s} />
           <details className="mb-4 rounded-lg border border-[#EAEAEA] p-3" open={ownNumbers || undefined}><summary className="cursor-pointer text-sm font-semibold">Try your own numbers{ownNumbers ? " (in use below)" : ""}</summary>
@@ -457,17 +394,16 @@ export function Afford({ s, c }: StepProps) {
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Required renovations" value={money(L.summary.requiredReno)} help={SH["Required renovations, after landlord money ($)"]} source={c.spaces[L.selectedIndex]?.visit ? renoSource(c.spaces[L.selectedIndex].visit!, "required") : undefined} />
             <Stat label="Rent before opening" value={money(L.summary.rentBeforeOpening)} help={SH["Rent before opening ($)"]} />
-            <Stat label="Cost of the space, year 3" value={money(L.summary.costY3)} />
-            <Stat label="% of revenue, year 3" value={pct(L.summary.pctY3)} />
+            <Stat label="Cash before opening" value={money(L.upfront)} />
+            <Stat label="Base rent share in Year 5" value={pct(L.rentShare)} />
           </div>
           <div className="mt-4">
-            <Table head={["Year", "Children", "Revenue", "Rent", "Free rent", "NNN", "CAM", "Utilities", "Repairs", "Total cost", "% of revenue", ""]}>
+            <Table head={["Year", "Children", ...(linked ? [] : ["Revenue"]), "Rent", "Free rent", "NNN", "CAM", "Utilities", "Repairs", "Total cost"]}>
               {L.years.filter((y) => y.inLease).map((y) => (
                 <tr key={y.year}>
-                  <td className={td}>{y.year}</td><td className={td}>{y.children}</td><td className={td}>{money(y.revenue)}</td>
+                  <td className={td}>{y.year}</td><td className={td}>{y.children}</td>{!linked && <td className={td}>{money(y.revenue)}</td>}
                   <td className={td}>{money(-y.rent)}</td><td className={td}>{y.free ? money(y.free) : "–"}</td><td className={td}>{money(-y.nnn)}</td><td className={td}>{money(-y.cam)}</td>
                   <td className={td}>{money(-y.utilities)}</td><td className={td}>{money(-y.repairs)}</td><td className={`${td} font-semibold`}>{money(y.total)}</td>
-                  <td className={td}>{pct(y.pct)}</td><td className={td}><Badge tone={y.compare === "Over" ? "bad" : y.compare === "Tight" ? "warn" : "good"}>{y.compare}</Badge></td>
                 </tr>
               ))}
             </Table>
@@ -488,18 +424,15 @@ export function Afford({ s, c }: StepProps) {
 }
 
 // ---------- Estimate renovation costs ----------
-export function Reno({ s, c }: StepProps) {
-  const { filled } = useSpaces(s);
-  const [pick, setPick] = useState(filled[0]?.i ?? 0);
+export function Reno({ s, c, index }: StepProps) {
+  const { filled } = spacesInView(s, index);
+  const pick = index ?? filled[0]?.i ?? 0;
   const R = C.reno, r = c.spaces[pick].reno;
   return (
     <div className="space-y-5">
       <Card title="Estimate renovation costs" intro={<Intro sec={R} />}>
         {!filled.length ? <NoSpaces /> : (
           <>
-            <div className="mb-4 max-w-sm"><Label label="Space">
-              <select className="w-full rounded-md border border-[#EAEAEA] px-2.5 py-1.5 text-sm" value={pick} onChange={(e) => setPick(Number(e.target.value))}>{filled.map(({ sp, i }) => <option key={i} value={i}>Space {i + 1}: {sp.address}</option>)}</select>
-            </Label></div>
             <Table head={["Item", "Unit", "Low $ per unit", "High $ per unit", "Kind", "Amount for this space"]}>
               {s.reno.items.map((it, k) => (
                 <tr key={k}>
@@ -541,7 +474,7 @@ export function Loi({ s, c }: StepProps) {
   return (
     <div className="space-y-5">
       <Card title="Making an offer" intro={<Intro sec={T} />} right={L.status ? <Badge>{L.status}</Badge> : null}>
-        {L.space ? <p className="mb-3 text-sm">For <strong>{L.space}</strong>, the space picked on <TabLink to="afford">{tab("afford")}</TabLink>.</p> : null}
+        {L.space ? <p className="mb-3 text-sm">For <strong>{L.space}</strong>, using the terms in <TabLink to="afford">{tab("afford")}</TabLink>.</p> : null}
         <Note tone="good"><strong>The one thing to push on:</strong> {L.push}</Note>
         <div className="mt-3 flex flex-wrap gap-4 text-sm"><a className="font-semibold text-[#007E77] underline" href={T.sampleLoiUrl} target="_blank" rel="noreferrer">Open the sample letter of intent</a></div>
         <p className="mt-3 text-sm text-[#6B6B6B]">{T.involveNote}</p>
@@ -621,7 +554,7 @@ export function After({ s, c }: StepProps) {
       <Card title="Key lease dates and numbers" intro={<Intro sec={A} />}>
         {r.renewalSoon ? <div className="mb-4"><Note tone="bad">The renewal notice deadline is {r.renewalDeadline}, {r.daysToRenewal} days away. Decide now whether to renew, and check in with Wildflower.</Note></div> : null}
         <Grid cols={3}>
-          {A.fields.map((f: any) => f.label in computedField
+          {A.fields.filter((f: any) => !f.label.includes("% of revenue")).map((f: any) => f.label in computedField
             ? <Stat key={f.label} label={f.label} value={computedField[f.label]} help={f.help} />
             : <TextField key={f.label} path={`after.fields.${f.label}`} value={s.after.fields[f.label] ?? ""} type={DATE_FIELDS.has(f.label) ? "date" : "text"} label={f.label} help={f.help} />)}
         </Grid>

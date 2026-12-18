@@ -53,6 +53,9 @@ export function useMenu(): Menu | null {
 export function currentSchool(menu: Menu | null): MenuSchool | null {
   const schools = menu?.schools ?? [];
   if (!schools.length) return null;
+  const key = window.location.pathname.startsWith("/facilities") && new URLSearchParams(window.location.search).get("schoolKey");
+  const active = key && schools.find((s) => s.key === key);
+  if (active) return active;
   const boardId = /^\/board\/([0-9a-f-]{36})/.exec(window.location.pathname)?.[1];
   let remembered: string | null = null;
   try { remembered = localStorage.getItem(REMEMBERED); } catch { /* ignore */ }
@@ -131,7 +134,7 @@ function Menu({ area, email }: { area: Area; email: string | null }) {
     try { localStorage.setItem(REMEMBERED, s.key); } catch { /* ignore */ }
     // Stay where you are when the other school has the same thing: its board, or the facilities toolkit.
     if (area === "board") window.location.assign(s.boardId ? `/board/${s.boardId}` : "/board?all=1");
-    else if (area === "facilities") window.location.reload();
+    else if (area === "facilities") window.location.assign(s.sections.flatMap((section) => section.items).find((item) => item.key === "facilities")?.href ?? "/facilities");
     else window.location.assign(s.home);
   };
   return (

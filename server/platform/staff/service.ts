@@ -59,7 +59,7 @@ const https = (v: unknown, what: string): string | null => {
 };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
-async function mustBeAtSchool(q: Q, schoolKey: string) {
+export async function mustBeAtSchool(q: Q, schoolKey: string) {
   const ok = await q<{ ok: boolean }>("SELECT $1 IN (SELECT wf_my_school_keys()) AS ok", [schoolKey]);
   if (!ok[0]?.ok) throw new StaffError(403, "Only people at this school can see its staff.");
 }
@@ -214,7 +214,7 @@ async function sendRow(p: Person, schoolKey: string, fgId: string, row: any): Pr
   }
 }
 
-export async function listStaff(p: Person, schoolKey: string) {
+export async function listStaff(p: Person, schoolKey: string, { syncPending = true } = {}) {
   const read = () => asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
     const rows = await q(`SELECT ${MEMBER} FROM staff_members WHERE school_key = $1 ORDER BY name LIMIT 500`, [schoolKey]);
@@ -224,7 +224,7 @@ export async function listStaff(p: Person, schoolKey: string) {
   let local = await read();
   let fg = await fieldGuideStaff(p, schoolKey);
   // A teacher leader's visit sends current staff added here that aren't in Field Guide yet (older rows, or a failed send).
-  const waiting = fg.full && fg.fgId ? local.rows.filter((r: any) => !r.fgPersonId && r.status === "current").slice(0, 10) : [];
+  const waiting = syncPending && fg.full && fg.fgId ? local.rows.filter((r: any) => !r.fgPersonId && r.status === "current").slice(0, 10) : [];
   if (waiting.length) {
     let sent = 0;
     for (const r of waiting) if (await sendRow(p, schoolKey, fg.fgId!, r)) sent++;

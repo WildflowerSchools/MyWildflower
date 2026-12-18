@@ -643,23 +643,24 @@ try {
   await check("sharing the letter of intent: preview first, then the key; the web app shares without one", async () => {
     const me = uid("tla@a.org");
     const project = await facilitiesSvc.createProject(me, { name: "Deal A", sample: true }, "web");
-    await deal.saveLoi(me, project.id, { body: "Dear landlord, [Landlord legal name]" }, "web");
-    await refused("tlb@b.org", "facilities_loi_share", { project_id: project.id }, /No facilities project/);
+    const property_id = "space-0-0";
+    await deal.saveLoi(me, project.id, { body: "Dear landlord, [Landlord legal name]" }, "web", property_id);
+    await refused("tlb@b.org", "facilities_loi_share", { project_id: project.id, property_id }, /No facilities project/);
     const before = mail.length;
-    const preview = await ok("tla@a.org", "facilities_loi_share", { project_id: project.id });
+    const preview = await ok("tla@a.org", "facilities_loi_share", { project_id: project.id, property_id });
     assert.equal(preview.step, "preview");
     assert.ok(JSON.stringify(preview).includes("facilities@wf.test"));
     assert.equal(mail.length, before);
     // A new version since the preview: the key no longer fits.
-    await deal.saveLoi(me, project.id, { body: "Dear landlord, Acme LLC" }, "web");
-    await refused("tla@a.org", "facilities_loi_share", { project_id: project.id, confirmation_key: preview.confirmation_key }, /Something changed since the preview/);
+    await deal.saveLoi(me, project.id, { body: "Dear landlord, Acme LLC" }, "web", property_id);
+    await refused("tla@a.org", "facilities_loi_share", { project_id: project.id, property_id, confirmation_key: preview.confirmation_key }, /Something changed since the preview/);
     assert.equal(mail.length, before);
-    const fresh = await ok("tla@a.org", "facilities_loi_share", { project_id: project.id });
-    const sent = await ok("tla@a.org", "facilities_loi_share", { project_id: project.id, confirmation_key: fresh.confirmation_key });
+    const fresh = await ok("tla@a.org", "facilities_loi_share", { project_id: project.id, property_id });
+    const sent = await ok("tla@a.org", "facilities_loi_share", { project_id: project.id, property_id, confirmation_key: fresh.confirmation_key });
     assert.equal(sent.step, "sent");
     assert.equal(mail.length, before + 1);
     assert.equal(mail.at(-1)!.to, "facilities@wf.test");
-    await deal.shareLoiWithSupport(me, project.id, "web");
+    await deal.shareLoiWithSupport(me, project.id, "web", property_id);
     assert.equal(mail.length, before + 2);
   });
 

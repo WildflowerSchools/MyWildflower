@@ -10,6 +10,9 @@ import mammoth from "mammoth";
 import { asSystem, asUser, type Q } from "../db";
 import { escapeHtml, sendMail } from "../mail";
 import { computeAll, type Computed } from "@shared/facilities/calc";
+import { searchJurisdiction } from "@shared/facilities/jurisdiction";
+import { withPlanning } from "@shared/facilities/planning";
+import { propertyIndex, propertyView } from "@shared/facilities/property";
 import { normalizeState } from "@shared/facilities/changes";
 import { CONTENT as RAW } from "@shared/facilities/content";
 import { tab } from "@shared/facilities/steps";
@@ -41,12 +44,18 @@ export async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<
   }
 }
 
-export interface Row { id: string; name: string; state: FacilitiesState; role: string; share: boolean; archived: boolean }
-export async function project(q: Q, id: string): Promise<Row> {
+export interface Row { revision: number; id: string; name: string; state: FacilitiesState; role: string; share: boolean; archived: boolean }
+export async function project(q: Q, id: string, site?: string): Promise<Row> {
   checkId(id);
-  const [r] = await q("SELECT id, name, state, share_with_wildflower, archived_at, wf_facilities_role(id) AS role FROM facilities_projects WHERE id = $1", [id]);
+  const [r] = await q("SELECT id, name, state, school_key, version, share_with_wildflower, archived_at, wf_facilities_role(id) AS role FROM facilities_projects WHERE id = $1", [id]);
   if (!r) throw new FacilitiesError("No facilities project with that id that you can see.", 404);
-  return { id: r.id, name: r.name, state: normalizeState(r.state), role: r.role, share: r.share_with_wildflower, archived: !!r.archived_at };
+  const raw = normalizeState(r.state);
+  const state = r.school_key ? withPlanning(raw, null) : raw;
+  const index = site === undefined ? -1 : propertyIndex(state, site);
+  if (site !== undefined && (index < 0 || !state.spaces[index].address.trim())) {
+    throw new FacilitiesError("The property changed or is still saving. Reopen it before using these documents.", 409);
+  }
+  return { revision: r.version, id: r.id, name: r.name, state: index < 0 ? state : propertyView(state, index), role: r.role, share: r.share_with_wildflower, archived: !!r.archived_at };
 }
 export function mustEdit(p: Row, what: string) {
   if (p.archived) throw new FacilitiesError("This project is archived. Restore it to make changes.", 403);
@@ -122,56 +131,62 @@ export async function pullPlaybook(userId: string, link: string): Promise<{ text
 
 export interface Loi { id: string; n: number; status: LoiStatus; body: string; note: string; googleDocUrl: string | null; by: string; at: string }
 const loiOf = (r: any): Loi => ({ id: r.id, n: r.n, status: r.status, body: r.body, note: r.note, googleDocUrl: r.google_doc_url, by: r.email ?? "", at: new Date(r.created_at).toISOString() });
+// Keep the original project-wide version sequence and preserve old IDs, but
+// derive the current status and all operations from this address only.
+async function nextLetterNumber(q: Q, projectId: string): Promise<number> {
+  const [r] = await q("SELECT COALESCE(MAX(n), 0) + 1 AS n FROM facilities_lois WHERE project_id = $1", [projectId]);
+  return r.n;
+}
 const LOI_SELECT = "SELECT l.*, wf_facilities_person(l.project_id, l.created_by) AS email FROM facilities_lois l";
 
 /** Every saved version, newest first. The newest one carries the letter's status. */
-export async function listLois(userId: string, projectId: string): Promise<Loi[]> {
-  return run(userId, async (q) => { await project(q, projectId); return (await q(`${LOI_SELECT} WHERE l.project_id = $1 ORDER BY l.n DESC`, [projectId])).map(loiOf); });
+export async function listLois(userId: string, projectId: string, site?: string): Promise<Loi[]> {
+  return run(userId, async (q) => { await project(q, projectId, site); return (await q(`${LOI_SELECT} WHERE l.project_id = $1 AND l.property_key IS NOT DISTINCT FROM $2 ORDER BY l.n DESC`, [projectId, site ?? null])).map(loiOf); });
 }
 
 /** Save the letter as a new version. Earlier versions are kept as they were. */
-export async function saveLoi(userId: string, projectId: string, input: { body?: unknown; note?: unknown }, source: Source): Promise<Loi[]> {
+export async function saveLoi(userId: string, projectId: string, input: { body?: unknown; note?: unknown }, source: Source, site?: string): Promise<Loi[]> {
   const body = typeof input.body === "string" ? input.body.replace(/\r\n/g, "\n").trim() : "";
   const note = typeof input.note === "string" ? input.note.trim().slice(0, 500) : "";
   if (!body) throw new FacilitiesError("The letter is empty.");
   if (body.length > 100_000) throw new FacilitiesError("The letter is longer than 100,000 characters.");
   return run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "save a letter of intent");
     await q("SELECT id FROM facilities_projects WHERE id = $1 FOR UPDATE", [projectId]); // one version number at a time
-    const [last] = await q("SELECT n, status, body FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
+    const [last] = await q("SELECT n, status, body FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]);
     if (last?.body === body) throw new FacilitiesError("Nothing has changed since the last saved version.", 409);
-    const n = (last?.n ?? 0) + 1;
-    await q("INSERT INTO facilities_lois(project_id, n, status, body, note, created_by) VALUES ($1, $2, $3, $4, $5, wf_me())", [projectId, n, last?.status ?? "Draft", body, note]);
+    const n = await nextLetterNumber(q, projectId);
+    await q("INSERT INTO facilities_lois(project_id, n, status, body, note, created_by, property_key) VALUES ($1, $2, $3, $4, $5, wf_me(), $6)", [projectId, n, last?.status ?? "Draft", body, note, site ?? null]);
     await log(q, userId, projectId, source, "saved a letter of intent", { version: n, ...(note ? { note } : {}) });
-    return (await q(`${LOI_SELECT} WHERE l.project_id = $1 ORDER BY l.n DESC`, [projectId])).map(loiOf);
+    return (await q(`${LOI_SELECT} WHERE l.project_id = $1 AND l.property_key IS NOT DISTINCT FROM $2 ORDER BY l.n DESC`, [projectId, site ?? null])).map(loiOf);
   });
 }
 
-export async function setLoiStatus(userId: string, projectId: string, status: string, source: Source): Promise<Loi[]> {
+export async function setLoiStatus(userId: string, projectId: string, status: string, source: Source, site?: string): Promise<Loi[]> {
   if (!(LOI_STATUSES as readonly string[]).includes(status)) throw new FacilitiesError(`Status is one of: ${LOI_STATUSES.join(", ")}.`);
   return run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "change where the letter stands");
-    const [u] = await q("UPDATE facilities_lois SET status = $2, updated_at = now() WHERE id = (SELECT id FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1) RETURNING n", [projectId, status]);
+    const [u] = await q("UPDATE facilities_lois SET status = $2, updated_at = now() WHERE id = (SELECT id FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $3 ORDER BY n DESC LIMIT 1) RETURNING n", [projectId, status, site ?? null]);
     if (!u) throw new FacilitiesError("Save a letter of intent first.", 409);
     await log(q, userId, projectId, source, "letter of intent status", { status, version: u.n });
-    return (await q(`${LOI_SELECT} WHERE l.project_id = $1 ORDER BY l.n DESC`, [projectId])).map(loiOf);
+    return (await q(`${LOI_SELECT} WHERE l.project_id = $1 AND l.property_key IS NOT DISTINCT FROM $2 ORDER BY l.n DESC`, [projectId, site ?? null])).map(loiOf);
   });
 }
 
-const supportEmail = () => process.env.FACILITIES_SUPPORT_EMAIL?.trim().toLowerCase() || (/[^\s<]+@[^\s>]+/.exec(blankState().prework1.facilitiesContact)?.[0] ?? "").toLowerCase();
+export const supportEmail = () => process.env.FACILITIES_SUPPORT_EMAIL?.trim().toLowerCase() || (/[^\s<]+@[^\s>]+/.exec(blankState().prework1.facilitiesContact)?.[0] ?? "").toLowerCase();
 const baseUrl = () => (process.env.APP_BASE_URL || "").replace(/\/$/, "");
 
 /**
  * "Share with facilities support": the project is shared with Wildflower (if it wasn't), the letter moves to
  * Sent to Wildflower, and facilities support gets an email with the link, so they see it before the landlord.
  */
-export async function shareLoiWithSupport(userId: string, projectId: string, source: Source): Promise<{ lois: Loi[]; shareWithWildflower: true; emailed: boolean }> {
+export async function shareLoiWithSupport(userId: string, projectId: string, source: Source, site?: string): Promise<{ lois: Loi[]; shareWithWildflower: true; emailed: boolean }> {
   const done = await run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "share the letter");
-    const [last] = await q("SELECT id, n, status, google_doc_url FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
+    const [last] = await q("SELECT id, n, status, google_doc_url FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]);
     if (!last) throw new FacilitiesError("Save a letter of intent first.", 409);
     if (!p.share) {
       if (p.role !== "owner") throw new FacilitiesError("This project isn't shared with Wildflower yet, and only an owner can turn that on. Ask an owner to press this button.", 403);
@@ -181,10 +196,10 @@ export async function shareLoiWithSupport(userId: string, projectId: string, sou
     if (last.status === "Draft") await q("UPDATE facilities_lois SET status = 'Sent to Wildflower', updated_at = now() WHERE id = $1", [last.id]);
     await log(q, userId, projectId, source, "sent the letter of intent to facilities support", { version: last.n });
     const [me] = await q<{ email: string }>("SELECT wf_facilities_person($1, wf_me()) AS email", [projectId]);
-    return { name: p.name, school: p.state.prework1.schoolName, version: last.n as number, doc: last.google_doc_url as string | null, from: me?.email ?? "", lois: (await q(`${LOI_SELECT} WHERE l.project_id = $1 ORDER BY l.n DESC`, [projectId])).map(loiOf) };
+    return { name: p.name, school: p.state.prework1.schoolName, version: last.n as number, doc: last.google_doc_url as string | null, from: me?.email ?? "", lois: (await q(`${LOI_SELECT} WHERE l.project_id = $1 AND l.property_key IS NOT DISTINCT FROM $2 ORDER BY l.n DESC`, [projectId, site ?? null])).map(loiOf) };
   });
   let emailed = false;
-  const mail = supportMail(projectId, done);
+  const mail = supportMail(projectId, done, site);
   if (mail) {
     try {
       await sendMail(mail);
@@ -195,10 +210,10 @@ export async function shareLoiWithSupport(userId: string, projectId: string, sou
 }
 
 /** The email facilities support gets when a letter is shared with them. Null when no address is set. */
-function supportMail(projectId: string, done: { name: string; school: string; version: number; doc: string | null; from: string }) {
+function supportMail(projectId: string, done: { name: string; school: string; version: number; doc: string | null; from: string }, site?: string) {
   const to = supportEmail();
   if (!to) return null;
-  const link = `${baseUrl()}/facilities/${projectId}?step=loi`;
+  const link = `${baseUrl()}/facilities/${projectId}?step=loi${site ? "&property=" + encodeURIComponent(site) : ""}`;
   const what = `${done.school || done.name}: letter of intent, version ${done.version}`;
   return {
     to, subject: `Letter of intent to review: ${done.school || done.name}`,
@@ -211,22 +226,23 @@ function supportMail(projectId: string, done: { name: string; school: string; ve
  * What "Share with facilities support" would do, without doing it: the email facilities support would get, whether
  * the project would also be shared with Wildflower, and the letter's status change. For the connector's preview.
  */
-export async function loiSharePreview(userId: string, projectId: string) {
+export async function loiSharePreview(userId: string, projectId: string, site?: string) {
   const r = await run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "share the letter");
-    const [last] = await q("SELECT id, n, status, google_doc_url, updated_at FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
+    const [last] = await q("SELECT id, n, status, google_doc_url, updated_at FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]);
     if (!last) throw new FacilitiesError("Save a letter of intent first.", 409);
     if (!p.share && p.role !== "owner") throw new FacilitiesError("This project isn't shared with Wildflower yet, and only an owner can turn that on. Ask an owner to press this button.", 403);
     const [me] = await q<{ email: string }>("SELECT wf_facilities_person($1, wf_me()) AS email", [projectId]);
     return { p, last, from: me?.email ?? "" };
   });
-  const mail = supportMail(projectId, { name: r.p.name, school: r.p.state.prework1.schoolName, version: r.last.n, doc: r.last.google_doc_url, from: r.from });
+  const mail = supportMail(projectId, { name: r.p.name, school: r.p.state.prework1.schoolName, version: r.last.n, doc: r.last.google_doc_url, from: r.from }, site);
   return {
     version: { loi: r.last.id as string, n: r.last.n as number, status: r.last.status as string, doc: r.last.google_doc_url as string | null, shared: r.p.share, at: new Date(r.last.updated_at ?? 0).toISOString() },
     preview: {
       emails: mail ? [{ to: mail.to, subject: mail.subject, text: mail.text }] : [],
       alsoSharesProjectWithWildflower: !r.p.share || undefined,
+      projectVisibility: r.p.share ? undefined : "All spaces and notes in this search will be visible to Wildflower staff. School-only Planning data stays restricted.",
       letterStatusBecomes: r.last.status === "Draft" ? "Sent to Wildflower" : undefined,
       note: mail ? undefined : "No facilities support address is set, so nobody would be emailed.",
     },
@@ -237,24 +253,24 @@ export async function loiSharePreview(userId: string, projectId: string) {
  * "Send to Wildflower facilities support" for an LOI the school uploaded: its words are saved as the newest version of
  * the school's letter (unless they already are), then shared the same way as a letter made here.
  */
-export async function shareUploadedLoi(userId: string, projectId: string, docId: string, source: Source) {
+export async function shareUploadedLoi(userId: string, projectId: string, docId: string, source: Source, site?: string) {
   checkId(docId, "document");
   await run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "share the letter");
-    const [d] = await q("SELECT filename, body FROM facilities_documents WHERE id = $1 AND project_id = $2 AND kind = 'school_loi'", [docId, projectId]);
+    const [d] = await q("SELECT filename, body FROM facilities_documents WHERE id = $1 AND project_id = $2 AND kind = 'school_loi' AND property_key IS NOT DISTINCT FROM $3", [docId, projectId, site ?? null]);
     if (!d) throw new FacilitiesError("No uploaded letter of intent with that id on this project.", 404);
     const body = String(d.body).replace(/\r\n/g, "\n").trim();
     if (body.length > 100_000) throw new FacilitiesError("That letter is longer than 100,000 characters. Send it to facilities support by email instead.");
     await q("SELECT id FROM facilities_projects WHERE id = $1 FOR UPDATE", [projectId]);
-    const [last] = await q("SELECT n, status, body FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
+    const [last] = await q("SELECT n, status, body FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]);
     if (last?.body !== body) {
-      const n = (last?.n ?? 0) + 1;
-      await q("INSERT INTO facilities_lois(project_id, n, status, body, note, created_by) VALUES ($1, $2, 'Draft', $3, $4, wf_me())", [projectId, n, body, `Uploaded: ${String(d.filename).slice(0, 300)}`]);
+      const n = await nextLetterNumber(q, projectId);
+      await q("INSERT INTO facilities_lois(project_id, n, status, body, note, created_by, property_key) VALUES ($1, $2, 'Draft', $3, $4, wf_me(), $5)", [projectId, n, body, `Uploaded: ${String(d.filename).slice(0, 300)}`, site ?? null]);
       await log(q, userId, projectId, source, "saved a letter of intent", { version: n, note: "uploaded", filename: d.filename });
     }
   });
-  return shareLoiWithSupport(userId, projectId, source);
+  return shareLoiWithSupport(userId, projectId, source, site);
 }
 
 /** "Fill in from the listing": only someone who may edit, with the AI switched on. Nothing is saved here. */
@@ -273,24 +289,24 @@ const UPLOAD_MINUTES = 30;
 const tokenHash = (t: string) => createHash("sha256").update(t).digest("hex");
 
 /** A one-time link to upload one document to this project, for a person who may upload there now. */
-export async function createUploadLink(userId: string, projectId: string, kind: string, base: string): Promise<{ upload_link: string; good_for_minutes: number; kind: DocKind }> {
+export async function createUploadLink(userId: string, projectId: string, kind: string, base: string, site?: string): Promise<{ upload_link: string; good_for_minutes: number; kind: DocKind }> {
   if (!KINDS.includes(kind as DocKind)) throw new FacilitiesError("That isn't a kind of document the toolkit keeps.");
   await run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "upload a document");
     await mustHaveAi(q);
   });
   const token = randomBytes(24).toString("base64url");
-  await asSystem((q) => q("INSERT INTO facilities_upload_links (hash, user_id, project_id, kind, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5::int))",
-    [tokenHash(token), userId, projectId, kind, UPLOAD_MINUTES]));
+  await asSystem((q) => q("INSERT INTO facilities_upload_links (hash, user_id, project_id, kind, expires_at, property_key) VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5::int), $6)",
+    [tokenHash(token), userId, projectId, kind, UPLOAD_MINUTES, site ?? null]));
   return { upload_link: `${base.replace(/\/$/, "")}/api/facilities/upload/${token}`, good_for_minutes: UPLOAD_MINUTES, kind: kind as DocKind };
 }
 
 /** The link's details if it can still be used: whose it is, the project and the kind of document. */
 export async function uploadTicket(token: string) {
-  const [t] = await asSystem((q) => q(`SELECT l.user_id, l.project_id, l.kind, p.name AS project_name FROM facilities_upload_links l JOIN facilities_projects p ON p.id = l.project_id
+  const [t] = await asSystem((q) => q(`SELECT l.user_id, l.project_id, l.property_key, l.kind, p.name AS project_name FROM facilities_upload_links l JOIN facilities_projects p ON p.id = l.project_id
     WHERE l.hash = $1 AND l.used_at IS NULL AND l.expires_at > now()`, [tokenHash(token)]));
-  return t ? { userId: t.user_id as string, projectId: t.project_id as string, kind: t.kind as DocKind, projectName: t.project_name as string, kindName: KIND_NAME[t.kind as DocKind] } : null;
+  return t ? { propertyId: (t.property_key ?? undefined) as string | undefined, userId: t.user_id as string, projectId: t.project_id as string, kind: t.kind as DocKind, projectName: t.project_name as string, kindName: KIND_NAME[t.kind as DocKind] } : null;
 }
 
 /**
@@ -304,9 +320,9 @@ export async function uploadWithLink(token: string, file: { buffer: Buffer; orig
   if (!claimed) throw new FacilitiesError("This link has been used or has expired. Ask Claude for a new one.", 410);
   try {
     const name = Buffer.from(file.originalname, "latin1").toString("utf8");
-    const d = await addDocument(t.userId, t.projectId, t.kind, name, await textOf(file.buffer, name), "claude");
+    const d = await addDocument(t.userId, t.projectId, t.kind, name, await textOf(file.buffer, name), "claude", t.propertyId);
     await asSystem((q) => q("UPDATE facilities_upload_links SET document_id = $2 WHERE hash = $1", [tokenHash(token), d.id]));
-    return startReview(t.userId, t.projectId, d.id, "claude");
+    return startReview(t.userId, t.projectId, d.id, "claude", t.propertyId);
   } catch (e) {
     await asSystem((q) => q("UPDATE facilities_upload_links SET used_at = NULL WHERE hash = $1 AND document_id IS NULL", [tokenHash(token)]));
     throw e;
@@ -314,23 +330,23 @@ export async function uploadWithLink(token: string, file: { buffer: Buffer; orig
 }
 
 /** The newest version as an editable Google Doc, shared with the person who asked (and facilities support once the project is shared). */
-export async function loiGoogleDoc(userId: string, projectId: string, source: Source): Promise<Loi[]> {
+export async function loiGoogleDoc(userId: string, projectId: string, source: Source, site?: string): Promise<Loi[]> {
   const ctx = await run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "make the Google Doc");
-    const [last] = await q("SELECT id, n, body, google_doc_url FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
+    const [last] = await q("SELECT id, n, body, google_doc_url FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]);
     if (!last) throw new FacilitiesError("Save a letter of intent first.", 409);
     const [me] = await q<{ email: string }>("SELECT wf_facilities_person($1, wf_me()) AS email", [projectId]);
     return { p, last, email: me?.email ?? "" };
   });
-  if (ctx.last.google_doc_url) return listLois(userId, projectId);
+  if (ctx.last.google_doc_url) return listLois(userId, projectId, site);
   let url: string;
   try { url = await createDoc(`${ctx.p.state.prework1.schoolName || ctx.p.name}: letter of intent (version ${ctx.last.n})`, letterHtml(ctx.last.body), [ctx.email, ...(ctx.p.share ? [supportEmail()] : [])]); }
   catch (e) { if (e instanceof GdocError) throw new FacilitiesError(e.message, 409); throw e; }
   return run(userId, async (q) => {
     await q("UPDATE facilities_lois SET google_doc_url = $2, updated_at = now() WHERE id = $1", [ctx.last.id, url]);
     await log(q, userId, projectId, source, "made a Google Doc of the letter of intent", { version: ctx.last.n });
-    return (await q(`${LOI_SELECT} WHERE l.project_id = $1 ORDER BY l.n DESC`, [projectId])).map(loiOf);
+    return (await q(`${LOI_SELECT} WHERE l.project_id = $1 AND l.property_key IS NOT DISTINCT FROM $2 ORDER BY l.n DESC`, [projectId, site ?? null])).map(loiOf);
   });
 }
 
@@ -338,23 +354,23 @@ export async function loiGoogleDoc(userId: string, projectId: string, source: So
 
 /** Reviews this process is running: document id → the attempt id that may save its result. */
 const reviewing = new Map<string, string>();
-export interface Doc { id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer?: string;
+export interface Doc { propertyId?: string; reviewRevision?: number; id: string; kind: DocKind; filename: string; chars: number; reviewStatus: "none" | "running" | "done" | "failed"; review: any | null; reviewError: string | null; reviewedAt: string | null; by: string; at: string; disclaimer?: string;
   /** When the latest review started (for "running for 2 minutes"). */
   reviewStartedAt: string | null;
   /** Still "running" past the review's deadline: it may be started again. */
   stuck: boolean }
-const DOC_SELECT = "SELECT d.id, d.kind, d.filename, length(d.body) AS chars, d.review_status, d.review_started_at, d.review, d.review_error, d.reviewed_at, d.uploaded_at, wf_facilities_person(d.project_id, d.uploaded_by) AS email FROM facilities_documents d";
+const DOC_SELECT = "SELECT d.id, d.property_key, d.review_revision, d.kind, d.filename, length(d.body) AS chars, d.review_status, d.review_started_at, d.review, d.review_error, d.reviewed_at, d.uploaded_at, wf_facilities_person(d.project_id, d.uploaded_by) AS email FROM facilities_documents d";
 // A review that hangs or is cut short (the server restarted) can't read "running" for ever: each run has a deadline
 // (jobs.ts), a row running past it may be started again, and one left running too long is marked failed when read.
 const pastDeadline = (startedAt: unknown) => !startedAt || Date.now() - new Date(startedAt as string).getTime() > limits.deadlineMs;
-const docOf = (r: any): Doc => ({ id: r.id, kind: r.kind, filename: r.filename, chars: Number(r.chars), reviewStatus: r.review_status, review: r.review, reviewError: r.review_error, reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null, by: r.email ?? "", at: new Date(r.uploaded_at).toISOString(),
+const docOf = (r: any): Doc => ({ propertyId: r.property_key ?? undefined, reviewRevision: r.review_revision ?? undefined, id: r.id, kind: r.kind, filename: r.filename, chars: Number(r.chars), reviewStatus: r.review_status, review: r.review, reviewError: r.review_error, reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null, by: r.email ?? "", at: new Date(r.uploaded_at).toISOString(),
   reviewStartedAt: r.review_started_at ? new Date(r.review_started_at).toISOString() : null, stuck: r.review_status === "running" && pastDeadline(r.review_started_at) });
 
-export async function listDocuments(userId: string, projectId: string): Promise<Doc[]> {
+export async function listDocuments(userId: string, projectId: string, site?: string): Promise<Doc[]> {
   checkId(projectId);
   await failStaleReviews(projectId);
   const d = await disclaimer();
-  return run(userId, async (q) => { await project(q, projectId); return (await q(`${DOC_SELECT} WHERE d.project_id = $1 ORDER BY d.uploaded_at DESC`, [projectId])).map((r) => ({ ...docOf(r), disclaimer: d })); });
+  return run(userId, async (q) => { await project(q, projectId, site); return (await q(`${DOC_SELECT} WHERE d.project_id = $1 AND d.property_key IS NOT DISTINCT FROM $2 ORDER BY d.uploaded_at DESC`, [projectId, site ?? null])).map((r) => ({ ...docOf(r), disclaimer: d })); });
 }
 
 /** The words in a PDF, Word file or text file. */
@@ -375,27 +391,27 @@ export async function textOf(buf: Buffer, filename: string): Promise<string> {
   return text.slice(0, 600_000);
 }
 
-export async function addDocument(userId: string, projectId: string, kind: string, filename: string, text: string, source: Source): Promise<Doc> {
+export async function addDocument(userId: string, projectId: string, kind: string, filename: string, text: string, source: Source, site?: string): Promise<Doc> {
   if (!KINDS.includes(kind as DocKind)) throw new FacilitiesError("That isn't a kind of document the toolkit keeps.");
   const name = filename.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 300) || "document";
   return run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "upload a document");
     await mustHaveAi(q);
     const [{ count }] = await q<{ count: string }>("SELECT count(*) FROM facilities_documents WHERE project_id = $1", [projectId]);
     if (Number(count) >= 40) throw new FacilitiesError("This project already holds 40 documents. Remove one you no longer need first.", 409);
-    const [r] = await q("INSERT INTO facilities_documents(project_id, kind, filename, body, uploaded_by) VALUES ($1, $2, $3, $4, wf_me()) RETURNING id", [projectId, kind, name, text]);
+    const [r] = await q("INSERT INTO facilities_documents(project_id, kind, filename, body, uploaded_by, property_key) VALUES ($1, $2, $3, $4, wf_me(), $5) RETURNING id", [projectId, kind, name, text, site ?? null]);
     await log(q, userId, projectId, source, "uploaded a document", { kind, filename: name });
     return docOf((await q(`${DOC_SELECT} WHERE d.id = $1`, [r.id]))[0]);
   });
 }
 
-export async function removeDocument(userId: string, projectId: string, docId: string, source: Source): Promise<{ removed: true }> {
+export async function removeDocument(userId: string, projectId: string, docId: string, source: Source, site?: string): Promise<{ removed: true }> {
   checkId(docId, "document");
   return run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "remove a document");
-    const [r] = await q("DELETE FROM facilities_documents WHERE id = $1 AND project_id = $2 RETURNING filename, kind", [docId, projectId]);
+    const [r] = await q("DELETE FROM facilities_documents WHERE id = $1 AND project_id = $2 AND property_key IS NOT DISTINCT FROM $3 RETURNING filename, kind", [docId, projectId, site ?? null]);
     if (!r) throw new FacilitiesError("No document with that id on this project.", 404);
     await log(q, userId, projectId, source, "removed a document", { kind: r.kind, filename: r.filename });
     return { removed: true as const };
@@ -407,9 +423,9 @@ export function toolkitText(s: FacilitiesState, c: Computed): { toolkit: string;
   const sp = s.spaces[c.lease.selectedIndex];
   const L = c.lease, u = L.used;
   const toolkit = [
-    `School: ${s.prework1.schoolName || "(not named yet)"}, ${s.prework1.cityState || "(place not entered)"}. Program: ${s.prework1.program || "?"}. Type: ${s.prework1.schoolType || "?"}. Planned opening: ${s.prework1.openingDate || "?"}.`,
+    `School: ${s.prework1.schoolName || "(not named yet)"}, ${searchJurisdiction(s) || "(search location not entered)"}. Program: ${s.prework1.program || "?"}. Type: ${s.prework1.schoolType || "?"}. Planned opening: ${s.prework1.openingDate || "?"}.`,
     `Children by year (1 to 5): ${s.school.children.map((x) => x ?? "?").join(", ")}. Year 1 tuition per child: ${s.school.tuition ?? "?"}.`,
-    `Wildflower's guideline: the whole cost of the space is at most ${Math.round(s.school.guidelinePct * 100)}% of revenue.`,
+    `Check annual base rent as a share of Year 5 operating expenses at full enrollment. Flag above 13% and more strongly toward 20%. Projected expenses are private to Planning. Do not infer affordability from revenue. Direct the team to the property comparison for their calculated share.`,
     sp?.address ? `Space picked on ${tab("afford")}: ${sp.address}. ${sp.sqft ?? "?"} sq ft. Lease type: ${sp.leaseType || "?"}. Asking rent: ${sp.askingRent ?? "?"} per sq ft per year. Zoning: ${sp.zoning || "?"}. Work the city requires: ${sp.cityWork || "?"}.` : `No space is picked on ${tab("afford")} yet.`,
     sp?.address ? `Numbers ${tab("afford")} is using: ${u.sqft} sq ft; rent ${u.rent} per sq ft per year; yearly increase ${(u.increase * 100).toFixed(1)}%; free rent ${u.freeMonths} months; lease ${u.leaseYears} years. Result: ${L.status || "?"}. ${L.message || ""}` : "",
     c.loi.push ? `The one thing to push on, by the toolkit's numbers: ${c.loi.push}` : "",
@@ -441,19 +457,19 @@ export function mustHavesText(s: FacilitiesState): string {
  * the document's reviewStatus says when it is done. A review still "running" past its deadline, or failed, can be
  * started again: the new attempt is the only one that may save.
  */
-export async function startReview(userId: string, projectId: string, docId: string, source: Source): Promise<Doc> {
+export async function startReview(userId: string, projectId: string, docId: string, source: Source, site?: string): Promise<Doc> {
   checkId(docId, "document");
   checkId(projectId);
   await failStaleReviews(projectId);
   const attempt = randomUUID();
   const ctx = await run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "ask for a review");
     await mustHaveAi(q);
-    const [d] = await q("SELECT id, kind, body, review_status, review_started_at FROM facilities_documents WHERE id = $1 AND project_id = $2 FOR UPDATE", [docId, projectId]);
+    const [d] = await q("SELECT id, kind, body, review_status, review_started_at FROM facilities_documents WHERE id = $1 AND project_id = $2 AND property_key IS NOT DISTINCT FROM $3 FOR UPDATE", [docId, projectId, site ?? null]);
     if (!d) throw new FacilitiesError("No document with that id on this project.", 404);
     if (d.review_status === "running" && !pastDeadline(d.review_started_at)) return null;
-    await q("UPDATE facilities_documents SET review_status = 'running', review_error = NULL, review_started_at = now(), review_attempt = $2 WHERE id = $1", [docId, attempt]);
+    await q("UPDATE facilities_documents SET review_status = 'running', review_error = NULL, review_started_at = now(), review_attempt = $2, review_revision = $3 WHERE id = $1", [docId, attempt, p.revision]);
     await log(q, userId, projectId, source, "asked for a document review", { kind: d.kind });
     return { p, d };
   });
@@ -499,12 +515,12 @@ export async function startReview(userId: string, projectId: string, docId: stri
  * project is shared with Wildflower (if it wasn't; only an owner can turn that on), facilities support gets an email
  * with the link and the review's short summary, and the review records when it was shared.
  */
-export async function shareDocumentWithSupport(userId: string, projectId: string, docId: string, source: Source): Promise<{ doc: Doc; shareWithWildflower: true; emailed: boolean }> {
+export async function shareDocumentWithSupport(userId: string, projectId: string, docId: string, source: Source, site?: string): Promise<{ doc: Doc; shareWithWildflower: true; emailed: boolean }> {
   checkId(docId, "document");
   const done = await run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     mustEdit(p, "share a lease check");
-    const [d] = await q("SELECT id, kind, filename, review_status, review FROM facilities_documents WHERE id = $1 AND project_id = $2", [docId, projectId]);
+    const [d] = await q("SELECT id, kind, filename, review_status, review FROM facilities_documents WHERE id = $1 AND project_id = $2 AND property_key IS NOT DISTINCT FROM $3", [docId, projectId, site ?? null]);
     if (!d) throw new FacilitiesError("No document with that id on this project.", 404);
     if (d.review_status !== "done" || !d.review) throw new FacilitiesError("Wait for the check to finish first.", 409);
     if (!p.share) {
@@ -521,7 +537,7 @@ export async function shareDocumentWithSupport(userId: string, projectId: string
   const to = supportEmail();
   if (to) {
     const step = done.kind === "landlord_loi" ? "loi" : done.kind === "signed_lease" ? "after" : "lease";
-    const link = `${baseUrl()}/facilities/${projectId}?step=${step}`;
+    const link = `${baseUrl()}/facilities/${projectId}?step=${step}${site ? "&property=" + encodeURIComponent(site) : ""}`;
     const what = `${done.school || done.name}: ${KIND_NAME[done.kind].toLowerCase()} (${done.filename})`;
     try {
       await sendMail({
@@ -547,21 +563,21 @@ export interface Asked { id: string; step: "loi" | "lease"; question: string; an
 const askedOf = (r: any, d: string): Asked => ({ id: r.id, step: r.step, question: r.question, answer: r.answer, quotes: ai.answerSources(r.quotes).map((x) => x.text), sources: ai.answerSources(r.quotes), escalated: r.escalated, reasons: r.reasons ?? [], flagged: r.flagged, flagNote: r.flag_note, by: r.email ?? "", at: new Date(r.asked_at).toISOString(), disclaimer: d, ...(r.project_name ? { project: r.project_name } : {}) });
 const Q_SELECT = "SELECT x.*, wf_facilities_person(x.project_id, x.asked_by) AS email FROM facilities_questions x";
 
-export async function ask(userId: string, projectId: string, step: string, question: string, source: Source): Promise<Asked> {
+export async function ask(userId: string, projectId: string, step: string, question: string, source: Source, site?: string): Promise<Asked> {
   if (step !== "loi" && step !== "lease") throw new FacilitiesError(`Questions are asked on ${tab("loi")} or ${tab("lease")}.`);
   const text = question.trim();
   if (!text) throw new FacilitiesError("Type a question first.");
   if (text.length > 2000) throw new FacilitiesError("That question is longer than 2,000 characters.");
   const ctx = await run(userId, async (q) => {
-    const p = await project(q, projectId);
+    const p = await project(q, projectId, site);
     if (!p.role) throw new FacilitiesError("No facilities project with that id that you can see.", 404);
     await mustHaveAi(q);
     const [{ count }] = await q<{ count: string }>("SELECT count(*) FROM facilities_questions WHERE project_id = $1 AND asked_at > now() - interval '1 day'", [projectId]);
     if (Number(count) >= 60) throw new FacilitiesError("That's a lot of questions for one day. Try again tomorrow, or ask Wildflower facilities support.", 409);
     // The newest of each kind of document that belongs to this step.
     const kinds = step === "loi" ? ["landlord_loi", "school_loi"] : ["draft_lease", "signed_lease", "landlord_loi"];
-    const docs = await q<{ kind: DocKind; body: string }>("SELECT DISTINCT ON (kind) kind, body FROM facilities_documents WHERE project_id = $1 AND kind = ANY($2) ORDER BY kind, uploaded_at DESC", [projectId, kinds]);
-    const [loi] = await q<{ body: string }>("SELECT body FROM facilities_lois WHERE project_id = $1 ORDER BY n DESC LIMIT 1", [projectId]);
+    const docs = await q<{ kind: DocKind; body: string }>("SELECT DISTINCT ON (kind) kind, body FROM facilities_documents WHERE project_id = $1 AND kind = ANY($2) AND property_key IS NOT DISTINCT FROM $3 ORDER BY kind, uploaded_at DESC", [projectId, kinds, site ?? null]);
+    const [loi] = await q<{ body: string }>("SELECT body FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]);
     return { p, docs, loi: loi?.body ?? null };
   });
   const g = await guidanceForModel();
@@ -577,26 +593,26 @@ export async function ask(userId: string, projectId: string, step: string, quest
   catch (e) { if (e instanceof ai.AiError) throw new FacilitiesError(e.message, 409); throw e; }
   const reasons = Array.from(new Set([...(a.escalate?.needed ? a.escalate.reasons ?? [] : []), ...ai.netReasons(text)])).slice(0, 8);
   return run(userId, async (q) => {
-    const [r] = await q("INSERT INTO facilities_questions(project_id, step, question, answer, quotes, escalated, reasons, asked_by) VALUES ($1, $2, $3, $4, $5, $6, $7, wf_me()) RETURNING id",
-      [projectId, step, text, String(a.answer ?? "").slice(0, 20_000), JSON.stringify(ai.answerSources((a as any).sources ?? (a as any).quotes).slice(0, 12)), reasons.length > 0, JSON.stringify(reasons)]);
+    const [r] = await q("INSERT INTO facilities_questions(project_id, step, question, answer, quotes, escalated, reasons, asked_by, property_key) VALUES ($1, $2, $3, $4, $5, $6, $7, wf_me(), $8) RETURNING id",
+      [projectId, step, text, String(a.answer ?? "").slice(0, 20_000), JSON.stringify(ai.answerSources((a as any).sources ?? (a as any).quotes).slice(0, 12)), reasons.length > 0, JSON.stringify(reasons), site ?? null]);
     return askedOf((await q(`${Q_SELECT} WHERE x.id = $1`, [r.id]))[0], g.disclaimer);
   });
 }
 
-export async function listQuestions(userId: string, projectId: string, step?: string): Promise<Asked[]> {
+export async function listQuestions(userId: string, projectId: string, step?: string, site?: string): Promise<Asked[]> {
   const d = await disclaimer();
   return run(userId, async (q) => {
-    await project(q, projectId);
-    return (await q(`${Q_SELECT} WHERE x.project_id = $1 ${step === "loi" || step === "lease" ? "AND x.step = $2" : "AND $2::text IS NULL"} ORDER BY x.asked_at DESC LIMIT 50`, [projectId, step === "loi" || step === "lease" ? step : null])).map((r) => askedOf(r, d));
+    await project(q, projectId, site);
+    return (await q(`${Q_SELECT} WHERE x.project_id = $1 AND x.property_key IS NOT DISTINCT FROM $3 ${step === "loi" || step === "lease" ? "AND x.step = $2" : "AND $2::text IS NULL"} ORDER BY x.asked_at DESC LIMIT 50`, [projectId, step === "loi" || step === "lease" ? step : null, site ?? null])).map((r) => askedOf(r, d));
   });
 }
 
 /** "This answer wasn't right": facilities support reads the flagged ones. */
-export async function flagAnswer(userId: string, projectId: string, questionId: string, flagged: boolean, note: string): Promise<{ flagged: boolean }> {
+export async function flagAnswer(userId: string, projectId: string, questionId: string, flagged: boolean, note: string, site?: string): Promise<{ flagged: boolean }> {
   checkId(questionId, "question");
   return run(userId, async (q) => {
-    await project(q, projectId);
-    const [r] = await q("UPDATE facilities_questions SET flagged = $3, flag_note = $4, flagged_by = CASE WHEN $3 THEN wf_me() END, flagged_at = CASE WHEN $3 THEN now() END WHERE id = $1 AND project_id = $2 RETURNING id, question, answer, (SELECT flagged FROM facilities_questions o WHERE o.id = $1) AS was", [questionId, projectId, flagged, flagged ? note.trim().slice(0, 1000) : ""]);
+    await project(q, projectId, site);
+    const [r] = await q("UPDATE facilities_questions SET flagged = $3, flag_note = $4, flagged_by = CASE WHEN $3 THEN wf_me() END, flagged_at = CASE WHEN $3 THEN now() END WHERE id = $1 AND project_id = $2 AND property_key IS NOT DISTINCT FROM $5 RETURNING id, question, answer, (SELECT flagged FROM facilities_questions o WHERE o.id = $1) AS was", [questionId, projectId, flagged, flagged ? note.trim().slice(0, 1000) : "", site ?? null]);
     if (!r) throw new FacilitiesError("No question with that id on this project.", 404);
     // A new flag may hold a lesson for the playbook; facilities support decides. Runs after this returns.
     if (flagged && !r.was && ai.aiConfigured()) {

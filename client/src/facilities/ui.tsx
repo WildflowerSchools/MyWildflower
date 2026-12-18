@@ -9,7 +9,7 @@ import type { FacilitiesState } from "@shared/facilities/model";
 export interface Ctx { set: (c: Change | Change[]) => void; canEdit: boolean }
 export const EditCtx = createContext<Ctx>({ set: () => {}, canEdit: false });
 /** The project a step belongs to, for the parts that keep their own records (letters, uploads, questions). goTo opens another tab. */
-export interface ProjectInfo { id: string; role: string; shareWithWildflower: boolean; onShared: () => void; goTo?: (step: StepKey) => void }
+export interface ProjectInfo { id: string; propertyId?: string; propertyIndex?: number; propertyVersion?: number; role: string; shareWithWildflower: boolean; onShared: () => void; goTo?: (step: StepKey) => void }
 export const ProjectCtx = createContext<ProjectInfo>({ id: "", role: "viewer", shareWithWildflower: false, onShared: () => {} });
 
 /** A link to another tab of the same project. */
@@ -114,7 +114,11 @@ export function TextField({ path, value, label, help, multiline, type = "text", 
   const { set, canEdit } = useEdit();
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
-  const commit = () => { if (text !== value) set({ path, value: text }); };
+  const commit = () => {
+    // An empty address retires a whole property on the server. Clearing a field is not that action.
+    if (/^spaces\.\d+\.address$/.test(path) && !text.trim()) { setText(value); return; }
+    if (text !== value) set({ path, value: text });
+  };
   const props = { disabled: !canEdit, className: inputCls, value: text, placeholder, onChange: (e: any) => setText(e.target.value), onBlur: commit };
   // Text grows to fit and wraps, so nothing typed is cut off. Dates and links keep the browser's own field.
   const input = type === "text"

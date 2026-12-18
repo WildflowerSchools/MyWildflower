@@ -29,7 +29,7 @@ await check("update bumps version and recomputes", () => { assert.equal(p2.versi
 await check("stale version rejected", () => rejects(svc.updateProject(tl1, p.id, [{ path: "school.tuition", value: 1 }], p.version, "web"), /Someone else saved/, 409));
 await check("bad path", () => rejects(svc.updateProject(tl1, p.id, [{ path: "school.nope", value: 1 }], null, "web"), /not a field/));
 await check("bad type", () => rejects(svc.updateProject(tl1, p.id, [{ path: "school.tuition", value: "abc" }], null, "web"), /number/));
-await check("out of range row", () => rejects(svc.updateProject(tl1, p.id, [{ path: "spaces.7.sqft", value: 1 }], null, "web"), /row 7 does not exist/));
+await check("out of range row", () => rejects(svc.updateProject(tl1, p.id, [{ path: "spaces.20.sqft", value: 1 }], null, "web"), /row 20 does not exist/));
 await check("proto path", () => rejects(svc.updateProject(tl1, p.id, [{ path: "__proto__.x", value: 1 }], null, "web"), /not a field/));
 const p3 = await svc.updateProject(tl1, p.id, [{ path: "prework2.requirements.11", value: { name: "Garden", kind: "Nice to have", sqft: 200 } }, { path: "after.fields.Lease start date", value: "2027-06-01" }], null, "web");
 await check("grow list and free map", () => { assert.equal(p3.state.prework2.requirements.length, 12); assert.equal(p3.state.prework2.requirements[11].notes, ""); assert.equal(p3.state.after.fields["Lease start date"], "2027-06-01"); });
@@ -80,12 +80,43 @@ await check("tools: update ok", async () => {
 await check("tools: preview does not save", async () => {
   const before = (await svc.getProject(tl1, p.id)).version;
   const r = await c1("facilities_preview_changes", { project_id: p.id, changes: [{ path: "spaces.0.askingRent", value: 40 }] });
-  assert.equal(r.error, false); assert.equal(r.data.preview.spaces[0].screen.result, "Above guideline");
+  assert.equal(r.error, false); assert.equal(r.data.preview.spaces[0].screen.result, "Visit");
+  assert.equal(r.data.preview.spaces[0].screen.rent_share, null, "a practice project has no Planning expense base");
+  assert.equal(r.data.preview.spaces[0].screen.monthly_cost, 9750);
   assert.equal((await svc.getProject(tl1, p.id)).version, before);
 });
 await check("tools: quick screen matches sample", async () => {
   const r = await c1("facilities_quick_screen", { children: [18, 22, 25, 25, 25], tuition: 17000, other_revenue: 10000, sqft: 2400, asking_rent: 18, lease_type: "NNN", zoning: "Yes", cdfi: "Yes", licensing_sqft_per_child: 35 });
   assert.equal(r.data.result, "Visit", JSON.stringify(r.data));
+});
+await check("tools: a twentieth space and school priorities round-trip through the same service", async () => {
+  const project = await svc.createProject(tl1, { name: "Twenty spaces" }, "web");
+  const project_id = project.id;
+  const first = await c1("facilities_get_section", { project_id, section: "prework2" });
+  const lists = first.data.priority_edit;
+  assert.deepEqual(lists.value, { must: "", wish: "" });
+  const updated = await c1("facilities_update", { project_id, expected_version: project.version, changes: [
+    { path: lists.path, value: { must: "Bicycle storage", wish: "Trees outside" } },
+    { path: "spaces.19.address", value: "Last building" },
+  ] });
+  assert.equal(updated.error, false, JSON.stringify(updated.data));
+  const visit = await c1("facilities_get_section", { project_id, section: "visit", space: 20 });
+  const answers = visit.data.spaces[0].priority_answers;
+  assert.equal(answers[0].answer, "To check");
+  const saved = await c1("facilities_update", { project_id, expected_version: visit.data.project.version, changes: [
+    { path: answers[0].path, value: "No" },
+    { path: answers[1].path, value: "Yes" },
+  ] });
+  assert.equal(saved.error, false, JSON.stringify(saved.data));
+  assert.equal(saved.data.overview.spaces[0].visit.priority_fit, "1 unmet must-have");
+  assert.deepEqual(saved.data.overview.spaces[0].visit.unmet_must_haves, ["Bicycle storage · No"]);
+  const plain = await c1("facilities_search_brief", { project_id });
+  const chosen = await c1("facilities_search_brief", { project_id, include_wishes: true });
+  assert.doesNotMatch(plain.data.draft, /Trees outside|Bicycle storage/);
+  assert.match(chosen.data.draft, /Trees outside/);
+  assert.doesNotMatch(chosen.data.draft, /Bicycle storage/);
+  assert.equal(chosen.data.sent, false);
+  assert.equal((await svc.getProject(tl1, project_id)).version, saved.data.version);
 });
 const c2 = await callAs({ id: tl2, email: "tl2@other.org", isStaff: false });
 await check("tools: other school cannot reach a private project", async () => {

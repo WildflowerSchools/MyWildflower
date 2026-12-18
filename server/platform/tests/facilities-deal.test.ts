@@ -10,6 +10,7 @@ import { setDocMaker } from "../facilities/gdoc";
 import { setMailer, type Mail } from "../mail";
 import { computeAll } from "@shared/facilities/calc";
 import { blanksIn, buildLoiLetter, letterHtml } from "@shared/facilities/letter";
+import { propertyId } from "@shared/facilities/property";
 import { blankState, sampleState } from "@shared/facilities/model";
 import { pool } from "../../db";
 
@@ -215,6 +216,51 @@ await check("documents: a viewer and staff read, cannot upload or remove; others
   await rejects(deal.startReview(tl2, other.id, leaseDoc.id, "web"), /No document with that id/, 404);
 });
 
+await check("two named spaces keep drafts, status, documents, answers and model inputs separate", async () => {
+  const a = propertyId(sample, 0), b = propertyId(sample, 1);
+  const legacy = await deal.listLois(tl1, p.id);
+  await deal.saveLoi(tl1, p.id, { body: "First site only" }, "web", a);
+  await deal.setLoiStatus(tl1, p.id, "Sent to landlord", "web", a);
+  const other = await deal.saveLoi(tl1, p.id, { body: "Second site only" }, "web", b);
+  assert.equal(other[0].status, "Draft");
+  const preview = await deal.loiSharePreview(tl1, p.id, b);
+  assert.ok(preview.preview.emails[0].text.includes("?step=loi&property=" + b));
+  assert.deepEqual((await deal.listLois(tl1, p.id, a)).map(l => l.body), ["First site only"]);
+  assert.deepEqual(await deal.listLois(tl1, p.id), legacy);
+  await rejects(deal.listLois(tl1, p.id, "space-0-1"), /property changed/, 409);
+  const doc = await deal.addDocument(tl1, p.id, "draft_lease", "Second.pdf", "Private second site " + LEASE, "web", b);
+  assert.equal(doc.propertyId, b);
+  assert.deepEqual(await deal.listDocuments(tl1, p.id, a), []);
+  await rejects(deal.startReview(tl1, p.id, doc.id, "web", a), /No document/, 404);
+  await rejects(deal.removeDocument(tl1, p.id, doc.id, "web", a), /No document/, 404);
+  await rejects(deal.shareDocumentWithSupport(tl1, p.id, doc.id, "web", a), /No document/, 404);
+  next = { answer: "Check the term.", quotes: [], escalate: { needed: false, reasons: [] } };
+  await deal.ask(tl1, p.id, "lease", "When does rent start?", "web", a);
+  const prompt = calls[calls.length - 1].user;
+  assert.match(prompt, /First site only/); assert.doesNotMatch(prompt, /second site|Second site|Church hall/);
+  assert.deepEqual(await deal.listQuestions(tl1, p.id, undefined, b), []);
+  assert.equal((await deal.listQuestions(tl1, p.id, "lease", a)).length, 1);
+});
+
+await check("a one-use link and the review it starts stay with the original address and version", async () => {
+  const a = propertyId(sample, 0), b = propertyId(sample, 1);
+  const link = await deal.createUploadLink(tl1, p.id, "draft_lease", "https://example.test", b);
+  const token = link.upload_link.split("/").pop()!;
+  assert.equal((await deal.uploadTicket(token))?.propertyId, b);
+  next = { summary: "Review rent timing.", items: [], escalate: { needed: false, reasons: [] }, numbers };
+  const d = await deal.uploadWithLink(token, { originalname: "Site B.txt", buffer: Buffer.from(LEASE) });
+  const updated = await svc.updateProject(tl1, p.id, [{ path: "property." + b + ".lease.items.0.notes", value: "New terms" }], null, "web");
+  await deal.reviewsSettled();
+  const reviewed = (await deal.listDocuments(tl1, p.id, b)).find(x => x.id === d.id)!;
+  assert.equal(reviewed.reviewStatus, "done");
+  assert.equal(reviewed.propertyId, b);
+  assert.ok(reviewed.reviewRevision! < updated.version);
+  assert.match(calls[calls.length-1].user, /Church hall/);
+  assert.doesNotMatch(calls[calls.length-1].user, /Lake St/);
+  assert.equal(await deal.uploadTicket(token), null);
+  assert.deepEqual(await deal.listDocuments(tl1, p.id, a), []);
+});
+
 // ----- questions -----
 let asked: deal.Asked;
 await check("ask: answered from the documents, logged, with the closing sentence", async () => {
@@ -242,7 +288,7 @@ await check("ask: a high-stakes question is flagged even when the model doesn't 
   assert.equal(ai.netReasons("We got an eviction notice and an estoppel certificate; should we relocate using Sunlight money?").length, 4);
 });
 await check("ask: limits and who", async () => {
-  await rejects(deal.ask(tl1, p.id, "after", "x", "web"), /asked on tab 6 \(Making an offer\) or tab 7 \(Lease checklist\)/);
+  await rejects(deal.ask(tl1, p.id, "after", "x", "web"), /asked on Offer letter and negotiation or Lease review/);
   await rejects(deal.ask(tl1, p.id, "loi", "   ", "web"), /Type a question/);
   await rejects(deal.ask(tl1, p.id, "loi", "x".repeat(2001), "web"), /longer than 2,000/);
   const other = (await svc.listProjects(tl2)).find((x) => x.name === "Other school")!;

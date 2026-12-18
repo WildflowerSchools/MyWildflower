@@ -1,11 +1,16 @@
 // The facilities pages: the sign-in page, the list of projects, and a project.
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useRoute } from "wouter";
+import { Link, useLocation, useRoute, useSearch } from "wouter";
 import { CityGuidesCard, FlaggedCard, LessonsCard, StuckCard } from "./round2";
-import { api, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
-import { AnswerView } from "./deal";
-import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search, StartHere, STEPS, Visit, type StepKey, type StepProps } from "./steps";
-import { stepLabel } from "@shared/facilities/steps";
+import { api, type FacilitySchool, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
+import { AnswerView, UnlinkedDealHistory } from "./deal";
+import { AiToConfirm } from "./steps";
+import { AddSpace, Comparison, Details, Property, SearchList, StartSearch, type Navigate, type SearchStep } from "./SearchWorkspace";
+import { GuideButton } from "./FacilitiesGuide";
+import { propertyId, propertyIndex, propertyView, scopeChanges } from "@shared/facilities/property";
+import { computeAll } from "@shared/facilities/calc";
+import type { Change } from "@shared/facilities/changes";
+import { STEPS, type StepKey, stepLabel } from "@shared/facilities/steps";
 import { AiCtx, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
 import { unconfirmedAi } from "@shared/facilities/aiMarks";
 import { useProject } from "./useProject";
@@ -75,12 +80,22 @@ export function ProjectsPage() {
   useEffect(() => { api.list().then(setList).catch((e) => setErr(e.message)); }, []);
   const [isStaff, setIsStaff] = useState(false);
   useEffect(() => { api.me().then((m) => setIsStaff(m.isStaff)).catch(() => {}); }, []);
+  const [schools,setSchools]=useState<FacilitySchool[]>([]);
+  const [key,select]=useState("");
+  useEffect(()=>{
+    const requested=new URLSearchParams(window.location.search).get("schoolKey");
+    api.schools().then(rows=>{
+      setSchools(rows);
+      if (requested && rows.some(row=>row.schoolKey===requested)) select(requested);
+    }).catch(e=>setErr(e.message));
+  },[]);
+  const school=schools.find(s=>s.schoolKey===key);
   const create = async (sample: boolean) => {
     setBusy(true); setErr(null);
-    try { const p = await api.create(sample ? { name: "Sample Montessori (practice)", sample: true } : { name, schoolName: name }); go(`/facilities/${p.id}`); }
+    try { const p = await api.create(sample ? { name: "Sample Montessori (practice)", sample: true } : school ? {name:name.trim() || school.schoolName,schoolKey:key} : {name,schoolName:name}); go(projectUrl(p)); }
     catch (e: any) { setErr(e.message); setBusy(false); }
   };
-  const mine = list?.filter((p) => p.role !== "staff") ?? [];
+  const mine = list?.filter((p) => p.role !== "staff").sort((a,b)=>Number(b.schoolKey===key)-Number(a.schoolKey===key)) ?? [];
   const shared = list?.filter((p) => p.role === "staff") ?? [];
   return (
     <div className={shell}>
@@ -88,25 +103,26 @@ export function ProjectsPage() {
       <main className={`space-y-6 ${pageBody}`}>
         <h1 className={pageTitle}>Facilities</h1>
         {err ? <Note tone="bad">{err}</Note> : null}
-        <Card title="Your facilities projects" intro="One project per school or space search. Everyone you share it with sees the same numbers, in the web app and in Claude.">
+        <Card title="Your facilities projects" intro="Keep the addresses for one search together. Connect your school to see your plan and assign responsibilities.">
           {list === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : null}
           <ul className="divide-y divide-[#F0F0F0]">
             {mine.map((p) => (
-              <li key={p.id}><Link href={`/facilities/${p.id}`} className="flex items-center justify-between gap-3 py-3 hover:bg-[#F7F7F7]">
+              <li key={p.id}><Link href={projectUrl(p)} className="flex items-center justify-between gap-3 py-3 hover:bg-[#F7F7F7]">
                 <span><span className="font-semibold text-[#007E77]">{p.name}</span>{p.schoolName && p.schoolName !== p.name ? <span className="ml-2 text-sm text-[#6B6B6B]">{p.schoolName}</span> : null}</span>
                 <span className="flex items-center gap-2 text-xs text-[#6B6B6B]">{p.shareWithWildflower ? <Badge tone="good">Shared with Wildflower</Badge> : null}<Badge tone="plain">{p.role}</Badge>{new Date(p.updatedAt).toLocaleDateString()}</span>
               </Link></li>
             ))}
           </ul>
-          <div className="mt-5 flex flex-col gap-3 border-t border-[#F0F0F0] pt-5 sm:flex-row">
-            <input className="flex-1 rounded-md border border-[#EAEAEA] px-3 py-2 text-sm" placeholder="Your school's name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) void create(false); }} />
-            <button className={btn} disabled={busy || !name.trim()} onClick={() => create(false)}>Start a project</button>
+          <div className="mt-5 flex flex-col gap-3 border-t border-[#F0F0F0] pt-5 sm:flex-row sm:flex-wrap">
+            {schools.length>0 && <SchoolPicker schools={schools} value={key} onChange={select} />}
+            <input className="flex-1 rounded-md border border-[#EAEAEA] px-3 py-2 text-sm" aria-label="Search name" placeholder={school?.schoolName || "Your school’s name"} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (name.trim() || school)) void create(false); }} />
+            <button className={btn} disabled={busy || (!school && !name.trim())} onClick={() => create(false)}>Start a project</button>
             <button className={btn2} disabled={busy} onClick={() => create(true)}>Try it with sample data</button>
           </div>
         </Card>
         {shared.length ? (
           <Card title="Shared with Wildflower" intro="Schools that chose to share their project with Foundation staff. You can see them, not change them.">
-            <ul className="divide-y divide-[#F0F0F0]">{shared.map((p) => <li key={p.id}><Link href={`/facilities/${p.id}`} className="flex justify-between py-3 hover:bg-[#F7F7F7]"><span className="font-semibold text-[#007E77]">{p.name}</span><span className="text-xs text-[#6B6B6B]">{new Date(p.updatedAt).toLocaleDateString()}</span></Link></li>)}</ul>
+            <ul className="divide-y divide-[#F0F0F0]">{shared.map((p) => <li key={p.id}><Link href={projectUrl(p)} className="flex justify-between py-3 hover:bg-[#F7F7F7]"><span className="font-semibold text-[#007E77]">{p.name}</span><span className="text-xs text-[#6B6B6B]">{new Date(p.updatedAt).toLocaleDateString()}</span></Link></li>)}</ul>
           </Card>
         ) : null}
         {isStaff ? (
@@ -174,78 +190,160 @@ export function GuidancePage() {
 }
 
 // ---------- one project ----------
-const STEP_VIEWS: Record<StepKey, (p: StepProps) => JSX.Element> = { start: StartHere, prework1: Prework1, prework2: Prework2, school: OurSchool, search: Search, visit: Visit, afford: Afford, reno: Reno, loi: Loi, lease: Lease, after: After };
+const tabs = [["start","Getting started"],["search","Our search"],["compare","Compare spaces"],["settings","Search details"]] as const;
+const known = new Set<string>([...STEPS.map(s=>s.key),"compare","settings","property"]);
+const gettingStarted = ["start","prework1","prework2","school"];
+const projectUrl = (p: ProjectSummary) => `/facilities/${p.id}` + (p.schoolKey ? "?schoolKey=" + encodeURIComponent(p.schoolKey) : "");
+
+function schoolLabel(s:FacilitySchool, schools:FacilitySchool[]) {
+  return schools.some(other=>other.schoolKey!==s.schoolKey && other.schoolName===s.schoolName)
+    ? `${s.schoolName} (${s.schoolKey})` : s.schoolName;
+}
+
+function SchoolPicker({schools,value,onChange}:{schools:FacilitySchool[]; value:string; onChange:(value:string)=>void}) {
+  return <select aria-label="School for this search" className="min-w-0 rounded-md border bg-white px-2 py-2 text-sm" value={value} onChange={e=>onChange(e.target.value)}>
+    <option value="">No school connected</option>
+    {schools.map(s=><option key={s.schoolKey} value={s.schoolKey}>{schoolLabel(s,schools)}</option>)}
+  </select>;
+}
+
+function LinkSchool({p}:{p:ReturnType<typeof useProject>}) {
+  const [schools,update]=useState<FacilitySchool[]>([]);
+  const [key,select]=useState("");
+  const [error,report]=useState("");
+  const [busy,working]=useState(false);
+  useEffect(()=>{ api.schools().then(update).catch(e=>report(e.message)); },[]);
+  const project=p.project!;
+  const school=schools.find(s=>s.schoolKey===key);
+  const link = async () => {
+    if (!school || !window.confirm(`Permanently connect this search to ${schoolLabel(school,schools)}? Planning will supply your school details and existing assignments will stay in Staff. Check the project’s sharing settings first.`)) return;
+    working(true);
+    try {
+      if (!await p.flush()) return;
+      await api.linkSchool(project.id,key,project.version);
+      await p.reload();
+    } catch(e:any) { report(e.message); } finally { working(false); }
+  };
+  return schools.length || error ? <Card title="Connect to Planning and Staff" intro="Choose the school this search belongs to. Linking is permanent. Only people with school access can see its Planning details.">
+    <div className="flex flex-wrap gap-2"><SchoolPicker schools={schools} value={key} onChange={select} />
+      <button className={btn} disabled={!school || busy || p.status!=="saved"} onClick={link}>Connect school</button></div>
+    {error && <Note tone="bad">{error}</Note>}
+  </Card> : null;
+}
 
 export function ProjectPage() {
   const [, params] = useRoute("/facilities/:id");
-  const id = params?.id ?? "";
-  const P = useProject(id);
-  const initial = (new URLSearchParams(window.location.search).get("step") as StepKey) || null;
-  const [step, setStep] = useState<StepKey>(initial && STEPS.some((s) => s.key === initial) ? initial : "start");
-  // Settings (sharing and history) is the last tab, after the toolkit's steps; ?step=settings opens it.
-  const [settings, setSettings] = useState(new URLSearchParams(window.location.search).get("step") === "settings");
-  useEffect(() => { window.scrollTo(0, 0); const u = new URL(window.location.href); u.searchParams.set("step", settings ? "settings" : step); window.history.replaceState(null, "", u); }, [step, settings]);
-  const ctx = useMemo(() => ({ set: P.set, canEdit: P.canEdit }), [P.set, P.canEdit]);
-  const info = useMemo(() => ({ id, role: P.project?.role ?? "viewer", shareWithWildflower: !!P.project?.shareWithWildflower, onShared: () => P.setProject((old) => old && { ...old, shareWithWildflower: true }), goTo: (k: StepKey) => { setSettings(false); setStep(k); } }), [id, P.project?.role, P.project?.shareWithWildflower, P.setProject]);
-
-  if (P.loadError) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10"><Note tone="bad">{P.loadError}</Note><p className="mt-4"><Link href="/facilities" className="text-[#007E77] underline">Back to your projects</Link></p></main></div>;
-  if (!P.project || !P.state || !P.computed) return <div className={shell}><TopBar /><main className="mx-auto max-w-3xl px-4 py-10 text-sm text-[#6B6B6B]">Loading…</main></div>;
-  const View = STEP_VIEWS[step];
-  const idx = STEPS.findIndex((s) => s.key === step);
-  const saveText = { saved: "All changes saved", saving: "Saving…", unsaved: "Saving soon…", error: "Not saved" }[P.status];
-
-  return (
-    <div className={shell}>
-      <TopBar />
-      <div className={pageBody}>
-        <div className="mb-5 border-b border-[#E5E5E5]">
-          <Link href="/facilities" className="text-xs text-[#6B6B6B] hover:underline">← All projects</Link>
-          <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-3">
-            <h1 className={pageTitle}>{P.project.name}</h1>
-            <span className={`text-sm ${P.status === "error" ? "text-[#8a2a1f]" : "text-[#6B6B6B]"}`}>{P.canEdit ? saveText : P.project.role === "staff" ? "View only (shared with Wildflower)" : "View only"}</span>
-          </div>
-          {unconfirmedAi(P.state).length ? <button className="mb-3 rounded-full border border-[#f0d58a] bg-[#fdf3d7] px-2 py-0.5 text-xs font-semibold text-[#7a5a00]" onClick={() => { setSettings(false); setStep("start"); }}>{unconfirmedAi(P.state).length} AI value{unconfirmedAi(P.state).length === 1 ? "" : "s"} to confirm</button> : null}
-          <nav aria-label="Toolkit steps" className={tabRow}>
-            {STEPS.map((s) => (
-              <button key={s.key} onClick={() => { setSettings(false); setStep(s.key); }} aria-current={!settings && s.key === step ? "page" : undefined} className={tabClass(!settings && s.key === step)}>{s.label}</button>
-            ))}
-            <button onClick={() => setSettings(true)} aria-current={settings ? "page" : undefined} className={tabClass(settings)}>Settings</button>
-          </nav>
-        </div>
-        <main className="min-w-0 space-y-5">
-          {P.message ? <div className="flex items-start justify-between gap-3"><Note tone={P.status === "error" ? "bad" : "warn"}>{P.message}</Note><button className="text-xs text-[#6B6B6B]" onClick={P.clearMessage}>Dismiss</button></div> : null}
-          {settings ? (
-            <>
-              <SharePanel project={P.project} onChange={(p) => P.setProject(p)} />
-              <HistoryPanel id={id} />
-            </>
-          ) : (
-          <>
-          <ProjectCtx.Provider value={info}>
-          <EditCtx.Provider value={ctx}>
-          <AiCtx.Provider value={P.state.ai}>
-            <View s={P.state} c={P.computed} canEdit={P.canEdit} set={P.set} removeRow={P.removeRow} />
-          </AiCtx.Provider>
-          </EditCtx.Provider>
-          </ProjectCtx.Provider>
-          <div className="flex justify-between pt-2">
-            {idx > 0 ? <button className={btn2} onClick={() => setStep(STEPS[idx - 1].key)}>← {STEPS[idx - 1].short}</button> : <span />}
-            {idx < STEPS.length - 1 ? <button className={btn} onClick={() => setStep(STEPS[idx + 1].key)}>{STEPS[idx + 1].short} →</button> : null}
-          </div>
-          </>
-          )}
-        </main>
-      </div>
-    </div>
-  );
+  return <ProjectScreen key={params?.id} id={params?.id ?? ""} />;
 }
 
-function SharePanel({ project, onChange }: { project: Project; onChange: (p: Project) => void }) {
+function ProjectScreen({id}:{id:string}) {
+  const P=useProject(id);
+  const [,navigate]=useLocation();
+  const query=useSearch();
+  const params=new URLSearchParams(query);
+  const requested=params.get("step") || "";
+  const step:SearchStep=known.has(requested) ? requested as SearchStep : "start";
+  const start=gettingStarted.includes(step);
+  const tab=start ? "start" : step==="compare" || step==="settings" ? step : "search";
+  const project=P.project, raw=P.state;
+  const target=params.get("property");
+  const index=raw && target && tab==="search" ? propertyIndex(raw,target) : -1;
+  const i=raw?.spaces[index]?.address?.trim() ? index : -1;
+  const s=useMemo(()=>raw && i>=0 ? propertyView(raw,i) : raw,[raw,i]);
+  const c=useMemo(()=>s && i>=0 ? computeAll(s) : P.computed,[s,i,P.computed]);
+  useEffect(()=>{ window.scrollTo(0,0); },[query]);
+  useEffect(()=>{
+    if (!project || project.schoolKey === (params.get("schoolKey") || null)) return;
+    const corrected=new URLSearchParams(query);
+    if (project.schoolKey) corrected.set("schoolKey",project.schoolKey);
+    else corrected.delete("schoolKey");
+    navigate(`/facilities/${id}?${corrected}`,{replace:true});
+  },[project?.schoolKey,id,query]);
+  if (P.loadError && !raw) return <div className={shell}><TopBar /><main className={pageBody}><Note tone="bad">{P.loadError}</Note><Link href="/facilities" className="underline">Back to your projects</Link></main></div>;
+  if (!project || !s || !c || !raw) return <div className={shell}><TopBar /><main className={pageBody}>Loading…</main></div>;
+  const go:Navigate=(next,n)=>{
+    const q=new URLSearchParams({step:next});
+    if (project.schoolKey) q.set("schoolKey",project.schoolKey);
+    if(n!=null && n>=0 && !gettingStarted.includes(next)) q.set("property",propertyId(raw,n));
+    navigate(`/facilities/${id}?${q}`);
+  };
+  const info={
+    id, role:project.role, shareWithWildflower:project.shareWithWildflower,
+    onShared:()=>P.setProject(old=>old && {...old,shareWithWildflower:true}),
+    goTo:(key:StepKey)=>go(key,i),
+    propertyId:i>=0 ? propertyId(raw,i) : undefined, propertyIndex:i>=0 ? i : undefined,
+    propertyVersion:P.status==="saved" ? project.version : undefined,
+  };
+  const set=(changes:Change|Change[])=>P.set(scopeChanges(raw,i>=0 ? i : raw.afford.selected-1,changes));
+  const props={s,c,go,set,canEdit:P.canEdit,linked:project.linked,project,step,
+    removeRow:(list:string,n:number)=>P.removeRow(i>=0 && list==="loi.history" ? `property.${info.propertyId}.${list}` : list,n)};
+  const saveText = { saved: "All changes saved", saving: "Saving…", unsaved: "Saving soon…", error: "Not saved" }[P.status];
+  const allUrl="/facilities"+(project.schoolKey?"?schoolKey="+encodeURIComponent(project.schoolKey):"");
+  const confirmations=unconfirmedAi(s).length;
+  const canLink=P.canEdit && project.role==="owner" && !project.linked && !project.sample;
+  return <div className={shell}>
+    <TopBar key={project.schoolKey} />
+    <div className={pageBody}>
+      <ProjectCtx.Provider value={info}>
+        <EditCtx.Provider value={{set,canEdit:P.canEdit}}>
+          <AiCtx.Provider value={s.ai}>
+            <div className="mb-5 border-b border-[#E5E5E5]">
+              <a href={allUrl} className="text-xs text-[#6B6B6B] hover:underline" onClick={async e=>{
+                if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey) return;
+                e.preventDefault(); if (await P.flush()) navigate(allUrl);
+              }}>← All projects</a>
+              <div className="mb-4 mt-1 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className={pageTitle}>{project.name}</h1>
+                  <p aria-live="polite" className={P.status==="error" ? "text-sm text-red-800" : "text-xs text-[#626262]"}>
+                    {project.linked && project.schoolName && project.name!==project.schoolName && project.schoolName+" · "}
+                    {P.canEdit || P.status==="error" ? saveText : project.role==="staff" ? "View only (shared with Wildflower)" : "View only"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3"><GuideButton goTo={info.goTo}/><AddSpace {...props} /></div>
+              </div>
+              <nav aria-label="Facilities" className={tabRow+" max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2 max-sm:gap-y-1"}>{tabs.map(([key,title])=>
+                <button key={key} className={tabClass(tab===key)+" max-sm:!text-sm"} aria-current={tab===key?"page":undefined} onClick={()=>go(key)}>{title}</button>)}</nav>
+            </div>
+            <main className="min-w-0 space-y-5 pb-14">
+              {P.message && <div className="flex items-start gap-3"><Note tone={P.status==="error"?"bad":"warn"}>{P.message}</Note>
+                {P.status==="error" ? !P.conflicts.length && <button className={btn2} onClick={()=>P.retry()}>Retry save</button> :
+                  <button className="text-xs" onClick={P.clearMessage}>Dismiss</button>}</div>}
+              {P.conflicts.map(item=><Card key={item.path} title="Someone edited the same field">
+                <p className="break-words text-sm font-semibold">{item.label}</p>
+                <p className="break-words">Your edit · {item.mine}</p>
+                <p className="break-words">Saved version · {item.theirs}</p>
+                <div className="mt-3 flex gap-3"><button className={btn2} onClick={()=>P.resolveConflict(item.path,"theirs")}>Use saved version</button>
+                  {item.canKeepMine && <button className={btn} onClick={()=>P.resolveConflict(item.path,"mine")}>Keep my edit</button>}</div>
+              </Card>)}
+              {confirmations>0 && step!=="settings" && <details><summary className="cursor-pointer text-sm font-medium text-amber-900">Check {confirmations} AI {confirmations===1?"value":"values"} against the source</summary><AiToConfirm s={s} /></details>}
+              {canLink && (start || tab==="settings") && <LinkSchool p={P}/>}
+              <div className="min-w-0 space-y-4" key={step+"-"+(target??"")}>
+                {start ? <StartSearch {...props}/> : tab==="settings" ? <>
+                  <Details {...props} />
+                  <AiToConfirm s={s}/>
+                  <SharePanel project={project} onChange={updates=>P.setProject(old=>old && {...old,...updates})} />
+                  <UnlinkedDealHistory id={project.id} />
+                  <HistoryPanel id={id} />
+                </> : tab==="compare" ? <Comparison {...props}/> : i>=0 ? <Property {...props} index={i}/> : <>
+                  {target && <Note tone="warn">That address is no longer available. Choose another space below.</Note>}
+                  <SearchList {...props} requested={step==="property"||step==="search" ? undefined : step as StepKey} />
+                </>}
+              </div>
+            </main>
+          </AiCtx.Provider>
+        </EditCtx.Provider>
+      </ProjectCtx.Provider>
+    </div>
+  </div>;
+}
+
+function SharePanel({ project, onChange }: { project: Project; onChange: (p: Partial<Project>) => void }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("editor");
   const [err, setErr] = useState<string | null>(null);
   const owner = project.role === "owner";
-  const run = async (fn: () => Promise<Partial<Project>>) => { setErr(null); try { onChange({ ...project, ...(await fn()) }); } catch (e: any) { setErr(e.message); } };
+  const run = async (fn: () => Promise<Partial<Project>>) => { setErr(null); try { onChange(await fn()); } catch (e: any) { setErr(e.message); } };
   return (
     <Card title="Sharing">
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}

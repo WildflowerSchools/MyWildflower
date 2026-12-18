@@ -2,7 +2,8 @@
 // Can we afford this space? and the tracker's Response column, an uploaded LOI is reviewed and fills What we asked,
 // the signed lease fills Agreed, and agreed terms show on the lease checklist. Every AI value is filled only into an
 // empty field, tagged "AI · please confirm" with its source (the #170 tag, ui.tsx AiTag).
-import { useContext, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { propertyId as idAt } from "@shared/facilities/property";
 import type { Computed } from "@shared/facilities/calc";
 import type { Change } from "@shared/facilities/changes";
 import { aiFill } from "@shared/facilities/aiMarks";
@@ -11,7 +12,7 @@ import { CONTENT } from "@shared/facilities/content";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { tab, type StepKey } from "@shared/facilities/steps";
 import { api, ApiError, type Doc } from "./api";
-import { refreshLois, useDeal } from "./deal";
+import { confirmSupportShare, refreshLois, useDeal } from "./deal";
 import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, TabLink, TextField, pct } from "./ui";
 
 const C: any = CONTENT;
@@ -39,17 +40,27 @@ export function ListingFill({ s, i, on, creating }: { s: FacilitiesState; i: num
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [paste, setPaste] = useState(false);
+  const current = useRef({ s, i, canEdit });
+  current.current = { s, i, canEdit };
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   if (!info?.features.ai || !canEdit || i < 0) return null;
   const read = async (mode: "url" | "text") => {
     setBusy(true); setMsg(null);
     try {
       const r = await api.readListing(P.id, mode === "text" ? { text } : { url });
-      let changes = aiFill(s, D.listingFills(r.read, i, { source: r.source, on }));
+      if (!mounted.current || !current.current.canEdit) return;
+      const live = current.current.s;
+      if (current.current.i !== i || idAt(live, i) !== idAt(s, i) || live.spaces[i].address !== s.spaces[i].address) {
+        setMsg({ tone: "warn", text: "The property changed while we read the listing. Check the address and try again." });
+        return;
+      }
+      let changes = aiFill(live, D.listingFills(r.read, i, { source: r.source, on }));
       if (creating && !s.spaces[i].address && !changes.some((x) => x.path === `spaces.${i}.address`)) {
         changes = [{ path: `spaces.${i}.address`, value: r.link ? `Listing at ${new URL(r.link).hostname.replace(/^www\./, "")}` : "Space from a listing" }, ...changes];
       }
       const n = fieldsIn(changes);
-      changes = [...changes, ...D.listingLinkChange(s, i, r.link)];
+      changes = [...changes, ...D.listingLinkChange(live, i, r.link)];
       if (changes.length) set(changes);
       if (creating) { setText(""); setUrl(""); setOpen(false); }
       setMsg(n ? { tone: "good", text: `Filled ${n} empty ${n === 1 ? "field" : "fields"} from ${r.source}. Each is tagged "AI · please confirm": check it against the listing.${r.read.notes ? ` ${r.read.notes}` : ""}` }
@@ -103,8 +114,8 @@ export function AskForNote({ s }: { s: FacilitiesState }) {
     <div className="mb-4">
       <Note tone={a.tone}><strong>What to ask for.</strong> {a.text}</Note>
       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-        {canEdit && changes.length ? <button className={btn2} onClick={carry}>Put {changes.length === 1 ? "this" : "these"} in Your offer on {tab("loi")}</button> : null}
-        {done ? <span className="text-[#005651]">Added to Your offer.</span> : <TabLink to="loi">Go to {tab("loi")}</TabLink>}
+        {canEdit && changes.length ? <button className={btn2} onClick={carry}>Use in my offer</button> : null}
+        {done ? <span className="text-[#005651]">Added to Your offer.</span> : <TabLink to="loi">Review offer</TabLink>}
       </div>
     </div>
   );
@@ -160,7 +171,7 @@ export function DocFills({ d, s, c }: { d: Doc; s: FacilitiesState; c: Computed 
         {busy ? <button className={btn2} onClick={() => { if (window.confirm(`Save round ${D.currentRound(s)} of the tracker in its history, clear What we asked and the landlord's response, and fill in this ${d.kind === "school_loi" ? "LOI" : "letter"}?`)) fill(true); }}>This is a new round: save round {D.currentRound(s)} and fill in from this {d.kind === "school_loi" ? "LOI" : "letter"}</button> : null}
       </div> : null}
       {d.kind === "landlord_loi" && c.lease.status ? (
-        <p className="mt-3 rounded-md bg-[#F7F7F7] p-2">With the numbers on {tab("afford")} now: <strong>{c.lease.status}</strong> · {pct(c.lease.summary.pctY3)} of revenue in year 3 (guideline {pct(s.school.guidelinePct, 0)}). <TabLink to="afford">See what to ask for</TabLink></p>
+        <p className="mt-3 rounded-md bg-[#F7F7F7] p-2">With the numbers currently in {tab("afford")}, {c.lease.rentShare == null ? c.lease.message : "base rent is " + pct(c.lease.rentShare) + " of Year 5 operating expenses at full enrollment."} <TabLink to="afford">See what to ask for</TabLink></p>
       ) : null}
     </div>
   );
@@ -168,10 +179,10 @@ export function DocFills({ d, s, c }: { d: Doc; s: FacilitiesState; c: Computed 
 
 // ---------- an LOI the school uploads for feedback ----------
 
-const verdictTone = (v: string) => (v === "Fits" ? "good" : v === "Close" ? "warn" : v === "Over" ? "bad" : "plain");
 export function SchoolLoiReviewView({ d, s, c }: { d: Doc; s: FacilitiesState; c: Computed }) {
   const P = useContext(ProjectCtx);
   const { set, canEdit } = useContext(EditCtx);
+  const info = useDeal(P.id);
   const r = d.review;
   const math = useMemo(() => D.loiAgainstGuideline(s, r.numbers), [s, r.numbers]);
   const items: any[] = C.lease.items;
@@ -179,11 +190,11 @@ export function SchoolLoiReviewView({ d, s, c }: { d: Doc; s: FacilitiesState; c
   const [msg, setMsg] = useState<Msg>(null);
   const counter = aiFill(s, D.counterFills(r.numbers, `${SOURCE(d)}, read by AI`));
   const send = async () => {
-    if (!P.shareWithWildflower && !window.confirm("This shares the whole project with Wildflower facilities support (they can see it, not change it), saves this LOI as the newest version of your letter, and tells them it is ready to look at. Go ahead?")) return;
+    if (!confirmSupportShare(info?.supportEmail, P.shareWithWildflower, `We’ll save ${d.filename} as the newest letter for ${c.lease.selectedName} and send a link to it.`)) return;
     setBusy(true); setMsg(null);
     try {
-      const x = await api.shareUploadedLoi(P.id, d.id);
-      refreshLois(P.id, x.lois); P.onShared();
+      const x = await api.shareUploadedLoi(P.id, d.id, P.propertyId);
+      refreshLois(P.id, x.lois, P.propertyId); P.onShared();
       setMsg({ tone: "good", text: x.emailed ? "Sent. Facilities support has an email with the link, and the LOI is saved as the newest version of your letter above." : "Shared, and saved as the newest version of your letter above. Send facilities support a note too, because the email didn't go out." });
     } catch (e: any) { setMsg({ tone: "bad", text: e.message }); } finally { setBusy(false); }
   };
@@ -193,10 +204,9 @@ export function SchoolLoiReviewView({ d, s, c }: { d: Doc; s: FacilitiesState; c
       <p>{r.summary}</p>
       {r.fixFirst?.length ? <Note tone="good"><strong>Change these before the landlord sees it:</strong><ol className="mt-1 list-decimal pl-5">{r.fixFirst.map((x: string) => <li key={x}>{x}</li>)}</ol></Note> : null}
       <div className="rounded-lg border border-[#EAEAEA] p-3">
-        <div className="flex flex-wrap items-center gap-2"><strong>The {pct(s.school.guidelinePct, 0)} guideline</strong>{r.guideline?.verdict ? <Badge tone={verdictTone(r.guideline.verdict)}>{r.guideline.verdict}</Badge> : null}</div>
-        {r.guideline?.note ? <p className="mt-1">{r.guideline.note}</p> : null}
-        {math ? <p className="mt-2 text-[#1A1A1A]">By the toolkit's own math with this LOI's numbers, for {c.lease.selectedName || "the space picked"}: <strong>{math.status || "–"}</strong>, {pct(math.pctY3)} of revenue in year 3 (highest year {pct(math.highest)}).</p>
-          : <p className="mt-2 text-xs text-[#6B6B6B]">The LOI doesn't give enough numbers for the toolkit's own check.</p>}
+        <strong>Base rent at full enrollment</strong>
+        {math?.rentShare != null ? <p className="mt-2">{math.message}</p>
+          : <p className="mt-2 text-xs text-[#6B6B6B]">Check the letter’s rent, the floor area and the projected expenses in Planning.</p>}
         {canEdit && counter.length ? <button className={`${btn2} mt-2`} onClick={() => { set(counter); P.goTo?.("afford"); }}>Try these numbers on {tab("afford")}</button> : null}
       </div>
       {r.mustHaves?.length ? (
@@ -279,14 +289,21 @@ export function AgreedTerms({ s, n }: { s: FacilitiesState; n: number }) {
 export function useAutoFill(s: FacilitiesState, c: Computed) {
   const { set, canEdit } = useContext(EditCtx);
   const seen = useRef(new Map<string, string>());
-  const latest = useRef({ s, c }); latest.current = { s, c };
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const { propertyId, propertyVersion } = useContext(ProjectCtx);
+  const latest = useRef({ s, c, set, canEdit, propertyId, propertyVersion });
+  latest.current = { s, c, set, canEdit, propertyId, propertyVersion };
   return (docs: Doc[]) => {
+    if (!mounted.current) return;
     for (const d of docs) {
       const before = seen.current.get(d.id);
       seen.current.set(d.id, d.reviewStatus);
-      if (before === "running" && d.reviewStatus === "done" && canEdit) {
+      if (before === "running" && d.reviewStatus === "done" && latest.current.canEdit &&
+          d.propertyId && d.propertyId === latest.current.propertyId &&
+          d.reviewRevision != null && d.reviewRevision === latest.current.propertyVersion) {
         const ch = autoChanges(d, latest.current.s, latest.current.c);
-        if (ch.length) set(ch);
+        if (ch.length) latest.current.set(ch);
       }
     }
   };

@@ -1,7 +1,8 @@
 // The toolkit's second round: a licensing guide for the team's city (Prework 2), what other Wildflower schools got
 // (steps 6 to 8), and facilities support's views on the guidance page (flagged answers, where schools get stuck,
 // suggested playbook lessons, city guides to review).
-import { useCallback, useContext, useEffect, useState } from "react";
+import { jurisdictionParts, searchJurisdiction } from "@shared/facilities/jurisdiction";
+import { useContext, useEffect, useState } from "react";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { stepLabel, tab } from "@shared/facilities/steps";
 import { api, type CityGuideRow, type Flagged, type LessonRow, type OtherSchools, type StuckReport, type TermsStatus } from "./api";
@@ -58,20 +59,26 @@ function GuideStatus({ g }: { g: CityGuideRow }) {
 }
 
 export function CityGuideCard({ s }: { s: FacilitiesState }) {
-  const P = useContext(ProjectCtx);
-  const [c0, s0] = splitPlace(s.prework1.cityState);
-  const [city, setCity] = useState(c0);
-  const [state, setState] = useState(s0);
+  const { city, state } = jurisdictionParts(s);
+  if (!city || !state) return null;
+  return <GuideForPlace key={searchJurisdiction(s)} city={city} state={state} />;
+}
+
+function GuideForPlace({ city, state }: { city: string; state: string }) {
+  const { canEdit } = useContext(EditCtx);
   const [g, setG] = useState<CityGuideRow | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // Checking on a running build: after three failed checks in a row, stop and say why.
   const [pollErr, setPollErr] = useState<string | null>(null);
-  const look = useCallback(async (ci: string, st: string) => {
-    if (!ci.trim() || !st.trim()) { setG(null); return; }
-    try { setG(await api.findCityGuide(ci, st)); setErr(null); setPollErr(null); } catch (e: any) { setG(null); setErr(e.message); }
-  }, []);
-  useEffect(() => { void look(c0, s0); }, [c0, s0, look]);
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(() => {
+      api.findCityGuide(city, state).then(result => { if (current) setG(result); })
+        .catch(error => { if (current) setErr(error.message); });
+    }, 350);
+    return () => { current = false; clearTimeout(timer); };
+  }, [city, state]);
   const polling = g?.buildStatus === "running" && !pollErr;
   useEffect(() => {
     if (!polling || !g) return;
@@ -88,18 +95,13 @@ export function CityGuideCard({ s }: { s: FacilitiesState }) {
     setBusy(true); setErr(null); setPollErr(null);
     try { setG(await api.buildCityGuide(g?.city ?? city, g?.state ?? state)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
-  const tryAgain = <button className={btn2} disabled={busy} onClick={build}>{busy ? "Starting…" : "Try again"}</button>;
+  const tryAgain = canEdit ? <button className={btn2} disabled={busy} onClick={build}>{busy ? "Starting…" : "Try again"}</button> : null;
   return (
-    <Card title="Licensing guide for your city" intro={<>Zoning, licensing and building rules vary by city. Enter your city and state: if Wildflower already has a guide for it, you'll see it here; if not, the toolkit can make one from your state's licensing rules and official city and state sources. Each city's guide is kept, so the next school there gets it too.<ExampleGuide city={city} state={state} /></>}>
+    <Card title={`Licensing guide for ${city}, ${state}`} intro={<ExampleGuide city={city} state={state} />}>
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-xs font-semibold text-[#6B6B6B]">City<br /><input className={input} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Minneapolis" /></label>
-        <label className="text-xs font-semibold text-[#6B6B6B]">State<br /><input className={`${input} w-28`} value={state} onChange={(e) => setState(e.target.value)} placeholder="MN" /></label>
-        <button className={btn2} disabled={!city.trim() || !state.trim()} onClick={() => look(city, state)}>Look it up</button>
-      </div>
       <div className="mt-4">
         {g === undefined ? null : g === null ? (
-          <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-[#6B6B6B]">No guide for this city yet.</span><button className={btn} disabled={busy || !city.trim() || !state.trim()} onClick={build}>{busy ? "Starting…" : "Make a guide for my city"}</button></div>
+          <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-[#6B6B6B]">No guide for this city yet.</span>{canEdit && <button className={btn} disabled={busy} onClick={build}>{busy ? "Starting…" : "Make a guide for this city"}</button>}</div>
         ) : g.buildStatus === "running" && (g.stuck || pollErr) ? <div className="space-y-2"><Note tone="bad">{pollErr ?? `Making the guide for ${g.city}, ${g.stateName} is taking longer than it should (${since(g.buildStartedAt, now)} so far), so it has probably stopped.`}</Note>{tryAgain}</div>
           : g.buildStatus === "running" ? <Note tone="warn">Making the guide for {g.city}, {g.stateName} now{g.buildStartedAt ? ` (${since(g.buildStartedAt, now)} so far)` : ""}. It reads official sources, so it takes a minute or three; this fills in by itself.</Note>
             : g.buildStatus === "failed" && !g.guide ? <div className="space-y-2"><Note tone="bad">{g.buildError ?? "Making the guide didn't work."}</Note>{tryAgain}</div>
@@ -127,7 +129,7 @@ function ExampleGuide({ city, state }: { city: string; state: string }) {
 
 /** The project's city guide in short, for the tabs after Prework 2: open it here, or go to Prework 2 to make one. */
 export function CityGuideSummary({ s }: { s: FacilitiesState }) {
-  const [city, state] = splitPlace(s.prework1.cityState);
+  const [city, state] = splitPlace(searchJurisdiction(s));
   const [g, setG] = useState<CityGuideRow | null | undefined>(undefined);
   useEffect(() => {
     if (!city || !state) { setG(null); return; }
@@ -137,11 +139,11 @@ export function CityGuideSummary({ s }: { s: FacilitiesState }) {
   }, [city, state]);
   const place = city && state ? `${city}, ${state}` : "";
   const muted = "text-sm text-[#6B6B6B]";
-  const body = !place ? <p className={muted}>Add your city and state on <TabLink to="prework1">Prework 1</TabLink> to see its zoning, licensing and building guide here.</p>
+  const body = !place ? <p className={muted}>Add the search city and state under <TabLink to="prework2">local rules</TabLink> to see its zoning, licensing and building guide here.</p>
     : g === undefined ? <p className={muted}>Loading…</p>
-      : g === null ? <p className={muted}>No guide for {place} yet. <TabLink to="prework2">Make one on Prework 2</TabLink>.</p>
-        : g.buildStatus === "running" ? <p className={muted}>The guide for {place} is being made. It shows on <TabLink to="prework2">Prework 2</TabLink> when it's done.</p>
-          : !g.guide ? <p className={muted}>Making the guide for {place} didn't work. <TabLink to="prework2">Try again on Prework 2</TabLink>.</p>
+      : g === null ? <p className={muted}>No guide for {place} yet. <TabLink to="prework2">Make a guide</TabLink>.</p>
+        : g.buildStatus === "running" ? <p className={muted}>The guide for {place} is being made. It shows on <TabLink to="prework2">local rules</TabLink> when it's done.</p>
+          : !g.guide ? <p className={muted}>Making the guide for {place} didn't work. <TabLink to="prework2">Try again under local rules</TabLink>.</p>
             : <details><summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Open the guide: zoning, licensing and building rules for {place}</summary><div className="mt-3 space-y-4"><GuideStatus g={g} /><CityGuideView g={g} /></div></details>;
   return <Card title={place ? `Licensing guide for ${place}` : "Licensing guide for your city"} right={g?.guide ? <Badge tone={g.reviewStatus === "reviewed" ? "good" : "warn"}>{g.status}</Badge> : null}>{body}</Card>;
 }
@@ -150,7 +152,7 @@ export function CityGuideSummary({ s }: { s: FacilitiesState }) {
 const fmt = (v: number | null, unit: string) => (v === null ? "–" : unit.startsWith("$") ? `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : unit === "%" ? `${v}%` : v.toLocaleString("en-US"));
 
 export function OtherSchoolsCard({ s }: { s: FacilitiesState }) {
-  const [, st] = splitPlace(s.prework1.cityState);
+  const [, st] = splitPlace(searchJurisdiction(s));
   const [o, setO] = useState<OtherSchools | null>(null);
   useEffect(() => { api.otherSchools(st.length === 2 ? st.toUpperCase() : "").then(setO).catch(() => setO(null)); }, [st]);
   if (!o) return null;
@@ -173,7 +175,13 @@ export function ShareTermsCard() {
   const [t, setT] = useState<TermsStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { if (P.id) api.terms(P.id).then(setT).catch(() => setT(null)); }, [P.id]);
+  useEffect(() => {
+    let current = true;
+    setT(null);
+    setErr(null);
+    if (P.id) api.terms(P.id, P.propertyId).then(r => { if (current) setT(r); }).catch(() => {});
+    return () => { current = false; };
+  }, [P.id, P.propertyId, P.propertyVersion]);
   if (!t || (!canEdit && !t.shared)) return null;
   const go = async (fn: () => Promise<TermsStatus>) => { setBusy(true); setErr(null); try { setT(await fn()); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
   const p = t.preview;
@@ -191,8 +199,8 @@ export function ShareTermsCard() {
       {p ? <><p className="text-sm font-semibold">Exactly what would be shared</p>
         <table className="mt-1 w-full text-sm"><tbody className="divide-y divide-[#F0F0F0]">{rows.map(([k, v]) => <tr key={k}><td className="py-1 text-[#6B6B6B]">{k}</td><td>{v}</td></tr>)}</tbody></table></> : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        {t.canShare ? <button className={btn} disabled={busy} onClick={() => go(() => api.shareTerms(P.id))}>{t.shared ? "Update what we share" : "Share our terms (no names)"}</button> : null}
-        {t.shared && P.role === "owner" ? <button className={btn2} disabled={busy} onClick={() => { if (window.confirm("Take your school's terms back out? Other schools' ranges won't include them any more.")) void go(() => api.withdrawTerms(P.id)); }}>Take them back</button> : null}
+        {t.canShare ? <button className={btn} disabled={busy} onClick={() => go(() => api.shareTerms(P.id, P.propertyId, t.previewKey))}>{t.shared ? "Update what we share" : "Share our terms (no names)"}</button> : null}
+        {(t.shared || t.sharedElsewhere) && P.role === "owner" ? <button className={btn2} disabled={busy} onClick={() => { if (window.confirm("Withdraw the terms previously shared from this search? Other schools will no longer see them in the ranges.")) void go(() => api.withdrawTerms(P.id, P.propertyId, t.previewKey)); }}>Take them back</button> : null}
       </div>
     </Card>
   );

@@ -64,13 +64,20 @@ const handle = (fn: (req: Request) => Promise<unknown>) => async (req: Request, 
     res.status(500).json({ message: "Something went wrong. Please try again." });
   }
 };
+const siteOf = (req: Request) => {
+  const site = req.query.property;
+  if (site === undefined || (typeof site === "string" && /^space-\d+-\d+$/.test(site))) return site;
+  throw new svc.FacilitiesError("Choose a property in this project.");
+};
 const versionOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) ? v : null);
 
 facilitiesRouter.get("/content", (_req, res) => { res.setHeader("cache-control", "public, max-age=300"); res.json(CONTENT); });
 facilitiesRouter.get("/me", handle(async (req) => { const u = currentUser(req)!; return { email: u.claims.email, firstName: u.claims.first_name ?? null, isStaff: u.isStaff }; }));
 
+facilitiesRouter.get("/schools", handle((req) => svc.listSchools(uid(req))));
+facilitiesRouter.post("/projects/:id/school", handle((req) => svc.linkSchool(uid(req), req.params.id, req.body?.schoolKey, versionOf(req.body?.expectedVersion), "web")));
 facilitiesRouter.get("/projects", handle((req) => svc.listProjects(uid(req), { includeArchived: req.query.archived === "1" })));
-facilitiesRouter.post("/projects", handle((req) => svc.createProject(uid(req), { name: String(req.body?.name ?? ""), sample: !!req.body?.sample, schoolName: req.body?.schoolName ? String(req.body.schoolName) : undefined }, "web")));
+facilitiesRouter.post("/projects", handle((req) => svc.createProject(uid(req), { name: String(req.body?.name ?? ""), sample: !!req.body?.sample, schoolKey: req.body?.schoolKey, schoolName: req.body?.schoolName ? String(req.body.schoolName) : undefined }, "web")));
 facilitiesRouter.get("/projects/:id", handle((req) => svc.getProject(uid(req), req.params.id)));
 facilitiesRouter.patch("/projects/:id", handle((req) => svc.updateProject(uid(req), req.params.id, req.body?.changes, versionOf(req.body?.expectedVersion), "web")));
 facilitiesRouter.post("/projects/:id/remove-row", handle((req) => svc.removeProjectRow(uid(req), req.params.id, String(req.body?.list ?? ""), Number(req.body?.index), versionOf(req.body?.expectedVersion), "web")));
@@ -89,42 +96,42 @@ const oneFile = (req: Request, res: Response, next: NextFunction) => upload.sing
 });
 
 facilitiesRouter.get("/projects/:id/deal", handle(async (req) => {
-  const [features, lois] = await Promise.all([deal.features(uid(req)), deal.listLois(uid(req), req.params.id)]);
-  return { features, lois, isStaff: currentUser(req)!.isStaff };
+  const [features, lois] = await Promise.all([deal.features(uid(req)), deal.listLois(uid(req), req.params.id, siteOf(req))]);
+  return { features, lois, supportEmail: deal.supportEmail(), isStaff: currentUser(req)!.isStaff };
 }));
-facilitiesRouter.post("/projects/:id/lois", handle((req) => deal.saveLoi(uid(req), req.params.id, { body: req.body?.body, note: req.body?.note }, "web")));
-facilitiesRouter.post("/projects/:id/lois/status", handle((req) => deal.setLoiStatus(uid(req), req.params.id, String(req.body?.status ?? ""), "web")));
-facilitiesRouter.post("/projects/:id/lois/share", handle((req) => deal.shareLoiWithSupport(uid(req), req.params.id, "web")));
-facilitiesRouter.post("/projects/:id/lois/google-doc", handle((req) => deal.loiGoogleDoc(uid(req), req.params.id, "web")));
+facilitiesRouter.post("/projects/:id/lois", handle((req) => deal.saveLoi(uid(req), req.params.id, { body: req.body?.body, note: req.body?.note }, "web", siteOf(req))));
+facilitiesRouter.post("/projects/:id/lois/status", handle((req) => deal.setLoiStatus(uid(req), req.params.id, String(req.body?.status ?? ""), "web", siteOf(req))));
+facilitiesRouter.post("/projects/:id/lois/share", handle((req) => deal.shareLoiWithSupport(uid(req), req.params.id, "web", siteOf(req))));
+facilitiesRouter.post("/projects/:id/lois/google-doc", handle((req) => deal.loiGoogleDoc(uid(req), req.params.id, "web", siteOf(req))));
 
-facilitiesRouter.get("/projects/:id/documents", handle((req) => deal.listDocuments(uid(req), req.params.id)));
+facilitiesRouter.get("/projects/:id/documents", handle((req) => deal.listDocuments(uid(req), req.params.id, siteOf(req))));
 facilitiesRouter.post("/projects/:id/documents", oneFile, handle(async (req) => {
   const f = (req as any).file as { buffer: Buffer; originalname: string } | undefined;
   if (!f) throw new svc.FacilitiesError("Choose a file first.");
   // Browsers send the name as latin1 bytes; read it back as UTF-8 so accents survive.
   const name = Buffer.from(f.originalname, "latin1").toString("utf8");
-  const d = await deal.addDocument(uid(req), req.params.id, String(req.body?.kind ?? ""), name, await deal.textOf(f.buffer, name), "web");
-  return deal.startReview(uid(req), req.params.id, d.id, "web");
+  const d = await deal.addDocument(uid(req), req.params.id, String(req.body?.kind ?? ""), name, await deal.textOf(f.buffer, name), "web", siteOf(req));
+  return deal.startReview(uid(req), req.params.id, d.id, "web", siteOf(req));
 }));
-facilitiesRouter.post("/projects/:id/documents/:doc/review", handle((req) => deal.startReview(uid(req), req.params.id, req.params.doc, "web")));
-facilitiesRouter.delete("/projects/:id/documents/:doc", handle((req) => deal.removeDocument(uid(req), req.params.id, req.params.doc, "web")));
-facilitiesRouter.post("/projects/:id/documents/:doc/share", handle((req) => deal.shareDocumentWithSupport(uid(req), req.params.id, req.params.doc, "web")));
+facilitiesRouter.post("/projects/:id/documents/:doc/review", handle((req) => deal.startReview(uid(req), req.params.id, req.params.doc, "web", siteOf(req))));
+facilitiesRouter.delete("/projects/:id/documents/:doc", handle((req) => deal.removeDocument(uid(req), req.params.id, req.params.doc, "web", siteOf(req))));
+facilitiesRouter.post("/projects/:id/documents/:doc/share", handle((req) => deal.shareDocumentWithSupport(uid(req), req.params.id, req.params.doc, "web", siteOf(req))));
 
 // ---------- AI helpers: licensing answers from the city guide, contractor quotes, zoning first read, local funding ----------
-facilitiesRouter.post("/projects/:id/licensing-from-guide", handle((req) => helpers.licensingFromGuide(uid(req), req.params.id, { city: req.body?.city, state: req.body?.state }, "web")));
+facilitiesRouter.post("/projects/:id/licensing-from-guide", handle((req) => helpers.licensingFromGuide(uid(req), req.params.id, { expectedVersion: versionOf(req.body?.expectedVersion), city: req.body?.city, state: req.body?.state }, "web")));
 facilitiesRouter.post("/projects/:id/quote-split", oneFile, handle(async (req) => {
   const f = (req as any).file as { buffer: Buffer; originalname: string } | undefined;
   if (!f) throw new svc.FacilitiesError("Choose a file first.");
-  return helpers.splitQuote(uid(req), req.params.id, Number(req.body?.space), f, "web");
+  return helpers.splitQuote(uid(req), req.params.id, Number(req.body?.space), f, "web", siteOf(req));
 }));
 facilitiesRouter.get("/projects/:id/helpers", handle((req) => helpers.listHelpers(uid(req), req.params.id)));
-facilitiesRouter.post("/projects/:id/helpers", handle((req) => helpers.startHelper(uid(req), req.params.id, { kind: req.body?.kind, space: req.body?.space }, "web")));
-facilitiesRouter.post("/projects/:id/documents/:doc/share-loi", handle((req) => deal.shareUploadedLoi(uid(req), req.params.id, req.params.doc, "web")));
+facilitiesRouter.post("/projects/:id/helpers", handle((req) => helpers.startHelper(uid(req), req.params.id, { expectedVersion: versionOf(req.body?.expectedVersion), kind: req.body?.kind, space: req.body?.space }, "web")));
+facilitiesRouter.post("/projects/:id/documents/:doc/share-loi", handle((req) => deal.shareUploadedLoi(uid(req), req.params.id, req.params.doc, "web", siteOf(req))));
 facilitiesRouter.post("/projects/:id/listing", handle((req) => deal.readListingFor(uid(req), req.params.id, { url: req.body?.url, text: req.body?.text })));
 
-facilitiesRouter.get("/projects/:id/questions", handle((req) => deal.listQuestions(uid(req), req.params.id, typeof req.query.step === "string" ? req.query.step : undefined)));
-facilitiesRouter.post("/projects/:id/questions", handle((req) => deal.ask(uid(req), req.params.id, String(req.body?.step ?? ""), String(req.body?.question ?? ""), "web")));
-facilitiesRouter.post("/projects/:id/questions/:q/flag", handle((req) => deal.flagAnswer(uid(req), req.params.id, req.params.q, req.body?.flagged !== false, String(req.body?.note ?? ""))));
+facilitiesRouter.get("/projects/:id/questions", handle((req) => deal.listQuestions(uid(req), req.params.id, typeof req.query.step === "string" ? req.query.step : undefined, siteOf(req))));
+facilitiesRouter.post("/projects/:id/questions", handle((req) => deal.ask(uid(req), req.params.id, String(req.body?.step ?? ""), String(req.body?.question ?? ""), "web", siteOf(req))));
+facilitiesRouter.post("/projects/:id/questions/:q/flag", handle((req) => deal.flagAnswer(uid(req), req.params.id, req.params.q, req.body?.flagged !== false, String(req.body?.note ?? ""), siteOf(req))));
 
 facilitiesRouter.get("/guidance", handle((req) => deal.getGuidance(uid(req))));
 facilitiesRouter.put("/guidance", handle((req) => deal.saveGuidance(uid(req), { playbook: req.body?.playbook, disclaimer: req.body?.disclaimer, sourceDoc: req.body?.sourceDoc })));
@@ -138,9 +145,9 @@ facilitiesRouter.get("/city-guides", handle((req) => support.listCityGuides(uid(
 facilitiesRouter.post("/city-guides/:gid/review", handle((req) => support.reviewCityGuide(uid(req), req.params.gid, { reviewed: req.body?.reviewed, note: req.body?.note })));
 
 facilitiesRouter.get("/other-schools", handle((req) => terms.otherSchools(typeof req.query.state === "string" ? req.query.state.toUpperCase() : undefined)));
-facilitiesRouter.get("/projects/:id/terms", handle((req) => terms.termsStatus(uid(req), req.params.id)));
-facilitiesRouter.post("/projects/:id/terms", handle((req) => terms.shareTerms(uid(req), req.params.id, "web")));
-facilitiesRouter.delete("/projects/:id/terms", handle((req) => terms.withdrawTerms(uid(req), req.params.id, "web")));
+facilitiesRouter.get("/projects/:id/terms", handle((req) => terms.termsStatus(uid(req), req.params.id, siteOf(req))));
+facilitiesRouter.post("/projects/:id/terms", handle((req) => terms.shareTerms(uid(req), req.params.id, "web", siteOf(req), req.body?.previewKey)));
+facilitiesRouter.delete("/projects/:id/terms", handle((req) => terms.withdrawTerms(uid(req), req.params.id, "web", siteOf(req), req.body?.previewKey)));
 
 facilitiesRouter.get("/guidance/flagged", handle((req) => support.flaggedAnswers(uid(req))));
 facilitiesRouter.post("/guidance/flagged/:q", handle((req) => support.handleFlag(uid(req), req.params.q, { handled: req.body?.handled, note: req.body?.note })));

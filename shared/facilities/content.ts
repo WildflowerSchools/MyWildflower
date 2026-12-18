@@ -1,20 +1,22 @@
-// Text from Amy Gips's Wildflower School Facilities Toolkit v41 (Google Sheet), generated verbatim.
-// Edit here to change wording; keep business rules in calc.ts.
-// Never type a tab number: write ${tab("afford")} (see steps.ts) so the numbers follow the tab order.
-import { tab, Tab, Tabs, tabRange } from "./steps";
+// Adapted from the Wildflower School Facilities Toolkit v41. Keep saved term and field keys stable.
+// Use named destinations from steps.ts and leave calculations in calc.ts.
+import { tab, Tab, Tabs } from "./steps";
+
+const rentCheck = "Compare Year 5 base rent with Year 5 operating expenses at full enrollment. Review rent above 13%, especially as it approaches 20%. Check monthly cash at your expected enrollment separately.";
+const startingRent = "Annual base rent per square foot in Year 1 that would put base rent at 13% of Year 5 operating expenses at full enrollment, including projected increases.";
 
 export const CONTENT = {
  "startHere": {
   "title": "Wildflower School Facilities Toolkit",
-  "whatFor": "What this is for: Planning, finding and leasing a space for your school. Its a planning tool. Run your numbers through your school budget, and confirm zoning, licensing and lease terms with the right people before you sign.",
-  "whatToDo": "What to do: Work through the tabs in order. Yellow cells are yours to fill in.",
-  "intro": `The tabs follow the steps a school goes through. The two Prework tabs and ${tabRange("school", "loi")} are where you do the work, from groundwork to your offer. ${Tabs("lease", "after")} are reference for the lease and after you sign.`,
+  "whatFor": "Use this toolkit to find a school space, check costs and negotiate a lease. Confirm zoning, licensing and lease terms with the right people before signing.",
+  "whatToDo": `Review your needs in ${tab("start")} or add an address in ${tab("search")} at any time.`,
+  "intro": "Open a property to prepare for a visit, estimate required work, compare terms and review the agreement. Search the Facilities guide for help along the way.",
   "steps": [
    {
     "n": 1,
     "step": "Know what you need",
     "what": "Enrollment, budget, how much space and when you need to sign the lease. Name roles and responsibilities, list your must-haves and research your state's licensing rules.",
-    "where": `Prework 1 and 2, ${tab("school")}`
+    "where": Tab("start")
    },
    {
     "n": 2,
@@ -26,7 +28,7 @@ export const CONTENT = {
     "n": 3,
     "step": "Engage a real estate broker",
     "what": "A tenant's commercial broker finds spaces, tours with you and negotiates for you. The landlord usually pays the broker's fee, so it shouldn't cost the school anything. Confirm this up front. Line up a lawyer and contractor early too.",
-    "where": "Prework 1"
+    "where": Tab("prework2")
    },
    {
     "n": 4,
@@ -49,25 +51,25 @@ export const CONTENT = {
    {
     "n": 7,
     "step": "Check the numbers against your budget",
-    "what": "Enter the landlord's offer. The cost of a space has three parts: rent, costs on top of rent (on an NNN lease you also pay taxes, insurance and shared upkeep), and the renovations needed to get licensed and open, after landlord money. Run all three through your school budget; your budget decides what you can afford. As a guideline, Wildflower suggests the cost of the space stay around 16% of revenue every year of the lease. A space can have affordable rent and still not work if the renovations cost more than you can pay.",
+    "what": "Compare base rent, taxes, insurance, shared upkeep, utilities and repairs. Include any work you need to open, the deposit and the timing of landlord reimbursements. Test your monthly cash before opening and through the lease.",
     "where": `${Tab("afford")}`
    },
    {
     "n": 8,
     "step": "Check in with Wildflower",
-    "what": "Share your shortlist before you make an offer. Wildflower facilities support should be part of your landlord negotiations from here on.",
+    "what": "Review two or three promising options with Wildflower facilities support. Ask them to join your negotiations.",
     "where": ""
    },
    {
     "n": 9,
     "step": "Send a letter of intent",
-    "what": `Start from the sample LOI and your offer on ${tab("loi")}. Send it to Wildflower facilities support first. Send the landlord the Wildflower landlord brochure with it.`,
+    "what": "Review the current draft with facilities support and your lawyer before sending or signing. Ask for the latest Wildflower landlord brochure.",
     "where": `${Tab("loi")}`
    },
    {
     "n": 10,
     "step": "Negotiate and sign the lease",
-    "what": "Have Wildflower help with negotiations. Check the lease against the lease checklist. Have a lawyer review it before you sign. Your board approves it, and you sign in the school's legal name (the nonprofit or company), never your own.",
+    "what": "Check agreed terms against the lease with facilities support and your lawyer. Bring the reviewed terms to the board for ratification, then sign in the school’s legal name.",
     "where": `${Tab("lease")}`
    },
    {
@@ -94,7 +96,7 @@ export const CONTENT = {
     "n": 3,
     "factor": "Can it be licensed for your enrollment?",
     "what": "Enough classroom square feet per child, bathrooms close by, and outdoor space or a nearby park that meets your state's rules.",
-    "where": `Prework 2, ${tab("visit")}`
+    "where": Tabs("prework2", "visit")
    },
    {
     "n": 4,
@@ -111,7 +113,7 @@ export const CONTENT = {
    {
     "n": 6,
     "factor": "Does it work in your budget?",
-    "what": "Run rent, costs on top of rent and renovations through your school budget. As a guideline, the cost of the space should stay around 16% of revenue every year of the lease, not just year 1.",
+    "what": rentCheck,
     "where": `${Tabs("school", "afford")}`
    },
    {
@@ -124,7 +126,7 @@ export const CONTENT = {
     "n": 8,
     "factor": "Timing",
     "what": "Can zoning, renovations and licensing all happen before your opening date?",
-    "where": "Prework 1"
+    "where": Tab("prework1")
    },
    {
     "n": 9,
@@ -141,8 +143,8 @@ export const CONTENT = {
   ],
   "groundRules": [
    "Never sign a personal guarantee.",
-   "Have a lawyer review the lease before you sign. The lease is signed in the school's legal name, with your board's approval.",
-   "As a guideline, keep the cost of the space (rent, NNN, CAM, utilities, repairs) around 16% of revenue in every year of the lease, not just year one. Run the numbers through your budget.",
+   "Have a lawyer review the agreement. Bring it to the board for ratification, then sign in the school’s legal name.",
+   rentCheck,
    "Find out what it costs to make a space licensable before you negotiate. Get at least two contractors to walk it and quote. Have a lawyer review a contractor's contract before you sign it, too.",
    "Fund what's required to get licensed and open first. Nice-to-haves can wait until you can afford them.",
    "Keep at least three spaces in play. Having other options is your leverage.",
@@ -158,16 +160,16 @@ export const CONTENT = {
   ],
   "checkIns": [
    {
-    "when": "Check-in 1: Shortlist",
-    "what": `When you have 2 or 3 spaces you like. Share ${tabRange("search", "afford")}.`
+    "when": "Shortlist",
+    "what": "Choose two or three promising addresses. Compare costs, priorities and unresolved questions with facilities support."
    },
    {
-    "when": "Check-in 2: Letter of intent",
-    "what": `Before you send or sign one. Share the draft LOI and ${tab("loi")}. Facilities support should be part of your landlord negotiations.`
+    "when": "Letter of intent",
+    "what": "Review the draft and the owner’s requests with facilities support and your lawyer before sending or signing."
    },
    {
-    "when": "Check-in 3: Lease",
-    "what": "Before your board approves it. Share the lease and your lawyer's comments."
+    "when": "Lease",
+    "what": "Review the lease, the terms you negotiated and your lawyer’s comments before board ratification."
    },
    {
     "when": "Anytime",
@@ -210,8 +212,8 @@ export const CONTENT = {
   ]
  },
  "prework1": {
-  "whatFor": "What this is for: The groundwork before you look at spaces: about your school, roles and responsibilities, your timeline and your team.",
-  "whatToDo": "What to do: Fill in your school's basics and opening date, name who holds each part of the search, check the timeline and start lining up your team. Next: Prework 2, what your space needs.",
+  "whatFor": "Work back from opening day to see when to start looking, make an offer and sign.",
+  "whatToDo": "Identify the Facility role holder and who can take each responsibility. Line up a lawyer and a contractor early.",
   "licensedNote": "Licensed programs have extra rules on space, bathrooms and outdoor areas.",
   "openingNote": "Your timeline below works back from this date.",
   "rolesIntro": "Wildflower uses the advice process: whoever holds a decision asks for advice from the people it affects and people with expertise, then decides. Name who holds each role so nothing falls through. One person can hold several roles.",
@@ -236,7 +238,7 @@ export const CONTENT = {
     "role": "Numbers and financing",
     "who": "",
     "bigPicture": "Makes sure the space fits the school's budget for the whole lease.",
-    "year0": `The guideline check on ${tab("afford")}, running the numbers through the budget, and renovation funding and financing with Wildflower and Sunlight.`,
+    "year0": "Check base rent, monthly cash and renovation funding. Ask Wildflower and Sunlight about financing.",
     "onceOpen": "Tracks rent and facilities costs against the budget each year.",
     "adviceFrom": "Treasurer, Wildflower"
    },
@@ -267,8 +269,8 @@ export const CONTENT = {
    {
     "role": "Board and legal",
     "who": "",
-    "bigPicture": "Makes sure what the school signs is sound and approved.",
-    "year0": "Board approval of the LOI and lease, and the lawyer's review.",
+    "bigPicture": "Coordinates legal review and prepares the terms for board ratification.",
+    "year0": "Arrange legal review of the letter of intent and lease. Bring the reviewed terms to the board for ratification.",
     "onceOpen": "Lease amendments, renewals and any disputes.",
     "adviceFrom": "Board chair, lawyer"
    },
@@ -281,12 +283,12 @@ export const CONTENT = {
     "adviceFrom": ""
    }
   ],
-  "timelineIntro": `Start from your opening date (above) and work back. The weeks come from the timing assumptions on ${tab("school")}. They assume a fairly quick project with light renovations, so adjust them to match what your city, licensor and contractor tell you. Red means the date has passed and it isn't done.`,
+  "timelineIntro": "Work back from opening day. The starting timeline assumes light renovations. Check design, permit, inspection and licensing dates with your city, licensor and contractor.",
   "milestones": [
    {
     "name": "Start looking for space",
     "who": "Facilities lead",
-    "notes": "Research your state's licensing rules first (Prework 2)."
+    "notes": `Check your state’s licensing rules in ${tab("prework2")}.`
    },
    {
     "name": "Zoning confirmed in writing",
@@ -304,7 +306,7 @@ export const CONTENT = {
     "notes": `Allow several weeks. Check the lease against ${tab("lease")}.`
    },
    {
-    "name": "Board approves the lease",
+    "name": "Board ratifies the lease",
     "who": "Board and legal",
     "notes": ""
    },
@@ -316,7 +318,7 @@ export const CONTENT = {
    {
     "name": "Design done and building permit applied for",
     "who": "Renovations",
-    "notes": `Tight if the city treats this as a change of use or needs sprinklers or new exits: permit review can take 1 to 3 months. Adjust the timing on ${tab("school")}.`
+    "notes": "Confirm timing with the city. Permit review can take one to three months for a change of use, sprinklers or new exits."
    },
    {
     "name": "Contractor selected (after at least two quotes) and contract signed",
@@ -449,8 +451,8 @@ export const CONTENT = {
   }
  },
  "prework2": {
-  "whatFor": "What this is for: Everything a space has to have: your state's licensing rules, and your school's must-haves and nice-to-haves.",
-  "whatToDo": `What to do: Answer these once, before you look at spaces. The numbers feed ${tab("school")} and the checks on ${tab("visit")}. Next: fill in your school's numbers on ${tab("school")}.`,
+  "whatFor": "Check local requirements, then list the school’s must-haves and wishes.",
+  "whatToDo": "Verify the local rules with each agency. Record who confirmed the answer and when. Check each floor plan with the licensor.",
   "links": [
    {
     "label": "Licensing by State (Connected)",
@@ -458,7 +460,7 @@ export const CONTENT = {
     "note": "Some states have guides from our former regional site team. Check here first."
    }
   ],
-  "aiGuideNote": "Zoning, licensing and building rules vary widely by city and state. As a national network, Wildflower doesn't have guidance for every location. The licensing guide for your city (on Prework 2) is made with AI from official city and state sources. Treat it as a starting point and confirm the details directly with each office.",
+  "aiGuideNote": "The city guide uses AI to summarize official city and state sources. Treat it as a starting point. Verify local zoning, licensing and building rules with the appropriate offices.",
   "cityGuideIntro": "This guide is made with AI, and AI can be wrong. Treat it as a starting point: do your own research, and confirm every rule with the licensing office, the zoning office and the building department before you rely on it.",
   "connectNote": "Ask Wildflower to connect you with a TL who has opened in your state.",
   "licensingCall": "We're planning a Montessori school for about [number] children ages [ages]. Can you walk us through your rules on square feet per child, bathrooms, exits, outdoor space and parking?",
@@ -517,7 +519,7 @@ export const CONTENT = {
    }
   ],
   "staffingNote": "Staffing rules (ratios, teacher and director qualifications) are in your state's licensing guide.",
-  "requirementsIntro": `Your state's rules above are already must-haves. Add what your school needs on top of them. Square feet for must-haves are added to the space you need on ${tab("school")}. Check every space against this list on ${tab("visit")}. Change, add or delete rows to fit your school.`,
+  "requirementsIntro": "Local rules apply to every property. Add your school’s own priorities separately. Add square feet for spaces you need, then check each address against both lists.",
   "outdoorOptions": [
    "Required on site",
    "A nearby park can count",
@@ -526,49 +528,49 @@ export const CONTENT = {
   ]
  },
  "ourSchool": {
-  "whatFor": "What this is for: How much space you need and a guideline for what to spend on it. Every other tab uses these numbers.",
-  "whatToDo": `What to do: Fill in the yellow cells. Your results are in the green section. Next: screen spaces on ${tab("search")}.`,
+  "whatFor": "Estimate how much space your school will need and how much to aim for in base rent.",
+  "whatToDo": "Review the assumptions and check your estimates against each address. You can start a search while some details are still uncertain.",
   "notes": {
    "children": "Fill in years 1-5. Later years stay at year 5.",
    "tuition": "Tuition plus any public funding per child, after financial aid.",
    "otherRevenue": "Only grants or fundraising that comes in reliably every year.",
-   "otherSpaces": "The must-haves with square feet on your list on Prework 2 (entry, office, storage and so on).",
+   "otherSpaces": "The area you set aside for essential spaces such as a staff room, cubbies or storage.",
    "tuitionRevenue": "Children times tuition per child, rising each year.",
    "totalRevenue": "Tuition plus other reliable money. You can also fill this line in from your budget.",
-   "spaceNeeded": "Indoor square feet for your classroom(s), bathrooms and the other spaces you chose (see row 20).",
+   "spaceNeeded": "Indoor space for classrooms, bathrooms and the other areas you need.",
    "range": "Smaller than the low number is too tight. Much bigger means paying for space you don't need.",
-   "withNice": "The space you need plus the nice-to-haves on Prework 2 that need their own space.",
+   "withNice": "The area for your must-haves plus any extra space requested on your wish list.",
    "toilets": "Confirm with your licensor and plumbing code.",
    "outdoor": "Confirm with your licensor. Some states let you use a nearby park.",
-   "guideline": "The guideline applied to year 3 revenue: rent, NNN, CAM, utilities and repairs. A reference point. Your budget decides what you can afford."
+   "guideline": rentCheck
   },
   "assumptionNotes": {
-   "38": "Source: Wildflower Facilities Lessons Learned. A guideline, not a rule. Rent, NNN, CAM, utilities and repairs.",
-   "39": "Years this close to the guideline show amber.",
+   "38": rentCheck,
+   "39": "Look at monthly cash at your planned enrollment, especially in the first year.",
    "40": "",
-   "41": "Wildflower recommends at least 50 for a Montessori environment. You must also meet your state's minimum (row 55).",
-   "42": "The must-haves with square feet on Prework 2.",
+   "41": "Wildflower recommends at least 50 square feet per child for a Montessori environment. Always meet your state’s minimum.",
+   "42": "Area you entered for the school’s must-haves.",
    "43": "",
    "44": "",
    "45": "",
    "46": "",
    "47": "Wildflower schools with one classroom of about 25 children typically use 2,000-3,000 sq ft.",
-   "48": "From your state's licensing rules (Prework 2).",
-   "49": "From your state's licensing rules (Prework 2).",
+   "48": "Check your state’s licensing rules.",
+   "49": "Check your state’s licensing rules.",
    "50": "Inspections, then waiting for the license after the certificate of occupancy. Ask your licensor.",
    "51": "Typical for a small storefront buildout. Ask your contractor.",
    "52": "The tight spot: the permit is applied for 2 weeks after signing and issued 2 weeks after that. That's fine when the renovation is small. If the city treats it as a change of use, or needs sprinklers or new exits, the permit review alone can take 1 to 3 months, and everything after it slips. Adjust this to what your city and contractor tell you.",
-   "53": "Negotiation, due diligence, the lawyer's review and board approval.",
+   "53": "Negotiation, due diligence, legal review and board ratification.",
    "54": "Start earlier if spaces zoned for schools are hard to find in your area.",
-   "55": "From your state's licensing rules (Prework 2).",
+   "55": "Check your state’s licensing rules.",
    "64": `Taxes, insurance and shared upkeep (CAM). Planning assumption; replace with the landlord's numbers on ${tab("afford")}.`,
    "65": "Some costs passed through on top of rent. Planning assumption.",
    "66": "Rent includes taxes, insurance and upkeep.",
    "67": `Electric, gas, water and internet. Planning assumption; replace with real numbers on ${tab("afford")}.`
   },
   "assumptionLabels": {
-   "38": "Guideline: cost of the space, % of revenue",
-   "39": "Close to the guideline (points below)",
+   "38": "Base rent as a share of Year 5 operating expenses at full enrollment",
+   "39": "Year 5 rent review",
    "40": "Yearly increase in tuition and costs",
    "41": "Classroom sq ft per child",
    "42": "Other spaces besides classrooms (sq ft)",
@@ -592,8 +594,8 @@ export const CONTENT = {
   }
  },
  "search": {
-  "whatFor": "What this is for: Screen spaces you find online before you spend time visiting.",
-  "whatToDo": `What to do: Add each space you find, check the CDFI map and call the zoning office. Visit the spaces marked Visit. Next: ${tab("visit")} when you visit.`,
+  "whatFor": "Check whether a listing is worth a visit.",
+  "whatToDo": "Save the address, check the CDFI map if you are seeking community financing and call the zoning office. Ask for written confirmation of school use.",
   "cdfiWarning": "Check every address on the CDFI map first. Spaces outside a CDFI investment area may not qualify for Sunlight or other CDFI loans.",
   "cdfiUrl": "https://amis.cdfifund.gov/s/cims-public?c__program=CDFI-NACA",
   "cdfiNote": "The CDFI Fund's free mapping tool. Search the address and see whether its census tract qualifies.",
@@ -609,9 +611,9 @@ export const CONTENT = {
    "Zoning: is a school already allowed here?": "Call the city zoning office before you visit. Look for spaces already zoned for a school. 'Needs a hearing' (a special permit, variance or rezoning) can take months and may not be approved. Wildflower strongly discourages these spaces.",
    "Estimated costs on top of rent ($ per sq ft per year)": `A percent of asking rent, based on lease type, using the percents on ${tab("school")}. Covers taxes, insurance and shared upkeep.`,
    "Rough monthly cost, year 1 ($)": "Rent, estimated costs on top of rent, and estimated utilities.",
-   "Rough cost, % of revenue, year 3": "Wildflower's guideline is 16%.",
-   "Asking base rent that fits the guideline ($ per sq ft)": "Base rent only. The estimate adds costs on top of rent, utilities and the yearly increase, so the total is at the 16% guideline in year 3.",
-   "Screen result": "Visit, Check first, Above guideline, Not zoned or Skip."
+   "Year 5 base rent share": rentCheck,
+   "Starting base rent per sq ft at 13%": startingRent,
+   "Screen result": "Review the estimated cost, zoning and size before you arrange a visit."
   },
   "options": {
    "cdfi": [
@@ -634,8 +636,8 @@ export const CONTENT = {
   }
  },
  "visit": {
-  "whatFor": "What this is for: For spaces worth visiting: the visit, the building department and licensing office, and renovation costs.",
-  "whatToDo": `What to do: Rate the 10 checks during the visit. Then call the building department and licensing office, and get at least two contractor quotes. Spaces marked 'Ready for an offer' go to ${tab("afford")}.`,
+  "whatFor": "Check how well the space works for children and what it takes to open.",
+  "whatToDo": "Bring a floor plan. Walk the space, then check with the building department and licensor. Get two quotes for the same required work.",
   "sunlightNote": "Sunlight loan funds are not released until the space is zoned for your school, confirmed in writing by the city.",
   "checks": [
    {
@@ -679,22 +681,22 @@ export const CONTENT = {
     "help": "Early drop-off, evenings, some weekends."
    }
   ],
-  "mustHaveHelp": "Check the space against your must-have list on Prework 2.",
+  "mustHaveHelp": "Check this address against your school’s must-haves and wish list. Local requirements still apply.",
   "buildingCall": "What would our school need to change in this space? Are sprinklers, a fire alarm, extra exits or an accessible bathroom required?",
   "licensingCall": "Can you look at our floor plan before we sign a lease? How many children could we be licensed for? Does our outdoor space or nearby park work?",
   "help": {
    "Do you have zoning in writing?": "Ask the zoning office for a zoning letter. Sunlight needs it before releasing loan funds.",
    "What work does the city require?": "For example: sprinklers, fire alarm, accessible bathroom. Write 'None' if nothing. Count it as a required renovation below.",
    "Has the licensing office said the space can work?": "Send them a floor plan or invite them to visit.",
-   "Classroom square feet in this space": `Measure this space or use the floor plan. This is the space you're looking at, not what you need: it's compared with your needs on ${tab("school")} and Prework 2. Children's space only; hallways, bathrooms, closets, kitchens and offices usually don't count.`,
+   "Classroom square feet in this space": "Measure the usable classroom area. Exclude hallways, bathrooms, closets, kitchens and offices. Ask the licensor which space counts.",
    "Outdoor play square feet at this space": `Measure the outdoor area at this space. Enter 0 if you'll use a nearby park. It's compared with the outdoor space you need on ${tab("school")}.`,
    "Contractor 1: required to get licensed and open ($)": "Work the city or licensing office requires before you can open, such as sprinklers, a fire alarm or a child-size bathroom.",
    "Contractor 1: nice to have ($)": "Work you want but could open without, such as new paint, floors or lighting.",
    "Contractor quotes received": "Sunlight requires at least two quotes for renovation loans. A third is encouraged.",
    "Estimated required renovations ($)": `The average of the contractor quotes you entered, otherwise the estimate from ${tab("reno")}. Before landlord money, which ${tab("afford")} takes off.`,
    "Estimated nice-to-have renovations ($)": `The average of the contractor quotes you entered, otherwise the estimate from ${tab("reno")}. These can often wait or be done in phases.`,
-   "Children the space can be licensed for": "Classroom square feet divided by your state's minimum per child (Prework 2).",
-   "Children who can play outside at one time": "Outdoor square feet divided by the outdoor minimum per child (Prework 2).",
+   "Children the space can be licensed for": "Classroom area divided by the state minimum per child. Verify actual capacity with the licensor.",
+   "Children who can play outside at one time": "Outdoor area divided by the local minimum per child. Confirm access and other rules with the licensor.",
    "Zoning and licensing": "Go: approvals look good. Not yet: questions open. Stop: won't work.",
    "Result": "Ready for an offer, Not yet or Stop."
   },
@@ -722,37 +724,37 @@ export const CONTENT = {
   }
  },
  "afford": {
-  "whatFor": "What this is for: The landlord's offer for each space, how it compares with Wildflower's 16% guideline every year of the lease, and the numbers to run through your school budget.",
-  "whatToDo": `What to do: Enter each landlord's terms in the offer table below. Then pick a space here to see the answer and every year of the lease. Lead with what to ask for under the year-by-year table, or test your own numbers under 'Try your own numbers'. Next: make your offer on ${tab("loi")}.`,
+  "whatFor": "Compare the landlord’s offer with your school budget, including costs before opening.",
+  "whatToDo": "Enter the owner’s terms. Try different numbers to see how the monthly cost and cash needed before opening change. Review every year of the lease before making an offer.",
   "help": {
    "Rent offered per sq ft per year, year 1 ($)": `Leave blank to use the asking rent from ${tab("search")}.`,
    "Rent increase each year": "Also called an escalator. 3% means rent goes up 3% every year.",
    "NNN: taxes and insurance per sq ft per year ($)": "From the landlord. Enter 0 if rent includes them.",
    "CAM: shared upkeep per sq ft per year ($)": "Common area maintenance. From the landlord. Enter 0 if rent includes it.",
    "NNN used ($ per sq ft)": `If NNN and CAM are both blank, an estimate based on lease type that covers both. If only one is entered, the blank one is that estimate minus the one entered (never below $0). The percent for each lease type is on ${tab("school")}.`,
-   "Free rent in the offer (months)": "Counted from when rent starts. Not extra: free months first cover any months of rent before you open, and what's left comes off year 1.",
-   "Months between rent start and opening": "Ideally 0: rent starts when you open. At the least, not before you're licensed.",
+   "Free rent in the offer (months)": "Free months reduce base rent before opening first. Other charges may still apply. Confirm when the rent break begins.",
+   "Months between rent start and opening": "Ask for rent to start when you open or at least after licensing. Confirm when other charges start.",
    "Personal guarantee required?": "A promise that a person will pay the rent if the school can't. Never agree to this.",
-   "Security deposit ($)": "Money the landlord holds and returns at the end.",
-   "Landlord money toward renovations ($)": "Tenant improvement (TI) allowance.",
+   "Security deposit ($)": "Check when you must pay the deposit, what the owner can deduct and when the balance is due back.",
+   "Landlord money toward renovations ($)": "Ask how much the owner will contribute and when. You may have to pay the contractor before reimbursement.",
    "Required renovations to the school ($)": `From ${tab("visit")}. The minimum you need to fund to open. Landlord money is applied to required work first.`,
    "All renovations to the school ($)": "Required plus nice to have.",
    "Monthly cost of the space, year 1 ($)": "Rent plus NNN, CAM and utilities.",
-   "Cost of the space, % of revenue, year 1": "Wildflower's guideline is 16%.",
-   "Cost of the space, % of revenue, year 3": "Year 3 is closer to full enrollment.",
-   "Base rent per sq ft that fits the guideline, year 1 ($)": "Base rent only, before NNN, CAM and utilities. With the yearly increase, keeps the space at the 16% guideline in year 3.",
-   "Base rent above (below) the guideline rent ($ per sq ft)": "Positive means the rent is above the guideline.",
-   "Result": "Go, Not yet, Above guideline or Stop. Run every space you're serious about through your budget."
+   "Estimated monthly cost, year 1": "Include base rent, taxes, insurance, shared upkeep, utilities and repairs.",
+   "Year 5 base rent share": rentCheck,
+   "Starting base rent per sq ft at 13%": startingRent,
+   "Difference from target starting rent": "Compare the offered starting rent with your Year 5 target.",
+   "Result": "Review unresolved costs, permits and lease terms with facilities support."
   },
   "summaryHelp": {
    "Required renovations, after landlord money ($)": "Paid before you open (year 0).",
    "Nice-to-have renovations, after landlord money ($)": "Can often wait or be done in phases.",
-   "Rent before opening ($)": "Ideally 0: rent starts when you open. At the least, not before you're licensed.",
+   "Rent before opening ($)": "Check when base rent and other charges start. Free rent may leave taxes, insurance, shared upkeep and utilities due.",
    "Cost of the space, year 1 ($)": "Rent, NNN, CAM, utilities and repairs, after free rent.",
    "Cost of the space, year 2 ($)": "",
    "Cost of the space, year 3 ($)": "The full year-by-year table is below.",
-   "Cost of the space, % of revenue, year 3": `Wildflower's guideline is 16%, set on ${tab("school")}. Year 3 is usually closer to full enrollment.`,
-   "Base rent per sq ft that fits the guideline, year 1 ($)": "Base rent only, before NNN, CAM, utilities and repairs. With your yearly increase, this starting rent keeps the total cost of the space at the guideline in year 3. Compare it with the landlord's year 1 rent."
+   "Year 5 base rent share": rentCheck,
+   "Starting base rent per sq ft at 13%": startingRent
   },
   "yearHelp": {
    "Revenue": "",
@@ -761,8 +763,8 @@ export const CONTENT = {
    "Other revenue ($)": `Grants or fundraising you can count on, from ${tab("school")}.`,
    "Total revenue ($)": "",
    "Cost of the space": "",
-   "Rent ($)": "Base rent, rising by the yearly increase.",
-   "Free rent ($)": "Free months left over after covering any rent before opening, taken off year 1 base rent.",
+   "Rent ($)": "Base rent including the negotiated yearly increases.",
+   "Free rent ($)": "Free months reduce base rent before opening first. Any remaining months reduce base rent later.",
    "NNN: taxes and insurance ($)": "Your share of property taxes and building insurance.",
    "CAM: shared upkeep ($)": "Your share of upkeep for shared spaces.",
    "Utilities ($)": "",
@@ -771,12 +773,12 @@ export const CONTENT = {
    "Renovations before opening": "",
    "Required to get licensed and open ($)": "From the offer above, after landlord money. Paid in year 0, before opening.",
    "Nice to have ($)": "From the offer above, after landlord money. Could wait or be done in phases.",
-   "Rent before opening ($)": "Rent (with NNN and CAM) owed before the school opens, after free months are used up.",
-   "Total paid before opening ($)": "Renovations plus any early rent.",
+   "Rent before opening ($)": "Include any base rent due after free months, plus applicable taxes, insurance, shared upkeep and utilities.",
+   "Total paid before opening ($)": "Include the deposit, charges due before opening and required work after the owner’s contribution. Check when any reimbursement arrives.",
    "Bottom line": "",
-   "Cost of the space, % of revenue": "Wildflower's guideline is 16%.",
-   "Guideline": "",
-   "Compared with the guideline": "Over: above the guideline. Tight: within 2 points. OK: under."
+   "Year 5 base rent share": rentCheck,
+   "Rent target": startingRent,
+   "Cash check": "Review whether available cash covers payments as they come due."
   },
   "termHelp": {
    "Rentable sq ft": "The square feet you pay rent on.",
@@ -784,16 +786,16 @@ export const CONTENT = {
    "Rent increase each year": "Escalator.",
    "NNN per sq ft per year, year 1 ($)": "Your share of property taxes and building insurance.",
    "CAM per sq ft per year, year 1 ($)": "Your share of upkeep for shared spaces.",
-   "Utilities per year ($)": "",
-   "Free rent in the offer (months)": "Counted from when rent starts. Not on top of rent before opening: free months cover those first.",
-   "Length of lease (years)": "",
-   "Months between rent start and opening": "Ideally 0: rent starts when you open. At the least, not before you're licensed."
+   "Utilities per year ($)": "Check which utilities the school pays separately and ask for the last year’s bills.",
+   "Free rent in the offer (months)": "Free months reduce base rent before opening first. Confirm which other charges you still owe.",
+   "Length of lease (years)": "Check the initial term and any options to renew.",
+   "Months between rent start and opening": "Ask for rent to start at opening or at least after licensing."
   },
-  "costsNote": "Costs show as negative numbers in brackets."
+  "costsNote": "Check the monthly cost as well as what you will need to pay before opening."
  },
  "reno": {
-  "whatFor": `What this is for: A rough renovation estimate for spaces where you don't have contractor quotes yet, split into what's required to get licensed and open and what's nice to have. Also where to look for money. Optional. The totals flow to ${tab("visit")} and ${tab("afford")} until you have quotes.`,
-  "whatToDo": `What to do: Mark each item Required or Nice to have, then enter how much of it each space needs (square feet or a count). As soon as you have contractor quotes, enter them on ${tab("visit")} instead. Sunlight requires at least two quotes. Before you sign a contractor's contract, have a lawyer review it.`,
+  "whatFor": "Estimate the cost of work before you have contractor quotes. Separate what you need to open from improvements that can wait.",
+  "whatToDo": "Enter the amount of each item needed at this address. Ask at least two contractors to price the same required work. Have a lawyer review the contract before you sign.",
   "items": [
    {
     "item": "Paint and flooring",
@@ -939,8 +941,8 @@ export const CONTENT = {
   ]
  },
  "loi": {
-  "whatFor": `What this is for: Turns your numbers into a letter of intent (LOI) for the space you picked on ${tab("afford")}, and tracks the landlord's responses.`,
-  "whatToDo": `What to do: Copy 'Your offer' into the sample LOI. Send the draft to Wildflower facilities support before the landlord. Record each round in the tracker. Next: check the lease against the checklist on ${tab("lease")}.`,
+  "whatFor": "Prepare a letter of intent (LOI) for this space and keep track of the landlord’s replies.",
+  "whatToDo": "Review your draft with facilities support and your lawyer before sending or signing. Record each round of changes and compare the lease with the agreed terms.",
   "sampleLoiUrl": "https://docs.google.com/document/d/1BDFqbTM0-izh-_fSYImrxy1kEaQK-1he81X2mQoh2cQ/edit",
   "involveNote": "Involve Wildflower facilities support in your landlord negotiations. Send them your draft LOI before the landlord.",
   "lawyerNote": "A letter of intent is mostly non-binding, but some clauses can bind you: exclusivity, confidentiality and a deposit. Have a lawyer read it before you sign, and say in the letter which parts are binding.",
@@ -961,13 +963,13 @@ export const CONTENT = {
    {
     "term": "Free rent (months)",
     "offer": "",
-    "source": `Whatever the landlord offered on ${tab("afford")}. With rent starting when you open, it all comes after you open. It's counted from rent start, not added on top.`,
+    "source": "Free months cover base rent before opening first. Confirm when the break begins and which other costs are due.",
     "section": "3. Rent Abatement"
    },
    {
     "term": "Base rent ($ per sq ft per year)",
     "offer": "",
-    "source": `Full rent: the lower of the landlord's rent and the guideline rent by year 3, from ${tab("afford")}.`,
+    "source": "Start with the owner’s rate or the terms you are trying. If Year 5 base rent exceeds 13% of operating expenses at full enrollment, check the suggested lower rate against your monthly budget.",
     "section": "3. Rent"
    },
    {
@@ -1093,9 +1095,9 @@ export const CONTENT = {
   ]
  },
  "lease": {
-  "whatFor": "What this is for: What a good letter of intent and lease should say for a Wildflower school.",
-  "whatToDo": "What to do: Go down the list with your letter of intent or lease and mark each item. Settle deal-breakers in the letter of intent; they are much harder to fix later. Share with Wildflower before you send it.",
-  "lawyerNote": "Have a lawyer review the lease before you sign. The same goes for a church use agreement, a sublease or a license agreement: these need a lawyer too. Sign in the school's legal name (the nonprofit or company), never your own, once your board approves it.",
+  "whatFor": "Check the letter of intent and lease against what you negotiated.",
+  "whatToDo": "Resolve deal-breakers early, then confirm every promise in writing. Review the agreement with facilities support and your lawyer.",
+  "lawyerNote": "Have a lawyer review any lease, sublease, church use agreement or license agreement. Bring the reviewed terms to the board for ratification. Sign in the school’s legal name.",
   "items": [
    {
     "n": 1,
@@ -1149,8 +1151,8 @@ export const CONTENT = {
     "n": 7,
     "term": "Rent and yearly increases",
     "means": "The escalator is the yearly increase, often 3%.",
-    "why": "As a guideline, the total cost of the space should stay around 16% of revenue every year. Run it through your budget.",
-    "ask": `Base rent at or below the guideline rent on ${tab("afford")}, or a level your budget can carry. Fixed increases of 3% or less; no open-ended increases tied to inflation or market.`,
+    "why": rentCheck,
+    "ask": "Ask for base rent your school can carry, with fixed increases of 3% or less. Avoid open-ended increases tied to inflation or market rates.",
     "priority": "Must negotiate"
    },
    {
@@ -1234,8 +1236,8 @@ export const CONTENT = {
   ]
  },
  "after": {
-  "whatFor": "What this is for: Key dates and numbers once the lease is signed, so nothing gets missed.",
-  "whatToDo": "What to do: Fill this in from your signed lease. Missing a renewal notice date can cost you the right to renew. Below: licensing details to work through before you open, and a ready-to-open checklist.",
+  "whatFor": "Use the signed lease to record key dates, amounts and obligations.",
+  "whatToDo": "Verify notice deadlines against the signed lease. Missing the notice date can cost you the option to renew. Check licensing, inspections and remaining work before opening.",
   "fields": [
    {
     "label": "Landlord",
@@ -1310,8 +1312,9 @@ export const CONTENT = {
     "help": "Note who signed and how they get released."
    },
    {
+    // Legacy after.fields storage key. Hidden from new entries and signed-lease extraction.
     "label": "Total cost of the space, % of revenue this year",
-    "help": `From your current budget. The 16% guideline is on ${tab("school")}.`
+    "help": "Historical budget entry. Use current operating expenses and projected cash for your rent review."
    }
   ],
   "licensing": [

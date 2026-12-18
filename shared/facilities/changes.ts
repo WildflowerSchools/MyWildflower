@@ -8,6 +8,8 @@
 // The server applies the same function, so the browser and the database never disagree about shape.
 
 import { blankSpace, blankState, MAX_SPACES, type FacilitiesState } from "./model";
+import { applyPriorityChange, normalizePriorities, removePriority } from "./priorities";
+import { belongsToProperty, normalizeProperties, propertyIndex, retireProperty, switchProperty } from "./property";
 import { dropMarksOfEditedFields } from "./aiMarks";
 
 export interface Change { path: string; value: unknown }
@@ -96,14 +98,40 @@ export function applyChanges(state: FacilitiesState, changes: Change[]): Facilit
   if (!Array.isArray(changes) || changes.length === 0) throw new ChangeError("no changes given");
   if (changes.length > 500) throw new ChangeError("at most 500 changes at a time");
   const next: any = structuredClone(state);
-  for (const c of changes) {
+  // Temporarily project the requested deal for a scoped edit. Its property
+  // identity travels with the edit across saves and conflict retries.
+  let selected = next.afford.selected - 1;
+  let edits: Change[] = [];
+  const finish = () => { dropMarksOfEditedFields(next, edits); edits = []; };
+  for (let c of changes) {
     if (!c || typeof c.path !== "string" || !c.path) throw new ChangeError("each change needs a path");
     const parts = c.path.split(".");
     if (parts.some((p) => p === "" || p === "__proto__" || p === "constructor" || p === "prototype")) throw new ChangeError(`${c.path} is not a field`);
     if (parts[0] === "version") throw new ChangeError("version cannot be changed");
+    if (applyPriorityChange(next, c)) continue;
+    let requested = selected;
+    if (parts[0] === "property") {
+      requested = propertyIndex(next, parts[1]);
+      parts.splice(0, 2);
+      c = { ...c, path: parts.join(".") };
+      if (requested < 0 || !belongsToProperty(c.path, requested)) throw new ChangeError("That space or field changed. Check the property and try again.");
+    }
+    if (requested !== next.afford.selected - 1) { finish(); switchProperty(next, requested); }
     const template = templateAt(parts);
     if (template === undefined) throw new ChangeError(`${c.path} is not a field in the toolkit`);
     const value = checkValue(c.path, template, c.value);
+    if (c.path === "afford.selected") {
+      finish();
+      selected = Number(value) - 1;
+      switchProperty(next, selected);
+      continue;
+    }
+    if (parts[0] === "spaces" && parts.length === 3 && parts[2] === "address" && !String(value).trim() && next.spaces[+parts[1]]?.address) {
+      finish();
+      retireProperty(next, +parts[1]);
+      continue;
+    }
+    edits.push(c);
     // Walk the live state to the parent, checking list bounds.
     let obj: any = next;
     for (let i = 0; i < parts.length - 1; i++) {
@@ -128,17 +156,29 @@ export function applyChanges(state: FacilitiesState, changes: Change[]): Facilit
       if (Object.keys(obj).length > 200) throw new ChangeError(`${parentPath} holds at most 200 entries`);
     } else obj[last] = value;
   }
-  dropMarksOfEditedFields(next, changes);
+  finish();
+  switchProperty(next, selected);
   return next as FacilitiesState;
 }
 
 /** Remove a row the team added to a growable list. */
 export function removeRow(state: FacilitiesState, listPath: string, index: number): FacilitiesState {
+  if (listPath.startsWith("property.")) {
+    const [,id,...path] = listPath.split(".");
+    const slot = propertyIndex(state, id);
+    if (slot < 0 || path.join(".") !== "loi.history") throw new ChangeError("Check the space and history row.");
+    const copy = structuredClone(state);
+    switchProperty(copy, slot);
+    const next = removeRow(copy, "loi.history", index);
+    switchProperty(next, state.afford.selected - 1);
+    return next;
+  }
   if (!GROWABLE[listPath]) throw new ChangeError(`rows can only be removed from ${Object.keys(GROWABLE).join(", ")}`);
   const next: any = structuredClone(state);
   const list = listPath.split(".").reduce((o: any, p) => o?.[p], next);
-  if (!Array.isArray(list) || index < 0 || index >= list.length) throw new ChangeError(`${listPath} has no row ${index}`);
-  list.splice(index, 1);
+  if (!Array.isArray(list) || !Number.isInteger(index) || index < 0 || index >= list.length) throw new ChangeError(`${listPath} has no row ${index}`);
+  if (listPath === "prework2.requirements") removePriority(next, index);
+  else list.splice(index, 1);
   return next;
 }
 
@@ -151,6 +191,9 @@ export function normalizeState(raw: unknown): FacilitiesState {
     if (Array.isArray(t)) {
       const arr = Array.isArray(v) ? v : t;
       if (GROWABLE[path]) return arr.slice(0, GROWABLE[path]).map((row: any, i: number) => fill(ROW[path], Array.isArray(v) ? row : t[i], `${path}.#`));
+      // Pad old seven-space projects from blankSpace. Never silently discard
+      // evidence or deals saved by a newer version with a larger limit.
+      if (path === "spaces" && arr.length > MAX_SPACES) throw new ChangeError("Open this search in a newer version to keep all its spaces.");
       const rowT = path === "spaces" ? blankSpace() : t[0];
       return Array.from({ length: t.length }, (_, i) => fill(path !== "spaces" ? t[i] : rowT, arr[i], `${path}.#`));
     }
@@ -167,5 +210,8 @@ export function normalizeState(raw: unknown): FacilitiesState {
   };
   const out = fill(TEMPLATE, raw ?? {}, "");
   out.version = 1;
+  if (!Number.isInteger(out.afford.selected) || out.afford.selected < 1 || out.afford.selected > MAX_SPACES) out.afford.selected = 1;
+  normalizeProperties(raw, out, fill);
+  out.priorities = normalizePriorities(raw, out);
   return out as FacilitiesState;
 }

@@ -1,8 +1,9 @@
-// Business rules of the Facilities Toolkit: a line-by-line port of the formulas in
-// Amy Gips's "Wildflower School Facilities Toolkit v41" Google Sheet.
-// Each block names the sheet cells it reproduces. Keep it that way so the two can be compared.
-// Pure functions, no I/O: runs the same on the server and in the browser.
-
+// Facilities Toolkit v41 is the baseline for the measurements and worksheet references.
+// Affordability instead uses the same school's full-enrollment Year 5 expense estimate.
+// Pure calculations for both the browser and the server.
+import { readPlanning } from "./planning";
+import { mustHaveResult } from "./priorities";
+import { propertyView } from "./property";
 import { CONTENT } from "./content";
 import { FacilitiesState, MAX_SPACES, Num, Space, YEARS } from "./model";
 import { tab } from "./steps";
@@ -18,7 +19,7 @@ export const xround = (x: number, digits = 0) => {
 };
 const roundUp = (x: number, digits = 0) => { const f = Math.pow(10, digits); return (Math.sign(x) * Math.ceil(Math.abs(x) * f - 1e-9)) / f; };
 const roundDown = (x: number, digits = 0) => { const f = Math.pow(10, digits); return (Math.sign(x) * Math.floor(Math.abs(x) * f + 1e-9)) / f; };
-const floorQuarter = (x: number) => roundDown(x * 4) / 4; // ROUNDDOWN(x*4,0)/4
+
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 /** TEXT(x,"0%"), TEXT(x,"0.0%"), TEXT(x,"$0.00"), TEXT(x,"$#,##0") */
 export const pct0 = (x: number) => `${xround(x * 100)}%`;
@@ -27,9 +28,9 @@ export const money2 = (x: number) => `${x < 0 ? "-" : ""}$${Math.abs(xround(x, 2
 export const money0 = (x: number) => `${x < 0 ? "-" : ""}$${Math.abs(xround(x)).toLocaleString("en-US")}`;
 const countIf = (xs: string[], v: string) => xs.filter((x) => x === v).length;
 
-// ---------- Prework 2 ----------
+// ---------- local rules ----------
 /** Shown instead of a number worked out from a licensing rule the team hasn't filled in yet. */
-export const LICENSING_BLANK = "Fill in your state's licensing rules (Prework 2)";
+export const LICENSING_BLANK = "Fill in your state's licensing rules";
 export function prework2(s: FacilitiesState) {
   const lic = s.prework2.licensing;
   const num = (i: number) => { const v = parseFloat(lic[i]?.answer ?? ""); return isFinite(v) ? v : 0; };
@@ -53,34 +54,42 @@ export function ourSchool(s: FacilitiesState) {
   const p2 = prework2(s);
   const c5 = t.children.slice(0, 5);
   const children = Array.from({ length: YEARS }, (_, i) => (i < 5 ? N(c5[i]) : N(c5[4]))); // B16:K16 (G:K = F16)
-  const maxKids = Math.max(...children);
+  const plan = readPlanning(s);
+  const maxKids = plan === undefined ? Math.max(...children) : N(plan?.capacity);
+  const nonSpaceExpenses = N(plan?.nonSpaceExpenses) > 0 && maxKids > 0 ? plan!.nonSpaceExpenses : null;
+  const rentTargetMonthly = nonSpaceExpenses == null ? null : nonSpaceExpenses * target / (1 - target) / (12 * 1.03 ** 4);
+  const base = N(plan?.rentMonthly) * 12 * 1.03 ** 4;
+  const rentShare = nonSpaceExpenses == null || plan?.rentMonthly == null ? null : base / (base + nonSpaceExpenses);
   const tuitionRevenue = children.map((k, i) => k * N(t.tuition) * Math.pow(1 + t.yearlyIncrease, i)); // row 23
   const totalRevenue = tuitionRevenue.map((r) => r + N(t.otherRevenue)); // row 24
   const otherSpaces = p2.mustHaveSqft; // B42 / B20
-  const spaceNeeded = (maxKids * Math.max(t.sqftPerChild, p2.licensingSqftPerChild) + otherSpaces + t.bathrooms * t.sqftPerBathroom) * (1 + t.wallsPct); // B25
+  // Planning's early area estimates help size the search. Only local rules
+  // recorded in Facilities count towards checking a specific address.
+  const indoorEstimate = p2.missing.licensingSqftPerChild ? N(plan?.indoorPerChild) : p2.licensingSqftPerChild;
+  const outdoorEstimate = p2.missing.outdoorSqftPerChild ? N(plan?.outdoorPerChild) : p2.outdoorSqftPerChild;
+  const spaceNeeded = (maxKids * Math.max(t.sqftPerChild, indoorEstimate) + otherSpaces + t.bathrooms * t.sqftPerBathroom) * (1 + t.wallsPct); // B25
   const rangeLow = spaceNeeded * t.rangeLowPct; // B26
   const rangeHigh = spaceNeeded * t.rangeHighPct; // C26
   const withNice = spaceNeeded + p2.niceSqft * (1 + t.wallsPct); // B27
   const toilets = p2.childrenPerToilet === 0 ? 0 : roundUp(maxKids / p2.childrenPerToilet); // B28
-  const kidsPerClassroom = N(t.classrooms) === 0 ? 0 : roundUp(maxKids / N(t.classrooms));
-  const outdoorNeeded = p2.outdoorSqftPerChild * kidsPerClassroom; // B29
-  const guidelineYear3 = t.guidelinePct * totalRevenue[2]; // B30
+  // Without a verified rotation, plan outdoor space for everyone at once.
+  const outdoorNeeded = p2.outdoorRule === "Not required" ? 0 : outdoorEstimate * maxKids;
   return {
     children, maxKids, tuitionRevenue, totalRevenue, otherSpaces, spaceNeeded, rangeLow, rangeHigh, withNice,
-    toilets, outdoorNeeded, guidelineYear3, guidelineYear3Monthly: guidelineYear3 / 12,
+    toilets, outdoorNeeded, rentTargetMonthly, rentShare, nonSpaceExpenses,
     // The sheet shows 0 when the licensing rule behind a number is blank; the toolkit says to fill it in instead.
     // Outdoor space a state doesn't require is not missing.
-    missing: { toilets: p2.missing.childrenPerToilet, outdoor: p2.missing.outdoorSqftPerChild && p2.outdoorRule !== "Not required" },
+    missing: { capacity: !maxKids, toilets: !maxKids || p2.missing.childrenPerToilet, outdoor: p2.outdoorRule !== "Not required" && (!maxKids || p2.missing.outdoorSqftPerChild) },
     licensingMin: p2.licensingSqftPerChild, // B55
     outdoorPerChild: p2.outdoorSqftPerChild, // B49
     outdoorRule: p2.outdoorRule,
     // for "Outdoor space is small for a full class" (tab 3)
-    fullClass: N(t.classrooms) === 0 ? maxKids : roundUp(maxKids / N(t.classrooms)),
+    fullClass: maxKids,
   };
 }
 export type OurSchoolResult = ReturnType<typeof ourSchool>;
 
-// ---------- Prework 1 timeline ----------
+// ---------- Opening timeline ----------
 export const MILESTONE_WEEKS: ((t: FacilitiesState["school"]) => number)[] = [
   (t) => xround((t.monthsLicensing + t.monthsConstruction + t.monthsDesign + t.monthsLoiToLease + t.monthsSearch) * 52 / 12), // Start looking
   (t) => xround((t.monthsLicensing + t.monthsConstruction + t.monthsDesign + t.monthsLoiToLease) * 52 / 12), // Zoning in writing
@@ -122,37 +131,82 @@ export function timeline(s: FacilitiesState, todayIso = new Date().toISOString()
 const leasePct = (leaseType: string, t: FacilitiesState["school"]) =>
   leaseType === "Gross" ? t.grossPct : leaseType === "Modified gross" ? t.modGrossPct : t.nnnPct;
 
+const parkConflict = (sp: Space, o: OurSchoolResult) => o.outdoorRule === "Required on site"
+  && (sp.outdoorAccess === "Nearby park" || sp.outdoorAccess === "None" || sp.outdoorSqft === 0);
+const parkWarning = (sp: Space) => sp.outdoorAccess === "Nearby park" ? "Outdoor play must be on site. A nearby park cannot meet that rule."
+  : "Your state requires outdoor space on site, and this space has none.";
+const target = .13;
+const strong = .20;
+const rate = (sp: Space) => sp.rentIncrease ?? .03;
+
+/** A blank charge shares the lease-type estimate with any known charge.
+ * Reprice on a trial rent. An entered zero is a term, not an estimate. */
+function sharedCharges(s: FacilitiesState, sp: Space, rent: number) {
+  const share = leasePct(sp.leaseType, s.school);
+  const estimate = rent * share;
+  const nnn = sp.nnn ?? Math.max(0, estimate - N(sp.cam));
+  const cam = sp.cam ?? Math.max(0, estimate - nnn);
+  return { share, nnn, cam };
+}
+
+function pressure(s: FacilitiesState, o: OurSchoolResult, sp: Space, rent: Num) {
+  const sqft = N(sp.sqft);
+  const util = sp.utilities ?? sqft * s.school.utilitiesPerSqft;
+  const fixed = (util + s.afford.repairs) * (1 + s.afford.utilRepairsIncrease) ** 4;
+  const extras = sqft * (1 + s.afford.nnnCamIncrease) ** 4;
+  const base = sqft * (1 + rate(sp)) ** 4;
+  const E = o.nonSpaceExpenses;
+  if (E == null || base <= 0) return { rentShare: null, fitRent: null };
+  const { nnn, cam, share } = sharedCharges(s, sp, N(rent));
+  const expenses = E + fixed + (nnn + cam) * extras + N(rent) * base;
+  const rentShare = rent == null || expenses <= 0 ? null : rent * base / expenses;
+  // With a missing charge, the total is max(known, rent × lease-type rate).
+  // Solve both branches of B / (B + E) = target in opening-year $/sq ft.
+  const factor = target / (1 - target);
+  const withKnown = (E + fixed + (N(sp.nnn) + N(sp.cam)) * extras) * factor / base;
+  const divisor = base - factor * share * extras;
+  const fitRent = sp.nnn != null && sp.cam != null ? withKnown
+    : divisor <= 0 ? null : Math.max(withKnown, (E + fixed) * factor / divisor);
+  return { rentShare, fitRent };
+}
+
+function pressureText(share: number, fitRent: Num) {
+  const level = share >= strong ? "High pressure. " : share >= .18 ? "Approaching 20%. " : share > target ? "Above 13%. " : "";
+  return level + `Base rent is ${pct1(share)} of Year 5 operating expenses at full enrollment.` +
+    (share > target && fitRent != null ? ` Starting at about ${money2(fitRent)} per sq ft per year would bring it to 13%.` : "");
+}
+
 export function screen(s: FacilitiesState, sp: Space, o: OurSchoolResult) {
   const t = s.school;
   if (!sp.address) return null;
-  const g = t.guidelinePct;
-  const rev3 = o.totalRevenue[2];
-  const size = blank(sp.sqft) ? "" : N(sp.sqft) < o.rangeLow ? "Too small" : N(sp.sqft) > o.rangeHigh ? "Bigger than needed" : "Fits"; // C16
-  const haveCost = !blank(sp.sqft) && !blank(sp.askingRent);
-  const extra = haveCost ? N(sp.askingRent) * leasePct(sp.leaseType, t) : null; // C21
-  const monthly = haveCost ? N(sp.sqft) * (N(sp.askingRent) + N(extra) + t.utilitiesPerSqft) / 12 : null; // C22
-  const pctY3 = haveCost && rev3 !== 0 ? N(sp.sqft) * (N(sp.askingRent) * Math.pow(1 + t.yearlyIncrease, 2) + N(extra) + t.utilitiesPerSqft) / rev3 : null; // C23
-  const fitRent = N(sp.sqft) === 0 ? null : (g * rev3 / N(sp.sqft) - t.utilitiesPerSqft) / (Math.pow(1 + t.yearlyIncrease, 2) + leasePct(sp.leaseType, t)); // C24
-  const above = pctY3 !== null && pctY3 > g;
+  const size = blank(sp.sqft) || o.missing.capacity ? "" : N(sp.sqft) < o.rangeLow ? "Too small" : N(sp.sqft) > o.rangeHigh ? "Bigger than needed" : "Fits";
+  const haveCost = N(sp.sqft) > 0 && !blank(sp.askingRent);
+  const { nnn, cam } = sharedCharges(s, sp, N(sp.askingRent));
+  const extra = haveCost ? nnn + cam : null;
+  const monthly = haveCost ? (N(sp.sqft) * (N(sp.askingRent) + N(extra)) + (sp.utilities ?? N(sp.sqft) * t.utilitiesPerSqft) + s.afford.repairs) / 12 : null;
+  const { rentShare, fitRent } = pressure(s, o, sp, sp.askingRent);
+  const above = rentShare != null && rentShare > target;
   // C26
   const result =
-    sp.zoning === "No" || size === "Too small" ? "Skip"
+    sp.zoning === "No" || parkConflict(sp, o) || size === "Too small" ? "Skip"
       : sp.zoning === "Needs a hearing" ? "Not zoned"
         : above ? "Above guideline"
-          : sp.cdfi === "Yes" && sp.zoning === "Yes" ? "Visit" : "Check first";
+          : sp.cdfi === "Yes" && sp.zoning === "Yes" && size && haveCost ? "Visit" : "Check first";
   // C27
   let why: string;
   if (sp.zoning === "No") why = "Zoning doesn't allow a school here.";
+  else if (parkConflict(sp, o)) why = parkWarning(sp);
   else if (size === "Too small") why = `Too small for the space you need on ${tab("school")}.`;
   else if (sp.zoning === "Needs a hearing") why = "Not zoned for a school. Wildflower strongly discourages spaces that need a hearing, variance or rezoning: it can take months, may not be approved, and Sunlight won't release loan funds until zoning is confirmed in writing. Keep looking for spaces already zoned for a school. If you still consider this one, work with a land-use lawyer.";
-  else if (above) why = `Rough cost is about ${pct0(pctY3!)} of revenue in year 3, above the 16% guideline. Asking base rent would need to be about ${money2(N(fitRent))} per sq ft to fit. Check it against your budget, or ask whether the landlord will come down.`;
+  else if (above) why = pressureText(rentShare, fitRent);
   else why = (
     (sp.cdfi === "No" ? "Not in a CDFI investment area: talk to Wildflower about loan options. " : sp.cdfi !== "Yes" ? "Check the CDFI map. " : "") +
     (sp.zoning !== "Yes" ? "Call the zoning office. " : "") +
     (blank(sp.sqft) || blank(sp.askingRent) ? "Add sq ft and asking rent. " : "") +
-    (sp.cdfi === "Yes" && sp.zoning === "Yes" ? `Worth a visit. Use ${tab("visit")}.` : "")
+    (o.missing.capacity ? "Complete planned places in Planning. " : "") +
+    (result === "Visit" ? "Worth a visit. Bring your checklist." : "")
   ).trim();
-  return { size, extra, monthly, pctY3, fitRent, result, why };
+  return { size, extra, monthly, rentShare, fitRent, result, why };
 }
 
 // ---------- Tab 5. Renovations Estimator ----------
@@ -180,26 +234,32 @@ export function visit(s: FacilitiesState, i: number, o: OurSchoolResult) {
   const req = sp.quotes.map((q) => q.required).filter(isNum);
   const nice = sp.quotes.map((q) => q.nice).filter(isNum);
   const quotesCount = req.length; // C39
-  const requiredEst = req.length > 0 ? avg(req) : reno.required; // C40
-  const niceEst = nice.length > 0 ? avg(nice) : req.length > 0 ? 0 : reno.nice; // C41
+  const hasRequiredCost = req.length > 0 || s.reno.items.some((item, j) => item.kind === "Required" && isNum(sp.renoAmounts[j]));
+  const hasOptionalCost = nice.length > 0 || s.reno.items.some((item, j) => item.kind !== "Required" && isNum(sp.renoAmounts[j]));
+  const requiredEst = req.length > 0 ? avg(req) : hasRequiredCost ? reno.required : null;
+  const niceEst = nice.length > 0 ? avg(nice) : hasOptionalCost ? reno.nice : null;
+  const mustHaves = mustHaveResult(s, i);
   const licensedFor = blank(sp.classroomSqft) || o.licensingMin === 0 ? null : roundDown(N(sp.classroomSqft) / o.licensingMin); // C43
-  const outdoorKids: number | "Using a park" | null =
-    blank(sp.outdoorSqft) ? null : N(sp.outdoorSqft) === 0 ? "Using a park" : o.outdoorPerChild === 0 ? null : roundDown(N(sp.outdoorSqft) / o.outdoorPerChild); // C44
+  const outdoorKids: number | null =
+    blank(sp.outdoorSqft) ? null : o.outdoorPerChild === 0 ? null : roundDown(N(sp.outdoorSqft) / o.outdoorPerChild); // C44
   const noOutdoor = !blank(sp.outdoorSqft) && N(sp.outdoorSqft) === 0;
   const tooSmall = licensedFor !== null && licensedFor < o.maxKids;
   // C45
   const approvals =
-    sp.zoning === "No" || sp.licensingOk === "No" || tooSmall || (noOutdoor && o.outdoorRule === "Required on site") ? "Stop"
+    sp.zoning === "No" || sp.licensingOk === "No" || parkConflict(sp, o) || tooSmall ? "Stop"
       : sp.zoning === "Yes" && sp.zoningLetter === "Yes" && sp.licensingOk === "Yes" && sp.cityWork !== "" && licensedFor !== null ? "Go" : "Not yet";
   const goodCount = countIf(sp.checks, "Good");
-  const ready = approvals === "Go" && goodCount === 10 && sp.cdfi === "Yes" && sp.mustHaves === "Yes";
+  const outdoorReady = o.outdoorRule === "Not required" ||
+    (!!o.outdoorRule && o.outdoorRule !== "Don't know" && sp.outdoorAccess === "On site" && !noOutdoor && outdoorKids != null && outdoorKids >= o.fullClass);
+  const ready = approvals === "Go" && goodCount === 10 && sp.cdfi === "Yes" && mustHaves === "Yes"
+    && !!o.maxKids && outdoorReady && hasRequiredCost;
   const result = approvals === "Stop" ? "Stop" : ready ? "Ready for an offer" : "Not yet"; // C46
   // C47
   let next: string;
   if (sp.zoning === "No") next = "Zoning doesn't allow a school here.";
   else if (sp.licensingOk === "No") next = "The licensing office says the space won't work.";
+  else if (parkConflict(sp, o)) next = parkWarning(sp);
   else if (tooSmall) next = `Too small: room for ${licensedFor} children, you need ${o.maxKids}.`;
-  else if (noOutdoor && o.outdoorRule === "Required on site") next = "Your state requires outdoor space on site, and this space has none.";
   else if (ready) next = `Ready for an offer. Enter the landlord's terms on ${tab("afford")}.`;
   else {
     const problems = countIf(sp.checks, "Problem");
@@ -214,66 +274,77 @@ export function visit(s: FacilitiesState, i: number, o: OurSchoolResult) {
       (sp.cityWork === "" ? "Ask the building department what work is required. " : "") +
       (sp.licensingOk !== "Yes" ? "Get the licensing office's OK. " : "") +
       (blank(sp.classroomSqft) ? "Measure the classroom space. " : "") +
-      (noOutdoor && o.outdoorRule !== "Not required" ? "Check the park meets licensing rules. " :
-        typeof outdoorKids === "number" && outdoorKids < o.fullClass ? "Outdoor space is small for a full class. " : "") +
-      (sp.mustHaves === "No" ? "Doesn't meet a must-have (Prework 2). " : sp.mustHaves !== "Yes" ? "Check it against your must-haves (Prework 2). " : "") +
+      (noOutdoor && o.outdoorRule !== "Not required" ? "Verify permission and licensing for off-site play. " :
+        typeof outdoorKids === "number" && outdoorKids < o.fullClass ? "Outdoor space is small for simultaneous play. " : !outdoorReady ? "Confirm the outdoor space and local rule. " : "") +
+      (mustHaves === "No" ? "Doesn't meet a must-have. " : mustHaves !== "Yes" ? "Check it against your must-haves. " : "") +
+      (o.missing.capacity ? "Complete planned places in Planning. " : "") +
       (quotesCount === 0 ? "Get at least two contractor quotes. " : quotesCount === 1 ? "Get a second contractor quote (Sunlight requires two). " : "")
     ).trim();
   }
   // quotesCount and niceQuotesCount say where requiredEst and niceEst came from: quotes when above 0, else the estimator.
-  return { reno, quotesCount, niceQuotesCount: nice.length, requiredEst, niceEst, licensedFor, outdoorKids, approvals, result, next };
+  return { reno, hasRequiredCost, hasOptionalCost, quotesCount, niceQuotesCount: nice.length, requiredEst, niceEst, licensedFor, outdoorKids, approvals, result, next };
 }
 
 // ---------- Tab 4. Can We Afford This Space: the offer table ----------
+function cashBeforeOpening(sp: Space, required: Num) {
+  const sqft = N(sp.sqft);
+  const months = sp.monthsBeforeOpening;
+  const price = sp.rentOffered ?? sp.askingRent;
+  if (months == null || !sqft || price == null) return { before: null, upfront: null, untilReimbursed: null };
+  const baseMonths = Math.max(0, months - N(sp.freeMonths));
+  const before = (baseMonths * price * sqft + months * ((N(sp.nnn) + N(sp.cam)) * sqft + N(sp.utilities))) / 12;
+  if (sp.deposit == null || required == null) return { before, upfront: null, untilReimbursed: null };
+  const upfront = before + sp.deposit + Math.max(0, required - N(sp.ti));
+  return { before, upfront, untilReimbursed: before + sp.deposit + required };
+}
+
 export function offer(s: FacilitiesState, i: number, o: OurSchoolResult) {
   const sp = s.spaces[i];
   if (!sp.address) return null;
   const t = s.school;
-  const g = t.guidelinePct;
   const sc = screen(s, sp, o)!;
   const v = visit(s, i, o)!;
   const sqft = sp.sqft; // row 21
   const rent = !blank(sp.rentOffered) ? N(sp.rentOffered) : N(sp.askingRent); // row 25
-  const inc = N(sp.rentIncrease);
-  // Rows 29-30. The sheet estimates NNN and CAM together from the lease type when both are blank. When only one is
-  // filled in, the sheet counts the blank one as $0; the toolkit gives the blank one what the same estimate doesn't
-  // already cover (never below $0), so the two together never go above the estimate and nothing is counted twice.
-  const share = leasePct(sp.leaseType, t);
-  const nnnBlank = blank(sp.nnn), camBlank = blank(sp.cam), bothBlank = nnnBlank && camBlank;
-  const est = rent * share;
-  const nnn = bothBlank ? est : nnnBlank ? Math.max(0, est - N(sp.cam)) : N(sp.nnn); // row 29
-  const cam = bothBlank ? 0 : camBlank ? Math.max(0, est - N(sp.nnn)) : N(sp.cam); // row 30
-  const estimate = nnnCamEstimate(sp, share, rent, nnnBlank, camBlank);
+  const inc = rate(sp);
+  const hasRent = N(sqft) > 0 && (sp.rentOffered != null || sp.askingRent != null);
+  const { nnn, cam, share } = sharedCharges(s, sp, rent);
+  const nnnBlank = blank(sp.nnn), camBlank = blank(sp.cam);
+  const estimate = nnnCamEstimate(sp, share, nnnBlank, camBlank);
   const utilities = blank(sp.utilities) ? N(sqft) * t.utilitiesPerSqft : N(sp.utilities); // row 32
-  const requiredReno = Math.max(0, N(v.requiredEst) - N(sp.ti)); // row 41
-  const allReno = Math.max(0, N(v.requiredEst) + N(v.niceEst) - N(sp.ti)); // row 42
+  const requiredReno = v.requiredEst == null ? null : Math.max(0, v.requiredEst - N(sp.ti)); // row 41
+  const allReno = v.requiredEst == null || v.niceEst == null ? null : Math.max(0, v.requiredEst + v.niceEst - N(sp.ti)); // row 42
   const monthlyY1 = (N(sqft) * (rent + nnn + cam) + utilities) / 12; // row 44
-  const rev1 = o.totalRevenue[0], rev3 = o.totalRevenue[2];
-  const pctY1 = rev1 === 0 ? null : monthlyY1 * 12 / rev1; // row 45
-  const pctY3 = rev3 === 0 ? null : (N(sqft) * (rent * Math.pow(1 + inc, 2) + nnn + cam) + utilities) / rev3; // row 46
-  const fitRent = N(sqft) === 0 ? null : ((g * rev3 - utilities) / N(sqft) - nnn - cam) / Math.pow(1 + inc, 2); // row 47
-  const overFit = fitRent === null ? null : rent - fitRent; // row 48
-  const above = pctY3 !== null && pctY3 > g;
+  const monthlyTotal = hasRent ? monthlyY1 + s.afford.repairs / 12 : null;
+  const { rentShare, fitRent } = pressure(s, o, sp, hasRent ? rent : null);
+  const overFit = fitRent == null || !hasRent ? null : rent - fitRent;
+  const above = rentShare != null && rentShare > target;
+  const { upfront, untilReimbursed } = cashBeforeOpening({ ...sp, nnn, cam, utilities }, v.hasRequiredCost ? v.requiredEst : null);
   // row 49
   const result =
     sp.personalGuarantee === "Yes" || v.result === "Stop" || sc.result === "Skip" ? "Stop"
       : sc.result === "Not zoned" ? "Not zoned"
         : above ? "Above guideline"
-          : v.result === "Ready for an offer" ? "Go" : "Not yet";
+          : v.result === "Ready for an offer" && rentShare != null && upfront != null && sp.personalGuarantee === "No" ? "Go" : "Not yet";
   // row 50
   let next: string;
   if (sp.personalGuarantee === "Yes") next = "The landlord wants a personal guarantee. Don't sign one.";
   else if (v.result === "Stop") next = `Stop on ${tab("visit")}: ` + v.next;
   else if (sc.result === "Skip") next = `Skip on ${tab("search")}: ` + sc.why;
   else if (sc.result === "Not zoned") next = sc.why;
-  else if (above) next = `The space would cost ${pct1(pctY3!)} of revenue in year 3, above the ${pct0(g)} guideline. Starting base rent would need to be about ${money2(N(fitRent))} per sq ft to fit. Check it against your budget.`;
+  else if (above) next = pressureText(rentShare, fitRent);
+  else if (!hasRent) next = "Enter rentable square feet and base rent.";
+  else if (rentShare == null) next = "Review the Year 5 expenses in Planning to compare this rent.";
+  else if (upfront == null) next = "Check the deposit, months before opening and required work.";
+  else if (sp.personalGuarantee !== "No") next = "Confirm that the landlord will not require a personal guarantee.";
   else if (result === "Go") next = `Looks good. Pick this space at the top to see every year of the lease, run the numbers through your budget, then make your offer on ${tab("loi")}.`;
   else next = `Finish ${tab("visit")} first. ` + v.next;
   return {
     name: sp.address, visitResult: v.result, sqft: N(sqft), leaseType: sp.leaseType, rent, inc, nnn, cam, nnnCamEstimate: estimate, utilities,
     freeMonths: N(sp.freeMonths), leaseYears: N(sp.leaseYears), monthsBeforeOpening: N(sp.monthsBeforeOpening),
-    requiredReno, allReno, monthlyY1, pctY1, pctY3, fitRent, overFit, result, next,
-    requiredEstBeforeTi: N(v.requiredEst), cityWork: sp.cityWork,
+    requiredReno, allReno, monthlyY1, fitRent, overFit, result, next,
+    hasRent, hasRequiredCost: v.hasRequiredCost, monthlyTotal, rentShare, upfront, untilReimbursed,
+    requiredEstBeforeTi: v.requiredEst, cityWork: sp.cityWork,
   };
 }
 
@@ -281,10 +352,10 @@ export function offer(s: FacilitiesState, i: number, o: OurSchoolResult) {
  * Where an NNN/CAM estimate comes from, in words, when one or both are blank. `label` is what Afford shows next to
  * "NNN and CAM used" ("" when both were entered).
  */
-function nnnCamEstimate(sp: Space, share: number, rent: number, nnnBlank: boolean, camBlank: boolean) {
+function nnnCamEstimate(sp: Space, share: number, nnnBlank: boolean, camBlank: boolean) {
   const known = sp.leaseType && sp.leaseType !== "Don't know";
   const why = !(nnnBlank || camBlank) ? ""
-    : rent === 0 ? "no rent entered yet"
+    : sp.rentOffered == null && sp.askingRent == null ? "no rent entered yet"
       : share === 0 && sp.leaseType === "Gross" ? "Gross lease: included in rent"
         : `estimated from lease type (${known ? sp.leaseType : "lease type not known"}: ${pct0(share)} of rent)`;
   const label = !why ? "" : nnnBlank && camBlank ? why : `${nnnBlank ? "NNN" : "CAM"}: ${why}`;
@@ -294,7 +365,6 @@ function nnnCamEstimate(sp: Space, share: number, rent: number, nnnBlank: boolea
 // ---------- Tab 4: the space picked at the top, year by year ----------
 export function lease(s: FacilitiesState, o: OurSchoolResult) {
   const t = s.school, a = s.afford;
-  const g = t.guidelinePct;
   const idx = Math.min(Math.max(a.selected, 1), MAX_SPACES) - 1;
   const of = offer(s, idx, o);
   const from = {
@@ -303,11 +373,28 @@ export function lease(s: FacilitiesState, o: OurSchoolResult) {
   }; // B57:B65
   const c = a.counter;
   const pick = (k: keyof typeof from) => (blank(c[k]) ? from[k] : N(c[k])); // D57:D65
-  const used = {
-    sqft: pick("sqft"), rent: pick("rent"), increase: pick("increase"), nnn: pick("nnn"), cam: pick("cam"),
-    utilities: pick("utilities"), freeMonths: pick("freeMonths"), leaseYears: pick("leaseYears"), monthsBeforeOpening: pick("monthsBeforeOpening"),
+  const listing = s.spaces[idx];
+  const trial = {
+    ...listing,
+    sqft: c.sqft ?? listing.sqft,
+    rentOffered: c.rent ?? listing.rentOffered,
+    rentIncrease: c.increase ?? listing.rentIncrease,
+    nnn: c.nnn ?? listing.nnn, cam: c.cam ?? listing.cam,
+    utilities: c.utilities ?? listing.utilities,
+    monthsBeforeOpening: c.monthsBeforeOpening ?? listing.monthsBeforeOpening,
+    freeMonths: c.freeMonths ?? listing.freeMonths,
   };
-  const { sqft, rent, increase, nnn, cam, utilities, freeMonths, leaseYears, monthsBeforeOpening } = used;
+  const sqft = N(trial.sqft), price = trial.rentOffered ?? trial.askingRent;
+  const rent = N(price), increase = rate(trial);
+  const { nnn, cam } = sharedCharges(s, trial, rent);
+  const utilities = trial.utilities ?? sqft * t.utilitiesPerSqft;
+  const freeMonths = N(trial.freeMonths), monthsBeforeOpening = N(trial.monthsBeforeOpening), leaseYears = pick("leaseYears");
+  const used = { sqft, rent, increase, nnn, cam, utilities, freeMonths, leaseYears, monthsBeforeOpening };
+  const hasRent = !!of && sqft > 0 && price != null;
+  const monthlyTotal = hasRent ? ((rent + nnn + cam) * sqft + utilities + a.repairs) / 12 : null;
+  const { rentShare, fitRent } = pressure(s, o, trial, hasRent ? price : null);
+  const { before, upfront, untilReimbursed } = cashBeforeOpening({ ...trial, nnn, cam, utilities },
+    of?.hasRequiredCost ? of.requiredEstBeforeTi : null);
   // Where the NNN and CAM in `used` came from, for the note in the letter of intent's terms.
   const nnnCamFrom = (k: "nnn" | "cam"): "counteroffer" | "estimate" | "entered" => (!blank(c[k]) ? "counteroffer" : of?.nnnCamEstimate[k] ? "estimate" : "entered");
   const years = Array.from({ length: YEARS }, (_, k) => {
@@ -316,94 +403,52 @@ export function lease(s: FacilitiesState, o: OurSchoolResult) {
     const children = o.children[k], tuition = o.tuitionRevenue[k], other = N(t.otherRevenue);
     const revenue = tuition + other; // row 74
     const rentY = -sqft * rent * Math.pow(1 + increase, y - 1) * inLease; // row 76
-    const free = y === 1 ? Math.min(Math.max(freeMonths - monthsBeforeOpening, 0), 12) / 12 * -rentY : 0; // row 77
+    const free = Math.min(Math.max(freeMonths - monthsBeforeOpening - 12 * k, 0), 12) / 12 * -rentY; // row 77
     const nnnY = -sqft * nnn * Math.pow(1 + a.nnnCamIncrease, y - 1) * inLease; // row 78
     const camY = -sqft * cam * Math.pow(1 + a.nnnCamIncrease, y - 1) * inLease; // row 79
     const utilY = -utilities * Math.pow(1 + a.utilRepairsIncrease, y - 1) * inLease; // row 80
     const repairsY = -a.repairs * Math.pow(1 + a.utilRepairsIncrease, y - 1) * inLease; // row 81
     const total = -(rentY + free + nnnY + camY + utilY + repairsY); // row 82
-    const pct = inLease === 0 || revenue === 0 ? 0 : total / revenue; // row 89
-    const compare = inLease === 0 ? "" : pct > g ? "Over" : pct > g - t.closePts ? "Tight" : "OK"; // row 91
-    const guidelineRent = inLease === 0 || sqft === 0 ? 0 : (g * revenue + nnnY + camY + utilY + repairsY) / sqft; // row 95
     const dealRent = inLease === 0 ? 0 : rent * Math.pow(1 + increase, y - 1); // row 96
-    return { year: y, inLease, children, tuition, other, revenue, rent: rentY, free, nnn: nnnY, cam: camY, utilities: utilY, repairs: repairsY, total, pct, guideline: g, compare, guidelineRent, dealRent };
+    return { year: y, inLease, children, tuition, other, revenue, rent: rentY, free, nnn: nnnY, cam: camY, utilities: utilY, repairs: repairsY, total, dealRent };
   });
   const requiredReno = -(of?.requiredReno ?? 0); // B84
-  const niceReno = -((of?.allReno ?? 0) - (of?.requiredReno ?? 0)); // B85
-  const rentBeforeOpening = -Math.max(0, monthsBeforeOpening - freeMonths) * sqft * (rent + nnn + cam) / 12; // B86
-  const totalBeforeOpening = requiredReno + niceReno + rentBeforeOpening; // B87
-  const cmp = years.map((y) => y.compare);
-  const overAll = countIf(cmp, "Over"), over3on = countIf(cmp.slice(2), "Over"), tight = countIf(cmp, "Tight");
-  const y3 = years[2];
-  // B8 (the sheet tests D57=0; an empty space is treated the same way here)
-  const status = sqft === 0 ? "" : overAll > 0 ? (over3on === 0 ? "Close to the guideline" : "Above the guideline") : tight > 0 ? "Close to the guideline" : "Within the guideline";
-  // C8
-  let message: string;
-  if (sqft === 0) message = `Pick a space that has square feet entered on ${tab("search")}.`;
-  else {
-    if (overAll > 0) {
-      if (over3on === 0) {
-        const which = countIf(cmp.slice(0, 2), "Over") === 2 ? "years 1 and 2" : "year " + (cmp[0] === "Over" ? 1 : 2);
-        const gap = roundUp(Math.max(0, years[0].total - g * years[0].revenue) + Math.max(0, years[1].total - g * years[1].revenue), -2);
-        message = `The cost of the space is above the ${pct0(g)} guideline only in ${which}, while enrollment is still growing (highest: ${pct1(Math.max(years[0].pct, years[1].pct))}). About ${money0(gap)} in free or lower rent at the start would bring it to the guideline.`;
-      } else {
-        message = `The cost of the space is above the ${pct0(g)} guideline in ${overAll} of ${leaseYears} years, even after enrollment grows (highest: ${pct1(Math.max(...years.map((y) => y.pct)))}). To fit the guideline, starting base rent would need to be about ${money2(y3.guidelineRent / Math.pow(1 + increase, 2))} per sq ft (before NNN, CAM and utilities), compared with ${money2(rent)} in this offer.`;
-      }
-    } else if (-rentBeforeOpening > 0) {
-      message = `The cost of the space is within the guideline once you open, but you would pay ${money0(-rentBeforeOpening)} in rent before opening. Ask for rent to start when you open, or at the least not before you're licensed.`;
-    } else if (tight > 0) {
-      message = `The cost of the space is within the guideline, but within 2 points of it in ${tight} year(s). Little room if enrollment comes in low.`;
-    } else message = "The cost of the space is within the guideline every year of the lease.";
-    message += " Run these numbers through your school budget: your budget decides what you can afford.";
+  const niceReno = of?.allReno == null ? null : -(of.allReno + requiredReno); // B85
+  const rentBeforeOpening = -N(before);
+  const totalBeforeOpening = upfront == null ? null : -upfront;
+  const status = !hasRent ? "Missing rent" : rentShare == null ? "Missing expenses" :
+    rentShare >= strong ? "High pressure" : rentShare > target ? "Above 13%" : "At or below 13%";
+  let message = !hasRent ? "Enter rentable area and annual base rent per square foot."
+    : rentShare == null ? "Complete your Year 5 operating expenses in Planning to compare base rent."
+    : pressureText(rentShare, fitRent) + " Check cash while enrollment grows.";
+  if (hasRent && leaseYears < 5) message += " Year 5 assumes the same terms continue.";
+  if (hasRent && trial.rentIncrease == null) message += " Estimated rent growth is 3% a year.";
+  if (upfront != null && untilReimbursed != null && untilReimbursed > upfront) {
+    message += ` If the landlord reimburses work later, allow ${money0(untilReimbursed)} up front.`;
   }
   const summary = {
-    requiredReno: -requiredReno, niceReno: -niceReno, rentBeforeOpening: -rentBeforeOpening, // B9:B11
-    costY1: years[0].total, costY2: years[1].total, costY3: y3.total, pctY3: y3.pct, // B12:B15
-    fitRentY1: y3.guidelineRent === 0 ? 0 : y3.guidelineRent / Math.pow(1 + increase, 2), // B16
+    requiredReno: of?.hasRequiredCost ? -requiredReno : null, niceReno: niceReno == null ? null : -niceReno,
+    rentBeforeOpening: before, deposit: listing.deposit, totalBeforeOpening: upfront,
+    costY1: hasRent && leaseYears >= 1 ? years[0].total : null, costY2: hasRent && leaseYears >= 2 ? years[1].total : null, costY3: hasRent && leaseYears >= 3 ? years[2].total : null, fitRentY1: fitRent,
   };
-  return { selectedIndex: idx, selectedName: of?.name ?? "", from, used, usedFrom: { nnn: nnnCamFrom("nnn"), cam: nnnCamFrom("cam") }, years, requiredReno, niceReno, rentBeforeOpening, totalBeforeOpening, status, message, summary, offer: of };
+  return { rentShare, fitRent, hasRent, hasRequiredCost: !!of?.hasRequiredCost, monthlyTotal, upfront, untilReimbursed,
+    selectedIndex: idx, selectedName: of?.name ?? "", from, used, usedFrom: { nnn: nnnCamFrom("nnn"), cam: nnnCamFrom("cam") }, years, requiredReno, niceReno, rentBeforeOpening, totalBeforeOpening, status, message, summary, offer: of };
 }
 export type LeaseResult = ReturnType<typeof lease>;
 
 // ---------- Tab 6. Making an Offer (LOI) ----------
 export function loi(s: FacilitiesState, o: OurSchoolResult, L: LeaseResult) {
-  const g = s.school.guidelinePct;
-  const { sqft, rent, increase, freeMonths } = L.used;
-  const y = L.years;
-  const nonRent = (k: number) => -(y[k].nnn + y[k].cam + y[k].utilities + y[k].repairs); // -(C78+C79+C80+C81)
-  const gr = Math.min(rent, floorQuarter(y[2].guidelineRent / Math.pow(1 + increase, 2))); // B19: full rent
-  const F = Math.min(freeMonths, 11);
-  const y1Ramp = floorQuarter((g * y[0].revenue - nonRent(0)) * 12 / Math.max(1, sqft * (12 - F)));
-  const y1Fits = y1Ramp >= gr;
-  const y1PctAtFull = (gr * sqft * (12 - F) / 12 + nonRent(0)) / y[0].revenue;
-  const y1Slight = y1PctAtFull - g <= 0.01;
-  const y2Ramp = floorQuarter((g * y[1].revenue - nonRent(1)) / Math.max(1, sqft));
-  const y2Fits = y2Ramp >= gr * (1 + increase);
-  const y2PctAtFull = (gr * (1 + increase) * sqft + nonRent(1)) / y[1].revenue;
-  const y2Slight = y2PctAtFull - g <= 0.01;
-  const none = sqft === 0;
-  // A12: the one thing to push on
-  let push: string;
-  if (none) push = `Pick a space on ${tab("afford")}.`;
-  else if (L.status === "Above the guideline") push = `Rent. To fit the guideline, starting base rent would need to come down to about ${money2(y[2].guidelineRent / Math.pow(1 + increase, 2))} per sq ft (before NNN and CAM).`;
-  else if (L.status === "Close to the guideline") {
-    if ((!y1Fits && !y1Slight) || (!y2Fits && !y2Slight))
-      push = `Rent that starts when you open, and a rent ramp: about ${y1Fits ? "full rent" : money2(y1Ramp)} per sq ft in year 1 and ${y2Fits ? "full rent" : money2(y2Ramp)} in year 2, then full rent from year 3.`;
-    else if (y1Fits && y2Fits) push = "Yearly increases. You're close to the guideline, so keep increases fixed at 3% or less.";
-    else push = "Rent that starts when you open. Years 1 and 2 are only slightly above the guideline: OK if your budget can carry it, or ask for a rent ramp.";
-  } else {
-    // The sheet tests B86>0 here, which can never be true (B86 is zero or negative). Fixed to match B8/C8: rent owed before opening.
-    push = L.rentBeforeOpening < 0 ? "Rent start. Rent should start when you open; at the least, not before you're licensed."
-      : "Terms, not price. The numbers are within the guideline, so focus on no personal guarantee, a zoning and licensing contingency, and the landlord paying for code upgrades.";
-  }
-  const year1 = none ? { offer: "", note: "" } : y1Fits ? { offer: "Full rent", note: "Year 1 fits at full rent." }
-    : y1Slight ? { offer: "Full rent, or ramp", note: `Slightly above the guideline in year 1 (${pct1(y1PctAtFull)}). OK if your budget can carry it, or ask for ${money2(y1Ramp)} per sq ft in year 1.` }
-      : { offer: `${money2(y1Ramp)} per sq ft`, note: "Keeps year 1 at the guideline while enrollment grows." };
-  const year2 = none ? { offer: "", note: "" } : y2Fits ? { offer: "Full rent", note: "Year 2 fits at full rent with the yearly increase." }
-    : y2Slight ? { offer: "Full rent, or ramp", note: `Slightly above the guideline in year 2 (${pct1(y2PctAtFull)}). OK if your budget can carry it, or ask for ${money2(y2Ramp)} per sq ft in year 2.` }
-      : { offer: `${money2(y2Ramp)} per sq ft`, note: "Keeps year 2 at the guideline. Full rent with yearly increases from year 3." };
-  const of = s.spaces[L.selectedIndex].address ? offer(s, L.selectedIndex, o) : null;
-  const ti = none ? null : N(of?.requiredEstBeforeTi); // B26
+  const { sqft, rent, increase } = L.used;
+  const none = !L.hasRent;
+  const above = L.rentShare != null && L.rentShare > target;
+  const gr = above && L.fitRent != null ? Math.min(rent, roundDown(L.fitRent, 2)) : rent;
+  const push = none ? "Enter the rentable area and rent."
+    : L.rentShare == null ? "Check your Year 5 expenses before choosing a rent to propose."
+    : above ? pressureText(L.rentShare, L.fitRent)
+    : L.rentBeforeOpening < 0 ? "Ask when rent and other charges start. Try for no charges until opening."
+    : "Ask for a zoning and licensing contingency and no personal guarantee.";
+  const of = L.offer;
+  const ti = none || !of?.hasRequiredCost ? null : of.requiredEstBeforeTi;
   return {
     space: L.selectedName, status: L.status, message: L.message, push,
     terms: {
@@ -412,8 +457,8 @@ export function loi(s: FacilitiesState, o: OurSchoolResult, L: LeaseResult) {
       "Free rent (months)": none ? "" : String(L.used.freeMonths),
       "Base rent ($ per sq ft per year)": none ? "" : money2(gr),
       "Yearly increase": none ? "" : pct1(Math.min(increase, 0.03)).replace(".0%", "%"),
-      "Year 1 rent (ramp)": year1.offer,
-      "Year 2 rent (ramp)": year2.offer,
+      "Year 1 rent (ramp)": "",
+      "Year 2 rent (ramp)": "",
       "Early access": "[60] days before opening, no rent",
       "Lease length (years)": none ? "" : String(L.used.leaseYears),
       "Renewal options": "Two 5-year options at a fixed or capped increase",
@@ -427,11 +472,11 @@ export function loi(s: FacilitiesState, o: OurSchoolResult, L: LeaseResult) {
       "Exclusivity and LOI expiration": "30 days and 60 days",
     } as Record<string, string>,
     notes: {
-      "Year 1 rent (ramp)": year1.note,
-      "Year 2 rent (ramp)": year2.note,
+      "Year 1 rent (ramp)": "Negotiate temporary relief based on opening cash flow.",
+      "Year 2 rent (ramp)": "Review the second year of enrollment and cash flow.",
       "NNN and CAM": none || !of ? "" : nnnCamNote(L, of),
     } as Record<string, string>,
-    numbers: { gr, y1Ramp, y2Ramp, y1PctAtFull, y2PctAtFull, deposit: xround(sqft * gr / 12, -2), ti },
+    numbers: { gr, deposit: xround(sqft * gr / 12, -2), ti },
   };
 }
 
@@ -441,12 +486,13 @@ export function loi(s: FacilitiesState, o: OurSchoolResult, L: LeaseResult) {
  */
 function nnnCamNote(L: LeaseResult, of: NonNullable<ReturnType<typeof offer>>): string {
   const u = L.used, from = L.usedFrom, why = of.nnnCamEstimate.why;
-  const NO_RENT = why === "no rent entered yet", GROSS = why === "Gross lease: included in rent";
+  const NO_RENT = !L.hasRent, GROSS = of.leaseType === "Gross";
+  const estimateWhy = !NO_RENT && why === "no rent entered yet" ? "estimated from lease type" : why;
   const total = money2(u.nnn + u.cam);
   const source = (k: "nnn" | "cam") => from[k] === "counteroffer" ? "from your counteroffer" : from[k] === "entered" ? "as entered"
     // Both blank on Afford, and the counteroffer replaced only NNN: the lease-type estimate had put it all under NNN.
-    : k === "cam" && of.nnnCamEstimate.nnn ? "(not entered; Afford's estimate from lease type puts it all under NNN)"
-      : NO_RENT ? "(no rent entered yet to estimate from)" : GROSS ? "(Gross lease: included in rent)" : why;
+    : k === "cam" && of.nnnCamEstimate.nnn && from.nnn === "estimate" ? "(not entered; Afford's estimate from lease type puts it all under NNN)"
+      : NO_RENT ? "(no rent entered yet to estimate from)" : GROSS ? "(Gross lease: included in rent)" : estimateWhy;
   const part = (k: "nnn" | "cam") => `${k.toUpperCase()} ${money2(u[k])} ${source(k)}`;
   const estimated = from.nnn === "estimate" || from.cam === "estimate";
   let what: string;
@@ -454,7 +500,7 @@ function nnnCamNote(L: LeaseResult, of: NonNullable<ReturnType<typeof offer>>): 
     // Both blank: one estimate from the lease type covers NNN and CAM together.
     what = NO_RENT ? `Afford is using ${total} per sq ft for NNN and CAM: there's no rent entered yet for this space, so there's nothing to estimate them from.`
       : GROSS ? `Afford is using ${total} per sq ft for NNN and CAM. Gross lease: included in rent.`
-        : `Afford is using ${total} per sq ft for NNN and CAM, ${why}.`;
+        : `Afford is using ${total} per sq ft for NNN and CAM, ${estimateWhy}.`;
   } else if (from.nnn === from.cam) what = `Afford is using ${total} per sq ft for NNN and CAM (NNN ${money2(u.nnn)} and CAM ${money2(u.cam)}, ${source("nnn")}).`;
   else what = `Afford is using ${total} per sq ft for NNN and CAM: ${part("nnn")}, ${part("cam")}.`;
   const next = !estimated ? (from.nnn === "entered" || from.cam === "entered" ? " Make sure it matches the landlord's numbers." : "")
@@ -507,7 +553,10 @@ export function computeAll(s: FacilitiesState, todayIso?: string) {
     prework2: prework2(s),
     school: o,
     timeline: timeline(s, todayIso),
-    spaces: s.spaces.map((sp, i) => ({ screen: screen(s, sp, o), visit: visit(s, i, o), offer: offer(s, i, o), reno: renovations(s, i) })),
+    spaces: s.spaces.map((sp, i) => {
+      const view = sp.address ? propertyView(s, i) : s;
+      return { screen: screen(view, sp, o), visit: visit(view, i, o), offer: offer(view, i, o), reno: renovations(view, i) };
+    }),
     lease: L,
     loi: loi(s, o, L),
     leaseChecklist: leaseChecklist(s),
@@ -515,3 +564,26 @@ export function computeAll(s: FacilitiesState, todayIso?: string) {
   };
 }
 export type Computed = ReturnType<typeof computeAll>;
+
+/** Preview only. Extend a short lease solely for these five trial rows. Do
+ * not rewrite terms, duplicate the plan's pre-opening rent or infer bank cash. */
+export function tryInPlan(s: FacilitiesState, c: Computed) {
+  const plan = readPlanning(s);
+  const current = c.lease;
+  if (plan?.rentMonthly == null || !current.hasRent) return null;
+  const term = current.used.leaseYears;
+  const counter = s.afford.counter;
+  const months = counter.monthsBeforeOpening ?? s.spaces[current.selectedIndex].monthsBeforeOpening;
+  const assumed = term >= 5 ? current : lease({
+    ...s,
+    afford: { ...s.afford, counter: { ...counter, leaseYears: 5 } },
+  }, c.school);
+  const openingRent = plan.rentMonthly;
+  const years = assumed.years.slice(0, 5).map(y => {
+    const planned = openingRent * 12 * 1.03 ** (y.year - 1);
+    const cost = months == null && current.used.freeMonths > 0 ? null : y.total;
+    return { year: y.year, planned, cost, change: cost == null ? null : cost - planned, assumed: y.year > term };
+  });
+  const upfrontChange = current.upfront == null || plan.rentBeforeOpening == null ? null : current.upfront - plan.rentBeforeOpening;
+  return { upfrontChange, years };
+}

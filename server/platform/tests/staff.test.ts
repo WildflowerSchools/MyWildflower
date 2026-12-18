@@ -170,7 +170,22 @@ await check("Field Guide: someone who left is kept here only; an unsent row goes
   const later = await s.addStaff(tl, "sup-a", { name: "Lee Later" });
   assert.equal(later.fgPersonId, null);
   assert.match(later.fgError, /restarting/);
+  // Opening a search or delegating work cannot send the waiting person to another system.
+  const { getFacility, assignFacility } = await import("../staff/facility");
+  const roles = await import("../staff/roles");
+  const start = fgCalls.length;
+  assert.equal((await getFacility(tl, "sup-a")).rosterUnavailable, true);
   fgMode = "ok";
+  const created = await roles.addRoles(tl, "sup-a", { fromCatalog: ["Facility"], startup: true });
+  const f = await getFacility(tl, "sup-a");
+  const request = { roleId: f.roleId!, duty: "program" as const, personKey: "fg:" + FGP(1), expectedRevision: 0 };
+  fgMode = "down";
+  await rejects(assignFacility(tl, "sup-a", request), /confirm the current staff/, 503);
+  fgMode = "ok";
+  const work = await assignFacility(tl, "sup-a", request);
+  assert.equal(work.items[0].assignee?.name, "Tess Leader");
+  assert.ok(fgCalls.slice(start).every((call) => call.method === "GET"));
+  if (created.added.length) await roles.removeRole(tl, "sup-a", f.roleId!);
   const l = await s.listStaff(tl, "sup-a");
   const lee = l.staff.find((x) => x.name === "Lee Later")!;
   assert.equal(lee.inFieldGuide, true);

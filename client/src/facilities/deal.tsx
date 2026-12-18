@@ -20,25 +20,36 @@ const link = "text-sm font-semibold text-[#007E77] underline";
 const box = "w-full rounded-md border border-[#EAEAEA] bg-[#fffbe8] px-2.5 py-1.5 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#007E77]/40";
 const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-/** What this person can use here (asked once per project and shared by the parts on a step). */
+/** What this person can use here (cached separately for every address). */
 const dealCache = new Map<string, Promise<DealInfo>>();
+const cacheKey = (id: string, site?: string) => id + "/" + (site ?? "unlinked");
 export function useDeal(id: string) {
-  const [info, setInfo] = useState<DealInfo | null>(null);
+  const { propertyId, propertyVersion } = useContext(ProjectCtx);
+  const key = cacheKey(id, propertyId);
+  const [info, setInfo] = useState<{ key: string; data: DealInfo } | null>(null);
   useEffect(() => {
     if (!id) return;
-    let p = dealCache.get(id);
-    if (!p) { p = api.deal(id); dealCache.set(id, p); p.catch(() => dealCache.delete(id)); }
+    let p = dealCache.get(key);
+    if (!p) { p = api.deal(id, propertyId); dealCache.set(key, p); p.catch(() => dealCache.delete(key)); }
     let on = true;
-    p.then((d) => { if (on) setInfo(d); }).catch(() => {});
+    p.then((d) => { if (on) setInfo({ key, data: d }); }).catch(() => {});
     return () => { on = false; };
-  }, [id]);
-  return info;
+  }, [id, key, propertyId, propertyVersion]);
+  return info?.key === key ? info.data : null;
+}
+
+/** Every notification requires a fresh confirmation, even with existing project access. */
+export function confirmSupportShare(email: string | undefined, shared: boolean, what: string) {
+  if (email == null) { window.alert("Wait for the sharing details to load before sending."); return false; }
+  if (!email) return window.confirm("No facilities support email is configured. Share the whole project with Wildflower staff for viewing without sending an email?");
+  const access = shared ? "Wildflower staff can already view this whole project." : "Wildflower staff will get view access to this whole project, including every property and its notes.";
+  return window.confirm(`Email Wildflower facilities support (${email})?\n\n${what} The email includes your address and a link to the property.\n\n${access} The landlord receives nothing.`);
 }
 
 /** New letter versions saved elsewhere on the page (an uploaded LOI sent to facilities support): the letter card picks them up. */
-export function refreshLois(id: string, lois: Loi[]) {
-  dealCache.delete(id);
-  window.dispatchEvent(new CustomEvent("facilities-lois", { detail: { id, lois } }));
+export function refreshLois(id: string, lois: Loi[], propertyId?: string) {
+  dealCache.delete(cacheKey(id, propertyId));
+  window.dispatchEvent(new CustomEvent("facilities-lois", { detail: { id, lois, propertyId } }));
 }
 
 /** The letter with its [blanks] highlighted. */
@@ -71,9 +82,9 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
   const [msg, setMsg] = useState<{ tone: "good" | "bad" | "warn"; text: string } | null>(null);
   useEffect(() => { if (info && lois === null) { setLois(info.lois); setDraft(info.lois[0]?.body ?? ""); } }, [info, lois]);
   useEffect(() => {
-    const on = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.id === P.id && Array.isArray(d.lois)) { setLois(d.lois); setDraft(d.lois[0]?.body ?? ""); setViewing(null); setEditing(false); } };
+    const on = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.id === P.id && d.propertyId === P.propertyId && Array.isArray(d.lois)) { setLois(d.lois); setDraft(d.lois[0]?.body ?? ""); setViewing(null); setEditing(false); } };
     window.addEventListener("facilities-lois", on); return () => window.removeEventListener("facilities-lois", on);
-  }, [P.id]);
+  }, [P.id, P.propertyId]);
   const { set } = useContext(EditCtx);
   /** When the offer goes out, the negotiation tracker's What we asked fills itself from Your offer (empty cells only). */
   const fillAsked = () => { const ch = askedChanges(s, c); if (ch.length) set(ch); };
@@ -81,32 +92,34 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
   const dirty = !!draft.trim() && draft.trim() !== (latest?.body ?? "");
   const blanks = useMemo(() => blanksIn(draft), [draft]);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setMsg(null); try { await fn(); } catch (e: any) { setMsg({ tone: "bad", text: e.message }); } finally { setBusy(false); } };
-  const got = (list: Loi[]) => { setLois(list); dealCache.delete(P.id); };
+  const got = (list: Loi[]) => { setLois(list); dealCache.delete(cacheKey(P.id, P.propertyId)); };
 
   const create = () => run(async () => {
     if (draft.trim() && !window.confirm("Fill the letter in again from the toolkit? What is in the box now is replaced. Saved versions are kept.")) return;
     const text = buildLoiLetter(s, c);
     setDraft(text); setViewing(null); setEditing(false);
-    if (text.trim() !== (latest?.body ?? "")) got(await api.saveLoi(P.id, text, "Filled in from the toolkit"));
+    if (text.trim() !== (latest?.body ?? "")) got(await api.saveLoi(P.id, text, "Filled in from the toolkit", P.propertyId));
   });
-  const save = () => run(async () => { got(await api.saveLoi(P.id, draft)); setMsg({ tone: "good", text: "Saved as a new version." }); });
+  const save = () => run(async () => { got(await api.saveLoi(P.id, draft, "", P.propertyId)); setMsg({ tone: "good", text: "Saved as a new version." }); });
   const googleDoc = () => run(async () => {
-    const list = dirty ? await api.saveLoi(P.id, draft) : lois!;
+    if (P.shareWithWildflower && (dirty || !latest?.googleDocUrl) && !window.confirm(`Create a Google Doc of this letter? You and Wildflower facilities support (${info?.supportEmail ?? "support team"}) will have edit access to it.`)) return;
+    const list = dirty ? await api.saveLoi(P.id, draft, "", P.propertyId) : lois!;
     got(list);
-    const next = await api.loiGoogleDoc(P.id);
+    const next = await api.loiGoogleDoc(P.id, P.propertyId);
     got(next);
     if (next[0]?.googleDocUrl) window.open(next[0].googleDocUrl, "_blank", "noopener");
   });
   const share = () => run(async () => {
-    if (!P.shareWithWildflower && !window.confirm("This shares the whole project with Wildflower facilities support (they can see it, not change it) and tells them your letter is ready to look at. Go ahead?")) return;
-    if (dirty) got(await api.saveLoi(P.id, draft));
-    const r = await api.shareLoi(P.id);
+    if (!confirmSupportShare(info?.supportEmail, P.shareWithWildflower, `They’ll get the latest letter link for ${c.lease.selectedName} and a Google Doc link if one exists.`)) return;
+    if (dirty) got(await api.saveLoi(P.id, draft, "", P.propertyId));
+    const r = await api.shareLoi(P.id, P.propertyId);
     got(r.lois); P.onShared(); fillAsked();
     setMsg({ tone: "good", text: r.emailed ? "Sent. Facilities support has an email with the link, and can see this project." : "Shared. Facilities support can see this project; send them a note too, because the email didn't go out." });
   });
   const copy = () => { void navigator.clipboard?.writeText(viewing?.body ?? draft).then(() => setMsg({ tone: "good", text: "Copied." })); };
 
-  if (!lois) return <Card title="Your letter of intent"><p className="text-sm text-[#6B6B6B]">Loading…</p></Card>;
+  if (!P.propertyId) return <Note tone="warn">Open a property before preparing its letter.</Note>;
+  if (!lois) return <Card title="Your letter of intent"><p className="text-sm text-[#6B6B6B]">Loading the saved letter for this property…</p></Card>;
   const shown = viewing?.body ?? draft;
   return (
     <Card title="Your letter of intent" right={latest ? <Badge tone={latest.status === "Draft" ? "plain" : latest.status === "Signed" || latest.status === "Agreed" ? "good" : "warn"}>{latest.status}</Badge> : null}
@@ -122,7 +135,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
           <ol className="mb-4 flex flex-wrap gap-1.5 text-xs" aria-label="Where the letter stands">
             {LOI_STATUSES.map((st, i) => {
               const at = LOI_STATUSES.indexOf(latest?.status ?? "Draft");
-              return <li key={st}><button disabled={!canEdit || busy || !latest || st === latest.status} onClick={() => run(async () => { got(await api.setLoiStatus(P.id, st)); if (st === "Sent to landlord") fillAsked(); })}
+              return <li key={st}><button disabled={!canEdit || busy || !latest || st === latest.status} onClick={() => run(async () => { got(await api.setLoiStatus(P.id, st, P.propertyId)); if (st === "Sent to landlord") fillAsked(); })}
                 className={`rounded-full border px-2.5 py-1 font-semibold ${i === at ? "border-[#007E77] bg-[#007E77] text-white" : i < at ? "border-[#7AD1CC] bg-[#E0F4F3] text-[#005651]" : "border-[#EAEAEA] bg-white text-[#6B6B6B]"} ${canEdit ? "hover:border-[#007E77]" : ""}`}>{i + 1}. {st}</button></li>;
             })}
           </ol>
@@ -160,7 +173,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
 const UPLOAD: Record<DocKind, { title: string; intro: string; button: string }> = {
   landlord_loi: { title: "The landlord's letter or counter", intro: "Upload what the landlord sent back. The review compares it with your offer above: what changed, what is missing, and what to push on.", button: "Upload the landlord's letter" },
   draft_lease: { title: "Check a draft lease", intro: "Upload the draft lease. AI goes through the checklist above, quotes the lease on each term, marks it Meets, Gap or Missing, and suggests wording for the gaps. Then it reads the whole lease for what the checklist doesn't catch: terms that differ from what you offered or agreed, unusual or one-sided clauses, costs beyond rent, dates and numbers that don't add up, the lease in plain words, and questions for your lawyer. It is made by AI and it is not legal advice: your lawyer still reviews the lease before you sign.", button: "Upload the draft lease" },
-  school_loi: { title: "Already have an LOI? Upload it for feedback", intro: "Brokers often draft one. Upload it and the review checks it against the 16% guideline, your must-haves and the lease checklist's deal-breakers, before the landlord sees it. Its terms fill the negotiation tracker's What we asked column.", button: "Upload your LOI" },
+  school_loi: { title: "Already have an LOI? Upload it for feedback", intro: "Brokers often draft one. Upload it and the review checks the proposed rent, your must-haves and the lease checklist's deal-breakers, before the landlord sees it. Its terms fill the negotiation tracker's What we asked column.", button: "Upload your LOI" },
   signed_lease: { title: "Pull the dates from your signed lease", intro: "Upload the signed lease. The review finds the key dates and numbers (rent start, rent steps, renewal notice, end date) for you to check and save below.", button: "Upload the signed lease" },
 };
 const NUMBER_ROWS: { key: keyof DocNumbers; label: string; field: string; kind: "num" | "money" | "pct" | "text" }[] = [
@@ -283,26 +296,26 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
   const input = useRef<HTMLInputElement>(null);
   const ai = !!info?.features.ai;
   const autoFill = useAutoFill(s, c);
-  const load = useCallback(() => api.documents(P.id).then((d) => { const mine = d.filter((x) => x.kind === kind); autoFill(mine); setDocs(mine); }).catch((e) => setErr(e.message)), [P.id, kind]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (ai) void load(); }, [ai, load]);
+  const load = useCallback(() => api.documents(P.id, P.propertyId).then((d) => { const mine = d.filter((x) => x.kind === kind && x.propertyId === P.propertyId); autoFill(mine); setDocs(mine); }).catch((e) => setErr(e.message)), [P.id, P.propertyId, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ai && P.propertyId) void load(); }, [ai, load]);
   const running = !!docs?.some((d) => d.reviewStatus === "running" && !d.stuck);
   // Check on a running review every 4 seconds; after three failed checks in a row, stop (the error shows) until the next action.
   const [pollOff, setPollOff] = useState(false);
   useEffect(() => {
     if (!running || pollOff) return;
     let misses = 0;
-    const t = setInterval(() => { void api.documents(P.id).then((d) => { misses = 0; setErr(null); setDocs(d.filter((x) => x.kind === kind)); }).catch((e) => {
+    const t = setInterval(() => { void api.documents(P.id, P.propertyId).then((d) => { misses = 0; setErr(null); const mine = d.filter((x) => x.kind === kind && x.propertyId === P.propertyId); autoFill(mine); setDocs(mine); }).catch((e) => {
       if (++misses >= 3) { setErr(`MyWildflower couldn't check on the review: ${e?.message ?? "no answer"}. Reload the page to try again.`); setPollOff(true); }
     }); }, 4000);
     return () => clearInterval(t);
-  }, [running, pollOff, P.id, kind]);
+  }, [running, pollOff, P.id, P.propertyId, kind]);
   const now = useNow(running);
-  if (!ai) return null;
+  if (!ai || !P.propertyId) return null;
   const U = UPLOAD[kind];
   const upload = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true); setErr(null);
-    try { await api.uploadDocument(P.id, kind, f); await load(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); if (input.current) input.current.value = ""; }
+    try { await api.uploadDocument(P.id, kind, f, P.propertyId); await load(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); if (input.current) input.current.value = ""; }
   };
   const act = async (fn: () => Promise<unknown>) => { setErr(null); setPollOff(false); try { await fn(); await load(); } catch (e: any) { setErr(e.message); } };
   return (
@@ -322,6 +335,7 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
             {d.reviewStatus === "failed" ? <Note tone="bad">{d.reviewError ?? "The review didn't work."}</Note> : null}
             {d.reviewStatus === "done" && d.review ? (
               <>
+                {P.propertyId && d.reviewRevision !== P.propertyVersion ? <Note tone="warn">This review used an earlier saved copy. Check the current terms before applying anything.</Note> : null}
                 <div className="mb-2"><AiTag source={`${d.filename}, read by AI`} check={kind === "signed_lease" ? "Check every date against the lease." : "Check it against the document and with facilities support."} /></div>
                 <div className="mb-3"><TalkFirst e={d.review.escalate} /></div>
                 {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "school_loi" ? <SchoolLoiReviewView d={d} s={s} c={c} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} filename={d.filename} />}
@@ -332,8 +346,8 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
               </>
             ) : null}
             {canEdit ? <div className="mt-3 flex gap-4 text-xs">
-              {d.reviewStatus !== "running" || d.stuck ? <button className="underline" onClick={() => act(() => api.reviewDocument(P.id, d.id))}>{d.reviewStatus === "done" ? "Review it again" : d.reviewStatus === "none" ? "Review it" : "Try again"}</button> : null}
-              <button className="text-[#8a2a1f] underline" onClick={() => { if (window.confirm(`Remove ${d.filename} and its review from this project?`)) void act(() => api.removeDocument(P.id, d.id)); }}>Remove</button>
+              {d.reviewStatus !== "running" || d.stuck ? <button className="underline" onClick={() => act(() => api.reviewDocument(P.id, d.id, P.propertyId))}>{d.reviewStatus === "done" ? "Review it again" : d.reviewStatus === "none" ? "Review it" : "Try again"}</button> : null}
+              <button className="text-[#8a2a1f] underline" onClick={() => { if (window.confirm(`Remove ${d.filename} and its review from this project?`)) void act(() => api.removeDocument(P.id, d.id, P.propertyId)); }}>Remove</button>
             </div> : null}
           </div>
         </details>
@@ -377,15 +391,15 @@ export function QuestionBox({ step }: { step: "loi" | "lease" }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const ai = !!info?.features.ai;
-  useEffect(() => { if (ai) api.questions(P.id, step).then(setList).catch(() => {}); }, [ai, P.id, step]);
-  if (!ai) return null;
+  useEffect(() => { if (ai && P.propertyId) api.questions(P.id, step, P.propertyId).then(setList).catch(() => {}); }, [ai, P.id, P.propertyId, step]);
+  if (!ai || !P.propertyId) return null;
   const ask = async (q: string) => {
     if (!q.trim() || busy) return;
     setBusy(true); setErr(null);
-    try { const a = await api.ask(P.id, step, q); setList((l) => [a, ...l]); setText(""); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    try { const a = await api.ask(P.id, step, q, P.propertyId); setList((l) => [a, ...l]); setText(""); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   const flag = async (a: Asked, flagged: boolean, note: string) => {
-    try { await api.flagAnswer(P.id, a.id, flagged, note); setList((l) => l.map((x) => (x.id === a.id ? { ...x, flagged, flagNote: flagged ? note : "" } : x))); } catch (e: any) { setErr(e.message); }
+    try { await api.flagAnswer(P.id, a.id, flagged, note, P.propertyId); setList((l) => l.map((x) => (x.id === a.id ? { ...x, flagged, flagNote: flagged ? note : "" } : x))); } catch (e: any) { setErr(e.message); }
   };
   return (
     <Card title="Questions about your LOI or lease? Ask here." intro="Answers use your toolkit numbers and quote your uploaded letter or lease. They are short on purpose.">
@@ -398,4 +412,48 @@ export function QuestionBox({ step }: { step: "loi" | "lease" }) {
       {list.length ? <ul className="mt-4 space-y-3">{list.map((a) => <AnswerView key={a.id} a={a} onFlag={(f, n) => flag(a, f, n)} />)}</ul> : null}
     </Card>
   );
+}
+
+// Earlier records have no reliable address. Let people consult them at the
+// project level without feeding them into any property's forms or AI reviews.
+export function UnlinkedDealHistory({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return <details className="rounded-lg border border-[#EAEAEA] bg-white p-4 text-sm" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold">Earlier records without a property</summary>
+    {open && <EarlierRecords key={id} id={id} />}
+  </details>;
+}
+
+function EarlierRecords({ id }: { id: string }) {
+  const [data, setData] = useState<{ lois: Loi[]; docs: Doc[]; questions: Asked[] } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.deal(id), api.documents(id), api.questions(id, "loi"), api.questions(id, "lease")])
+      .then(([deal, docs, first, second]) => {
+        if (active) setData({ lois: deal.lois, docs, questions: [...first, ...second] });
+      })
+      .catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [id]);
+  if (error) return <Note tone="warn">{error}</Note>;
+  if (!data) return <p role="status">Looking for earlier records…</p>;
+  if (!data.lois.length && !data.docs.length && !data.questions.length) return <p className="mt-3">No unlinked records.</p>;
+  return <div className="mt-3 space-y-3">
+    <p>We couldn’t verify which property these records belong to. They stay here for reference. Check the address before using an older letter or uploading a file again.</p>
+    {data.lois.map(l => <details key={l.id}>
+      <summary className="cursor-pointer text-[#007E77]">Letter {l.n} · {when(l.at)} · {l.status}</summary>
+      <Highlighted text={l.body} />
+      {l.googleDocUrl && <a className={link} href={l.googleDocUrl} target="_blank" rel="noreferrer">Open the saved Google Doc</a>}
+    </details>)}
+    {data.docs.map(d => <details key={d.id}>
+      <summary className="cursor-pointer text-[#007E77]">{d.filename} · {when(d.at)}</summary>
+      <p>{d.review?.plainSummary || d.review?.summary || d.reviewError || "No summary is available."}</p>
+      {d.review?.escalate && <TalkFirst e={d.review.escalate} />}
+    </details>)}
+    {data.questions.length > 0 && <details>
+      <summary className="cursor-pointer text-[#007E77]">Earlier questions and answers</summary>
+      <ul className="mt-2 space-y-2">{data.questions.map(a => <AnswerView key={a.id} a={a} />)}</ul>
+    </details>}
+  </div>;
 }
