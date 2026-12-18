@@ -32,4 +32,5 @@ jobs:
           DATABASE_URL: postgresql://fixture:fixture@127.0.0.1:5432/access_fixture
         run: npx --no-install tsx server/platform/tests/mywildflower-access.test.ts
       - name: Gusto company isolation and refresh using simulated payroll
+        if: ${{ !cancelled() }}
         run: npx --no-install tsx server/platform/tests/finance-gusto.test.ts

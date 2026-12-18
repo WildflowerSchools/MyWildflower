@@ -239,7 +239,7 @@ try {
   await check("a milestone that waits on unfinished ones cannot be completed, and the answer names them", async () => {
     const r = await call("PUT", "/v1/workflow/steps/st-a2/complete", "u-tla");
     assert.equal(r.status, 409);
-    assert.match(r.body.error, /waits on earlier milestones.*Find your partners/);
+    assert.match(r.body.error, /Finish "Find your partners" first\. This milestone waits on it\./);
     assert.deepEqual(r.body.waiting_on, [{ id: "pr-a1", title: "Find your partners" }]);
     const d = await call("PUT", "/v1/workflow/steps/st-a2d/select_option", "u-tla", { step: { selected_option_id: "opt-1" } });
     assert.equal(d.status, 409);
@@ -275,7 +275,7 @@ try {
     await pool.query("UPDATE workflow_instance_processes SET completion_status = 2 WHERE external_identifier = 'pr-a1'");
     await run("st-a2", (db, step) => actions.uncompleteStep(db, opts, step, me));
     assert.equal((await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier = 'st-a2'")).rows[0].completed, false);
-    await assert.rejects(run("st-a2", (db, step) => actions.completeStep(db, opts, step, me)), /waits on earlier milestones/);
+    await assert.rejects(run("st-a2", (db, step) => actions.completeStep(db, opts, step, me)), /Finish "Find your partners" first/);
   });
 
   await check("the connector uses the same rule", async () => {
