@@ -1,55 +1,35 @@
-# Wildflower Schools Network Platform
+# MyWildflower
 
 ## Overview
 
-This project is a unified digital platform for the Wildflower Schools Network, a decentralized community of small, Montessori, teacher-led schools. Its main purpose is to provide a comprehensive application for teacher-leaders, staff, families, and administrators to manage school operations, student enrollment, communication, billing, and governance. The platform aims to streamline administrative tasks, enhance communication, and support the unique operational model of Wildflower schools. Key capabilities include user and role management, multi-school and classroom administration, family and child tracking, financial management (tuition, billing), communication tools, and a knowledge base.
+MyWildflower is the app Wildflower teacher leaders use to start and run their schools, and that Wildflower Foundation
+staff use to support them: the network directory, the startup journey and open school checklist, school and personal
+profiles, the knowledge library, the facilities toolkit, the board tool, and (on staging) planning, finance, families
+and staff tools. It also serves a Claude connector at `/mcp`.
 
-## User Preferences
+Read `AGENTS.md` first. Then `docs/architecture.md` (what runs where), `docs/ways-of-working.md` (pull requests and
+releases) and `docs/lessons.md`.
 
-Preferred communication style: Simple, everyday language.
+## Rules for Replit Agent in this Repl
 
-## System Architecture
+- **Do not write or change code here.** All code changes are pull requests on GitHub (`WildflowerSchools/MyWildflower`).
+  This Repl pulls from GitHub. If something needs changing, describe it; do not edit files.
+- Do only what you were asked: pull, build, run a named script, read logs, or read the database read-only.
+- Pull with the recipe in `docs/ways-of-working.md` (Releasing). Never `git reset --hard` to an older commit, never
+  push from here, and never merge `staging` into `main` or the reverse.
+- Never run `npm run db:push` (drizzle-kit push). Platform SQL is applied with `npm run db:platform`.
+- Do not publish unless the person asked for this publish.
+- On the staging Repl, settings go in Secrets only (`docs/staging.md`).
 
-### Frontend Architecture
-- **Framework**: React 18 with TypeScript
-- **Build Tool**: Vite
-- **UI Framework**: Tailwind CSS with Radix UI components (shadcn/ui)
-- **Routing**: Wouter for client-side routing
-- **State Management**: TanStack React Query for server state management
-- **Styling**: CSS-in-JS with CSS variables for theming, includes comprehensive viewmode-aware styling system with authentic Wildflower branding and dual-theme (desktop light, mobile dark) support.
-- **Key Features**: Centralized data loading with client-side filtering (e.g., `useAppData`, `useClientFilters`), responsive design across all interfaces (mobile-first with desktop optimization), interactive animated app guide, comprehensive observations grid system with note and photo functionality, simplified classroom interface with tab-based navigation, enhanced mobile interfaces, multi-selection for classroom schedules.
-- **Internationalization**: Comprehensive i18n system with full Spanish support and language switcher.
+## User preferences
 
-### Backend Architecture
-- **Runtime**: Node.js with Express.js
-- **Language**: TypeScript with ES modules
-- **API Pattern**: RESTful API
-- **Real-time Communication**: WebSocket support
-- **Session Management**: Express sessions with PostgreSQL store
-- **Core Features**: Complete user management system (invitation, deletion, role emulation), comprehensive child and family tracking (transportation, communication preferences, income verification, health/learning profiles), network school year and holiday management, classroom CRUD, comprehensive academic calendar system, classroom scheduling and program offerings, tuition plans and sliding scale pricing, survey-based role assignment system, temporal enrollment tracking with classroom-year combinations, FERPA-compliant enrollment-specific family messaging channels.
-- **Role System**: 5-level hierarchical role system (database-driven with UUIDs), time-based role management with audit trail, multiple email address support per user.
-- **Temporal Enrollment Model**: New data model supporting families and children moving across schools/classrooms over time with enrollment periods, classroom-year assignments for guides/teachers, and automated creation of school-specific family messaging channels for FERPA compliance.
+Preferred communication style: simple, everyday language.
 
-### Data Storage Solutions
-- **Primary Database**: PostgreSQL (configured for Neon serverless)
-- **ORM**: Drizzle ORM with schema-first approach
-- **Schema Location**: `/shared/schema.ts`
-- **Migrations**: Managed through Drizzle Kit
-- **Key Tables**: New temporal enrollment model includes `classroom_years`, `guide_assignments`, updated `enrollments` with family_id and classroom_year_id, updated `channels` with enrollment-specific messaging support
+## Stack (short)
 
-## External Dependencies
-
-### Core Infrastructure
-- **Database**: Neon PostgreSQL serverless
-- **Authentication**: Replit OpenID Connect (OIDC) provider
-- **Email Service**: SendGrid (for user invitations)
-
-### UI & Styling
-- **Component Library**: Radix UI primitives with shadcn/ui styling
-- **Icons**: Font Awesome
-- **Styling**: Tailwind CSS
-
-### Development Tools
-- **Build Tools**: Vite, TypeScript, PostCSS, Autoprefixer
-- **UI Animations**: Framer Motion (for animated app guide)
-- **Date Handling**: Google Calendar API (for accurate holiday dates)
+- Server: Node.js 20, Express, TypeScript (ES modules), one process; production runs the bundle `dist/index.js`.
+- Front ends: the MyWildflower website (Next.js, `mywildflower-site/`) at the root; the platform screens (React, Vite,
+  wouter, Tailwind, shadcn/ui, `client/`) at `/facilities` and `/board`.
+- Database: Postgres, schemas `mywildflower`, `platform`, `wisdom` (and `public` for an older prototype at `/fullapp`).
+- Outside systems: Field Guide (system of record for people and schools), SendGrid, Replit App Storage, OpenAI, Google
+  Drive, and on staging QuickBooks, Stripe, Gusto and Transparent Classroom.
