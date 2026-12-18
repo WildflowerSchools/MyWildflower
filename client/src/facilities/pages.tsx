@@ -272,6 +272,7 @@ function ProjectScreen({id}:{id:string}) {
     onShared:()=>P.setProject(old=>old && {...old,shareWithWildflower:true}),
     goTo:(key:StepKey)=>go(key,i),
     propertyId:i>=0 ? propertyId(raw,i) : undefined, propertyIndex:i>=0 ? i : undefined,
+    reload:P.reload,
     propertyVersion:P.status==="saved" ? project.version : undefined,
   };
   const set=(changes:Change|Change[])=>P.set(scopeChanges(raw,i>=0 ? i : raw.afford.selected-1,changes));

@@ -58,8 +58,8 @@ export function ourSchool(s: FacilitiesState) {
   const maxKids = plan === undefined ? Math.max(...children) : N(plan?.capacity);
   const nonSpaceExpenses = N(plan?.nonSpaceExpenses) > 0 && maxKids > 0 ? plan!.nonSpaceExpenses : null;
   const rentTargetMonthly = nonSpaceExpenses == null ? null : nonSpaceExpenses * target / (1 - target) / (12 * 1.03 ** 4);
-  const base = N(plan?.rentMonthly) * 12 * 1.03 ** 4;
-  const rentShare = nonSpaceExpenses == null || plan?.rentMonthly == null ? null : base / (base + nonSpaceExpenses);
+  const base = N(plan?.rentMonthly) * 12 * (1 + (plan?.activeSpace?.annualIncrease ?? .03)) ** 4;
+  const rentShare = nonSpaceExpenses == null || plan?.rentMonthly == null ? null : base / (base + nonSpaceExpenses + (plan?.activeSpace?.year5Extras ?? 0));
   const tuitionRevenue = children.map((k, i) => k * N(t.tuition) * Math.pow(1 + t.yearlyIncrease, i)); // row 23
   const totalRevenue = tuitionRevenue.map((r) => r + N(t.otherRevenue)); // row 24
   const otherSpaces = p2.mustHaveSqft; // B42 / B20
@@ -580,7 +580,7 @@ export function tryInPlan(s: FacilitiesState, c: Computed) {
   }, c.school);
   const openingRent = plan.rentMonthly;
   const years = assumed.years.slice(0, 5).map(y => {
-    const planned = openingRent * 12 * 1.03 ** (y.year - 1);
+    const planned = plan.activeSpace?.yearCosts[y.year - 1] ?? plan.estimatedYearCosts?.[y.year - 1] ?? openingRent * 12 * 1.03 ** (y.year - 1);
     const cost = months == null && current.used.freeMonths > 0 ? null : y.total;
     return { year: y.year, planned, cost, change: cost == null ? null : cost - planned, assumed: y.year > term };
   });

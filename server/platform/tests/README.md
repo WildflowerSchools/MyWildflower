@@ -83,6 +83,11 @@ key and by sign-in.
 refresh, the company a token is for, payroll costs this fiscal year, the next payday, people on payroll, and staging. No
 database: `npx tsx server/platform/tests/finance-gusto.test.ts`. `finance.test.ts` also covers connecting Gusto.
 
+`facilities-working-plan.test.ts` needs a disposable database with the support, calendar and menu fixtures.
+It covers the preview, confirmation, replacement and restoration of a school’s space costs through the
+service and connector, including changes made while someone was reviewing the plan. Run
+`node --import tsx shared/facilities/workingPlan.test.ts` for the companion calculations without a database.
+
 `facilities-deal.test.ts` runs the same way as `service.test.ts`. It covers the deal tools on steps 6 to 8 of the facilities
 toolkit: the letter of intent filled in from the toolkit (blanks kept and highlighted), saved versions and status, sharing
 with facilities support (email captured), the Google Doc (a stand-in), the "facilities_ai" switch, uploaded documents and

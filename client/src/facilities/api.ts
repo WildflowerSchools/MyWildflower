@@ -1,4 +1,5 @@
 // Calls to /api/facilities. The server runs every change through the same service Claude's tools use.
+import type { FacilityPreview } from "@shared/facilities/workingPreview";
 import type { PlanningSummary } from "@shared/facilities/planning";
 import type { Computed } from "@shared/facilities/calc";
 import type { Change } from "@shared/facilities/changes";
@@ -60,6 +61,13 @@ export const api = {
   me: () => call<{ email: string; firstName: string | null; isStaff: boolean }>("GET", "/me"),
   list: (archived = false) => call<ProjectSummary[]>("GET", `/projects${archived ? "?archived=1" : ""}`),
   schools: () => call<FacilitySchool[]>("GET", "/schools"),
+  previewSpace: (id: string, propertyId: string, startupOverlap: number) =>
+    call<FacilityPreview>("POST", `/projects/${id}/working-plan/preview`, { propertyId, startupOverlap }),
+  applySpace: (id: string, propertyId: string, preview: FacilityPreview) =>
+    call<FacilityPreview>("POST", `/projects/${id}/working-plan/apply`, {
+      propertyId, expectedVersion: preview.projectVersion, startupOverlap: preview.proposed?.startupOverlap,
+      planRevision: preview.planRevision, confirmed: true,
+    }),
   linkSchool: (id: string, schoolKey: string, expectedVersion: number) => call<Project>("POST", `/projects/${id}/school`, { schoolKey, expectedVersion }),
   create: (p: { name: string; schoolKey?: string; sample?: boolean; schoolName?: string }) => call<Project>("POST", "/projects", p),
   get: (id: string) => call<Project>("GET", `/projects/${id}`),

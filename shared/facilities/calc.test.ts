@@ -162,7 +162,11 @@ near("licensing filled: toilets", o.missing.toilets, false); near("licensing fil
   const trial = tryInPlan(view, x)!;
   near("replace budgeted opening rent", trial.upfrontChange, x.lease.upfront! - 6000);
   near("first-year rent replaces plan base", trial.years[0].change, 64200 - 36000);
-  near("Year 5 baseline growth", trial.years[4].planned, 36000 * 1.03 ** 4);
+  // This saved startup plan has a flat rent assumption. Never apply a second
+  // growth estimate on top of a schedule that Planning has already costed.
+  near("Year 5 uses the school’s saved annual projection", trial.years[4].planned, 36000);
+  const early = withPlanning(raw, { ...plan, estimatedYearCosts: undefined });
+  near("without a projection, rent rises 3% each year", tryInPlan(early, computeAll(early))!.years[4].planned, 36000 * 1.03 ** 4);
   near("trial never changes terms or plan", JSON.stringify(view), snapshot);
   near("linked facts do not change the stored project", raw.prework1.schoolName === view.prework1.schoolName, false);
   near("design for places rather than enrolled", x.school.maxKids, 28);

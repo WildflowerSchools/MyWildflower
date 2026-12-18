@@ -37,6 +37,7 @@ export function PlanSummary({ planning: p, schoolKey, school }: Props) {
         ? missing?.label === "Loan interest unavailable" ? "Needs interest costs" : link(missing?.step ?? "costs")
         : money(target)} source={target != null ? "Opening year · before extras" : missing?.label} />
     </Grid>
+    {p.activeSpace && <p className="mt-2 text-sm">Your working plan uses <strong>{p.activeSpace.address}</strong>. {link("facilities", "Review in Planning")}</p>}
     {areaChanged && <p className="mt-2 text-sm">Planning budgets for {area(p.plannedArea!)}. Check whether that gives you enough room. {link("facilities", "Review space in Planning")}</p>}
     <details className="mt-4 text-sm">
       <summary className="cursor-pointer font-semibold text-[#005651]">Where these estimates come from</summary>
@@ -59,7 +60,7 @@ export function PlanSummary({ planning: p, schoolKey, school }: Props) {
             {m.label === "Loan interest unavailable" ? "The startup plan doesn’t give a Year 5 interest amount for this loan yet." : link(m.step, m.label)}
           </li>)}</ul>
         </div>}
-        <p>The starting target puts base rent at 13% of Year 5 expenses at full enrollment. We project 3% yearly increases in pay and rent. Each address adds its own recurring charges. Check opening cash separately.</p>
+        <p>The starting target puts base rent at 13% of Year 5 expenses at full enrollment. The search target assumes 3% yearly increases in pay and rent. Each address adds its own recurring charges. Check opening cash separately.</p>
         {p.nonSpaceExpenses != null && <p>Year 5 operating expenses before building costs are {money(p.nonSpaceExpenses)}. This estimate assumes no separate loan interest. Principal payments affect cash only.</p>}
         <p className="text-xs">{p.updatedAt ? `Based on Planning saved in MyWildflower on ${date(p.updatedAt)}.` : "No saved startup plan yet."} Planning opens in a new tab. Refresh this page after saving.</p>
       </div>

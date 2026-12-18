@@ -14,6 +14,7 @@ import {
   EXERCISES, ageGroupFromName, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
 } from "./model";
 import { foundingPlan } from "./founding";
+import type { FacilityDraft } from "@shared/facilities/workingPlan";
 import { adoptionStatus, queueAdoption, sendAdoptions } from "./adopt";
 
 export class BudgetError extends Error {
@@ -140,15 +141,16 @@ export async function getExercises(userId: string, schoolKey: string) {
   const k = schoolKeyOf(schoolKey);
   const row = await run(userId, async (q) => {
     await canSee(q, k);
-    return (await q("SELECT * FROM plan_exercises WHERE school_key = $1", [k]))[0];
+    return (await q("SELECT *, wf_facility_plan_tl(school_key) AS can_restore_space FROM plan_exercises WHERE school_key = $1", [k]))[0];
   });
+  const facilityDraft = (row?.facility_draft ?? null) as FacilityDraft | null;
   const answers = (row?.answers ?? {}) as Record<string, unknown>;
   return {
-    sections: EXERCISES, answers, updatedAt: row?.updated_at ?? null,
+    sections: EXERCISES, answers, facilityDraft, canRestoreSpace: row?.can_restore_space === true, updatedAt: row?.updated_at ?? null,
     indoorSquareFeet: indoorSquareFeet(answers),
     outdoorSquareFeet: outdoorSquareFeet(answers),
-    preview: compute(fromExercises(answers, 0)),
-    fiveYear: foundingPlan(answers),
+    preview: compute(fromExercises(answers, 0, facilityDraft)),
+    fiveYear: foundingPlan(answers, 5, facilityDraft),
     sheet: row?.sheet_id ? { url: `https://docs.google.com/spreadsheets/d/${row.sheet_id}/edit`, updatedAt: row.sheet_updated_at ?? null } : null,
   };
 }
@@ -244,11 +246,16 @@ export async function createVersion(who: Person, b: any) {
     inputs = cleanInputs(source.inputs);
     name ||= revise ? `Revision of ${source.name}` : source.fiscal_year !== fy ? `${fiscalLabel(fy)}, from the ${fiscalLabel(source.fiscal_year)} plan`.slice(0, 200) : `Copy of ${source.name}`.slice(0, 200);
   } else if (from === "exercises") {
-    const [ex] = await run(who.userId, async (q) => { await canSee(q, k); return q("SELECT answers FROM plan_exercises WHERE school_key = $1", [k]); });
+    const [ex] = await run(who.userId, async (q) => { await canSee(q, k); return q("SELECT answers, facility_draft FROM plan_exercises WHERE school_key = $1", [k]); });
     if (!ex) throw new BudgetError(400, "Fill in the startup plan first.");
     const answers = ex.answers as Record<string, unknown>;
     const first = Number(answers.firstYear);
-    inputs = fromExercises(answers, Number.isInteger(first) && first <= fy ? Math.min(6, fy - first) : 0);
+    const year = Number.isInteger(first) && first > 0 && first <= fy ? fy - first : 0;
+    const facilityDraft = (ex.facility_draft ?? null) as FacilityDraft | null;
+    if (facilityDraft && year >= facilityDraft.years.length) {
+      throw new BudgetError(400, "This year falls beyond the projection for your space. Check the opening year or start a separate annual draft.");
+    }
+    inputs = fromExercises(answers, facilityDraft ? year : Math.min(6, year), facilityDraft);
     name ||= "First draft from the startup plan";
     const unsure = inputs.enrollment.programs.filter((p) => !ageGroupFromName(p.name) && p.ageGroup === "preschool").map((p) => p.name);
     if (unsure.length) ageNote = `Check the age group for ${unsure.join(", ")} under Enrollment: it was set to preschool (3 to 6) because the startup plan didn't say, and it decides the staffing ratio.`;

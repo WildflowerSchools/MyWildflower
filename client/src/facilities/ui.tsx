@@ -9,7 +9,7 @@ import type { FacilitiesState } from "@shared/facilities/model";
 export interface Ctx { set: (c: Change | Change[]) => void; canEdit: boolean }
 export const EditCtx = createContext<Ctx>({ set: () => {}, canEdit: false });
 /** The project a step belongs to, for the parts that keep their own records (letters, uploads, questions). goTo opens another tab. */
-export interface ProjectInfo { id: string; propertyId?: string; propertyIndex?: number; propertyVersion?: number; role: string; shareWithWildflower: boolean; onShared: () => void; goTo?: (step: StepKey) => void }
+export interface ProjectInfo { reload?: () => Promise<unknown>; id: string; propertyId?: string; propertyIndex?: number; propertyVersion?: number; role: string; shareWithWildflower: boolean; onShared: () => void; goTo?: (step: StepKey) => void }
 export const ProjectCtx = createContext<ProjectInfo>({ id: "", role: "viewer", shareWithWildflower: false, onShared: () => {} });
 
 /** A link to another tab of the same project. */
