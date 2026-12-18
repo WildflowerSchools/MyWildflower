@@ -30,7 +30,7 @@ const CONNECT_ERRORS = {
 };
 
 /** Where this page's numbers come from, and the buttons to connect, read again or disconnect QuickBooks. */
-function ConnectionBar({ fin }) {
+function ConnectionBar({ fin, sample }) {
   const { query } = useRouter();
   const qbState = fin.summary?.connections?.quickbooks;
   const conn = qbState?.connection;
@@ -60,7 +60,7 @@ function ConnectionBar({ fin }) {
   } else {
     bar = (
       <Alert severity="info" action={qbState?.ready ? <Button small variant="contained" onClick={() => fin.connect("quickbooks")}>Connect QuickBooks</Button> : null}>
-        Sample numbers, not your school's.{" "}
+        {sample ? "Sample numbers, not your school's." : "QuickBooks isn’t connected."}{" "}
         {qbState?.ready
           ? "Connect your school's QuickBooks to see your own: you sign in to Intuit and choose the company, and MyWildflower only reads from it."
           : "Connecting your school's QuickBooks is coming soon."}
@@ -86,7 +86,7 @@ export default function FinanceFrame({ tab, children, sample = true, note, fin }
       <Stack spacing={3}>
         <AreaHeader title="Finance" />
         <AreaTabs label="Finance sections" value={tab} tabs={TABS.map(([p, label]) => [p || "/", label, `${base}${p}`])} />
-        {fin ? <ConnectionBar fin={fin} /> : sample ? (
+        {fin ? <ConnectionBar fin={fin} sample={sample} /> : sample ? (
           <Alert severity="info">
             Preview with sample numbers. This is how finance will work once your school's QuickBooks, Stripe and Gusto are
             connected; nothing here is your school's data yet.

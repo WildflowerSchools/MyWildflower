@@ -39,7 +39,7 @@ function overlay(base: Base, facts: Fact[], saved: boolean, message: string | nu
     states[f.key] = { status: f.working ? "working" : f.inForce!.status, changed: !!(f.working && f.inForce), decidedOn: f.inForce?.effectiveFrom ?? null };
   }
   const fg: FieldGuideProfile = { connected: true, linked: true, saved, facts: states, toDecide, message };
-  return { ...base, answers, indoorSquareFeet: indoorSquareFeet(answers), outdoorSquareFeet: outdoorSquareFeet(answers), preview: compute(fromExercises(answers, 0)), fiveYear: foundingPlan(answers), fieldGuide: fg };
+  return { ...base, answers, indoorSquareFeet: indoorSquareFeet(answers), outdoorSquareFeet: outdoorSquareFeet(answers), preview: compute(fromExercises(answers, 0, base.facilityDraft)), fiveYear: foundingPlan(answers, 5, base.facilityDraft), fieldGuide: fg };
 }
 
 const alone = (base: Base, connected: boolean, linked: boolean, message: string | null = null) =>

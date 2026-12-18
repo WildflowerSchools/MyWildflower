@@ -19,7 +19,13 @@ export interface PlanningSummary {
   indoorPerChild: Num;
   outdoorPerChild: Num;
   rentMonthly: Num; // opening-year base
-  rentBeforeOpening: Num; // rent already included in startup costs
+  rentBeforeOpening: Num; // estimated rent, or applied net cost before opening
+  canApplySpace?: boolean;
+  estimatedYearCosts?: number[]; // when supplied, compare with the actual saved plan in every year
+  activeSpace?: {
+    projectId: string; propertyId: string; address: string; projectVersion: number;
+    appliedAt: string; annualIncrease: number; yearCosts: number[]; year5Extras: number; startupOverlap: number;
+  };
   nonSpaceExpenses: Num; // full enrollment, Year 5, before this address's recurring costs
   missing: { label: string; step: string }[];
 }

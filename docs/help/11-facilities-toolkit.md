@@ -33,6 +33,26 @@ Practice projects always stay separate.
   The Year 5 rent check compares annual base rent with operating expenses at full enrollment.
   Review rent more closely above 13%, especially as it approaches 20%. Check cash at your expected enrollment.
 
+## Using a space in your working plan
+
+1. Open the address in **Our search**. Check the rent, months before opening, deposit and cost of required work.
+   Confirm zero where appropriate. Any proposed terms you entered take priority over the landlord’s offer.
+2. Under **Try in plan**, choose **Use this space in our plan**. A teacher leader at this school who can edit
+   the search can review startup cash and five years of costs. Check any missing estimates and assumed renewals.
+   Include any deposit in the cash you need to open. You may have to pay contractors before the landlord reimburses you.
+3. If the other startup costs in Planning already cover part of this expense, enter that amount and refresh
+   the preview. For instance, if you allowed $4,000 for repairs there and now have a $5,000 quote, enter $4,000.
+   The working plan will include the $5,000 once. Check any prior allowance again when changing spaces.
+4. Choose **Update working plan** to save a dated copy of the terms. People with access to Planning, including
+   support staff, can see the address and costs. Private search notes stay in Facilities. The school’s location
+   in Field Guide, signed agreements, ratified budgets and existing annual drafts stay unchanged.
+5. See the result in **Planning** and the **Finance** overview. New annual drafts built from startup estimates
+   use the corresponding year’s ongoing costs. The QuickBooks forecast stays separate. Review monthly timing
+   before committing. The working plan stays in MyWildflower while a space is active. Sheet export is unavailable.
+6. If a quote changes, **Review updated terms** to apply it. To switch addresses, review the other space.
+   To return to estimates, go to **Planning → Facilities** and review the change before confirming.
+   The search and your original estimates are preserved.
+
 ## Getting advice
 
 Search **Facilities guide** for a question or a term such as zoning, NNN or renewal.

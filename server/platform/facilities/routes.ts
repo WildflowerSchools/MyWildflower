@@ -7,6 +7,7 @@ import { CONTENT } from "@shared/facilities/content";
 import { ChangeError } from "@shared/facilities/changes";
 import { currentUser } from "../auth";
 import * as svc from "./service";
+import * as workingPlan from "./workingPlan";
 import * as deal from "./deal";
 import * as support from "./support";
 import * as terms from "./terms";
@@ -75,6 +76,10 @@ facilitiesRouter.get("/content", (_req, res) => { res.setHeader("cache-control",
 facilitiesRouter.get("/me", handle(async (req) => { const u = currentUser(req)!; return { email: u.claims.email, firstName: u.claims.first_name ?? null, isStaff: u.isStaff }; }));
 
 facilitiesRouter.get("/schools", handle((req) => svc.listSchools(uid(req))));
+facilitiesRouter.post("/projects/:id/working-plan/preview", handle((req) => workingPlan.previewFacilityDraft(uid(req), req.params.id, req.body ?? {})));
+facilitiesRouter.post("/projects/:id/working-plan/apply", handle((req) => workingPlan.applyFacilityDraft(uid(req), req.params.id, req.body ?? {}, "web")));
+facilitiesRouter.post("/working-plan/restore-preview", handle((req) => workingPlan.previewRemoval(uid(req), req.body?.schoolKey)));
+facilitiesRouter.post("/working-plan/restore", handle((req) => workingPlan.removeFacilityDraft(uid(req), req.body?.schoolKey, req.body ?? {}, "web")));
 facilitiesRouter.post("/projects/:id/school", handle((req) => svc.linkSchool(uid(req), req.params.id, req.body?.schoolKey, versionOf(req.body?.expectedVersion), "web")));
 facilitiesRouter.get("/projects", handle((req) => svc.listProjects(uid(req), { includeArchived: req.query.archived === "1" })));
 facilitiesRouter.post("/projects", handle((req) => svc.createProject(uid(req), { name: String(req.body?.name ?? ""), sample: !!req.body?.sample, schoolKey: req.body?.schoolKey, schoolName: req.body?.schoolName ? String(req.body.schoolName) : undefined }, "web")));

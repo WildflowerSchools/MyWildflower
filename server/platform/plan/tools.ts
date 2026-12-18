@@ -26,6 +26,15 @@ function shape(r: Awaited<ReturnType<typeof facts.profile>>, link: string) {
   const states = r.fieldGuide.facts as Record<string, facts.FactState>;
   return {
     link,
+    ...(r.facilityDraft ? {
+      workingSpace: {
+        address: r.facilityDraft.address, appliedAt: r.facilityDraft.appliedAt,
+        squareFeet: r.facilityDraft.sqft, peakStartupFundingNeed: r.fiveYear.peakStartupFundingNeed,
+        assumptions: r.facilityDraft.assumptions,
+        years: r.fiveYear.years.map(({ label, facility, net, cashChange }) => ({ label, facility, net, cashChange })),
+        note: "The working plan uses this space. The questions below retain the original estimates. Use facilities_plan_preview before replacing it or facilities_plan_restore to return to estimates.",
+      },
+    } : {}),
     sections: r.sections.map((s) => ({
       key: s.key, title: s.title, intro: s.intro,
       questions: s.questions.map((q: any) => ({

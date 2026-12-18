@@ -1,9 +1,13 @@
+import { planningSpaceCost } from "@shared/facilities/calc";
+import type { FacilityDraft } from "@shared/facilities/workingPlan";
 import type { Q } from "../db";
 import { foundingPlan } from "../plan/founding";
 import { cleanAnswers, compute, fromExercises, programsFor, totalCapacity } from "../plan/model";
 import { emptyPlanning, type PlanningSummary } from "@shared/facilities/planning";
 
 type Row = {
+  facility_draft?: FacilityDraft | null;
+  can_apply?: boolean;
   school_name: string;
   state: string | null;
   updated_at: Date | string | null;
@@ -15,7 +19,8 @@ type Row = {
  * forward an access token, or send individual salaries or tuition to a project. */
 export async function schoolFacts(q: Q, schoolKey: string, userId: string): Promise<PlanningSummary | null> {
   const [row] = await q<Row>(`
-    SELECT m.school_name, b.state, p.updated_at, p.answers
+    SELECT m.school_name, b.state, p.updated_at, p.answers, p.facility_draft,
+      wf_facility_plan_tl(m.school_key) AS can_apply
     FROM wf_my_menu_schools() m
     LEFT JOIN plan_exercises p ON p.school_key = m.school_key
     LEFT JOIN wf_my_school_fg_ids() link ON link.school_key = m.school_key
@@ -62,7 +67,23 @@ export function projectPlan(schoolKey: string, row: Row): PlanningSummary {
   p.indoorPerChild = typeof a.sqftIndoor === "number" ? a.sqftIndoor : null;
   p.outdoorPerChild = typeof a.sqftOutdoor === "number" ? a.sqftOutdoor : null;
   if (inputs.facilities.squareFeet > 0 && a.rentPerSqft != null) p.rentMonthly = inputs.facilities.rentMonthly;
-  if (p.rentMonthly != null && a.rentMonthsBefore != null) p.rentBeforeOpening = foundingPlan(a, 1).years[0].preRent;
+  if (!row.facility_draft && p.rentMonthly != null) {
+    const estimate = foundingPlan(a);
+    p.estimatedYearCosts = estimate.years.map(y => y.facility);
+    if (a.rentMonthsBefore != null) p.rentBeforeOpening = estimate.years[0].preRent;
+  }
+  p.canApplySpace = row.can_apply === true;
+  const d = row.facility_draft;
+  if (d) {
+    p.activeSpace = {
+      projectId: d.projectId, propertyId: d.propertyId, address: d.address, projectVersion: d.projectVersion,
+      appliedAt: d.appliedAt, annualIncrease: d.annualIncrease, yearCosts: d.years.slice(0, 5).map(y => planningSpaceCost(y.rent, y.extras)),
+      year5Extras: d.years[4].extras, startupOverlap: d.startupOverlap,
+    };
+    p.plannedArea = d.sqft;
+    p.rentMonthly = d.rentPerSqft * d.sqft / 12;
+    p.rentBeforeOpening = d.upfront;
+  }
   const missing = (label: string, step: string) => p.missing.push({ label, step });
   if (!capacity) missing("Planned places", "enrollment");
   if (!p.firstYear) missing("First school year", "enrollment");

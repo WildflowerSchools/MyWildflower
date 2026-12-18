@@ -1,20 +1,25 @@
 // Finance overview: cash, this month against the budget, what needs the school's eye, deposits and bills. With the
 // school's QuickBooks connected these are its own numbers; tuition (Stripe) and payroll (Gusto) say they aren't
-// connected yet. Without QuickBooks, the whole page is the sample preview.
+// connected yet. Only preview sample numbers when there is no working facility plan or QuickBooks data.
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Box, Chip } from "@mui/material";
 import { Typography, Link, Button } from "@ui";
 import FinanceFrame, { Panel, Bar, Row, Loading } from "@components/finance/FinanceFrame";
 import { SAMPLE as S, money } from "@lib/financeSample";
-import { useFinance, shortDay, budgetToDate } from "@lib/finance";
+import { useFinance, shortDay, budgetToDate, cashOutlookFromBooks } from "@lib/finance";
+import FacilityOutlook, { useFacilityOutlook } from "@components/finance/FacilityOutlook";
 
 const grid = (cols) => ({ display: "grid", gridTemplateColumns: { xs: "1fr", md: `repeat(${cols}, minmax(0,1fr))` }, gap: 2 });
 const NotYet = ({ what, where }) => (
   <Typography variant="bodySmall" lightened>{what} will show here once {where} is connected. Until then, nothing here is made up.</Typography>
 );
 
-function FromBooks({ qb, st, gu, budget, base }) {
+function FromBooks({ qb, st, gu, budget, base, withPlan }) {
+  // Project the existing books on their own. Adding the lease to a budget
+  // that may already contain it would count rent twice.
+  const outlook = withPlan ? cashOutlookFromBooks(qb, budget) : null;
+  const low = outlook?.months.filter(m => !m.actual).reduce((a, b) => !a || b.balance < a.balance ? b : a, null);
   const monthBudget = (annual) => (annual == null ? null : Math.round(annual / 12));
   const late = qb.unpaidInvoices.filter((i) => i.daysLate > 0);
   const overdueBills = qb.bills.filter((b) => b.overdue);
@@ -29,6 +34,8 @@ function FromBooks({ qb, st, gu, budget, base }) {
             {monthlyOut > 0 ? `About ${(qb.cash.total / monthlyOut).toFixed(1)} months of expenses · ` : ""}as of {shortDay(qb.asOf)}
           </Typography>
           {qb.cash.accounts.map((a) => <Row key={a.id} left={a.name} right={money(a.balance)} />)}
+          {low && <Row left="Lowest projected month-end" right={money(low.balance)} sub={`${low.label} ${low.year} · Existing forecast through ${outlook.endLabel}`} />}
+          {outlook?.needsReview && <Typography variant="bodySmall" warning>{outlook.needsReview}</Typography>}
         </Panel>
         <Panel title={qb.month.label}>
           <Typography variant="bodySmall">Money in {money(qb.month.income)}{budget ? ` of ${money(monthBudget(budget.income))} a month budgeted` : ""}</Typography>
@@ -90,11 +97,24 @@ function FromBooks({ qb, st, gu, budget, base }) {
 
 export default function FinanceHome() {
   const { schoolId } = useRouter().query;
+  // A school switch must clear both asynchronous reads before rendering.
+  return <Overview schoolId={schoolId} key={schoolId} />;
+}
+
+function Overview({ schoolId }) {
   const base = `/school/${schoolId}/finance`;
   const fin = useFinance(schoolId);
+  const plan = useFacilityOutlook(fin.summary ? schoolId : null);
+  if (fin.error && !fin.summary) return <FinanceFrame tab="/" sample={false} note={fin.error} />;
+  if (fin.loading || (!fin.qb && !plan)) return <FinanceFrame tab="/" sample={false}><Loading /></FinanceFrame>;
+  if (fin.qb || plan?.draft || plan?.unavailable || fin.summary?.connections?.quickbooks?.connection) return (
+    <FinanceFrame tab="/" fin={fin} sample={false}>
+      {plan?.draft && <FacilityOutlook schoolId={schoolId} draft={plan.draft} fiveYear={plan.fiveYear} />}
+      {plan?.unavailable && <Typography variant="bodySmall" lightened>Couldn’t load the working plan. Refresh to try again.</Typography>}
+      {fin.qb && <FromBooks qb={fin.qb} st={fin.stripe} gu={fin.summary?.gusto} budget={fin.budget} base={base} withPlan={!!plan?.draft} />}
+    </FinanceFrame>
+  );
   const lateTotal = S.tuition.late.reduce((n, l) => n + l.amount, 0);
-  if (fin.loading) return <FinanceFrame tab="/" fin={fin}><Loading /></FinanceFrame>;
-  if (fin.qb) return <FinanceFrame tab="/" fin={fin}><FromBooks qb={fin.qb} st={fin.stripe} gu={fin.summary?.gusto} budget={fin.budget} base={base} /></FinanceFrame>;
   return (
     <FinanceFrame tab="/" fin={fin}>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0,1fr))" }, gap: 2 }}>

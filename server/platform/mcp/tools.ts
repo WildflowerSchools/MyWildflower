@@ -5,6 +5,7 @@
 // person could on the site, under the same database rules. Amy's formulas run on this side
 // (@shared/facilities/calc): Claude reads results, it never recomputes them.
 
+import * as workingPlan from "../facilities/workingPlan";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -263,6 +264,34 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
     const p = await svc.updateProject(uid, project_id, changes, expected_version, "claude");
     return ok({ saved: true, version: p.version, changed: changes.map((c) => c.path), overview: overview(p, base) });
   }));
+
+  const space = { project_id: projectId, property_id: z.string().min(1).max(100) };
+  const overlap = z.number().nonnegative().describe("Dollars already in other one-time startup costs for this space. Use zero if none.");
+  server.registerTool("facilities_plan_preview", {
+    title: "Try a space in the school’s working plan",
+    description: "Compare the saved terms with the school’s current working plan. Show the teacher the address, assumptions, cash changes and any costs already budgeted. Ask for explicit confirmation before applying.",
+    inputSchema: { ...space, startup_overlap: overlap.optional() },
+    annotations: { readOnlyHint: true },
+  }, (a) => run(async () => ok(await workingPlan.previewFacilityDraft(uid, a.project_id, {
+    propertyId: a.property_id, startupOverlap: a.startup_overlap,
+  }))));
+  server.registerTool("facilities_plan_apply", {
+    title: "Use the reviewed space in the working plan",
+    description: "Only after the school’s teacher leader confirms this exact preview. Pass projectVersion, planRevision and the reviewed amount from facilities_plan_preview. This replaces the working space only. No location is selected, agreement signed or budget ratified.",
+    inputSchema: { ...space, startup_overlap: overlap, expected_version: z.number().int().positive(), plan_revision: z.string().min(1), confirmed: z.literal(true) },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  }, (a) => run(async () => ok(await workingPlan.applyFacilityDraft(uid, a.project_id, {
+    propertyId: a.property_id, startupOverlap: a.startup_overlap, expectedVersion: a.expected_version,
+    planRevision: a.plan_revision, confirmed: a.confirmed,
+  }, "claude"))));
+  server.registerTool("facilities_plan_restore", {
+    title: "Return to the school’s space estimates",
+    description: "First pass only school_key to preview restoring estimates. Show the change. Only after the teacher leader confirms, repeat with plan_revision from the preview and confirmed true. Keeps the search, lease records and existing budgets intact.",
+    inputSchema: { school_key: z.string().min(1).max(100), plan_revision: z.string().min(1).optional(), confirmed: z.literal(true).optional() },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  }, (a) => run(async () => ok(a.confirmed
+    ? await workingPlan.removeFacilityDraft(uid, a.school_key, { planRevision: a.plan_revision ?? "", confirmed: a.confirmed }, "claude")
+    : await workingPlan.previewRemoval(uid, a.school_key))));
 
   server.registerTool("facilities_remove_row", {
     title: "Remove a row the team added",

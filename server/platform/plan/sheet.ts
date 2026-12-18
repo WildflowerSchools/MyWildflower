@@ -92,6 +92,12 @@ export function assumptionRows(answers: Record<string, unknown>) {
 export async function updateFoundingSheet(who: Person, schoolKey: string, schoolName: string | null) {
   if (!g.driveConfigured()) throw new BudgetError(503, "Google Drive isn't connected to MyWildflower yet, so the sheet can't be made.");
   const prof = await profile(who, schoolKey);
+  // The legacy school-wide sheet is built from the original answers. It
+  // cannot represent a working property's cash timing or private details.
+  // Stop before even opening an existing file, including for direct API calls.
+  if (prof.facilityDraft) {
+    throw new BudgetError(409, "A working space is part of this plan. View the five-year plan and opening cash needs in MyWildflower Planning. The shared Google Sheet has not been updated.");
+  }
   const name = (schoolName || "Our school").trim().slice(0, 200);
   const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/Chicago" });
   const plan = planRows(name, prof.answers, today);

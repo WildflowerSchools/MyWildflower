@@ -239,7 +239,7 @@ export function Property(p: Props & {index: number}) {
             <p className="my-2 text-sm">{L.message}</p>
             {open("afford","See every lease year and try other terms")}
           </Reveal>
-          {p.project.planning && <Reveal title="Try in plan" hint="Preview this address without changing Planning.">
+          {p.project.planning && <Reveal title="Try in plan" hint={p.project.planning.activeSpace?.projectId === p.project.id && p.project.planning.activeSpace?.propertyId === propertyId(s, i) ? "In your working plan · review the terms" : "Compare costs and review the impact before applying."}>
             <PlanTrial s={s} c={c} planning={p.project.planning} />
           </Reveal>}
           <Reveal title="Offer and lease" hint={`${c.leaseChecklist.dealBreakersOpen} essential lease terms still to resolve`}>

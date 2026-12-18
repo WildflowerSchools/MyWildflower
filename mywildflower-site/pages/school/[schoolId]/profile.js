@@ -10,7 +10,7 @@
 // unless someone chooses to change it, with the adopted budget's students and surplus shown beside the plan's.
 //
 // The answers are school facts, kept in Field Guide when the school is linked there: working while they are worked out,
-// decided once settled (usually at the end of the Planning Advice Process), ratified when the board approves them.
+// decided once settled (usually at the end of the Planning Advice Process), ratified by the board.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -21,6 +21,7 @@ import useAuth from "@lib/utils/useAuth";
 import { planApi, money } from "@lib/plan";
 import { Panel, PlanFrame } from "@components/plan/PlanParts";
 import Question from "@components/plan/ProfileQuestion";
+import FacilityDraft from "@components/plan/FacilityDraft";
 
 // Answered on the five-year table itself, so the steps leave them out.
 const TABLE_IDS = new Set(["kind", "program", "capacity", "firstYear", "enrollmentByYear"]);
@@ -61,6 +62,8 @@ export default function FoundingPlan() {
   const [step, setStep] = useState(0);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState("");
+  const [unsaved, setUnsaved] = useState(false);
+  const [inFlight, setInFlight] = useState(0);
   const [sheet, setSheet] = useState({ busy: false, url: null, note: "" });
   const [error, setError] = useState(null);
   const timer = useRef(null);
@@ -83,21 +86,27 @@ export default function FoundingPlan() {
     const next = { ...latest.current, ...patch };
     latest.current = next;
     setAnswers(next);
+    setUnsaved(true);
     setSaving("Changes not saved yet…");
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
       setSaving("Saving…");
+      setInFlight((n) => n + 1);
       try {
         const r = await planApi.saveExercises(schoolId, { answers: next, schoolName });
-        setD((x) => ({ ...x, preview: r.preview, fiveYear: r.fiveYear, indoorSquareFeet: r.indoorSquareFeet, outdoorSquareFeet: r.outdoorSquareFeet, fieldGuide: r.fieldGuide }));
-        setSaving(r.fieldGuide?.saved ? "Saved in Field Guide" : "Saved");
-      } catch (e) { setSaving(""); setError(`Not saved: ${e.message}`); }
+        if (latest.current !== next) return;
+        setD((x) => ({ ...x, facilityDraft: r.facilityDraft ?? null, canRestoreSpace: r.canRestoreSpace, preview: r.preview, fiveYear: r.fiveYear, indoorSquareFeet: r.indoorSquareFeet, outdoorSquareFeet: r.outdoorSquareFeet, fieldGuide: r.fieldGuide }));
+        setUnsaved(false);
+        setSaving(r.fieldGuide?.saved ? "School answers saved in Field Guide" : "Answers saved");
+      } catch (e) {
+        if (latest.current === next) { setSaving(""); setError(`Could not save your answers. ${e.message}`); }
+      } finally { setInFlight((n) => n - 1); }
     }, 900);
   };
 
   const decide = async () => {
     const n = d?.fieldGuide?.toDecide || 0;
-    if (!window.confirm(`Mark ${n === 1 ? "this answer" : `these ${n} answers`} decided? Decided answers are treated as final for now; you can still change one later, and the change will wait to be decided in the same way.`)) return;
+    if (!window.confirm(`${d?.facilityDraft ? "This updates only your underlying school answers in Field Guide. The applied property terms stay in the working plan. " : ""}Mark ${n === 1 ? "this answer" : `these ${n} answers`} decided? Decided answers are treated as final for now; you can still change one later, and the change will wait to be decided in the same way.`)) return;
     try { const r = await planApi.decideExercises(schoolId, {}); setD(r); setAnswers(r.answers || {}); latest.current = r.answers || {}; setSaving(`${r.settled} marked decided`); }
     catch (e) { setError(e.message); }
   };
@@ -111,6 +120,7 @@ export default function FoundingPlan() {
   };
 
   const makeSheet = async () => {
+    if (d?.facilityDraft) return;
     setSheet((s) => ({ ...s, busy: true, note: "" }));
     try {
       const r = await planApi.foundingSheet(schoolId, { schoolName });
@@ -136,6 +146,7 @@ export default function FoundingPlan() {
     if (at > 0 && at !== step) setTimeout(() => setStep(at), 0);
   }
   const s = sections[Math.min(step, sections.length - 1)];
+  const space = d.facilityDraft;
   const done = (sec) => sec.questions.length > 0 && sec.questions.every((q) => !blank(answers[q.id]));
 
   return (
@@ -143,13 +154,16 @@ export default function FoundingPlan() {
       <Stack spacing={3}>
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
 
-        <FiveYears plan={d.fiveYear} adoptedYears={adoptedYears} sheet={sheet} onSheet={makeSheet}
+        {space && <FacilityDraft key={`${schoolId}/${space.appliedAt}`} draft={space} schoolId={schoolId} canRestore={d.canRestoreSpace}
+          plan={d.fiveYear} answers={answers} indoorSquareFeet={d.indoorSquareFeet} unsaved={unsaved || inFlight > 0} />}
+
+        <FiveYears plan={d.fiveYear} space={space} adoptedYears={adoptedYears} sheet={sheet} onSheet={makeSheet}
           answers={answers} update={update} locked={locked} kindQ={kindQ} agesQ={agesQ} />
 
-        <FieldGuideStatus fg={d.fieldGuide} onDecide={decide} />
+        <FieldGuideStatus fg={d.fieldGuide} onDecide={decide} space={space} />
 
         {locked ? (
-          <Panel title="Your startup answers"
+          <Panel title={space ? "Your underlying startup answers" : "Your startup answers"}
             intro="Your school now runs on its adopted annual plan, so these stay as the record of how you planned it. Reconsidering something, such as adding summer care or another classroom? Try it as a scenario in the annual plan."
             action={<Button small variant="light" onClick={() => setEditing(true)}><Typography variant="bodySmall" bold>Change the startup plan</Typography></Button>}>
             <Stack spacing={2}>
@@ -183,9 +197,12 @@ export default function FoundingPlan() {
                 ))}
               </Stepper>
             </Box>
-            <Panel title={`Step ${step + 1} of ${sections.length}: ${s.title}`} intro={s.intro}
+            <Panel title={`Step ${step + 1} of ${sections.length}: ${s.title}`} intro={space && s.key === "facilities"
+              ? "These are your underlying space estimates. Editing them changes your school answers. The working five-year plan keeps using the terms applied from Facilities until you return to estimates."
+              : s.intro}
               action={<Typography variant="bodySmall" lightened>{saving}</Typography>}>
               <Stack spacing={2.5}>
+                {space && s.key === "costs" && <Alert severity="info">The plan already includes the space’s opening costs. The {money(d.fiveYear?.years?.[0]?.startupOverlap ?? space.startupOverlap)} that overlaps with your other one-time costs counts once.</Alert>}
                 <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 2.5, alignItems: "start" }}>
                   {s.questions.map((q) => (
                     <Box key={q.id} sx={{ gridColumn: q.type === "table" ? "1 / -1" : "auto", minWidth: 0 }}>
@@ -214,8 +231,8 @@ export default function FoundingPlan() {
         {adoptedYears.length ? null : (
           <Panel title="Ready for your first year?" action={<Button small onClick={draft}><Typography variant="bodySmall" bold light>Make my first annual plan</Typography></Button>}>
             <Typography variant="bodyRegular">
-              The annual plan takes your first year from here and lets you work out the details: every budget line, the daily
-              schedule, and staffing checked against your state&apos;s ratios. Your board adopts it.
+              Your first annual draft starts from these answers{space ? ` and the applied costs for ${space.address}` : ""}.
+              Refine the budget, daily schedule and staffing before bringing the plan to your board for ratification.
             </Typography>
           </Panel>
         )}
@@ -229,7 +246,7 @@ export default function FoundingPlan() {
  * ages are picked above it, the first school year in the first column's header, and the students each year in the
  * first row (the largest is when the school is full).
  */
-function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked, kindQ, agesQ }) {
+function FiveYears({ plan, space, adoptedYears, sheet, onSheet, answers, update, locked, kindQ, agesQ }) {
   if (!plan) return null;
   const ys = plan.years;
   const first = Number(answers.firstYear);
@@ -256,25 +273,36 @@ function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked
     { label: "Staff (full-time equivalent)", get: (y) => y.fte, plain: true },
     { label: "Income", get: (y) => y.totalIncome },
     { label: "Expenses", get: (y) => y.totalExpenses },
+    ...(space ? [
+      { label: "Included · Rent after free months", get: (y) => space.years[y.index]?.rent },
+      { label: "Included · Other space costs", get: (y) => space.years[y.index]?.extras },
+      { label: "Included · Pre-opening rent and work", get: (y) => y.index === 0 ? y.preRent + y.requiredWorkNet : null },
+    ] : []),
     // With answers still missing, the bottom line is income less only the costs entered so far, and says so.
     { label: plan.missing?.length ? "Income less the costs entered so far" : "Surplus or (deficit)", get: (y) => y.net, strong: true },
     ...(anyAdopted ? [{ label: "In the adopted budget", get: (y) => adoptedFor(y)?.net, adopted: true }] : []),
-    { label: "Running total", get: (y) => y.cumulative },
+    ...(space ? [
+      { label: "Change in cash", get: (y) => y.cashChange, strong: true },
+      { label: "Cash change since startup", get: (y) => y.cumulativeCash },
+    ] : [{ label: "Running total", get: (y) => y.cumulative }]),
   ];
   const cell = { px: 1.5, py: 0.9, textAlign: "right", whiteSpace: "nowrap", fontSize: 14, borderBottom: "1px solid #F0F0F0" };
   const notes = [
     !locked ? "Type the students you expect each year; the largest number is when you are full. Blank years after that stay full." : null,
     plan.fullIn ? `Full in ${plan.fullIn}.` : null,
     plan.breaksEvenIn && !plan.missing?.length ? `First year with a surplus: ${plan.breaksEvenIn}.` : null,
-    plan.lowestCumulative < 0 ? `At its lowest the running total is ${money(plan.lowestCumulative)}: plan startup fundraising or a loan to cover it.` : null,
-    plan.years?.[0]?.prePayroll || plan.years?.[0]?.preRent ? `The first year counts ${money(plan.years[0].prePayroll + plan.years[0].preRent)} of pay and rent before opening.` : null,
+    !space && plan.lowestCumulative < 0 ? `At its lowest the running total is ${money(plan.lowestCumulative)}: plan startup fundraising or a loan to cover it.` : null,
+    space ? `The ${money(plan.years[0].deposit)} deposit ties up cash without adding to expenses. Cash change shows the movement over the year, before starting cash or financing.` : null,
+    space && plan.lowestCumulativeCash < 0 ? `Allow for a cumulative cash shortfall of ${money(-plan.lowestCumulativeCash)} at its lowest year-end point.` : null,
+    !space && (plan.years?.[0]?.prePayroll || plan.years?.[0]?.preRent) ? `The first year counts ${money(plan.years[0].prePayroll + plan.years[0].preRent)} of pay and rent before opening.` : null,
   ].filter(Boolean);
   const loan = plan.loan?.answered ? plan.loan : null;
 
   return (
     <Panel title="Your first five years"
-      intro="What your answers add up to, year by year, in today's dollars. It changes as you answer."
-      action={(
+      intro={space ? `Working projection with ${space.address}. Space costs reflect the applied lease terms and expected increases. Ratified budgets are shown separately when available.`
+        : "What your answers add up to, year by year, in today's dollars. It changes as you answer."}
+      action={space ? null : (
         <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
           {sheet.url ? <a href={sheet.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 14, fontWeight: 600, color: "#007E77" }}>Open the Google Sheet</a> : null}
           <Button small variant={sheet.url ? "light" : undefined} disabled={sheet.busy} onClick={onSheet}>
@@ -359,25 +387,27 @@ function FiveYears({ plan, adoptedYears, sheet, onSheet, answers, update, locked
             Wildflower loan: {loan.lowIncome}% of your students are low income (it needs at least a third) and {loan.lowToMiddle}% low to middle income (at least two thirds){loan.meets ? "." : ". Not there yet."}
           </Typography>
         ) : null}
-        {sheet.note ? <Typography variant="bodySmall" lightened>{sheet.note}</Typography> : null}
+        {space ? <Typography variant="bodySmall" lightened>Use this view for the current projection. Google Sheets export is unavailable while property terms are applied.</Typography> : null}
+        {!space && sheet.note ? <Typography variant="bodySmall" lightened>{sheet.note}</Typography> : null}
       </Stack>
     </Panel>
   );
 }
 
 /** Where the answers stand in Field Guide, and the step that settles them. */
-function FieldGuideStatus({ fg, onDecide }) {
+function FieldGuideStatus({ fg, onDecide, space }) {
   if (!fg || !fg.connected) return null;
   if (fg.message) return <Alert severity="warning">{fg.message}</Alert>;
   if (!fg.linked) {
-    return <Typography variant="bodySmall" lightened>These answers are saved in MyWildflower. Once your school is linked to its record in Field Guide, they are kept there too.</Typography>;
+    return <Typography variant="bodySmall" lightened>Your underlying school answers are saved in MyWildflower. Once your school is linked to its record in Field Guide, they are kept there too.</Typography>;
   }
   if (!fg.saved) return null;
-  if (!fg.toDecide) return <Typography variant="bodySmall" lightened>Your answers are kept in Field Guide, Wildflower&apos;s record of schools. Everything here is decided.</Typography>;
+  if (!fg.toDecide) return <Typography variant="bodySmall" lightened>Your school answers in Field Guide are decided.{space ? " The property terms apply only to your working plan." : ""}</Typography>;
   return (
     <Panel title={`${fg.toDecide} ${fg.toDecide === 1 ? "answer is" : "answers are"} still being worked out`}
-      intro="Your answers are kept in Field Guide, Wildflower's record of schools. When you have settled them, usually at the end of your Planning Advice Process, mark them decided. Your board ratifies them later."
-      action={<Button small onClick={onDecide}><Typography variant="bodySmall" bold light>Mark decided</Typography></Button>}>
+      intro={space ? "Marking your underlying school answers decided in Field Guide leaves these property terms in the working plan. The board ratifies the plan separately."
+        : "Your answers are kept in Field Guide, Wildflower's record of schools. When you have settled them, usually at the end of your Planning Advice Process, mark them decided. Your board ratifies them later."}
+      action={<Button small onClick={onDecide}><Typography variant="bodySmall" bold light>{space ? "Mark school answers decided" : "Mark decided"}</Typography></Button>}>
       {null}
     </Panel>
   );

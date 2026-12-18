@@ -6,6 +6,8 @@
 // the daily schedule (who is there when), staffing (who works which room and hours) checked against the
 // ratio and group-size rules, and the budget that all of it adds up to.
 
+import type { FacilityDraft } from "@shared/facilities/workingPlan";
+
 export type AgeGroup = "infant" | "toddler" | "twos" | "preschool" | "schoolage";
 export const AGE_GROUPS: Record<AgeGroup, string> = { infant: "Infants", toddler: "Toddlers", twos: "Twos", preschool: "Preschool (3 to 6)", schoolage: "School age (6 and up)" };
 export interface Program { name: string; seats: number; students: number; ageGroup: AgeGroup; rooms: number }
@@ -607,7 +609,7 @@ export function loanCheck(answers: Record<string, unknown>) {
 }
 
 /** A first draft budget for the opening year (or a later year) from the exercises' answers. */
-export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): Inputs {
+export function fromExercises(answers: Record<string, unknown>, yearIndex = 0, facilityDraft: FacilityDraft | null = null): Inputs {
   const kind = String(a(answers, "kind") ?? "").toLowerCase() === "charter" ? "charter" : "independent";
   const i = blankInputs(kind);
   const capacity = totalCapacity(answers);
@@ -696,6 +698,20 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0): 
   const perStudent = num(a(answers, "otherCostPerStudent"));
   if (perStudent) i.otherExpenses.push({ name: "Other running costs", amount: Math.round(perStudent * students), group: "other" });
 
+  if (facilityDraft) {
+    // Use only the selected snapshot for these lines. Do not compound the
+    // rates again or charge base rent for a month already waived.
+    const year = facilityDraft.years[yearIndex];
+    if (!year) throw new Error("This year is outside the facility cost projection. Review the lease terms in Facilities.");
+    i.facilities = {
+      squareFeet: facilityDraft.sqft,
+      rentMonths: year.rentMonths,
+      rentMonthly: year.rentMonths ? year.rent / year.rentMonths : year.baseMonthly,
+      utilitiesMonthly: year.utilities / 12,
+      otherAnnual: Math.max(0, year.extras - year.utilities),
+    };
+    return i;
+  }
   const sqft = num(a(answers, "sqftRent"), 0, 1e6) || indoorSquareFeet(answers);
   const perSqft = num(a(answers, "rentPerSqft"));
   i.facilities.squareFeet = sqft;
