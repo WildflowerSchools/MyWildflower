@@ -19,6 +19,8 @@ export async function registerRoutes(app: Express, server?: Server): Promise<Ser
   await setupPlatform(app);
   const { mountFeedback } = await import("./platform/feedback");
   mountFeedback(app);
+  const { mountEmailLog } = await import("./platform/emaillog");
+  mountEmailLog(app);
   const { mountRoadmap } = await import("./platform/roadmap");
   mountRoadmap(app);
   const { mountBoard } = await import("./platform/board");

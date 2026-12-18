@@ -49,7 +49,7 @@ export function inviteLetter(a: Actor, m: { email: string; name: string | null; 
     { text: `${inviter} has added you to the board of ${m.boardName} in MyWildflower, where the board keeps its calendar, meetings, packets, minutes and resolutions.`, html: `${escapeHtml(inviter)} has added you to the board of <strong>${escapeHtml(m.boardName)}</strong> in MyWildflower, where the board keeps its calendar, meetings, packets, minutes and resolutions.` },
     { text: `The link below signs you in. It works once and lasts ${INVITE_DAYS} days; after that, ask for a new one at ${base}/board/sign-in.`, html: `The button below signs you in. It works once and lasts ${INVITE_DAYS} days; after that, ask for a new one at <a href="${escapeHtml(base)}/board/sign-in">${escapeHtml(base)}/board/sign-in</a>.` },
   ], link, "Open the board");
-  return { to: m.email, subject: `You're invited to the ${m.boardName} board`, ...body };
+  return { to: m.email, subject: `You're invited to the ${m.boardName} board`, ...body, kind: "board_invite" };
 }
 
 /** What an invitation would send, without sending it or changing anything: for the connector's preview. */
@@ -89,7 +89,7 @@ export async function requestLink(rawEmail: unknown, base: string): Promise<{ ok
       { text: "Here is your link to sign in to your school's board in MyWildflower.", html: "Here is your link to sign in to your school's board in MyWildflower." },
       { text: `It works once and lasts ${SIGN_IN_MINUTES} minutes.`, html: `It works once and lasts ${SIGN_IN_MINUTES} minutes.` },
     ], link, "Sign in");
-    await sendMail({ to: email, subject: "Your board sign-in link", ...body });
+    await sendMail({ to: email, subject: "Your board sign-in link", ...body, kind: "board_sign_in_link" });
   }
   return { ok: true };
 }
@@ -174,7 +174,7 @@ export async function sendConfirmation(a: Actor, memberId: string, base: string)
     { text: `${adder} has added you to the board of ${m.board_name} in MyWildflower, with this email address.`, html: `${escapeHtml(adder)} has added you to the board of <strong>${escapeHtml(m.board_name)}</strong> in MyWildflower, with this email address.` },
     { text: `Please confirm it's yours, so board notices and Wildflower reach you here. The link lasts ${CONFIRM_DAYS} days.`, html: `Please confirm it's yours, so board notices and Wildflower reach you here. The link lasts ${CONFIRM_DAYS} days.` },
   ], link, "Confirm my email address");
-  await sendMail({ to: m.email, subject: `Please confirm your email for the ${m.board_name} board`, ...body });
+  await sendMail({ to: m.email, subject: `Please confirm your email for the ${m.board_name} board`, ...body, kind: "board_email_confirm" });
   return true;
 }
 

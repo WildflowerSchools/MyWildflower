@@ -78,6 +78,7 @@ import {
 import ProfileHero from "@components/ProfileHero";
 import AttributesCard from "@components/AttributesCard";
 import OwnProfileCard from "@components/OwnProfileCard";
+import EmailStatusCard from "@components/EmailStatusCard";
 import SchoolCard from "@components/SchoolCard";
 import peopleApi from "@api/people";
 import schoolRelationshipsApi from "@api/school_relationships";
@@ -342,6 +343,7 @@ const Person = ({}) => {
                     </Card>
                   ) : null}
                   {isMyProfile ? <OwnProfileCard /> : null}
+                  {!isMyProfile && personId ? <EmailStatusCard personId={personId} /> : null}
                   {hasAttributes ? (
                     <AttributesCard
                       state={person?.attributes?.location}
