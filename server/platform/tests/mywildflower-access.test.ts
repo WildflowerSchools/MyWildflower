@@ -34,6 +34,7 @@ await setup.query(`DROP SCHEMA IF EXISTS mwaccess CASCADE; CREATE SCHEMA mwacces
   CREATE TABLE workflow_instance_processes (id serial PRIMARY KEY, external_identifier text, workflow_id int, definition_id int, title text, position int,
     steps_count int, completed_steps_count int DEFAULT 0, completion_status int DEFAULT 0, dependency_cache int, suggested_start_date date, due_date date,
     started_at timestamp, completed_at timestamp, deleted_at timestamp, ${STAMPS});
+  CREATE TABLE workflow_definition_processes (id serial PRIMARY KEY, title text, ${STAMPS});
   CREATE TABLE workflow_definition_steps (id serial PRIMARY KEY, process_id int, title text, description text, kind text, position int, completion_type text,
     min_worktime int, max_worktime int, decision_question text, decision_question_es text, deleted_at timestamp, ${STAMPS});
   CREATE TABLE workflow_instance_steps (id serial PRIMARY KEY, external_identifier text, process_id int, definition_id int, title text, title_es text,
