@@ -177,7 +177,7 @@ try {
   assert.equal(projected.activeSpace?.address, accepted.current!.address);
   assert.equal(projected.activeSpace?.propertyId, a);
   assert.equal(projected.activeSpace?.projectVersion, candidate.projectVersion);
-  assert.deepEqual(projected.activeSpace?.yearCosts, accepted.current!.years.slice(0, 5).map(year => year.total));
+  assert.deepEqual(projected.activeSpace?.yearCosts, candidate.after.years.map(year => year.facility));
   assert.equal(schoolPlan.canRestoreSpace, true);
   assert.deepEqual(schoolPlan.facilityDraft, accepted.current);
   assert.deepEqual(schoolPlan.fiveYear.years.map(year => year.cashChange), candidate.after.years.map(year => year.cashChange));

@@ -79,7 +79,7 @@ export default function FacilityDraft({ draft, schoolId, plan, answers, indoorSq
   };
   const close = () => { if (!busy) setOpen(false); };
   const summary = [
-    ["Year 1 rent and other space costs", cost(draft.years[0]?.total)],
+    ["Year 1 rent and other space costs", cost(plan?.years?.[0]?.facility ?? draft.years[0]?.total)],
     ["Opening cash for this space after landlord help", cost(draft.upfront)],
     ["Opening cash for the school before reimbursement", cost(plan?.peakStartupFundingNeed)],
   ];
@@ -105,7 +105,7 @@ export default function FacilityDraft({ draft, schoolId, plan, answers, indoorSq
         <Typography variant="body2">This plan uses the terms you applied in Facilities. Changes to the listing stay there until you apply them again. Your school facts in Field Guide and ratified budgets stay separate.</Typography>
       </Box>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
-        {summary.map(([label, amount]) => <Box key={label}>
+        {summary.map(([label, amount]) => <Box key={label} sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
           <Typography variant="body2">{label}</Typography>
           <Typography sx={{ fontWeight: 700, fontSize: 19 }}>{amount}</Typography>
         </Box>)}

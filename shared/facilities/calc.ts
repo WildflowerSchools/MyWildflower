@@ -565,6 +565,13 @@ export function computeAll(s: FacilitiesState, todayIso?: string) {
 }
 export type Computed = ReturnType<typeof computeAll>;
 
+// Planning rounds rent and other charges separately. Round cents first just
+// like the saved snapshot so a trial can be compared with it line for line.
+export function planningSpaceCost(rent: number, extras: number) {
+  const dollars = (n: number) => Math.round(Math.round((n + Number.EPSILON) * 100) / 100);
+  return dollars(rent) + dollars(extras);
+}
+
 /** Preview only. Extend a short lease solely for these five trial rows. Do
  * not rewrite terms, duplicate the plan's pre-opening rent or infer bank cash. */
 export function tryInPlan(s: FacilitiesState, c: Computed) {
@@ -581,7 +588,8 @@ export function tryInPlan(s: FacilitiesState, c: Computed) {
   const openingRent = plan.rentMonthly;
   const years = assumed.years.slice(0, 5).map(y => {
     const planned = plan.activeSpace?.yearCosts[y.year - 1] ?? plan.estimatedYearCosts?.[y.year - 1] ?? openingRent * 12 * 1.03 ** (y.year - 1);
-    const cost = months == null && current.used.freeMonths > 0 ? null : y.total;
+    const cost = months == null && current.used.freeMonths > 0 ? null :
+      planningSpaceCost(-(y.rent + y.free), -(y.nnn + y.cam + y.utilities + y.repairs));
     return { year: y.year, planned, cost, change: cost == null ? null : cost - planned, assumed: y.year > term };
   });
   const upfrontChange = current.upfront == null || plan.rentBeforeOpening == null ? null : current.upfront - plan.rentBeforeOpening;

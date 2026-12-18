@@ -1,3 +1,4 @@
+import { planningSpaceCost } from "@shared/facilities/calc";
 import type { FacilityDraft } from "@shared/facilities/workingPlan";
 import type { Q } from "../db";
 import { foundingPlan } from "../plan/founding";
@@ -76,7 +77,7 @@ export function projectPlan(schoolKey: string, row: Row): PlanningSummary {
   if (d) {
     p.activeSpace = {
       projectId: d.projectId, propertyId: d.propertyId, address: d.address, projectVersion: d.projectVersion,
-      appliedAt: d.appliedAt, annualIncrease: d.annualIncrease, yearCosts: d.years.slice(0, 5).map(y => y.total),
+      appliedAt: d.appliedAt, annualIncrease: d.annualIncrease, yearCosts: d.years.slice(0, 5).map(y => planningSpaceCost(y.rent, y.extras)),
       year5Extras: d.years[4].extras, startupOverlap: d.startupOverlap,
     };
     p.plannedArea = d.sqft;

@@ -1,7 +1,7 @@
 // Pure fixtures only. Run with node --import tsx shared/facilities/workingPlan.test.ts.
 import assert from "node:assert/strict";
 import { blankState, sampleState } from "./model";
-import { computeAll } from "./calc";
+import { computeAll, planningSpaceCost } from "./calc";
 import { makeFacilityDraft, missingFacilityInputs, validateStartupOverlap } from "./workingPlan";
 import { cleanInputs, compute, fromExercises } from "../../server/platform/plan/model";
 import { foundingPlan } from "../../server/platform/plan/founding";
@@ -11,6 +11,9 @@ const answers = {
   capacity: 12, program: "Primary", firstYear: 2027, tuitionFull: 12000, salaryTL1: 40000, payrollTaxPct: 15,
   otherCostPerStudent: 1500, startupCosts: 12000, rentPerSqft: 24, sqftRent: 1500, rentMonthsBefore: 2,
 };
+// The year-four total would differ by $1 if only the sum were rounded.
+assert.equal(planningSpaceCost(22947.27, 5900.73), 28848);
+assert.equal(planningSpaceCost(22947.27, 5900.27), 28847);
 const baseline = foundingPlan(answers);
 assert.equal(baseline.years[0].facility, 36000);
 assert.equal(baseline.years[0].preRent, 6000);

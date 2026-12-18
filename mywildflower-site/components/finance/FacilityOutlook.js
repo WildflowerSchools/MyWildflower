@@ -51,7 +51,7 @@ export default function FacilityOutlook({ schoolId, draft, fiveYear }) {
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0,1fr))" }, gap: 2, bgcolor: "#F2F8F7", borderRadius: 2, p: 2, my: 2 }}>
         <Amount label="For this space before opening" value={before}
           note={bridge > 0 ? `Includes ${dollars(bridge)} you may need until the landlord reimburses you.` : "Includes the refundable deposit and required work."} />
-        <Amount label="First year in the space" value={first?.total} note="Rent and running costs after any free rent." />
+        <Amount label="First year in the space" value={fiveYear?.years?.[0]?.facility ?? first?.total} note="Rent and running costs after any free rent." />
         <Amount label="Whole school at startup" value={ready ? fiveYear.peakStartupFundingNeed : null}
           note={ready ? "Includes this space, other startup costs and pay before opening." : "Complete the school estimates in Planning to see the full cash need."} />
       </Box>
@@ -71,7 +71,7 @@ export default function FacilityOutlook({ schoolId, draft, fiveYear }) {
           const y = fiveYear?.years?.[i];
           return <Row key={i} left={`${y?.label || "Year " + (i + 1)}${year.assumed ? " · Renewal assumed" : ""}`}
             sub={`Rent ${dollars(year.rent)} · Other charges ${dollars(year.extras)}${ready ? " · School cash change " + dollars(y?.cashChange) : ""}`}
-            right={dollars(year.total)} />;
+            right={dollars(y?.facility ?? year.total)} />;
         })}
         <Typography variant="bodySmall" lightened>
           Totals show yearly costs for the space. {ready ? "School cash change includes all planned income and spending, with startup payments and the deposit in Year 1." : "Check the missing or inconsistent details in Planning before relying on school cash projections."}
