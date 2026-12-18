@@ -132,7 +132,7 @@ export function registerMoreTools(env: MoreToolsEnv): void {
         const notSent: string[] = [];
         for (const { user, person } of inv.users) {
           try {
-            await opts.sendMail(ssjInviteMail(user, person as never, inv.opsGuideUser.email, opts.frontendUrl, appName));
+            await opts.sendMail({ ...ssjInviteMail(user, person as never, inv.opsGuideUser.email, opts.frontendUrl, appName), schoolId: inv.school.id });
             sent.push(user.email);
           } catch (err) {
             notSent.push(user.email);

@@ -91,3 +91,10 @@ covers reading a listing link safely: only public addresses (no localhost, priva
 addresses, including numeric and IPv6 spellings and names that resolve to them), only http(s) on the usual ports, no
 credentials in the link, the page's words and structured data without its scripts, and the plain-language ask to paste
 the listing's text when a site blocks automated reads.
+
+`email-log.test.ts` runs the same way (it adds stand-in `public.users` and `mywildflower.users` tables if there are none,
+and seeds its own MyWildflower tables in a throwaway schema). It covers the email log: each email logged per recipient
+with SendGrid's message id, a failed send logged as failed, SendGrid's events moving the status forward only (a bounce
+always wins, duplicates and other apps' events ignored), the signed webhook (refused without its key or a good
+signature), invitations no longer copying support@, who sees a person's emails (administrators and the ops guide only),
+and "Send invite again".

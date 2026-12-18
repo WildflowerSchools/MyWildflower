@@ -9,6 +9,10 @@ export interface Mail {
   text: string;
   bcc?: string;
   cc?: string[];
+  /** What the email is (network_invite, startup_invite, sign_in_link ...), for the email log on the person's page. */
+  kind?: string;
+  /** The school (schools.id) an invitation was for, so it can be sent again from the person's page. */
+  schoolId?: number | null;
 }
 
 export interface UserRow {
@@ -46,6 +50,11 @@ export interface MwOptions {
   /** Was APP_NAME. */
   appName?: string;
   sendMail: (mail: Mail) => Promise<void>;
+  /**
+   * The emails sent to these addresses and what SendGrid reported about each, newest first (the host's email log,
+   * server/platform/emaillog). Without it the person's page shows no email status.
+   */
+  emailLog?: { recentFor: (emails: string[], limit?: number) => Promise<EmailLogEntry[]> };
   /**
    * Called after every successful sign-in (password or emailed link) so the host app
    * can open its own shared session. Errors are logged and do not fail the sign-in.
@@ -100,4 +109,18 @@ declare module "express-serve-static-core" {
   interface Request {
     mwUser?: UserRow;
   }
+}
+
+/** One email in the host's email log (server/platform/emaillog/service.ts). */
+export interface EmailLogEntry {
+  id: number;
+  email: string;
+  kind: string | null;
+  subject: string;
+  school_id: number | null;
+  status: string;
+  status_at: string | Date;
+  status_detail: string | null;
+  opened_at: string | Date | null;
+  sent_at: string | Date;
 }
