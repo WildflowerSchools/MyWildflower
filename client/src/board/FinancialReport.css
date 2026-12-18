@@ -53,7 +53,8 @@
 .wf-financial-report .fr-toggle:hover { color: #00463f; }
 .wf-financial-report :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .wf-financial-report .fr-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
-.wf-financial-report .fr-scroll { overflow-x: auto; }
+/* Keep visually hidden future-month labels inside their scrolling table. */
+.wf-financial-report .fr-scroll { position: relative; overflow-x: auto; }
 .wf-financial-report table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
 .wf-financial-report th, .wf-financial-report td {
   padding: .55rem .7rem;
