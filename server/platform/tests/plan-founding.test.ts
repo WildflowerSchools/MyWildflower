@@ -178,6 +178,12 @@ await check("rent uses the space you plan to rent when given; outdoor space from
   const i = fromExercises({ ...answers, sqftRent: 2000 }, 0);
   assert.equal(i.facilities.squareFeet, 2000);
   assert.equal(i.facilities.rentMonthly, Math.round((2000 * 18) / 12));
+  const planned = { ...answers, sqftIndoor: undefined, sqftRent: 2000 };
+  const withArea = foundingPlan(planned);
+  assert.equal(withArea.years[0].facility, 36000);
+  assert.ok(!withArea.missing.includes("space and rent"));
+  assert.ok(foundingPlan({ ...planned, sqftRent: null }).missing.includes("space and rent"));
+  assert.ok(foundingPlan({ ...planned, rentPerSqft: null }).missing.includes("space and rent"));
   assert.equal(outdoorSquareFeet({ capacity: 24, sqftOutdoor: 75 }), 1800);
 });
 

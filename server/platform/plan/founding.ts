@@ -40,9 +40,10 @@ const num = (v: unknown): number => {
 export function foundingPlan(answers: Record<string, unknown>, count = 5): FoundingPlan {
   const first = num(answers.firstYear);
   const years: FoundingYear[] = [];
+  const opening = fromExercises(answers, 0);
   let cumulative = 0;
   for (let y = 0; y < count; y++) {
-    const i = fromExercises(answers, y);
+    const i = y === 0 ? opening : fromExercises(answers, y);
     const c = compute(i);
     const sum = (lines: { name: string; amount: number }[], names: Set<string>) => lines.filter((l) => names.has(l.name)).reduce((n, l) => n + l.amount, 0);
     const tuition = sum(c.income, new Set(["Tuition (full rates)", "Flexible tuition and aid"]));
@@ -81,7 +82,9 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5): Found
   if (!num(answers.firstYear)) missing.push("your first school year (the first column)");
   if (!years[0].tuition && !years[0].publicFunding) missing.push(charter ? "charter funding per pupil" : "your tuition");
   if (!num(answers.salaryTL1)) missing.push("teacher leader pay");
-  if (!num(answers.rentPerSqft) || !num(answers.sqftIndoor)) missing.push("space and rent");
+  // Use the same area as the budget. A planned rental size can be known
+  // before the school has checked the per-child licensing minimum.
+  if (!num(answers.rentPerSqft) || !opening.facilities.squareFeet) missing.push("space and rent");
   if (!num(answers.otherCostPerStudent)) missing.push("other running costs per student");
   if (!num(answers.payrollTaxPct)) missing.push("payroll taxes and benefits");
   return {
