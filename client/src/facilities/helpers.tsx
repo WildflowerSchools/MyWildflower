@@ -12,10 +12,11 @@ import type { Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
 import { aiFill } from "@shared/facilities/aiMarks";
 import { leaseCalendar, leaseEvents, licensingFills, licensingOfficeEmail, nextQuoteSlot, quoteFills, zoningLetterEmail, type Email, type QuoteSplit } from "@shared/facilities/helpers";
+import { jurisdictionParts, searchJurisdiction, zoningSubject } from "@shared/facilities/jurisdiction";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { tab } from "@shared/facilities/steps";
 import { api, type Doc, type Helper, type HelperSource, type LocalFunding, type ZoningRead } from "./api";
-import { Closing, TalkFirst, useDeal } from "./deal";
+import { Closing, TalkFirst, confirmSupportShare, useDeal } from "./deal";
 import { AiTag, Badge, Card, EditCtx, Note, ProjectCtx, TabLink, money } from "./ui";
 
 const C: any = CONTENT;
@@ -40,15 +41,22 @@ export function LicensingFromGuide({ s }: { s: FacilitiesState }) {
   const ai = useAi();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "good" | "bad" | "warn"; text: string } | null>(null);
+  const current = useRef<FacilitiesState | null>(s);
+  const { city, state } = jurisdictionParts(s);
+  useEffect(() => { setMsg(null); }, [city, state]);
+  useEffect(() => { current.current = s; return () => { current.current = null; }; }, [s]);
+  if (!city || !state) return null;
   if (!ai || !canEdit) return null;
   const empty = s.prework2.licensing.filter((l) => !l.answer.trim()).length;
   const run = async () => {
     setBusy(true); setMsg(null);
     try {
-      const r = await api.licensingFromGuide(P.id);
+      const r = await api.licensingFromGuide(P.id, P.propertyVersion);
       const name = `the licensing guide for ${r.guide.city}, ${r.guide.state}${r.guide.reviewed ? "" : " (draft, not yet reviewed by Wildflower)"}`;
-      const fills = licensingFills(s, r.reads, name);
-      if (fills.length) set(aiFill(s, fills));
+      const latest = current.current;
+      if (!latest || searchJurisdiction(latest) !== searchJurisdiction(s)) return;
+      const fills = licensingFills(latest, r.reads, name);
+      if (fills.length) set(aiFill(latest, fills));
       const said = r.reads.filter((x) => x.answer.trim()).length;
       setMsg(fills.length
         ? { tone: "good", text: `Filled ${fills.length} empty answer${fills.length === 1 ? "" : "s"} from ${name}. Each is tagged "AI · please confirm": check it with your licensing office, then tick "I checked this".${said > fills.length ? " Answers you had already filled in were kept." : ""}` }
@@ -58,7 +66,7 @@ export function LicensingFromGuide({ s }: { s: FacilitiesState }) {
   return (
     <div className="mb-4 rounded-lg border border-[#f0d58a] bg-[#fffdf3] p-3 text-sm">
       <div className="flex flex-wrap items-center gap-3">
-        <button className={btn2} disabled={busy || !empty} onClick={run}>{busy ? "Reading the guide…" : "Fill empty answers from my city's licensing guide"}</button>
+        <button className={btn2} disabled={busy || !empty || P.propertyVersion === undefined} onClick={run}>{busy ? "Reading the guide…" : "Fill empty answers from my city's licensing guide"}</button>
         <span className="text-xs text-[#6B6B6B]">{empty ? `AI reads the guide below and fills only the ${empty} empty answer${empty === 1 ? "" : "s"}. It never changes an answer you typed.` : "Every answer is filled in."}</span>
       </div>
       {msg ? <div className="mt-2"><Note tone={msg.tone}>{msg.text}</Note></div> : null}
@@ -95,7 +103,8 @@ function useHelpers(on: boolean) {
     return () => clearInterval(t);
   }, [running, P.id]);
   const start = async (kind: Helper["kind"], space?: number) => {
-    const h = await api.startHelper(P.id, kind, space);
+    if (P.propertyVersion === undefined) throw new Error("Wait for the search to finish saving, then try again.");
+    const h = await api.startHelper(P.id, kind, space, P.propertyVersion);
     st.list = [h, ...(st.list ?? []).filter((x) => !(x.kind === h.kind && x.subject === h.subject))];
     notify(st);
   };
@@ -125,7 +134,10 @@ export function ZoningFirstRead({ s, i }: { s: FacilitiesState; i: number }) {
   const [busy, setBusy] = useState(false);
   if (!ai) return null;
   const sp = s.spaces[i], address = sp.address.trim();
-  const h = list?.find((x) => x.kind === "zoning_read" && x.subject === address);
+  const { city, state } = jurisdictionParts(s);
+  if (!city || !state) return <p className={muted}>Add a city and state under <TabLink to="prework2">local rules</TabLink> to look up zoning.</p>;
+  const subject = zoningSubject(s, i);
+  const h = list?.find((x) => x.kind === "zoning_read" && x.subject === subject);
   const r: ZoningRead | null = h?.status === "done" ? h.result : null;
   const go = async () => { setBusy(true); setErr(null); try { await start("zoning_read", i); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
   const path = `spaces.${i}.zoning`;
@@ -163,6 +175,10 @@ export function QuoteReader({ s, i }: { s: FacilitiesState; i: number }) {
   const { set, canEdit } = useContext(EditCtx);
   const ai = useAi();
   const input = useRef<HTMLInputElement>(null);
+  const latest = useRef({ s, i, canEdit, site: P.propertyId, version: P.propertyVersion });
+  latest.current = { s, i, canEdit, site: P.propertyId, version: P.propertyVersion };
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const free = nextQuoteSlot(s, i);
   const [slot, setSlot] = useState<number>(free ?? 0);
   const [busy, setBusy] = useState(false);
@@ -173,9 +189,15 @@ export function QuoteReader({ s, i }: { s: FacilitiesState; i: number }) {
     if (!f) return;
     setBusy(true); setErr(null); setGot(null);
     try {
-      const r = await api.splitQuote(P.id, i, f);
-      const fills = quoteFills(s, i, slot, r, r.filename);
-      if (fills.length) set(aiFill(s, fills));
+      const r = await api.splitQuote(P.id, i, f, P.propertyId);
+      const live = latest.current;
+      if (!mounted.current || !live.canEdit) return;
+      if (live.i !== i || live.site !== P.propertyId || live.version !== P.propertyVersion || live.s.spaces[i].address !== s.spaces[i].address) {
+        setErr("The project changed while we read the quote. Check the address and try again.");
+        return;
+      }
+      const fills = quoteFills(live.s, i, slot, r, r.filename);
+      if (fills.length) set(aiFill(live.s, fills));
       setGot({ ...r, slot, filled: fills.length });
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); if (input.current) input.current.value = ""; }
   };
@@ -238,8 +260,8 @@ export function LocalFundingCard({ s }: { s: FacilitiesState }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!ai) return null;
-  const place = s.prework1.cityState.trim();
-  const h = list?.filter((x) => x.kind === "local_funding").sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+  const place = searchJurisdiction(s);
+  const h = list?.filter((x) => x.kind === "local_funding" && x.subject === place).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
   const r: LocalFunding | null = h?.status === "done" ? h.result : null;
   const go = async () => { setBusy(true); setErr(null); try { await start("local_funding"); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
   const notes = r ? r.programs.map((p) => `${p.name} (${p.who})${p.amount ? `: ${p.amount}` : ""}${p.sources[0] !== undefined && r.sources[p.sources[0]] ? ` ${r.sources[p.sources[0]].url}` : ""}`).join("\n").slice(0, 1900) : "";
@@ -247,8 +269,8 @@ export function LocalFundingCard({ s }: { s: FacilitiesState }) {
   return (
     <Card title="Local funding sources" intro={<>AI looks for city, county and state programs and local funders{place ? ` for ${place}` : ""} that could help pay for your building. Programs open and close: confirm that each is available and that your school qualifies before you count on it.</>}>
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
-      {!place ? <p className={muted}>Add your city and state on <TabLink to="prework1">Prework 1</TabLink> first.</p>
-        : !h || (h.subject !== place && h.status !== "running") ? (canEdit ? <button className={btn} disabled={busy} onClick={go}>{busy ? "Starting…" : `Find local funding for ${place}`}</button> : <p className={muted}>No search yet.</p>)
+      {!place ? <p className={muted}>Add a city and state under <TabLink to="prework2">local rules</TabLink> first.</p>
+        : !h ? (canEdit ? <button className={btn} disabled={busy} onClick={go}>{busy ? "Starting…" : `Find local funding for ${place}`}</button> : <p className={muted}>No search yet.</p>)
           : h.status === "running" ? <Note tone="warn">Looking for local funding for {h.subject}. It takes a minute or three; this fills in by itself.</Note>
             : h.status === "failed" ? <div className="flex flex-wrap items-center gap-3"><Note tone="bad">{h.error ?? "That didn't work."}</Note>{canEdit ? <button className={btn2} disabled={busy} onClick={go}>Try again</button> : null}</div>
               : r ? (
@@ -300,12 +322,13 @@ export function ShareCheck({ d, onShared }: { d: Doc; onShared: () => void }) {
   const { canEdit } = useContext(EditCtx);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
+  const info = useDeal(P.id);
   const sharedAt: string | undefined = d.review?.sharedAt;
   const share = async () => {
-    if (!P.shareWithWildflower && !window.confirm("This shares the whole project with Wildflower facilities support (they can see it, not change it) and tells them your lease check is ready to look at. Go ahead?")) return;
+    if (!confirmSupportShare(info?.supportEmail, P.shareWithWildflower, `They’ll get the file name ${d.filename} and the AI review summary.`)) return;
     setBusy(true); setMsg(null);
     try {
-      const r = await api.shareDocument(P.id, d.id);
+      const r = await api.shareDocument(P.id, d.id, P.propertyId);
       P.onShared(); onShared();
       setMsg({ tone: "good", text: r.emailed ? "Sent. Facilities support has an email with the link, and can see this project." : "Shared. Facilities support can see this project; send them a note too, because the email didn't go out." });
     } catch (e: any) { setMsg({ tone: "bad", text: e.message }); } finally { setBusy(false); }

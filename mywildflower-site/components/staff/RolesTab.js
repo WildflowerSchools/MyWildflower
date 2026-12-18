@@ -3,13 +3,14 @@
 // they want each role, the team settles a holder and supporters for each (with suggestions that follow everyone's
 // wishes and spread the load), and writes down how the holder keeps the others involved. Review every year, and
 // whenever someone joins or leaves.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert, Autocomplete, Box, Checkbox, Chip, Drawer, FormControlLabel, IconButton, LinearProgress, MenuItem, Table, TableBody,
   TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup,
 } from "@mui/material";
 import { Card, Stack, Typography, Button, Link, Icon } from "@ui";
 import { staffApi, fmtDate, FREQ_LABEL } from "@lib/staff";
+import FacilityAssignments from "./FacilityAssignments";
 
 const RATING_COLOR = { want: "#2E7D32", grow: "#1565C0", glad: "#6D8F3B", rather_not: "#B54708" };
 const freqSummary = (acc) => {
@@ -19,6 +20,10 @@ const freqSummary = (acc) => {
 };
 
 export default function RolesTab({ schoolId }) {
+  return <SchoolRoles key={schoolId} schoolId={schoolId} />;
+}
+
+function SchoolRoles({ schoolId }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   const [view, setView] = useState("roles");
@@ -27,7 +32,18 @@ export default function RolesTab({ schoolId }) {
   const [choosingPeople, setChoosingPeople] = useState(false);
   const [suggestions, setSuggestions] = useState(null);
 
-  const load = useCallback(() => { if (schoolId) staffApi.roles(schoolId).then(setD, (e) => setError(e.message)); }, [schoolId]);
+  const request = useRef(0);
+  const load = useCallback(() => {
+    if (!schoolId) return;
+    const seq = ++request.current;
+    staffApi.roles(schoolId).then((result) => {
+      if (seq === request.current) setD(result);
+    }, (e) => {
+      if (seq !== request.current) return;
+      if (e.status === 403 || e.status === 401) setD(null);
+      setError(e.message);
+    });
+  }, [schoolId]);
   useEffect(() => { load(); }, [load]);
   const run = async (fn) => { setError(null); try { await fn(); load(); } catch (e) { setError(e.message); } };
 
@@ -49,6 +65,9 @@ export default function RolesTab({ schoolId }) {
       </Typography>
 
       <ReviewCard d={d} schoolId={schoolId} run={run} />
+      <FacilityAssignments schoolId={schoolId} data={d.facility} reload={load}
+        editRole={(id) => setEditing(d.roles.find((r) => r.id === id))}
+        update={(facility) => { request.current++; setD((current) => current && { ...current, facility }); }} />
 
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
         <Typography variant="bodySmall" bold>Dividing the roles:</Typography>

@@ -6,6 +6,7 @@
 // Nothing here calls the AI. Every value the AI produces goes into the toolkit through aiFill (aiMarks.ts):
 // empty fields only, marked "AI · please confirm" with where it came from.
 
+import { searchJurisdiction } from "./jurisdiction";
 import type { Computed } from "./calc";
 import { CONTENT as RAW } from "./content";
 import type { AiFill } from "./aiMarks";
@@ -105,7 +106,7 @@ export interface Email { subject: string; body: string }
 export function zoningLetterEmail(s: FacilitiesState, c: Computed, i: number): Email {
   const sp = s.spaces[i];
   const where = or(sp?.address, "address");
-  const city = s.prework1.cityState.trim();
+  const city = searchJurisdiction(s);
   const when = opening(s);
   return {
     subject: `Zoning confirmation for a small school at ${where}`,
@@ -128,7 +129,7 @@ export function licensingOfficeEmail(s: FacilitiesState, c: Computed, i: number 
   const open = s.prework2.licensing.map((l, k) => ({ q: rows[k]?.question as string, answer: l.answer.trim() })).filter((x) => x.q && (!x.answer || x.answer === "Don't know"))
     .map((x) => x.q.replace(/ Wildflower recommends.*$/, "").replace(/ Check both licensing and zoning requirements\.$/, ""));
   const where = sp?.address ? ` at ${sp.address}` : "";
-  const city = s.prework1.cityState.trim();
+  const city = searchJurisdiction(s);
   const when = opening(s);
   const space = sp ? [
     sp.classroomSqft ? `${sp.classroomSqft.toLocaleString("en-US")} square feet of classroom space` : "",

@@ -5,7 +5,9 @@
 
 import { CONTENT } from "./content";
 
-export const MAX_SPACES = 7;
+// Bound the per-project JSON, including parked deals. The AI helper table
+// also stores its zero-based indices under the constraint in migration 048.
+export const MAX_SPACES = 20;
 export const YEARS = 10;
 
 export type Num = number | null;
@@ -25,6 +27,8 @@ export interface Prework1 {
 }
 
 export interface Prework2 {
+  jurisdiction: string; // City and state for this search
+  jurisdictionNotes: string; // Local office, sources and verification dates
   // Licensing answers, one per CONTENT.prework2.licensing row (13 rows).
   // Rows 0 (sq ft per child), 3 (children per toilet) and 5 (outdoor sq ft per child) are numbers;
   // row 4 (outdoor on site or park) is a choice; the rest are free text.
@@ -38,8 +42,8 @@ export interface OurSchool {
   otherRevenue: Num;
   classrooms: Num;
   // Assumptions (tab 1 rows 38-55, 64-67)
-  guidelinePct: number; // 0.16
-  closePts: number; // 0.02
+  guidelinePct: number; // legacy only. Active thresholds are fixed in calc.ts
+  closePts: number; // legacy only
   yearlyIncrease: number; // 0.03
   sqftPerChild: number; // 50
   bathrooms: number; // 2
@@ -76,6 +80,7 @@ export interface Space {
   licensingOk: string; // Yes | No | Not yet
   classroomSqft: Num;
   outdoorSqft: Num;
+  outdoorAccess: string;
   visitNotes: string;
   quotes: { required: Num; nice: Num }[]; // 3 contractors
   // Tab 4 (landlord's offer)
@@ -104,7 +109,7 @@ export interface Renovations {
 }
 
 export interface Afford {
-  selected: number; // 1..7
+  selected: number; // 1..MAX_SPACES
   counter: {
     sqft: Num; rent: Num; increase: Num; nnn: Num; cam: Num; utilities: Num; freeMonths: Num; leaseYears: Num; monthsBeforeOpening: Num;
   };
@@ -135,11 +140,14 @@ export interface AfterSign {
 }
 
 export interface FacilitiesState {
+  properties?: import("./property").PropertyState;
+  /** Stable question identities and evidence. Current wording and area still live in prework2. */
+  priorities?: import("./priorities").PriorityState;
   version: 1;
   prework1: Prework1;
   prework2: Prework2;
   school: OurSchool;
-  spaces: Space[]; // always 7
+  spaces: Space[]; // always MAX_SPACES after normalization
   reno: Renovations;
   afford: Afford;
   loi: Loi;
@@ -153,7 +161,7 @@ export function blankSpace(): Space {
   return {
     address: "", link: "", cdfi: "", priorUse: "", sqft: null, leaseType: "", askingRent: null, zoning: "",
     zoningLetter: "", checks: Array(10).fill(""), mustHaves: "", cityWork: "", licensingOk: "",
-    classroomSqft: null, outdoorSqft: null, visitNotes: "",
+    classroomSqft: null, outdoorSqft: null, outdoorAccess: "", visitNotes: "",
     quotes: [0, 1, 2].map(() => ({ required: null, nice: null })),
     rentOffered: null, rentIncrease: null, nnn: null, cam: null, utilities: null, freeMonths: null,
     leaseYears: null, monthsBeforeOpening: null, personalGuarantee: "", deposit: null, ti: null,
@@ -162,6 +170,23 @@ export function blankSpace(): Space {
 }
 
 const C = CONTENT;
+
+/** Suggestions stay in the examples disclosure until the school chooses its own priorities. */
+export function requirementExamples(): Prework2["requirements"] {
+  return [
+    { name: "Entry and cubbies", kind: "Must have", sqft: 120, notes: "Where children arrive, hang coats and change shoes. Sometimes part of the classroom." },
+    { name: "Office or staff space", kind: "Must have", sqft: 100, notes: "Desk space for the school leader and staff. Some schools use a corner of the classroom." },
+    { name: "Storage for Montessori materials", kind: "Must have", sqft: 50, notes: "Enough to rotate materials, ideally a large walk-in space." },
+    { name: "Safe drop-off and pick-up", kind: "Must have", sqft: null, notes: "Parking, a loading zone or a quiet side street." },
+    { name: "Kitchenette or food prep area", kind: "Nice to have", sqft: 100, notes: "Needed if you serve food or snacks that require prep. Check the food rules above." },
+    { name: "Laundry or utility closet", kind: "Nice to have", sqft: 50, notes: "Washer and dryer, mop sink, cleaning supplies." },
+    { name: "Movement or indoor play space", kind: "Nice to have", sqft: null, notes: "" },
+    { name: "Space for meetings and family events", kind: "Nice to have", sqft: null, notes: "" },
+    { name: "Natural light", kind: "Nice to have", sqft: null, notes: "" },
+    { name: "Room to grow (more classrooms later)", kind: "Nice to have", sqft: null, notes: "" },
+    { name: "Near public transit", kind: "Nice to have", sqft: null, notes: "" },
+  ];
+}
 
 /** A new, empty toolkit with Wildflower's default assumptions. */
 export function blankState(): FacilitiesState {
@@ -176,24 +201,13 @@ export function blankState(): FacilitiesState {
       team: C.prework1.team.map((role: string) => ({ role, name: "", contact: "", status: "", notes: "" })),
     },
     prework2: {
+      jurisdiction: "", jurisdictionNotes: "",
       licensing: C.prework2.licensing.map(() => ({ answer: "", notes: "" })),
-      requirements: [
-        { name: "Entry and cubbies", kind: "Must have", sqft: 120, notes: "Where children arrive, hang coats and change shoes. Sometimes part of the classroom." },
-        { name: "Office or staff space", kind: "Must have", sqft: 100, notes: "Desk space for the school leader and staff. Some schools use a corner of the classroom." },
-        { name: "Storage for Montessori materials", kind: "Must have", sqft: 50, notes: "Enough to rotate materials, ideally a large walk-in space." },
-        { name: "Safe drop-off and pick-up", kind: "Must have", sqft: null, notes: "Parking, a loading zone or a quiet side street." },
-        { name: "Kitchenette or food prep area", kind: "Nice to have", sqft: 100, notes: "Needed if you serve food or snacks that require prep. Check the food rules above." },
-        { name: "Laundry or utility closet", kind: "Nice to have", sqft: 50, notes: "Washer and dryer, mop sink, cleaning supplies." },
-        { name: "Movement or indoor play space", kind: "Nice to have", sqft: null, notes: "" },
-        { name: "Space for meetings and family events", kind: "Nice to have", sqft: null, notes: "" },
-        { name: "Natural light", kind: "Nice to have", sqft: null, notes: "" },
-        { name: "Room to grow (more classrooms later)", kind: "Nice to have", sqft: null, notes: "" },
-        { name: "Near public transit", kind: "Nice to have", sqft: null, notes: "" },
-      ],
+      requirements: [],
     },
     school: {
       children: [null, null, null, null, null], tuition: null, otherRevenue: null, classrooms: null,
-      guidelinePct: 0.16, closePts: 0.02, yearlyIncrease: 0.03, sqftPerChild: 50, bathrooms: 2, sqftPerBathroom: 70,
+      guidelinePct: 0.13, closePts: 0.07, yearlyIncrease: 0.03, sqftPerChild: 50, bathrooms: 2, sqftPerBathroom: 70,
       wallsPct: 0.2, rangeLowPct: 0.9, rangeHighPct: 1.3,
       monthsLicensing: 1, monthsConstruction: 4, monthsDesign: 1, monthsLoiToLease: 1, monthsSearch: 4,
       nnnPct: 0.3, modGrossPct: 0.1, grossPct: 0, utilitiesPerSqft: 2.5,
@@ -228,6 +242,7 @@ export function blankState(): FacilitiesState {
 /** The sample numbers in Amy's sheet ("Sample Montessori", Minneapolis), for the "Try with sample data" button and tests. */
 export function sampleState(): FacilitiesState {
   const s = blankState();
+  s.prework2.requirements = requirementExamples();
   Object.assign(s.prework1, {
     schoolName: "Sample Montessori", cityState: "Minneapolis, MN", program: "Primary (3-6)",
     schoolType: "Independent", licensed: "Yes", openingDate: "2027-09-01",

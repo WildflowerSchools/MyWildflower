@@ -7,6 +7,7 @@
 import { asUser, type Q } from "../db";
 import { listStaff, StaffError, type Person } from "./service";
 import { ROLE_CATALOG, type Frequency } from "./rolesCatalog";
+import { facilityView, isFacility, keepSearch, searchAccountability, searchEntry, type Assignments } from "./facility";
 
 export const ROLE_NAMES = ROLE_CATALOG.map((c) => c.name);
 export const FREQUENCIES: Frequency[] = ["weekly", "monthly", "quarterly", "annual", "ongoing"];
@@ -18,7 +19,7 @@ export const WEIGHT: Record<Frequency, number> = { weekly: 4, ongoing: 2, monthl
 
 interface Who { key: string; name: string }
 export interface Role {
-  id: string; name: string; purpose: string | null; accountabilities: Array<{ text: string; frequency: Frequency }>;
+  id: string; name: string; purpose: string | null; accountabilities: Array<{ text: string; frequency: Frequency; facilitySearch?: Assignments }>;
   holder: Who | null; supporters: Who[]; involve: string | null; heldSince: string | null; notes: string | null;
   prefs: Record<string, Rating>; sort: number; updatedAt?: string;
 }
@@ -139,7 +140,7 @@ export function defaultPeople(staff: Array<{ id: string; name: string; role: str
 /* ---------- reading ---------- */
 
 async function context(p: Person, schoolKey: string) {
-  const all = await listStaff(p, schoolKey); // checks the person is at the school
+  const all = await listStaff(p, schoolKey, { syncPending: false }); // checks the person is at the school
   const current = all.staff.filter((s) => s.status === "current");
   return { all, current, byKey: new Map(current.map((s) => [s.id, s.name])) };
 }
@@ -156,7 +157,11 @@ export async function getRoles(p: Person, schoolKey: string) {
     const names = new Map(current.map((s) => [s.id, s.name]));
     const people = chosen.map((x) => ({ ...x, name: names.get(x.key) ?? x.name, left: !names.has(x.key) }));
     const have = new Set(roles.map((r) => r.name.toLowerCase()));
+    const facilities = roles.filter(isFacility);
+    if (facilities.length) have.add("facility");
     return {
+      // Keep the general role editor usable if a legacy school has ambiguous duplicate roles.
+      facility: facilities.length > 1 ? null : facilityView(facilities, all.staff, all.fieldGuide.error),
       roles, people, peopleChosen: !!st?.people?.length,
       staff: current.map((s) => ({ key: s.id, name: s.name, role: s.role })),
       loads: loads(roles, people),
@@ -175,16 +180,31 @@ export async function addRoles(p: Person, schoolKey: string, b: any) {
   const { byKey } = await context(p, schoolKey);
   const out = await asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
-    const [{ max }] = await q<{ max: number }>("SELECT coalesce(max(sort), 0) AS max FROM school_roles WHERE school_key = $1", [schoolKey]);
-    const existing = new Set((await q<{ name: string }>("SELECT name FROM school_roles WHERE school_key = $1", [schoolKey])).map((r) => r.name.toLowerCase()));
-    const [{ n }] = await q<{ n: number }>("SELECT count(*)::int AS n FROM school_roles WHERE school_key = $1", [schoolKey]);
-    let sort = max;
+    // The schema predates unique role names. Serialize imports and renames per school.
+    await q("SELECT pg_advisory_xact_lock(hashtext('school_roles'), hashtext($1))", [schoolKey]);
+    const rows = await q<Pick<Role, "id" | "name" | "accountabilities" | "sort">>(
+      "SELECT id, name, accountabilities, sort FROM school_roles WHERE school_key = $1 FOR UPDATE", [schoolKey]);
+    const existing = new Set(rows.map((r) => r.name.toLowerCase()));
+    const facilities = rows.filter(isFacility);
+    if (facilities.length) existing.add("facility");
+    const n = rows.length;
+    let sort = n ? Math.max(...rows.map((r) => r.sort)) : 0;
     if (Array.isArray(b.fromCatalog)) {
       const picked = ROLE_CATALOG.filter((c) => b.fromCatalog.includes(c.name) && !existing.has(c.name.toLowerCase()));
       if (n + picked.length > 200) throw new StaffError(400, "Up to 200 roles.");
       const added: Role[] = [];
+      if (b.startup === true && b.fromCatalog.includes("Facility") && facilities.length) {
+        if (facilities.length > 1) throw new StaffError(409, "Review the duplicate Facility roles in Staff first.");
+        const role = facilities[0];
+        if (!searchEntry(role)) {
+          if (role.accountabilities.length >= 40) throw new StaffError(400, "Make space for the search in the Facility role first.");
+          await q("UPDATE school_roles SET accountabilities = $3, updated_at = now() WHERE school_key = $1 AND id = $2",
+            [schoolKey, role.id, JSON.stringify([searchAccountability(), ...role.accountabilities])]);
+        }
+      }
       for (const c of picked) {
-        const acc = [...(b.startup ? c.startup ?? [] : []), ...c.accountabilities].map(([t, f]) => ({ text: t, frequency: f }));
+        const acc: Role["accountabilities"] = [...(b.startup ? c.startup ?? [] : []), ...c.accountabilities].map(([t, f]) => ({ text: t, frequency: f }));
+        if (c.name === "Facility" && b.startup) acc[0] = searchAccountability();
         const [r] = await q<Role>(`INSERT INTO school_roles(school_key, name, purpose, accountabilities, sort) VALUES ($1, $2, $3, $4, $5) RETURNING ${ROLE}`,
           [schoolKey, c.name, c.purpose, JSON.stringify(acc), (sort += 10)]);
         added.push(r);
@@ -215,7 +235,7 @@ export async function saveRole(p: Person, schoolKey: string, id: string, b: any)
   const f: Record<string, unknown> = {};
   if (b.name !== undefined) { f.name = text(b.name, 120, "The role's name"); if (!f.name) throw new StaffError(400, "Please give the role a name."); }
   if (b.purpose !== undefined) f.purpose = text(b.purpose, 1000, "The purpose");
-  if (b.accountabilities !== undefined) f.accountabilities = JSON.stringify(cleanAccountabilities(b.accountabilities));
+  const cleaned = b.accountabilities !== undefined ? cleanAccountabilities(b.accountabilities) : undefined;
   if (b.involve !== undefined) f.involve = text(b.involve, 2000, "That");
   if (b.notes !== undefined) f.notes = text(b.notes, 5000, "The notes");
   if (b.heldSince !== undefined) f.held_since = day(b.heldSince);
@@ -229,10 +249,13 @@ export async function saveRole(p: Person, schoolKey: string, id: string, b: any)
   }
   return asUser(p.userId, async (q) => {
     await mustBeAtSchool(q, schoolKey);
-    const [before] = await q<Role>(`SELECT ${ROLE} FROM school_roles WHERE id = $1 AND school_key = $2`, [id, schoolKey]);
+    if (f.name) await q("SELECT pg_advisory_xact_lock(hashtext('school_roles'), hashtext($1))", [schoolKey]);
+    const [before] = await q<Role>(`SELECT ${ROLE} FROM school_roles WHERE id = $1 AND school_key = $2 FOR UPDATE`, [id, schoolKey]);
     if (!before) throw new StaffError(404, "No such role.");
+    if (cleaned) f.accountabilities = JSON.stringify(keepSearch(before, cleaned, b.accountabilities ?? []));
     if (f.name && String(f.name).toLowerCase() !== before.name.toLowerCase()) {
-      const [dup] = await q("SELECT 1 FROM school_roles WHERE school_key = $1 AND lower(name) = lower($2) AND id <> $3", [schoolKey, f.name, id]);
+      const [dup] = await q(`SELECT 1 FROM school_roles WHERE school_key = $1 AND id <> $3 AND
+        (lower(name) = lower($2) OR (lower($2) = 'facility' AND accountabilities @> '[{"facilitySearch":{}}]'::jsonb))`, [schoolKey, f.name, id]);
       if (dup) throw new StaffError(400, "You already have a role with that name.");
     }
     if (holder !== undefined) {

@@ -1,14 +1,57 @@
 # The Facilities Toolkit
-keywords: facilities, space, lease, rent, landlord, letter of intent, loi, zoning, building, toolkit, Amy Gips
+keywords: facilities, space, lease, rent, landlord, letter of intent, loi, zoning, building, toolkit, visit, licensing, guarantee, shortlist, check-in
 
-The Facilities Toolkit (`/facilities`) takes a school team from deciding what space it needs to a signed lease: what
-you need, screening addresses, visits and renovation costs, whether you can afford a space, making an offer, reviewing
-the lease and the dates after signing. Each school keeps a **project**; "Try it with sample data" makes a practice one.
+Open [Facilities](/facilities) to start or reopen a project. Choose **Try it with sample data** to practice.
+You can save a promising address as soon as you find it. **Add a space** needs just an address
+or building name. Each project holds up to 20 spaces. Saving keeps the listing in this project.
+It does not select a site or send it to Field Guide.
 
-All numbers and results come from the toolkit's own formulas. Projects are private to the people on them; an owner can
-add people and can share the project with Wildflower so facilities support can read it (not change it). Every change is
-kept in the project's history.
+## Connecting your school
 
-Through Claude you can also write and track a letter of intent (draft, sent, countered, signed), make it a Google Doc,
-share it with facilities support (Claude shows you the email first and sends only after your yes), list a project's
-documents, get a 30-minute link to upload one, and ask facilities support a question.
+Select your school when you create a search. For an existing search, an owner can use **Connect school**.
+Check the school and the people with access under **Search details** first. Connecting is permanent.
+Practice projects always stay separate.
+
+- **Planning** supplies the school details. Follow **Open Planning** to change them, then refresh Facilities.
+  Missing rent estimates list what is still needed. **Try in plan** compares the address with the saved budget
+  for up to five years and leaves that plan unchanged.
+- **Staff** holds the Facility role. Use **Roles and responsibilities** to change the role holder.
+  Open the assignments below that name to assign any of the seven duties. Choosing someone to make calls
+  leaves the Facility holder in place. The same assignment appears in Staff.
+- Enter the city and state where you are checking the rules. Date your notes and record who confirmed the
+  requirements. Recheck them if the ages you serve or the jurisdiction change.
+
+## Finding a space
+
+- **Getting started** shows the school’s space needs and timeline. In **Before you visit**, list must-haves
+  and wishes separately, one per line. On each visit record how the space meets them. A wish can help
+  distinguish two promising spaces. An unmet must-have needs attention even if the rent fits.
+  Check the local rules with the licensing office.
+- In **Our search**, open an address to record visit findings, check written zoning confirmation, compare
+  renovation quotes and try lease terms. Local requirements apply regardless of the school’s priorities.
+- **Compare spaces** to see which choices fit. Check the monthly cost and cash needed before opening.
+  The Year 5 rent check compares annual base rent with operating expenses at full enrollment.
+  Review rent more closely above 13%, especially as it approaches 20%. Check cash at your expected enrollment.
+
+## Getting advice
+
+Search **Facilities guide** for a question or a term such as zoning, NNN or renewal.
+**Preview check-in** sends nothing and leaves access unchanged. Check recipients, documents and permissions
+separately before sharing.
+
+- Choose two or three promising addresses to review with Wildflower facilities support.
+- Before sending or signing a letter of intent, check the latest draft and the owner’s requests with support and a lawyer.
+- Compare the lease with agreed terms and your lawyer’s comments before board ratification.
+- After signing, check renewal dates against the signed lease. Ask for help if rent gets tight, a notice
+  arrives or you might move. Speak to your lawyer before answering a landlord notice.
+
+## Project access and documents
+
+A project owner can add people or give Wildflower facilities support read access in **Search details**.
+Sharing the project includes your notes and the other addresses. It does not by itself give access to the
+school’s Planning or Staff records. A support email is a separate, confirmed action. Review changes in project
+history. Older letters or reviews without a confirmed address are kept separately under **Search details**.
+
+Through Claude you can draft and track a letter of intent, make it a Google Doc, list project documents,
+request a 30-minute upload link or ask facilities support a question. If you ask Claude to share a letter
+with support, review the email before confirming.

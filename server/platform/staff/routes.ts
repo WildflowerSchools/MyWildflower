@@ -26,6 +26,7 @@ import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
 import * as roles from "./roles";
+import { getFacility, assignFacility } from "./facility";
 
 export const staffRouter = Router();
 
@@ -65,3 +66,5 @@ staffRouter.put("/schools/:key/roles/:id/pref", handle((req) => roles.setPref(wh
 staffRouter.post("/schools/:key/roles-suggest", handle((req) => roles.suggestHolders(who(req), k(req), req.body ?? {})));
 staffRouter.post("/schools/:key/roles-assign", handle((req) => roles.assign(who(req), k(req), req.body ?? {})));
 staffRouter.put("/schools/:key/roles-settings", handle((req) => roles.saveSettings(who(req), k(req), req.body ?? {})));
+staffRouter.get("/schools/:key/facility-responsibilities", handle((req) => getFacility(who(req), k(req))));
+staffRouter.put("/schools/:key/facility-responsibilities", handle((req) => assignFacility(who(req), k(req), req.body ?? {})));

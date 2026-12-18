@@ -31,7 +31,8 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const board: MenuItem = s.boardId
     ? { key: "board", label: "Board", href: `/board/${s.boardId}`, icon: "group", outside: true, match: [`/board/${s.boardId}`] }
     : { key: "board", label: "Board", href: "/board", icon: "group", outside: true, match: ["/board"] };
-  const facilities: MenuItem = { key: "facilities", label: "Facilities", href: "/facilities", icon: "buildingHouse", outside: true, match: ["/facilities"] };
+  const facilitiesUrl = s.relation === "teacher_leader" || s.relation === "member" ? `/facilities?schoolKey=${encodeURIComponent(s.key)}` : "/facilities";
+  const facilities: MenuItem = { key: "facilities", label: "Facilities", href: facilitiesUrl, icon: "buildingHouse", outside: true, match: ["/facilities"] };
   const documents: MenuItem = { key: "documents", label: "Documents", href: `${base}/documents`, icon: "fileBlank", match: [`${base}/documents`] };
   const support: MenuItem = { key: "support", label: "Support@", href: `${base}/support`, icon: "homeHeart", match: [`${base}/support`, `${base}/open-school/`] };
   // Families holds students, re-enrollment and admissions (the old Enrollment pages, whose links lead here).

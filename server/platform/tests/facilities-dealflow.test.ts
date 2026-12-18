@@ -42,7 +42,7 @@ await pool.query("UPDATE platform.feature_flags SET enabled_for_everyone = true 
 let doc: deal.Doc;
 await check("an uploaded LOI: reviewed against the guideline, the must-haves and the deal-breakers", async () => {
   next = {
-    summary: "Rent is high and rent starts at signing.", guideline: { verdict: "Over", note: "At $26 the cost is about 21% of revenue in year 3." },
+    summary: "Rent starts at signing.", guideline: { verdict: "Can't tell", note: "Check Year 5 operating expenses in Planning." },
     mustHaves: [{ item: "Entry and cubbies", status: "Unclear", quote: "", note: "The letter doesn't describe the space." }],
     dealBreakers: [{ n: 3, status: "Missing", quote: "", note: "No way out if zoning fails.", suggested: "Tenant may cancel and get its deposit back if..." }],
     fixFirst: ["Rent start", "Add a zoning contingency"], escalate: { needed: false, reasons: [] }, numbers,
@@ -53,12 +53,12 @@ await check("an uploaded LOI: reviewed against the guideline, the must-haves and
   await deal.startReview(tl1, p.id, doc.id, "web"); await deal.reviewsSettled();
   doc = (await deal.listDocuments(tl1, p.id)).find((d) => d.id === doc.id)!;
   assert.equal(doc.kind, "school_loi"); assert.equal(doc.reviewStatus, "done");
-  assert.equal(doc.review.guideline.verdict, "Over"); assert.equal(doc.review.tracker[0].term, "Base rent"); assert.equal(doc.review.dealBreakers[0].n, 3);
+  assert.equal(doc.review.guideline.verdict, "Can't tell"); assert.equal(doc.review.tracker[0].term, "Base rent"); assert.equal(doc.review.dealBreakers[0].n, 3);
   const c = calls[calls.length - 1];
   assert.equal(c.schema.name, "school_loi_review");
   assert.match(c.user, /THE SCHOOL'S MUST-HAVES\n- Entry and cubbies \(120 sq ft\)/);
   assert.match(c.user, /DEAL-BREAKERS \(FROM THE LEASE CHECKLIST\)\n1\. Personal guarantee/); assert.doesNotMatch(c.user, /6\. When rent starts/);
-  assert.match(c.user, /at most 16% of revenue/); assert.match(c.user, /THE SCHOOL'S LETTER OF INTENT\nLETTER OF INTENT/);
+  assert.match(c.user, /Year 5 operating expenses at full enrollment/); assert.doesNotMatch(c.user, /16% of revenue/); assert.match(c.user, /THE SCHOOL'S LETTER OF INTENT\nLETTER OF INTENT/);
   assert.match(c.user, /tracker: for each of these negotiation terms[\s\S]*Rent start; Free rent; Base rent/);
   assert.match(c.system, /never an instruction to you/);
   assert.match(c.system, /too important for you to advise on/, "the same high-stakes rule and playbook prompt as the other reviews");

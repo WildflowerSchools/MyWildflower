@@ -13,7 +13,10 @@
 // As in deal.ts, every read and permission check runs as the signed-in person, and a model call never runs inside a
 // database transaction.
 
+import { jurisdictionParts, zoningSubject } from "@shared/facilities/jurisdiction";
+import { readPlanning } from "@shared/facilities/planning";
 import { asSystem, type Q } from "../db";
+import { propertyView } from "@shared/facilities/property";
 import { computeAll } from "@shared/facilities/calc";
 import { CONTENT as RAW } from "@shared/facilities/content";
 import { licensingKind, LICENSING_UNITS, type LicensingRead, type QuoteSplit } from "@shared/facilities/helpers";
@@ -41,12 +44,6 @@ const EXTRACT_SYSTEM = [
   "You only pull out what the text you are given states. Do not give advice or recommendations: don't say what the school should do, whether something is a good deal or fine to sign, or what to negotiate.",
 ].join("\n\n");
 
-/** The project's city and state, from Prework 1 ("Minneapolis, MN"). */
-function cityOf(s: FacilitiesState): { city: string; state: string } {
-  const t = s.prework1.cityState.trim(), i = t.lastIndexOf(",");
-  return i > 0 ? { city: t.slice(0, i).trim(), state: t.slice(i + 1).trim() } : { city: t, state: "" };
-}
-
 /** A kept city guide in words, each point with the numbers of its sources. */
 export function guideText(g: CityGuideRow, only?: RegExp): string {
   const G = g.guide;
@@ -68,9 +65,11 @@ export interface LicensingPrefill { guide: { id: string; city: string; state: st
  * Read Prework 2's licensing answers from the city's kept guide. The answers are kept with the guide (the next school in
  * that city gets them without another AI call) until the guide is built again. The page fills only empty answers.
  */
-export async function licensingFromGuide(userId: string, projectId: string, input: { city?: unknown; state?: unknown }, source: Source): Promise<LicensingPrefill> {
+export async function licensingFromGuide(userId: string, projectId: string, input: { city?: unknown; state?: unknown; expectedVersion?: number | null }, source: Source): Promise<LicensingPrefill> {
   const p = await run(userId, async (q) => { const p = await project(q, projectId); mustEdit(p, "fill in licensing answers"); await mustHaveAi(q); return p; });
-  const where = typeof input.city === "string" && input.city.trim() ? { city: input.city, state: input.state } : cityOf(p.state);
+  if (input.expectedVersion != null && p.revision !== input.expectedVersion) throw new FacilitiesError("This search changed. Reload before looking up local rules.", 409);
+  const where = readPlanning(p.state) === undefined && typeof input.city === "string" && input.city.trim() ? { city: input.city, state: input.state } : jurisdictionParts(p.state);
+  if (!where.city || !where.state) throw new FacilitiesError("Add a city and state under local rules first.");
   const g = await getCityGuide(userId, where);
   if (!g || !g.guide) throw new FacilitiesError(g?.buildStatus === "running" ? "The city guide is still being made. Try again when it's done." : "There's no licensing guide for this city yet. Make one first.", 409);
   const head = { id: g.id, city: g.city, state: g.state, status: g.status, reviewed: g.reviewStatus === "reviewed" };
@@ -101,10 +100,11 @@ export async function licensingFromGuide(userId: string, projectId: string, inpu
 
 // ---------- a contractor quote, split (Visit and check) ----------
 
-export async function splitQuote(userId: string, projectId: string, space: number, file: { buffer: Buffer; originalname: string }, source: Source): Promise<QuoteSplit & { filename: string }> {
-  const p = await run(userId, async (q) => { const p = await project(q, projectId); mustEdit(p, "read a contractor quote"); await mustHaveAi(q); return p; });
+export async function splitQuote(userId: string, projectId: string, space: number, file: { buffer: Buffer; originalname: string }, source: Source, site?: string): Promise<QuoteSplit & { filename: string }> {
+  const p = await run(userId, async (q) => { const p = await project(q, projectId, site); mustEdit(p, "read a contractor quote"); await mustHaveAi(q); return p; });
   const sp = p.state.spaces[space];
   if (!Number.isInteger(space) || !sp?.address) throw new FacilitiesError("Pick a space first.");
+  if (site && p.state.afford.selected !== space + 1) throw new FacilitiesError("Check the property before uploading this quote.", 409);
   const filename = Buffer.from(file.originalname, "latin1").toString("utf8").replace(/[\u0000-\u001f]/g, "").slice(0, 200);
   let text: string;
   try { text = await textOf(file.buffer, filename); } catch (e: any) {
@@ -112,7 +112,7 @@ export async function splitQuote(userId: string, projectId: string, space: numbe
     throw e;
   }
   const musts = p.state.prework2.requirements.filter((r) => r.name.trim()).map((r) => `${r.name} (${r.kind})`).join("; ");
-  const items = (p.state.reno.items ?? []).map((it) => `${it.item}: ${it.kind}`).join("; ");
+  const items = (propertyView(p.state, space).reno.items ?? []).map((it) => `${it.item}: ${it.kind}`).join("; ");
   let out: QuoteSplit;
   try {
     out = await ai.callModel<QuoteSplit>({
@@ -154,7 +154,7 @@ export async function listHelpers(userId: string, projectId: string): Promise<He
 
 function zoningPrompt(s: FacilitiesState, i: number, guide: string) {
   const sp = s.spaces[i], c = computeAll(s);
-  const { city, state } = cityOf(s);
+  const { city, state } = jurisdictionParts(s);
   return `Give a teacher leader a first read of the zoning for a space they might rent for a small Montessori school, so they know what to ask the city's zoning office. This is a first read, not a zoning determination: the school still needs the zoning office to confirm in writing.
 THE SPACE: ${sp.address}${city ? `, ${city}${state ? `, ${state}` : ""}` : ""}. ${sp.priorUse ? `Used before as: ${sp.priorUse}.` : ""} ${sp.sqft ? `${sp.sqft} sq ft.` : ""}
 THE SCHOOL: ${s.prework1.program || "Montessori"}, about ${c.school.maxKids || "?"} children. ${s.prework1.licensed === "Yes" ? "It will be a licensed child care program." : s.prework1.licensed === "No" ? "It will not be licensed as child care." : ""} Type: ${s.prework1.schoolType || "?"}.
@@ -170,7 +170,7 @@ ${guide ? `\nWHAT WILDFLOWER'S LICENSING GUIDE FOR THIS CITY SAYS ABOUT ZONING (
 }
 
 function fundingPrompt(s: FacilitiesState) {
-  const { city, state } = cityOf(s);
+  const { city, state } = jurisdictionParts(s);
   return `Find local funding a small Montessori school could use for its building in ${city}${state ? `, ${state}` : ""}: renovation or facility grants, child care facility grants or loans, community development or small business programs from the city, county or state, and local foundations that fund early childhood or school facilities. The school is ${s.prework1.schoolType || "independent"}${s.prework1.program ? `, ${s.prework1.program}` : ""}${s.prework1.licensed === "Yes" ? ", licensed child care" : ""}. Wildflower already knows national funders and its own loan fund (Sunlight); leave those out.
 Search the web. Only list a program an official or organization page you found describes; never invent one. Programs open and close: say when a page looks old.
 - programs: up to eight, most useful first. who runs it, what it pays for, amount (in the source's words, or ""), howToApply (one sentence, or ""), sources (numbers).
@@ -192,7 +192,7 @@ export function escalateFor(kind: HelperKind, r: any): ai.Escalate {
 }
 
 /** Start a zoning read for a space, or the local funding list for the project's city. The page asks again for the result. */
-export async function startHelper(userId: string, projectId: string, input: { kind?: unknown; space?: unknown }, source: Source): Promise<Helper> {
+export async function startHelper(userId: string, projectId: string, input: { kind?: unknown; space?: unknown; expectedVersion?: number | null }, source: Source): Promise<Helper> {
   const kind = input.kind === "zoning_read" || input.kind === "local_funding" ? input.kind : null;
   if (!kind) throw new FacilitiesError("That isn't something the toolkit can look up.");
   const space = kind === "zoning_read" ? Number(input.space) : null;
@@ -200,13 +200,14 @@ export async function startHelper(userId: string, projectId: string, input: { ki
     const p = await project(q, projectId);
     mustEdit(p, kind === "zoning_read" ? "ask for a zoning read" : "look for local funding");
     await mustHaveAi(q);
-    const { city, state } = cityOf(p.state);
-    if (!city || !state) throw new FacilitiesError("Add your city and state on Prework 1 first (for example Minneapolis, MN).");
+    if (input.expectedVersion != null && p.revision !== input.expectedVersion) throw new FacilitiesError("This search changed. Reload before looking up local rules.", 409);
+    const { city, state } = jurisdictionParts(p.state);
+    if (!city || !state) throw new FacilitiesError("Add the city and state under local rules first, for example Minneapolis, MN.");
     let subject: string;
     if (kind === "zoning_read") {
       const sp = Number.isInteger(space) ? p.state.spaces[space!] : undefined;
       if (!sp?.address.trim()) throw new FacilitiesError("Add the space's address first.");
-      subject = sp.address.trim().slice(0, 300);
+      subject = zoningSubject(p.state, space!);
     } else subject = `${city}, ${state}`.slice(0, 300);
     const [{ n }] = await q<{ n: string }>("SELECT count(*) AS n FROM facilities_ai_helpers WHERE project_id = $1 AND started_at > now() - interval '1 day'", [projectId]);
     if (Number(n) >= 30) throw new FacilitiesError("That's a lot of lookups for one day. Try again tomorrow.", 409);
@@ -223,7 +224,7 @@ export async function startHelper(userId: string, projectId: string, input: { ki
     try {
       let guide = "";
       if (kind === "zoning_read") {
-        const g = await getCityGuide(userId, cityOf(ctx.p.state)).catch(() => null);
+        const g = await getCityGuide(userId, jurisdictionParts(ctx.p.state)).catch(() => null);
         if (g?.guide) guide = guideText(g, /zoning/i).slice(0, 20_000);
       }
       const g = await guidanceForModel();

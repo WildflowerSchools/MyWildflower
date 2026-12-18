@@ -8,6 +8,8 @@ import { asSystem, migratePlatform } from "../db";
 
 const s = await import("../staff/service");
 const r = await import("../staff/roles");
+const f = await import("../staff/facility");
+const { staffConnector } = await import("../staff/tools");
 let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
 const rejects = async (p: Promise<unknown>, re: RegExp, status?: number) => { try { await p; } catch (e: any) { assert.match(e.message, re); if (status) assert.equal(e.status, status); return; } assert.fail("expected rejection " + re); };
 
@@ -118,6 +120,96 @@ await check("who divides the roles, and the review", async () => {
   assert.deepEqual(due, { due: true, reason: "Dee joined and Eli left since your last review." });
   assert.equal(r.reviewDue("2025-08-01", [], new Date("2026-12-01")).due, true);
   await rejects(r.saveSettings(other, "sup-a", { reviewed: true }), /people at this school/, 403);
+});
+
+await check("Facilities and Staff share seven duties, independently of the holder, other tasks and wishes", async () => {
+  const before = await r.getRoles(tl, "sup-a");
+  const role = before.roles.find((row) => row.name === "Facility")!;
+  const a = await f.getFacility(tl, "sup-a");
+  assert.equal(a.roleId, role.id);
+  assert.equal(a.ready, true);
+  assert.equal(a.items.length, 7);
+  assert.equal(a.items[0].label, "Classroom and program needs");
+  assert.ok(a.items.every((item) => item.before && item.after && item.advice && !item.assignee));
+  assert.deepEqual(a, before.facility);
+  const patch = { roleId: role.id, duty: "program" as const, personKey: ana, expectedRevision: 0 };
+  await rejects(f.getFacility(other, "sup-a"), /people at this school/, 403);
+  await rejects(f.assignFacility(other, "sup-a", patch), /people at this school/, 403);
+  await rejects(f.assignFacility(tl, "sup-a", { ...patch, roleId: before.roles.find((x) => x.name === "Finance")!.id }), /role changed/, 409);
+  await rejects(f.assignFacility(tl, "sup-a", { ...patch, duty: "__proto__" as any }), /Choose/, 400);
+  await rejects(f.assignFacility(tl, "sup-a", { ...patch, personKey: "not-on-this-roster" }), /current staff/, 400);
+  const former = await s.addStaff(tl, "sup-a", { name: "Former teammate", status: "former" });
+  await rejects(f.assignFacility(tl, "sup-a", { ...patch, personKey: former.id }), /current staff/, 400);
+
+  await Promise.all([f.assignFacility(tl, "sup-a", patch), f.assignFacility(tl, "sup-a", { ...patch, duty: "money" })]);
+  const both = await r.getRoles(tl, "sup-a");
+  assert.deepEqual(both.facility!.items.slice(0, 2).map((v) => v.assignee?.key), [ana, ana]);
+  assert.deepEqual(both.facility!.holder, role.holder);
+  assert.deepEqual(both.loads, before.loads);
+  const row = both.roles.find((x) => x.id === role.id)!;
+  assert.deepEqual(row.supporters, role.supporters);
+  assert.deepEqual(row.prefs, role.prefs);
+  assert.equal(f.searchEntry(row)?.facilitySearch?.program?.updatedBy, tl.userId);
+
+  await rejects(f.assignFacility(tl, "sup-a", { ...patch, personKey: bo }), /newer choice/, 409);
+  const changed = await f.assignFacility(tl, "sup-a", { ...patch, personKey: bo, expectedRevision: 1 });
+  assert.equal(changed.items[0].assignee?.key, bo);
+  assert.equal(changed.items[0].revision, 2);
+  // Simulate an old editor posting every accountability with no metadata.
+  const old = role.accountabilities.map(({ text, frequency }) => ({ text, frequency }));
+  await r.saveRole(tl, "sup-a", role.id, { holder: cy, accountabilities: old });
+  const preserved = await f.getFacility(tl, "sup-a");
+  assert.equal(preserved.holder?.key, cy);
+  assert.deepEqual(preserved.items, changed.items);
+  await rejects(r.saveRole(tl, "sup-a", role.id, { accountabilities: [] }), /Clear the search/, 409);
+  const cleared = await f.assignFacility(tl, "sup-a", { ...patch, personKey: null, expectedRevision: 2 });
+  assert.equal(cleared.items[0].assignee, null);
+  assert.equal(cleared.items[0].revision, 3);
+  assert.equal(cleared.items[1].assignee?.key, ana);
+});
+
+await check("the connector uses the Staff access check, flags stale choices and never changes the Facility holder", async () => {
+  function tools(person: typeof tl) {
+    const t: Record<string, Function> = {};
+    staffConnector.register({ registerTool: (name: string, _: unknown, run: Function) => { t[name] = run; } } as any,
+      { user: { id: person.userId, email: person.email }, base: "https://example.org" } as any);
+    return t;
+  }
+  const reader = tools(other), editor = tools(tl);
+  const input = { schoolId: "sup-a" };
+  assert.ok((await reader.staff_facility_get(input)).isError);
+  assert.ok((await reader.staff_facility_setup(input)).isError);
+  const first = JSON.parse((await editor.staff_facility_get(input)).content[0].text);
+  assert.equal(first.link, "https://example.org/school/sup-a/staff?tab=roles");
+  const patch = { ...input, roleId: first.roleId, duty: "legal", personKey: bo, expectedRevision: 0 };
+  assert.ok((await reader.staff_facility_assign(patch)).isError);
+  const updated = JSON.parse((await editor.staff_facility_assign(patch)).content[0].text);
+  assert.equal(updated.items.find((i: any) => i.key === patch.duty).assignee.key, bo);
+  assert.deepEqual(updated.holder, first.holder);
+  assert.ok((await editor.staff_facility_assign(patch)).isError);
+});
+
+await check("two imports complete one existing Facility role without overwriting its holder, notes or tasks", async () => {
+  const existing = (await r.addRoles(other, "sup-b", { fromCatalog: ["Facility"] })).added[0];
+  const lead = (await s.addStaff(other, "sup-b", { name: "River Bell" })).id;
+  await r.saveRole(other, "sup-b", existing.id, { holder: lead, notes: "Ask about access." });
+  assert.equal((await f.getFacility(other, "sup-b")).ready, false);
+  const setup = () => r.addRoles(other, "sup-b", { fromCatalog: ["Facility"], startup: true });
+  await Promise.all([setup(), setup()]);
+  const g = await r.getRoles(other, "sup-b");
+  assert.equal(g.roles.length, 1);
+  assert.equal(g.roles[0].id, existing.id);
+  assert.equal(g.roles[0].notes, "Ask about access.");
+  assert.equal(g.roles[0].holder?.key, lead);
+  assert.equal(g.roles[0].accountabilities.length, existing.accountabilities.length + 1);
+  assert.equal(g.facility!.ready, true);
+  const patch = { roleId: existing.id, duty: "broker" as const, personKey: lead, expectedRevision: 0 };
+  await rejects(f.assignFacility(other, "sup-b", { ...patch, personKey: ana }), /current staff/, 400);
+  const race = await Promise.allSettled([f.assignFacility(other, "sup-b", patch), f.assignFacility(other, "sup-b", patch)]);
+  assert.equal(race.filter((x) => x.status === "fulfilled").length, 1);
+  await r.saveRole(other, "sup-b", existing.id, { name: "Our building" });
+  assert.equal((await setup()).added.length, 0);
+  assert.equal((await f.getFacility(other, "sup-b")).roleId, existing.id);
 });
 
 await check("removing a role", async () => {

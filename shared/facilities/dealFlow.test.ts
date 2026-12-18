@@ -6,6 +6,7 @@ import { aiConfirm, aiFill, aiMark } from "./aiMarks";
 import { computeAll } from "./calc";
 import { applyChanges, normalizeState } from "./changes";
 import * as D from "./dealFlow";
+import { withPlanning, emptyPlanning } from "./planning";
 import { blankState, sampleState } from "./model";
 
 let n = 0;
@@ -121,45 +122,46 @@ check("tracker: the signed lease fills Agreed; agreed terms show on their lease 
   assert.deepEqual(m[7], [{ term: "Base rent", agreed: "$19.00 per sq ft", ai: false }]);
 });
 
-check("what to ask for: over only while enrollment grows → free rent or a ramp, checked by the numbers", () => {
-  const s = sampleState();
-  assert.equal(computeAll(s).lease.status, "Close to the guideline");
+const planned = () => withPlanning(sampleState(), { ...emptyPlanning("demo", "School"), nonSpaceExpenses: 250000, capacity: 24, rentMonthly: 3000 });
+
+check("what to ask for: do not infer affordability from missing expenses or temporary free rent", () => {
+  assert.match(D.askFor(sampleState()).text, /Planning/);
+  const s = planned();
+  s.spaces[0].rentOffered = 20;
   const a = D.askFor(s);
-  assert.equal(a.rent, null); assert.ok(a.freeMonths! > (s.spaces[0].freeMonths ?? 0)); assert.ok(a.ramp && a.ramp.y1 < 18);
-  assert.match(a.text, /^To fit the 16% guideline while enrollment grows, ask for about \d+ months of free rent/);
-  assert.match(a.text, /rent ramp: about \$[\d.]+ per sq ft in year 1/);
-  // The team's own numbers don't change what to ask the landlord for.
+  assert.equal(a.tone, "warn");
+  assert.match(a.text, /Year 5 operating expenses/);
   const t = structuredClone(s); t.afford.counter.rent = 5;
   assert.equal(D.askFor(t).text, a.text);
 });
 
-check("what to ask for: over after enrollment grows → the rent that fits, which fits year 3 when run again", () => {
-  const s = sampleState(); s.spaces[0].rentOffered = 26;
+check("what to ask for: high base rent → a starting rent that fits when run again", () => {
+  const s = planned(); s.spaces[0].rentOffered = 35;
   const a = D.askFor(s);
-  assert.ok(a.rent !== null && a.rent < 26); assert.equal(a.currentRent, 26);
-  assert.match(a.text, /^To fit the 16% guideline, rent would need to be about \$[\d.]+ per sq ft \(the landlord asks \$26\.00\)/);
+  assert.ok(a.rent !== null && a.rent < 35); assert.equal(a.currentRent, 35);
+  assert.match(a.text, /13%/);
   assert.equal(a.tone, "bad");
-  assert.equal(a.rent, Math.round(computeAll(s).lease.summary.fitRentY1 * 100) / 100, "the same rent the toolkit shows elsewhere");
+  assert.equal(a.rent, Math.floor(computeAll(s).lease.fitRent! * 100) / 100);
   const t = structuredClone(s); t.afford.counter.rent = a.rent;
-  assert.notEqual(computeAll(t).lease.years[2].compare, "Over", "year 3 fits when run again");
-  // Carried into Your offer as the team's own wording, which the LOI then uses.
+  assert.ok(computeAll(t).lease.rentShare! <= 0.13);
   const u = applyChanges(s, D.askForOfferChanges(a));
   assert.equal(u.loi.overrides["Base rent ($ per sq ft per year)"], `$${a.rent!.toFixed(2)}`);
   assert.equal(u.loi.overrides["Rent starts"], "When the school opens");
 });
 
-check("what to ask for: within the guideline → terms, not price; no space → nothing", () => {
-  const s = sampleState(); s.spaces[0].rentOffered = 8; s.spaces[0].monthsBeforeOpening = 0;
+check("what to ask for: low rent → terms; no space → nothing", () => {
+  const s = planned(); s.spaces[0].rentOffered = 8; s.spaces[0].monthsBeforeOpening = 0;
   const a = D.askFor(s);
-  assert.match(a.text, /fits the 16% guideline every year/); assert.deepEqual(D.askForOfferChanges(a), []);
+  assert.equal(a.tone, "good"); assert.deepEqual(D.askForOfferChanges(a), []);
   assert.equal(D.askFor(blankState()).text, "");
 });
 
-check("an uploaded LOI: its numbers as your own numbers, and the toolkit's own guideline check", () => {
-  const s = sampleState();
+check("an uploaded LOI: compare base rent with Year 5 expenses and preserve manual edits", () => {
+  const s = planned();
   const nums = { sqft: 2400, rentPerSqft: 26, yearlyIncreasePct: 3, nnnPerSqft: 3, camPerSqft: 2, freeMonths: 0, leaseYears: 7 };
   const g = D.loiAgainstGuideline(s, nums)!;
-  assert.equal(g.status, "Above the guideline"); assert.ok(g.pctY3 > 0.16);
+  assert.ok(g.rentShare! > 0.13);
+  assert.equal(D.loiAgainstGuideline(s, { ...nums, rentPerSqft: null }), null, "missing letter rent is not the listing rent");
   s.afford.counter.rent = 20;
   const t = applyChanges(s, aiFill(s, D.counterFills(nums, "your uploaded LOI (broker.pdf), read by AI")));
   assert.equal(t.afford.counter.rent, 20, "a number the team typed is kept"); assert.equal(t.afford.counter.increase, 0.03);
