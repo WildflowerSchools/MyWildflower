@@ -1,6 +1,8 @@
 import type { Mail, PersonRow, UserRow } from "./types";
 
-export const SUPPORT_BCC = "support@wildflowerschools.org";
+// support@ is no longer copied on these emails (Dec 18 2026): each one is logged with its SendGrid delivery status
+// instead, and administrators and the school's ops guide see it on the person's page (server/platform/emaillog).
+
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -32,7 +34,7 @@ export function loginMail(user: UserRow, person: PersonRow | null, frontendUrl: 
   const name = fullName(person);
   return {
     to: user.email,
-    bcc: SUPPORT_BCC,
+    kind: "sign_in_link",
     subject: "Login to My Wildflower Platform",
     html: layout(`<p>
 Dear ${esc(name)},
@@ -60,7 +62,7 @@ export function passwordResetMail(user: UserRow, person: PersonRow | null, front
   const hello = first ? `Dear ${first},` : "Hello,";
   return {
     to: user.email,
-    bcc: SUPPORT_BCC,
+    kind: "password_reset",
     subject: `Password Reset Request - ${appName}`,
     html: layout(`<p>
   ${esc(hello)}
@@ -110,7 +112,6 @@ Wildflower Support
 
 // ---- invitations ----
 
-const SUPPORT = "support@wildflowerschools.org";
 const link = (user: UserRow, frontendUrl: string) => `${frontendUrl}/token?token=${user.authentication_token}`;
 const dear = (p: PersonRow | null, fallback: string) => {
   const first = greetingName(p);
@@ -123,7 +124,7 @@ export function addPartnerMail(user: UserRow, person: PersonRow | null, schoolNa
   const url = link(user, frontendUrl);
   const first = greetingName(person);
   return {
-    to: user.email, cc: [SUPPORT], bcc: SUPPORT,
+    to: user.email, kind: "school_added",
     subject: `${appName} - You have been added to the ${schoolName} dashboard`,
     html: layout(`<p>
 Dear ${esc(first)}, 
@@ -154,7 +155,7 @@ export function networkInviteMail(user: UserRow, person: PersonRow | null, front
   const url = link(user, frontendUrl);
   const hello = dear(person, "Hello!");
   return {
-    to: user.email, cc: [SUPPORT], bcc: SUPPORT,
+    to: user.email, kind: "network_invite",
     subject: `Welcome to ${appName} - Log in to activate your account!`,
     html: layout(`<p>
   ${esc(hello)}
@@ -190,7 +191,7 @@ export function ssjInvitePartnerMail(
   const url = link(user, frontendUrl);
   const first = greetingName(person);
   return {
-    to: user.email, cc: unique([opsGuideEmail, SUPPORT, inviter.email]), bcc: SUPPORT,
+    to: user.email, cc: unique([opsGuideEmail, inviter.email]), kind: "startup_partner_invite",
     subject: `Welcome to ${appName} - Log in to begin your School Startup Journey!`,
     html: layout(`<p>
 Dear ${esc(first)},
@@ -226,7 +227,7 @@ export function openTlInvitePartnerMail(
   const url = link(user, frontendUrl);
   const first = greetingName(person);
   return {
-    to: user.email, cc: unique([SUPPORT, inviter.email]), bcc: SUPPORT,
+    to: user.email, cc: unique([inviter.email]), kind: "school_partner_invite",
     subject: "Welcome to My Wildflower – Log in to activate your account!",
     html: layout(`<p>
 Dear ${esc(first)},
@@ -254,7 +255,7 @@ export function ssjInviteMail(user: UserRow, person: PersonRow | null, opsGuideE
   const url = link(user, frontendUrl);
   const first = person?.first_name ?? "";
   return {
-    to: user.email, cc: unique([opsGuideEmail, SUPPORT]), bcc: SUPPORT,
+    to: user.email, cc: unique([opsGuideEmail]), kind: "startup_invite",
     subject: `Welcome to ${appName} - Log in to begin your School Startup Journey!`,
     html: layout(`<p>
   ${first ? `Dear ${esc(first)},` : "Hello!"}
@@ -288,7 +289,7 @@ export function newWorkflowMail(partners: { email: string; first_name: string | 
   const names = firsts.length <= 1 ? (firsts[0] ?? "") : `${firsts.slice(0, -1).join(", ")} and ${firsts[firsts.length - 1]}`;
   const url = `${frontendUrl}/login`;
   return {
-    to: partners.map((p) => p.email), cc: [SUPPORT], bcc: SUPPORT,
+    to: partners.map((p) => p.email), kind: "new_tool",
     subject: `${appName} - You have access to a new tool!`,
     html: `<!DOCTYPE html>
 <html>
@@ -321,8 +322,8 @@ Wildflower Support`,
 
 /**
  * SendGrid refuses (400 Bad Request) a message that names one address twice across to, cc and bcc,
- * which the old Mailgun sender allowed. Invitations copy and blind-copy support, and the ops guide or
- * the inviter can be the invitee too, so every message is tidied before it goes: each address once,
+ * which the old Mailgun sender allowed. Invitations copy the ops guide and the inviter, who can be the
+ * invitee too, so every message is tidied before it goes: each address once,
  * kept in the first of to, cc, bcc that names it (case ignored).
  */
 export function tidyRecipients(m: Mail): Mail {

@@ -1,5 +1,6 @@
 // SendGrid refuses a message that names one address twice across to, cc and bcc (400 Bad Request).
-// Every invitation copies and blind-copies support, so each must be tidied before it is sent.
+// Invitations copy the ops guide and the inviter, who can be the invitee too, so each is tidied before it is sent.
+// support@ is no longer copied at all (each email's delivery is logged instead, server/platform/emaillog).
 // Run: npx tsx server/mywildflower/tests/mail-recipients.test.ts
 import assert from "node:assert/strict";
 import { mailError, ssjInviteMail, tidyRecipients } from "../api/mail";
@@ -7,18 +8,19 @@ import { mailError, ssjInviteMail, tidyRecipients } from "../api/mail";
 const user = { id: 1, email: "new.leader@example.org", authentication_token: "t" } as never;
 const person = { first_name: "Pat" } as never;
 
-// The school invitation: ops guide and support in cc, support again in bcc.
+// The school invitation: the ops guide in cc, and support nowhere.
 const raw = ssjInviteMail(user, person, "ops.guide@example.org", "https://example.org", "My Wildflower");
-assert.equal(raw.bcc, "support@wildflowerschools.org");
-assert.ok(raw.cc?.includes("support@wildflowerschools.org"), "the bug: support is in cc and bcc");
+assert.equal(raw.bcc, undefined);
+assert.ok(!JSON.stringify(raw).includes("support@wildflowerschools.org"), "support is not copied");
+assert.equal(raw.kind, "startup_invite");
 const m = tidyRecipients(raw);
 assert.equal(m.to, "new.leader@example.org");
-assert.deepEqual(m.cc, ["ops.guide@example.org", "support@wildflowerschools.org"]);
-assert.equal(m.bcc, undefined, "support stays in cc only");
+assert.deepEqual(m.cc, ["ops.guide@example.org"]);
+assert.equal(m.bcc, undefined);
 
-// The ops guide is the invitee too (case differs): kept once, in to.
+// The ops guide is the invitee too (case differs): kept once, in to, and nobody is left in cc.
 const self = tidyRecipients(ssjInviteMail(user, person, "New.Leader@example.org", "https://example.org", "My Wildflower"));
-assert.deepEqual(self.cc, ["support@wildflowerschools.org"]);
+assert.equal(self.cc, undefined);
 
 // A list in to is kept as a list; duplicates go.
 const many = tidyRecipients({ to: ["a@x.org", "A@x.org", "b@x.org"], cc: ["b@x.org"], bcc: "c@x.org", subject: "s", html: "", text: "" });

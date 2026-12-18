@@ -108,4 +108,17 @@ async function remove(personId) {
   return data;
 }
 
-export default { show, update, index, create, remove };
+// The latest emails sent to a person and what happened to each (administrators and the school's ops guide only;
+// anyone else gets 403).
+async function emailStatus(personId) {
+  const response = await peopleApi.get(`/${personId}/email_status`, getAuthHeader());
+  return response.data;
+}
+
+// Sends the person's latest invitation again, with a new sign-in link.
+async function resendInvite(personId) {
+  const response = await peopleApi.post(`/${personId}/resend_invite`, {}, getAuthHeader());
+  return response.data;
+}
+
+export default { show, update, index, create, remove, emailStatus, resendInvite };

@@ -30,7 +30,8 @@ app.use((req, res, next) => {
   else res.status(503).json({ message: "MyWildflower is starting. Try again in a moment." });
 });
 const jsonBody = express.json();
-app.use((req, res, next) => (req.path.startsWith("/api/feedback") ? next() : jsonBody(req, res, next)));
+// Feedback reads larger bodies itself; SendGrid's events need the raw bytes for their signature check.
+app.use((req, res, next) => (req.path.startsWith("/api/feedback") || req.path === "/api/sendgrid/events" ? next() : jsonBody(req, res, next)));
 app.use(express.urlencoded({ extended: false }));
 
 app.use((req, res, next) => {
