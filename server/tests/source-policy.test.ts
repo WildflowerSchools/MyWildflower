@@ -20,4 +20,13 @@ assert.deepEqual(sourceUses([
   { id: "a", googleFileId: "shared", snapshotOf: null, inlineImages: [{ driveId: "image" }], nativeAttachments: [{ driveId: "shared" }] },
   { id: "b", googleFileId: null, inlineImages: [{ driveId: "image" }], snapshotOf: { googleFileId: "shared" }, nativeAttachments: [{ driveId: "attachment" }] },
 ]), [{ file: "shared", items: ["a", "b"] }, { file: "image", items: ["a", "b"] }, { file: "attachment", items: ["b"] }]);
+const file = "0123456789abcdefghijk";
+const linked = { id: "one", googleFileId: null, nativeAttachments: [], inlineImages: [], snapshotOf: null,
+  linkedDocs: [
+    { url: "https://docs.google.com/document/d/" + file + "/edit" },
+    { url: "https://docs.google.com/document/d/" + file + "/edit" },
+    { url: "https://example.org/document/d/0123456789abcdefghij" },
+  ] };
+assert.deepEqual(sourceUses([linked, { ...linked, id: "two", googleFileId: file }]),
+  [{ file, items: ["one", "two"] }]);
 console.log("Source policy tests passed");

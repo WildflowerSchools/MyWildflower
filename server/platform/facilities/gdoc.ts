@@ -9,10 +9,10 @@ export const gdocConfigured = () => !!process.env.GOOGLE_SERVICE_ACCOUNT_JSON &&
 
 /** Tests replace this, so no test reaches Google. Returns the new document's link. */
 export let createDoc = async (name: string, html: string, editors: string[]): Promise<string> => {
-  const token = await driveToken(true).catch(() => null);
-  if (!token) throw new GdocError("Google Docs isn't connected to MyWildflower yet. Copy the letter instead.", 503);
   const folder = process.env.FACILITIES_DRIVE_FOLDER_ID?.trim();
   if (!folder) throw new GdocError("Choose a shared drive folder for letters first. Copy the letter instead.", 503);
+  const token = await driveToken(true).catch(() => null);
+  if (!token) throw new GdocError("Google Docs isn't connected to MyWildflower yet. Copy the letter instead.", 503);
   const boundary = `mw${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
   const meta = { name, mimeType: "application/vnd.google-apps.document", parents: [folder] };
   const body = Buffer.concat([
@@ -24,7 +24,7 @@ export let createDoc = async (name: string, html: string, editors: string[]): Pr
     const r = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink", {
       method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/related; boundary=${boundary}` }, body,
     });
-    if (!r.ok) { console.warn(`[facilities] Google Doc not made: ${r.status} ${(await r.text()).slice(0, 200)}`); throw new GdocError("Google didn't make the document. Copy the letter instead."); }
+    if (!r.ok) { console.warn(`[facilities] Google Doc not made: ${r.status}`); throw new GdocError("Google didn't make the document. Copy the letter instead."); }
     file = await r.json() as { id: string; webViewLink?: string };
   } catch (e) {
     if (e instanceof GdocError) throw e;

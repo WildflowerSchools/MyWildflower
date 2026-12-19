@@ -214,11 +214,12 @@ export async function toGoogleDoc(id: string, by: string): Promise<{ url: string
 /** Staff: add and edit resources, review contributions, restore versions. */
 export const nativeAdminRouter = Router();
 nativeAdminRouter.use(requireStaff);
-// Read-only cutover report. Include held originals and attachments as well as live links.
+// Direct account metadata checks. A public export can still work without this access.
+// Include embedded links, held originals and attachments as well as live sources.
 nativeAdminRouter.get("/source-access", async (req, res) => {
   const offset = z.coerce.number().int().min(0).parse(req.query.offset ?? 0);
   const rows = await getDb().select({ id: items.id, googleFileId: items.googleFileId,
-    snapshotOf: items.snapshotOf, nativeAttachments: items.nativeAttachments, inlineImages: items.inlineImages }).from(items)
+    linkedDocs: items.linkedDocs, snapshotOf: items.snapshotOf, nativeAttachments: items.nativeAttachments, inlineImages: items.inlineImages }).from(items)
     .where(sql`${items.removedAt} is null`).orderBy(items.id);
   const files = sourceUses(rows);
   const checks = [];
