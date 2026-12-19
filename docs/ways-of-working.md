@@ -29,7 +29,10 @@ How changes get from an idea to the live app, and how several people and agents 
    tests run, screenshots for screen changes. Mark anything you could not test.
 7. **Ask for the merge.** The owner says merge. `main` is merged with squash; `staging` with a merge commit (so PRs
    stacked on it stay clean).
-8. **Release** (below), again only on the owner's word.
+8. **Sync Replit after every merge.** Have the person handling the release sync the matching Repl to its
+   GitHub branch and verify the merged PR is included, even when publishing will happen later. For an open
+   PR, keep its work on the review branch. Do not switch the shared Repl to unmerged code.
+9. **Publish** (below), again only on the owner's word.
 
 ## A change that both branches need
 
@@ -90,13 +93,18 @@ once ship the wrong code). Other builders say in their PR, or tell the releaser,
    git diff --stat $BASE HEAD                # must hold nothing that matters (Replit checkpoints only)
    git reset $BASE && git pull --ff-only origin main
    ```
-   Never `git reset --hard` to an old commit or push from the Repl.
+   Never `git reset --hard` to an old commit or push from the Repl. Check the working tree first and preserve
+   any local edits. Verify each expected merge commit is an ancestor of the GitHub target and the workspace.
+   Compare the tracked files against that target. Replit checkpoint commits can have different hashes with
+   identical files. Report any missing PR or differing files before publishing.
 2. `npm run build`, then start the built server once and check its log.
 3. If the release adds platform SQL: `npm run db:platform` against the production database before publishing.
 4. Any by-hand step the PR names (a Secret, a script such as `scripts/wisdom-copy.mjs`, a data fix): do it now, as the
    PR describes.
-5. Publish. Wait for the deployment to finish starting (about a minute) and check the pages the change touched.
-6. Say in the PR (or to the owner) that it is live, with the commit.
+5. Publish. Wait for the deployment to finish starting. Check the actual published page or workflow for a
+   distinctive change from each included PR. For a database change, also verify its expected result.
+6. Tell the owner which PRs are merged, synced and verified on the published site. Include the release commit
+   and call out any checks that are still pending.
 
 Staging follows the same steps on its own Repl and the `staging` branch (`docs/staging.md`).
 
