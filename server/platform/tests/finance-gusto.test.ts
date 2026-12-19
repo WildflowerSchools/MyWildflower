@@ -23,7 +23,6 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
   await assert.rejects(gu.refreshTokens(c, "dead", "x", (async () => json(401, { error: "invalid_grant" })) as unknown as typeof fetch), (e: any) => e.reconnect === true);
 }
 
-const employees = Array.from({ length: 7 }, (_, i) => ({ uuid: `e${i}` }));
 const calls: string[] = [];
 const g = (async (url: string, init: any) => {
   const u = new URL(url);
@@ -32,12 +31,12 @@ const g = (async (url: string, init: any) => {
   calls.push(u.pathname + "?" + u.searchParams.toString());
   if (u.pathname === "/v1/token_info") return json(200, { scope: "x", resource: { type: "Company", uuid: "co-1" } });
   if (u.pathname === "/v1/companies/co-1") return json(200, { uuid: "co-1", name: "Acorn LLC", trade_name: "Acorn Montessori" });
-  if (u.pathname === "/v1/companies/co-1/employees") return json(200, u.searchParams.get("page") === "1" ? employees : []);
+  assert.ok(!u.pathname.includes("/employees"));
   if (u.pathname === "/v1/companies/co-1/payrolls" && u.searchParams.get("processing_statuses") === "processed") {
     assert.equal(u.searchParams.get("include"), "totals");
     assert.equal(u.searchParams.get("start_date"), "2026-07-01");
     return json(200, u.searchParams.get("page") === "1" ? [
-      { check_date: "2026-11-30", off_cycle: false, pay_period: { start_date: "2026-11-16", end_date: "2026-11-30" }, totals: { gross_pay: "11000.00", employer_taxes: "841.50", benefits: "600.00", company_debit: "12441.50" } },
+      { check_date: "2026-11-30", off_cycle: false, pay_period: { start_date: "2026-11-16", end_date: "2026-11-30" }, totals: { gross_pay: "11000.00", employer_taxes: "841.50", benefits: "600.00", company_debit: "12000.00", private_detail: "excluded-fixture" } },
       { check_date: "2026-12-12", off_cycle: true, pay_period: {}, totals: { gross_pay: "500.00", employer_taxes: "38.25", benefits: "0.00" } },
     ] : []);
   }
@@ -52,7 +51,11 @@ const g = (async (url: string, init: any) => {
 const client = gu.gustoClient(c, "A1", g);
 assert.deepEqual(await gu.companyOf(client), { uuid: "co-1", name: "Acorn Montessori" });
 const s = await gu.readSnapshot(client, "co-1", { since: "2026-07-01", today: "2026-12-14", environment: "demo", name: "Acorn Montessori" });
-assert.equal(s.people, 7);
+assert.ok(!("people" in s));
+assert.ok(!JSON.stringify(s).includes("excluded-fixture"));
+assert.deepEqual(s.payrolls.map(p => p.companyDebit), [12000, null]);
+await assert.rejects(gu.gustoClient(c, "A1", async () => json(400, { message: "excluded-fixture" })).get("v1/token_info"),
+  (e: any) => e.status === 400 && !e.message.includes("excluded-fixture"));
 assert.deepEqual(s.payrolls.map((p) => [p.checkDate, p.gross, p.cost, p.offCycle]), [["2026-11-30", 11000, 12441.5, false], ["2026-12-12", 500, 538.25, true]]);
 assert.deepEqual(s.ytd, { gross: 11500, employerTaxes: 879.75, benefits: 600, cost: 12979.75 });
 assert.deepEqual(s.next, { checkDate: "2026-12-15", deadline: "2026-12-13", periodEnd: "2026-12-15" });

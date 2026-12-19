@@ -80,9 +80,10 @@ function FromBooks({ qb, st, gu, budget, base, withPlan }) {
         <Panel title="Payroll" action={<Typography variant="bodySmall" lightened>From Gusto</Typography>}>
           {gu ? (
             <>
-              {gu.next ? <Row left={`Next payday ${shortDay(gu.next.checkDate)}`} sub={gu.next.deadline ? `Run it by ${shortDay(gu.next.deadline)}` : null} right={`${gu.people} people`} /> : <Row left="No payroll scheduled yet" right={`${gu.people} people`} />}
-              {gu.payrolls.length ? <Row left={`Last payday ${shortDay(gu.payrolls[gu.payrolls.length - 1].checkDate)}`} sub="pay, employer taxes and benefits" right={money(gu.payrolls[gu.payrolls.length - 1].cost)} /> : null}
-              <Row left="This fiscal year" sub={`${gu.payrolls.length} payrolls`} right={money(gu.ytd.cost)} />
+              {gu.next ? <Row left={`Next payday ${shortDay(gu.next.checkDate)}`} sub={gu.next.deadline ? `Run it by ${shortDay(gu.next.deadline)}` : null} /> : <Row left="No payroll scheduled yet" />}
+              {gu.payrolls.length ? <Row left={`Last payday ${shortDay(gu.payrolls[gu.payrolls.length - 1].checkDate)}`} sub={gu.payrolls[gu.payrolls.length - 1].companyDebit === undefined ? "Prior snapshot · refresh for cost details" : "Estimated pay, employer taxes and benefits"} right={money(gu.payrolls[gu.payrolls.length - 1].cost)} /> : null}
+              {gu.payrolls.length > 0 && gu.payrolls[gu.payrolls.length - 1].companyDebit != null ? <Row left="Last payroll bank debit" right={money(gu.payrolls[gu.payrolls.length - 1].companyDebit)} /> : null}
+              <Row left={gu.payrolls.length && gu.payrolls[0].companyDebit === undefined ? "This fiscal year" : "Estimated fiscal year cost to date"} sub={`${gu.payrolls.length} payrolls`} right={money(gu.ytd.cost)} />
             </>
           ) : <NotYet what="The next payday and what payroll costs" where="Gusto (School settings, Staff and payroll)" />}
         </Panel>

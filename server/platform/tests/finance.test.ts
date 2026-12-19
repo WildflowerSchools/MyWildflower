@@ -211,7 +211,8 @@ await check("Gusto: off until set up; same-person state; lands on Staff settings
   assert.equal(await s.gustoCallback(tl.userId, { state: st2, code: "c" }, { fetch: gf }), "/school/sup-a/staff?tab=settings&connected=gusto");
   const sum = await s.summary(tl, "sup-a");
   assert.equal(sum.connections.gusto.connection.name, "Acorn Payroll");
-  assert.equal(sum.gusto.people, 0);
+  assert.ok(!("people" in sum.gusto));
+  assert.ok(gl.every((l) => !l.includes("/employees")));
   assert.ok(gl.filter((l) => l.startsWith("get /v1/companies/co-9/")).every((l) => l.endsWith("Bearer GA1")));
   gl.length = 0;
   await asSystem((q) => q("UPDATE finance_tokens SET access_expires_at = now() - interval '1 minute' WHERE provider = 'gusto'"));

@@ -451,7 +451,7 @@ export async function readGusto(userId: string, key: string, deps: { fetch?: typ
   reading.set(lock, run);
   try { await run; } catch (e: any) {
     if (!(e instanceof FinanceError)) {
-      await asSystem((q) => q("UPDATE finance_connections SET last_error = $2 WHERE school_key = $1 AND provider = 'gusto'", [key, String(e?.message ?? e).slice(0, 900)])).catch(() => undefined);
+      await asSystem((q) => q("UPDATE finance_connections SET last_error = $2 WHERE school_key = $1 AND provider = 'gusto'", [key, "Gusto refresh failed. Please retry or reconnect."])).catch(() => undefined);
     }
     throw e;
   } finally { reading.delete(lock); }
@@ -491,7 +491,7 @@ export async function summary(p: Person, rawKey: unknown) {
     connections: Object.fromEntries(PROVIDERS.map((pr) => [pr, { ...avail[pr], connection: connectionOut(conns.find((c) => c.provider === pr)) ?? null }])),
     quickbooks: conn && qb ? { ...qb.data, readAt: qb.read_at } : null,
     stripe: stConn && st ? { ...st.data, readAt: st.read_at } : null,
-    gusto: guConn && gu ? { ...gu.data, readAt: gu.read_at } : null,
+    gusto: guConn && gu ? { company: gu.data.company, asOf: gu.data.asOf, payrolls: gu.data.payrolls, ytd: gu.data.ytd, next: gu.data.next, readAt: gu.read_at } : null,
     budget,
     stale: old(conn, qb) || old(stConn, st) || old(guConn, gu),
   };
