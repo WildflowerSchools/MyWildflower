@@ -186,6 +186,9 @@ try {
   assert.equal(draft.inputs!.facilities.utilitiesMonthly, accepted.current!.years[4].utilities / 12, "Year 5 uses its own projected utilities");
   assert.equal(draft.inputs!.facilities.rentMonths, 12);
   await denied(plan.createVersion(who, { schoolKey: school, from: "exercises", fiscalYear: 2041 }), 400);
+  assert.equal(draft.outlook?.facility?.address, "Space 1", "annual response hydrates the display label");
+  const [rawAnnual] = await asSystem(q => q("SELECT outlook FROM plan_versions WHERE id=$1", [draft.id]));
+  assert.equal("address" in rawAnnual.outlook.facility, false);
   const withNewAnnual = await versions();
   assert.deepEqual(withNewAnnual.filter(v => v.id !== draft.id), originals);
   console.log("ok Planning and Facilities agree, new annual drafts carry costs and old versions stay locked");
@@ -211,6 +214,11 @@ try {
   assert.deepEqual(await record(), selected);
   const result = await tool("apply", confirmation);
   assert.equal(result.current?.propertyId, b);
+  const [rawHistory] = await asSystem(q => q("SELECT id, facility_draft FROM plan_exercise_history WHERE school_key = $1 AND facility_draft IS NOT NULL ORDER BY saved_at DESC LIMIT 1", [school]));
+  assert.equal("address" in rawHistory.facility_draft, false);
+  const { history } = await import("../plan/working");
+  const historicalView = await history(who,school,rawHistory.id);
+  assert.equal(historicalView.facilityDraft.address, "Space 1");
   const replaced = await record();
   assert.equal("address" in replaced.facility_draft, false);
   assert.equal(result.current?.address, "Space 2");

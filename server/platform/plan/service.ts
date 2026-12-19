@@ -1,21 +1,16 @@
-// Annual plans: a school's plan for each year as versions (drafts are its scenarios): enrollment, tuition and
-// aid, the daily schedule, staffing checked against licensing ratios, and the budget all of it adds up to. Also
-// the Budget Planning Exercises that start the first draft, and approval through the board tool. Who may see or change what is decided in Postgres
-// (sql/018_budget.sql): people edit drafts only, and every status change below is written by the server
-// with asSystem, from what the board tool's resolution says (or from an approval recorded by hand).
-//
-// One flow at two moments: the whole operating budget (enrollment plan, tuition and aid, staffing, facilities,
-// other lines), or only its tuition schedule, which boards often adopt in winter before the budget itself.
+// New proposals cover one version with its annual detail, tuition, assumptions and outlook.
+// Historic split votes continue through their original resolutions (018, 029 and 055).
 
 import { asSystem, asUser, type Q } from "../db";
 import * as board from "../board/service";
-import { menuFor } from "../menu/service";
+import { fiscalYearEnd } from "./staff";
+import { attachOutlook, nextYearInputs, refreshOutlook, reviewIssue, type Outlook } from "./annual";
 import {
-  EXERCISES, ageGroupFromName, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
+  EXERCISES, ageGroupFromName, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, staffingNeeds, type Inputs,
 } from "./model";
 import { foundingPlan } from "./founding";
 import { readFacilityDraft } from "@shared/facilities/workingPlan";
-import { adoptionStatus, queueAdoption, sendAdoptions } from "./adopt";
+import { adoptionStatus, budgetFacts, tuitionFacts, queueAdoption, sendAdoptions } from "./adopt";
 
 export class BudgetError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -32,8 +27,13 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/
 export const currentFiscalYear = () => { const [y, m] = today().split("-").map(Number); return m >= 7 ? y : y - 1; };
 
 async function canSee(q: Q, schoolKey: string) {
-  const [r] = await q<{ ok: boolean }>("SELECT wf_plan_school_ok($1) AS ok", [schoolKey]);
+  const [r] = await q<{ ok: boolean }>("SELECT wf_plan_details($1) AS ok", [schoolKey]);
   if (!r?.ok) throw new BudgetError(403, "You can only see your own school's plans.");
+}
+async function canEdit(q: Q, schoolKey: string) {
+  await canSee(q, schoolKey);
+  const [r] = await q("SELECT wf_facility_plan_tl($1) AS ok", [schoolKey]);
+  if (!r?.ok) throw new BudgetError(403, "Only this school’s current teacher leaders can change its plan.");
 }
 const schoolKeyOf = (v: unknown) => {
   const k = typeof v === "string" ? v.trim() : "";
@@ -43,13 +43,22 @@ const schoolKeyOf = (v: unknown) => {
 
 function shape(v: any, opts: { full?: boolean } = {}) {
   const inputs = cleanInputs(v.inputs);
-  const c = compute(inputs);
+  const c: ReturnType<typeof compute> = v.ratification?.computed ?? compute(inputs);
+  const outlook: Outlook | null = v.outlook?.facility
+    ? { ...v.outlook, facility: readFacilityDraft(v.outlook.facility) } : v.outlook;
+  const canChange = v.can_edit === true;
+  const fiscal = outlook?.years.find(y => y.fiscalYear === v.fiscal_year);
+  const start = v.ratification?.startsOn;
+  const approvedOn = day(v.approved_on);
   return {
-    id: v.id, schoolKey: v.school_key, schoolName: v.school_name, fiscalYear: v.fiscal_year, fiscalLabel: fiscalLabel(v.fiscal_year),
-    name: v.name, notes: v.notes, status: v.status as Status, scope: v.scope, tuitionStatus: v.tuition_status as Status,
+    id: v.id, schoolKey: v.school_key, schoolName: v.school_name, fiscalYear: v.fiscal_year, fiscalLabel: fiscal?.label ?? fiscalLabel(v.fiscal_year),
+    revision: v.revision, wholePlan: !!v.ratification, canChange, decidedOn: day(v.decided_on),
+    effectiveFrom: start && approvedOn ? (start > approvedOn ? start : approvedOn) : null,
+    sourceUpdatedAt: outlook?.sourceUpdatedAt ?? null, submittedAt: v.ratification?.submittedAt ?? null,
+    name: v.name, notes: v.notes, status: v.status as Status, scope: v.ratification ? "plan" : v.scope, tuitionStatus: v.tuition_status as Status,
     copiedFrom: v.copied_from, revises: v.revises, boardId: v.board_id, resolutionId: v.resolution_id, tuitionResolutionId: v.tuition_resolution_id,
     approvedOn: day(v.approved_on), tuitionApprovedOn: day(v.tuition_approved_on), approvalNote: v.approval_note,
-    editable: v.status === "draft" && (v.tuition_status === "draft" || v.tuition_status === "approved"),
+    editable: canChange && v.status === "draft" && (v.tuition_status === "draft" || v.tuition_status === "approved"),
     tuitionLocked: v.tuition_status !== "draft",
     createdAt: v.created_at, updatedAt: v.updated_at,
     summary: {
@@ -57,7 +66,8 @@ function shape(v: any, opts: { full?: boolean } = {}) {
       fte: c.fte, personnelShare: c.personnelShare,
       ratios: c.coverage.missingRules.length ? "incomplete" : c.coverage.outOfRatio ? "short" : "ok", outOfRatio: c.coverage.outOfRatio,
     },
-    ...(opts.full ? { inputs, computed: c, staffingNeeds: staffingNeeds(inputs) } : {}),
+    ...(opts.full ? { inputs, outlook, computed: c, staffingNeeds: staffingNeeds(inputs),
+      reviewIssue: v.status === "draft" ? reviewIssue(v.fiscal_year, inputs, outlook, v.tuition_status) : null } : {}),
   };
 }
 
@@ -70,7 +80,8 @@ function shape(v: any, opts: { full?: boolean } = {}) {
  * adopting a new one.
  */
 async function syncWithBoard(rows: any[]) {
-  const waiting = rows.filter((v) => (v.status === "proposed" && v.resolution_id) || (v.tuition_status === "proposed" && v.tuition_resolution_id));
+  // SQL 055 synchronizes new whole plans atomically with the vote. This is only for old resolutions.
+  const waiting = rows.filter((v) => !v.ratification && ((v.status === "proposed" && v.resolution_id) || (v.tuition_status === "proposed" && v.tuition_resolution_id)));
   if (!waiting.length) return false;
   let changed = false;
   await asSystem(async (q) => {
@@ -78,13 +89,16 @@ async function syncWithBoard(rows: any[]) {
     const res = new Map((await q<{ id: string; status: string; adopted_on: unknown }>("SELECT id, status, adopted_on FROM board_resolutions WHERE id = ANY($1::uuid[])", [ids])).map((r) => [r.id, r]));
     for (const v of waiting) {
       for (const which of ["budget", "tuition"] as const) {
+        if (which === "tuition" && v.resolution_id === v.tuition_resolution_id && v.status === "proposed") continue;
         const st = which === "budget" ? v.status : v.tuition_status;
         const rid = which === "budget" ? v.resolution_id : v.tuition_resolution_id;
         if (st !== "proposed" || !rid) continue;
         const r = res.get(rid);
         const next: Status | null = !r ? "draft" : r.status === "adopted" ? "approved" : r.status === "failed" || r.status === "rescinded" ? "not_approved" : null;
         if (!next) continue;
-        await setStatus(q, v, which, next, { on: r ? day(r.adopted_on) : null, clearResolution: !r });
+        const [still] = await q("SELECT * FROM plan_versions WHERE id = $1 AND revision = $2 FOR UPDATE", [v.id, v.revision]);
+        if (!still) continue;
+        await setStatus(q, still, which, next, { on: r ? day(r.adopted_on) : null, clearResolution: !r });
         changed = true;
       }
     }
@@ -160,12 +174,14 @@ export async function saveExercises(who: Person, schoolKey: string, b: any) {
   const answers = cleanAnswers(b?.answers);
   const schoolName = typeof b?.schoolName === "string" ? b.schoolName.trim().slice(0, 300) : null;
   await run(who.userId, async (q) => {
-    await canSee(q, k);
-    await q(
+    await canEdit(q, k);
+    const saved = await q(
       `INSERT INTO plan_exercises (school_key, school_name, answers, updated_by, updated_at) VALUES ($1, $2, $3, $4, now())
        ON CONFLICT (school_key) DO UPDATE SET answers = EXCLUDED.answers, school_name = coalesce(EXCLUDED.school_name, plan_exercises.school_name),
-         updated_by = EXCLUDED.updated_by, updated_at = now()`,
+         updated_by = EXCLUDED.updated_by, updated_at = now()
+       WHERE NOT (plan_exercises.answers ? 'vision') RETURNING school_key`,
       [k, schoolName, JSON.stringify(answers), who.userId]);
+    if (!saved.length) throw new BudgetError(409, "Open Planning to edit this school’s saved five-year plan.");
   });
   return getExercises(who.userId, k);
 }
@@ -179,17 +195,6 @@ export async function foundingSheetId(userId: string, schoolKey: string): Promis
   });
 }
 
-export async function setFoundingSheet(userId: string, schoolKey: string, schoolName: string | null, sheetId: string) {
-  const k = schoolKeyOf(schoolKey);
-  await run(userId, async (q) => {
-    await canSee(q, k);
-    await q(
-      `INSERT INTO plan_exercises (school_key, school_name, sheet_id, sheet_updated_at) VALUES ($1, $2, $3, now())
-       ON CONFLICT (school_key) DO UPDATE SET sheet_id = EXCLUDED.sheet_id, sheet_updated_at = now()`,
-      [k, schoolName, sheetId]);
-  });
-}
-
 /* ---------- versions ---------- */
 
 /** A school's versions, newest year first, and the board the school's approvals go to (if it has one here). */
@@ -197,22 +202,23 @@ export async function listVersions(userId: string, schoolKey: string) {
   const k = schoolKeyOf(schoolKey);
   const read = () => run(userId, async (q) => {
     await canSee(q, k);
-    return q("SELECT * FROM plan_versions WHERE school_key = $1 ORDER BY fiscal_year DESC, created_at DESC", [k]);
+    return q("SELECT *, wf_facility_plan_tl(school_key) AS can_edit FROM plan_versions WHERE school_key = $1 ORDER BY fiscal_year DESC, created_at DESC", [k]);
   });
   let rows = await read();
   if (await syncWithBoard(rows)) rows = await read();
-  const [ex] = await run(userId, (q) => q<{ updated_at: string }>("SELECT updated_at FROM plan_exercises WHERE school_key = $1", [k]));
+  const [ex] = await run(userId, (q) => q("SELECT e.updated_at, e.answers->>'firstYear' AS first_year, wf_facility_plan_tl($1) AS can_edit FROM (SELECT 1) t LEFT JOIN plan_exercises e ON e.school_key = $1", [k]));
   return {
     versions: rows.map((v) => shape(v)),
     boardId: await boardFor(userId, k),
-    exercisesStarted: !!ex,
-    currentFiscalYear: currentFiscalYear(),
+    exercisesStarted: !!ex.updated_at, canChange: !!ex.can_edit,
+    sourceUpdatedAt: ex.updated_at, firstYear: Number(ex.first_year) || null,
+    currentFiscalYear: board.schoolYearOf(today(), (await fiscalYearEnd(userId, k)).month % 12 + 1),
   };
 }
 
 async function readVersion(userId: string, id: string) {
   if (!isId(id)) throw new BudgetError(404, "No such budget.");
-  const get = () => run(userId, async (q) => (await q("SELECT * FROM plan_versions WHERE id = $1", [id]))[0]);
+  const get = () => run(userId, async (q) => (await q("SELECT *, wf_facility_plan_tl(school_key) AS can_edit FROM plan_versions WHERE id = $1", [id]))[0]);
   let v = await get();
   if (!v) throw new BudgetError(404, "No such budget.");
   if (await syncWithBoard([v])) v = await get();
@@ -221,9 +227,12 @@ async function readVersion(userId: string, id: string) {
 
 export async function getVersion(userId: string, id: string) {
   const v = await readVersion(userId, id);
+  const boardId = v.board_id ?? await boardFor(userId, v.school_key);
+  const meetings = boardId && v.can_edit && v.status === "draft"
+    ? await run(userId, (q) => q("SELECT id, title, meets_on::text AS date FROM wf_finance_packet_meetings($1)", [boardId])) : [];
   const related = await run(userId, (q) => q(
     "SELECT id, name, status, tuition_status, fiscal_year FROM plan_versions WHERE school_key = $1 AND id <> $2 AND fiscal_year = $3 ORDER BY created_at DESC", [v.school_key, v.id, v.fiscal_year]));
-  return { ...shape(v, { full: true }), factsToFieldGuide: await adoptionStatus(v.id), sameYear: related.map((r) => ({ id: r.id, name: r.name, status: r.status, tuitionStatus: r.tuition_status })), boardId: v.board_id ?? (await boardFor(userId, v.school_key)) };
+  return { ...shape(v, { full: true }), factsToFieldGuide: await adoptionStatus(v.id), sameYear: related.map((r) => ({ id: r.id, name: r.name, status: r.status, tuitionStatus: r.tuition_status })), boardId, meetings };
 }
 
 /**
@@ -235,28 +244,36 @@ export async function createVersion(who: Person, b: any) {
   let source: any = null;
   if (isId(from)) source = await readVersion(who.userId, from);
   const k = source ? source.school_key : schoolKeyOf(b?.schoolKey);
-  const fy = Number.isInteger(+b?.fiscalYear) && +b.fiscalYear >= 2000 && +b.fiscalYear <= 2100 ? +b.fiscalYear : source?.fiscal_year ?? currentFiscalYear();
+  const fy = b?.fiscalYear === undefined ? source?.fiscal_year ?? currentFiscalYear() : Number(b.fiscalYear);
+  if (!Number.isInteger(fy) || fy < 2000 || fy > 2100) throw new BudgetError(400, "Choose the fiscal year this plan starts.");
+  if (source && b.schoolKey && source.school_key !== b.schoolKey) throw new BudgetError(400, "Choose a plan from this school.");
+  if (b?.revision !== undefined && source && b.revision !== source.revision) throw stale();
   const revise = !!b?.revise;
-  if (revise && (!source || source.status !== "approved")) throw new BudgetError(400, "Only an approved budget can be revised. Copy it to try another scenario.");
+  if (revise && (!source || source.status !== "approved" || source.fiscal_year !== fy)) throw new BudgetError(400, "Only an approved budget can be revised. Copy it to try another scenario.");
 
+  const ex = await exerciseSource(who.userId, k, b?.expectedUpdatedAt);
   let inputs: Inputs;
   let ageNote = "";
   let name = typeof b?.name === "string" ? b.name.trim().slice(0, 200) : "";
   if (source) {
     inputs = cleanInputs(source.inputs);
-    name ||= revise ? `Revision of ${source.name}` : source.fiscal_year !== fy ? `${fiscalLabel(fy)}, from the ${fiscalLabel(source.fiscal_year)} plan`.slice(0, 200) : `Copy of ${source.name}`.slice(0, 200);
+    if (source.fiscal_year !== fy && source.outlook && ex) {
+      inputs = nextYearInputs(inputs, source.outlook, source.fiscal_year, fy, ex);
+      ageNote = "Check the dates on custom lines and fundraising before submitting. Linked estimates use this year’s projection.";
+    }
+    name ||= revise ? `Revision of ${source.name}`.slice(0, 200) : source.fiscal_year !== fy ? `${fiscalLabel(fy)}, from the ${fiscalLabel(source.fiscal_year)} plan`.slice(0, 200) : `Copy of ${source.name}`.slice(0, 200);
   } else if (from === "exercises") {
-    const [ex] = await run(who.userId, async (q) => { await canSee(q, k); return q("SELECT answers, facility_draft FROM plan_exercises WHERE school_key = $1", [k]); });
-    if (!ex) throw new BudgetError(400, "Fill in the startup plan first.");
+    if (!ex) throw new BudgetError(400, "Save the five-year plan first.");
     const answers = ex.answers as Record<string, unknown>;
     const first = Number(answers.firstYear);
-    const year = Number.isInteger(first) && first > 0 && first <= fy ? fy - first : 0;
+    const year = fy - first;
+    if (!Number.isInteger(year) || year < 0 || year >= 5) throw new BudgetError(400, "Choose a dated year from the saved five-year plan.");
     const facilityDraft = readFacilityDraft(ex.facility_draft);
     if (facilityDraft && year >= facilityDraft.years.length) {
       throw new BudgetError(400, "This year falls beyond the projection for your space. Check the opening year or start a separate annual draft.");
     }
-    inputs = fromExercises(answers, facilityDraft ? year : Math.min(6, year), facilityDraft);
-    name ||= "First draft from the startup plan";
+    inputs = cleanInputs(fromExercises(answers, year, facilityDraft));
+    name ||= "From the five-year plan";
     const unsure = inputs.enrollment.programs.filter((p) => !ageGroupFromName(p.name) && p.ageGroup === "preschool").map((p) => p.name);
     if (unsure.length) ageNote = `Check the age group for ${unsure.join(", ")} under Enrollment: it was set to preschool (3 to 6) because the startup plan didn't say, and it decides the staffing ratio.`;
   } else if (from === "blank") {
@@ -264,22 +281,37 @@ export async function createVersion(who: Person, b: any) {
     name ||= "New budget";
   } else throw new BudgetError(400, "Start from a blank budget, the school profile, or another version.");
 
+  const original: Outlook | null = source?.fiscal_year === fy ? source.outlook : null;
+  const outlook = original || (ex ? attachOutlook(ex, fy, inputs, await fiscalYearEnd(who.userId, k)) : null);
   const schoolName = source?.school_name ?? (typeof b?.schoolName === "string" ? b.schoolName.trim().slice(0, 300) : null);
   const [row] = await run(who.userId, async (q) => {
-    await canSee(q, k);
+    await canEdit(q, k);
     return q(
-      `INSERT INTO plan_versions (school_key, school_name, fiscal_year, name, notes, inputs, copied_from, revises, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, wf_me()) RETURNING *`,
+      `INSERT INTO plan_versions (school_key, school_name, fiscal_year, name, notes, inputs, copied_from, revises, created_by, outlook)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, wf_me(), $9) RETURNING *, true AS can_edit`,
       [k, schoolName, fy, name, revise ? `Revises the budget the board approved${source.approved_on ? ` on ${day(source.approved_on)}` : ""}.` : ageNote, JSON.stringify(inputs),
-        source && !revise ? source.id : null, revise ? source.id : null]);
+        source && !revise ? source.id : null, revise ? source.id : null, outlook ? JSON.stringify(outlook) : null]);
   });
   return shape(row, { full: true });
+}
+
+const stale = () => new BudgetError(409, "This version changed. Reopen it to review the latest figures before continuing.");
+
+async function exerciseSource(userId: string, school: string, expected?: string) {
+  return run(userId, async (q) => {
+    await canEdit(q, school);
+    const [ex] = await q("SELECT answers, facility_draft, updated_at FROM plan_exercises WHERE school_key = $1", [school]);
+    if (expected !== undefined && (ex?.updated_at?.toISOString() ?? null) !== expected) throw stale();
+    return ex;
+  });
 }
 
 /** Change a draft: { name?, notes?, fiscalYear?, inputs? }. */
 export async function updateVersion(userId: string, id: string, b: any) {
   const v = await readVersion(userId, id);
   if (v.status !== "draft" || !["draft", "approved"].includes(v.tuition_status)) throw new BudgetError(409, "This version has gone to the board, so it can't change. Copy it, or start a revision once it's approved.");
+  if (!v.can_edit) throw new BudgetError(403, "Only this school’s teacher leaders can edit its plan.");
+  if (b?.revision !== undefined && b.revision !== v.revision) throw stale();
   const name = b?.name === undefined ? v.name : String(b.name).trim().slice(0, 200);
   if (!name) throw new BudgetError(400, "Give the version a name.");
   const notes = b?.notes === undefined ? v.notes : String(b.notes).slice(0, 5000);
@@ -288,17 +320,25 @@ export async function updateVersion(userId: string, id: string, b: any) {
   // An adopted tuition schedule stays as the board adopted it.
   if (v.tuition_status === "approved") inputs.tuition = cleanInputs(v.inputs).tuition;
   if (v.tuition_status === "approved" && fy !== v.fiscal_year) throw new BudgetError(409, "Its tuition schedule was adopted for this year, so the year can't change.");
+  let outlook = v.outlook as Outlook | null;
+  if (b?.attachOutlook || fy !== v.fiscal_year) {
+    const ex = await exerciseSource(userId, v.school_key, b?.expectedUpdatedAt);
+    outlook = ex ? attachOutlook(ex, fy, inputs, await fiscalYearEnd(userId, v.school_key)) : null;
+    if (!outlook && b?.attachOutlook) throw new BudgetError(409, "Save a five-year plan that includes this fiscal year first.");
+  } else if (outlook && b?.inputs !== undefined) outlook = refreshOutlook(outlook, fy, inputs);
   const [row] = await run(userId, (q) => q(
-    "UPDATE plan_versions SET name = $2, notes = $3, fiscal_year = $4, inputs = $5, updated_at = now() WHERE id = $1 RETURNING *",
-    [id, name, notes, fy, JSON.stringify(inputs)]));
-  if (!row) throw new BudgetError(409, "This version can't be changed now.");
-  return { ...shape(row, { full: true }), boardId: row.board_id ?? (await boardFor(userId, row.school_key)) };
+    `UPDATE plan_versions SET name = $2, notes = $3, fiscal_year = $4, inputs = $5, outlook = $6, updated_at = now()
+     WHERE id = $1 AND revision = $7 RETURNING id`,
+    [id, name, notes, fy, JSON.stringify(inputs), outlook ? JSON.stringify(outlook) : null, v.revision]));
+  if (!row) throw stale();
+  return getVersion(userId, id);
 }
 
 export async function deleteVersion(userId: string, id: string) {
   const v = await readVersion(userId, id);
   if (v.status !== "draft" || v.tuition_status !== "draft") throw new BudgetError(409, "Only drafts can be deleted. This one has gone to the board.");
-  await run(userId, (q) => q("DELETE FROM plan_versions WHERE id = $1", [id]));
+  const rows = await run(userId, (q) => q("DELETE FROM plan_versions WHERE id = $1 AND revision = $2 RETURNING id", [id, v.revision]));
+  if (!rows.length) throw stale();
   return { deleted: true };
 }
 
@@ -314,71 +354,87 @@ export async function compare(userId: string, ids: string[]) {
 
 /* ---------- approval ---------- */
 
-/** The board in MyWildflower that a school's approvals go to, matched as the menu matches them. */
+/** No name or single-board fallback. The exact same-school link is checked again on submit. */
 async function boardFor(userId: string, schoolKey: string): Promise<string | null> {
-  try {
-    const m = await menuFor(userId);
-    return m.schools.find((s) => s.key === schoolKey)?.boardId ?? null;
-  } catch { return null; }
+  const [row] = await run(userId, q => q("SELECT board_id FROM wf_finance_packet_desk($1, NULL)", [schoolKey]));
+  return row?.board_id ?? null;
 }
 
-/**
- * Send a draft to the board as a resolution: { scope: "budget" | "tuition", meetingId? }. The budget's
- * resolution carries its tuition schedule; "tuition" asks for the tuition schedule alone.
- */
-export async function sendToBoard(who: Person, id: string, b: any) {
-  const scope = b?.scope === "tuition" ? "tuition" : "budget";
-  const v = await readVersion(who.userId, id);
-  if (scope === "budget" && v.status !== "draft") throw new BudgetError(409, "This budget has already gone to the board.");
-  if (scope === "tuition" && (v.tuition_status !== "draft" || v.status !== "draft")) throw new BudgetError(409, "This tuition schedule has already gone to the board.");
-  const boardId = isId(b?.boardId) ? b.boardId : await boardFor(who.userId, v.school_key);
-  if (!boardId) throw new BudgetError(409, "This school's board isn't in MyWildflower yet. Record the board's approval by hand instead.");
-  const inputs = cleanInputs(v.inputs);
-  const { title, body } = resolutionText({ schoolName: v.school_name ?? "", fiscalYear: v.fiscal_year, inputs, computed: compute(inputs), scope, revises: !!v.revises });
-  const actor: board.Actor = { userId: who.userId, email: who.email, name: who.name ?? null, source: "web" };
-  let r: any;
-  try {
-    r = await board.saveResolution(actor, boardId, { title, body, method: b?.method === "written_consent" ? "written_consent" : "meeting", meetingId: isId(b?.meetingId) ? b.meetingId : undefined });
-  } catch (e: any) {
-    if (e instanceof board.BoardError && e.status === 403) throw new BudgetError(403, "Only people who can edit the board's papers can send it a resolution. Ask the board chair, or record the approval by hand.");
-    throw e;
+async function review(userId: string, v: any, b: any) {
+  if (!v.can_edit) throw new BudgetError(403, "Only this school’s current teacher leaders can propose a plan.");
+  if (b?.scope !== "plan" || b.confirm !== true) {
+    throw new BudgetError(409, "Review and confirm one complete plan including tuition, annual detail, assumptions and all five years.");
   }
-  await asSystem(async (q) => {
-    if (scope === "budget") {
-      await q(`UPDATE plan_versions SET status = 'proposed', scope = 'budget', board_id = $2, resolution_id = $3,
-                      tuition_status = CASE WHEN tuition_status = 'draft' THEN 'proposed' ELSE tuition_status END,
-                      tuition_resolution_id = CASE WHEN tuition_status = 'draft' THEN $3 ELSE tuition_resolution_id END, updated_at = now()
-                WHERE id = $1`, [v.id, boardId, r.id]);
-    } else {
-      await q(`UPDATE plan_versions SET tuition_status = 'proposed', scope = 'tuition', board_id = $2, tuition_resolution_id = $3, updated_at = now() WHERE id = $1`, [v.id, boardId, r.id]);
-    }
-  });
+  if (v.status !== "draft" || b.revision !== v.revision) throw stale();
+  const inputs = cleanInputs(v.inputs);
+  const outlook = v.outlook as Outlook | null;
+  const issue = reviewIssue(v.fiscal_year, inputs, outlook, v.tuition_status);
+  if (issue || !outlook) throw new BudgetError(409, issue || "Attach a five-year outlook.");
+  const year = outlook.years.find(y => y.fiscalYear === v.fiscal_year)!;
+  const calendar = await fiscalYearEnd(userId, v.school_key);
+  if (calendar.source === "fieldguide" && Number(year.startsOn.slice(5, 7)) !== calendar.month % 12 + 1) {
+    throw new BudgetError(409, "The fiscal calendar has changed. Refresh the five-year assumptions and check the dates.");
+  }
+  const packet = {
+    startsOn: year.startsOn, computed: compute(inputs),
+    facts: { ...budgetFacts(inputs, v.fiscal_year), ...tuitionFacts(inputs) },
+    source: `MyWildflower annual plan ${year.label}, adopted by the board`,
+  };
+  return { packet, outlook, year };
+}
+
+async function submit(q: Q, v: any, packet: unknown, boardId: string | null, rid: string | null,
+  decision: string | null = null, voted: string | null = null, note: string | null = null) {
+  const [r] = await q("SELECT wf_plan_submit($1, $2, $3, $4, $5, $6, $7, $8) AS ok",
+    [v.id, v.revision, JSON.stringify(packet), boardId, rid, decision, voted, note]);
+  if (!r?.ok) throw stale();
+}
+
+/** Draft a resolution and lock the reviewed revision in the same transaction. */
+export async function sendToBoard(who: Person, id: string, b: any) {
+  const v = await readVersion(who.userId, id);
+  const { packet, outlook, year } = await review(who.userId, v, b);
+  const boardId = await boardFor(who.userId, v.school_key);
+  if (!boardId || (b.boardId && b.boardId !== boardId)) throw new BudgetError(409, "Check the link to this school’s board.");
+  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  const c = packet.computed;
+  // Only school-level figures enter the board papers. Keep private notes,
+  // individual pay, donor names and family terms in the protected version.
+  const title = `${v.revises ? "Revised school plan" : "School plan"} for ${year.label}`;
+  const body = [
+    `Resolved, the board ratifies the complete school plan for the fiscal year beginning ${year.startsOn}, including its tuition schedule, annual budget, assumptions and five-year outlook.`,
+    `Planning version ${v.id}, revision ${v.revision}. The plan takes effect at the start of its fiscal year or upon ratification, whichever comes later.`,
+    `Annual operations for ${c.students} students. Total income ${usd.format(c.totalIncome)}. Total expenses ${usd.format(c.totalExpenses)}. Net ${usd.format(c.net)}.`,
+    "Five-year outlook, including opening costs where applicable",
+    ...outlook.years.map(y => `${y.startsOn} · ${y.students} students · income ${usd.format(y.totalIncome)} · expenses ${usd.format(y.totalExpenses)} · net ${usd.format(y.net)}`),
+  ].join("\n\n");
+  const actor: board.Actor = { userId: who.userId, email: who.email, name: who.name ?? null, source: "web" };
+  const r = await board.saveResolution(actor, boardId, {
+    title, body, method: b.method === "written_consent" ? "written_consent" : "meeting", meetingId: b.meetingId,
+  }, (q, rid) => submit(q, v, packet, boardId, rid));
   return { ...(await getVersion(who.userId, id)), resolution: { id: r.id, title: r.title, boardId } };
 }
 
-/**
- * Record what the board decided when its board isn't in MyWildflower: { scope, decision: "approved" | "not_approved", approvedOn?, note? }.
- * Only for versions not tied to a resolution in the board tool (that resolution is where the decision is recorded).
- */
+/** Enter the actual vote held outside MyWildflower. Never infer approval from missing data. */
 export async function recordDecision(who: Person, id: string, b: any) {
-  const scope = b?.scope === "tuition" ? "tuition" : "budget";
-  const decision: Status = b?.decision === "not_approved" ? "not_approved" : "approved";
   const v = await readVersion(who.userId, id);
-  const st = scope === "budget" ? v.status : v.tuition_status;
-  const rid = scope === "budget" ? v.resolution_id : v.tuition_resolution_id;
-  if (scope === "tuition" && v.status !== "draft") throw new BudgetError(409, "This tuition schedule went to the board with the budget; record the budget's decision.");
-  if (rid) throw new BudgetError(409, "This went to the board in MyWildflower. Record the board's vote on the resolution there.");
-  if (st !== "draft" && st !== "proposed") throw new BudgetError(409, "The board's decision on this is already recorded.");
-  const on = typeof b?.approvedOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.approvedOn) ? b.approvedOn : today();
-  const note = typeof b?.note === "string" && b.note.trim() ? `${b.note.trim().slice(0, 900)} (recorded by ${who.name || who.email})` : `Recorded by ${who.name || who.email}`;
-  await asSystem((q) => setStatus(q, v, scope, decision, { on, note }));
-  if (decision === "approved") await sendAdoptions({ schoolKey: v.school_key, viewer: { userId: who.userId, email: who.email } });
+  const { packet } = await review(who.userId, v, b);
+  const on = b.approvedOn;
+  if (!["approved", "not_approved"].includes(b.decision) || typeof on !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(on)
+      || !Number.isFinite(Date.parse(on)) || new Date(on).toISOString().slice(0, 10) !== on || on > today()) {
+    throw new BudgetError(400, "Enter the board’s decision and the date of the vote, up to today.");
+  }
+  const note = typeof b.note === "string" ? b.note.trim().slice(0, 900) : "";
+  const record = [note, `Recorded by ${who.name || who.email}`].filter(Boolean).join(" · ").slice(0, 1000);
+  await run(who.userId, q => submit(q, v, packet, null, null, b.decision, on, record));
+  if (b.decision === "approved") await sendAdoptions({ schoolKey: v.school_key, viewer: who });
   return getVersion(who.userId, id);
 }
 
 /** Take back a version sent to the board while the board hasn't acted: its draft resolution is deleted. */
 export async function withdraw(who: Person, id: string) {
   const v = await readVersion(who.userId, id);
+  if (!v.can_edit) throw new BudgetError(403, "Only this school’s teacher leaders can withdraw a proposal.");
   const which = v.status === "proposed" ? "budget" : v.tuition_status === "proposed" ? "tuition" : null;
   if (!which) throw new BudgetError(409, "Only a version waiting on the board can be taken back.");
   const rid = which === "budget" ? v.resolution_id : v.tuition_resolution_id;
@@ -388,7 +444,7 @@ export async function withdraw(who: Person, id: string) {
       if (!(e instanceof board.BoardError && e.status === 404)) throw new BudgetError(e?.status === 403 ? 403 : 409, "The board's draft resolution couldn't be removed. Ask the board chair to delete it, then try again.");
     }
   }
-  await asSystem((q) => setStatus(q, v, which, "draft", { clearResolution: true }));
+  if (!v.ratification && !rid) await asSystem((q) => setStatus(q, v, which, "draft", { clearResolution: true }));
   return getVersion(who.userId, id);
 }
 
@@ -399,7 +455,7 @@ export async function withdraw(who: Person, id: string) {
  * with the newest year first. { school, years: [{ fiscalYear, tuition?, plan? }] }.
  */
 /** The few numbers the founding plan compares against: students, income, expenses, surplus. */
-const totalsOf = (i: Inputs) => { const c = compute(i); return { students: c.students, totalIncome: c.totalIncome, totalExpenses: c.totalExpenses, net: c.net, fte: c.fte }; };
+const totalsOf = (i: Inputs, c = compute(i)) => { return { students: c.students, totalIncome: c.totalIncome, totalExpenses: c.totalExpenses, net: c.net, fte: c.fte }; };
 
 export async function adopted(userId: string, schoolKey: string) {
   const k = schoolKeyOf(schoolKey);
@@ -417,9 +473,9 @@ export async function adopted(userId: string, schoolKey: string) {
       const ti = t ? cleanInputs(t.inputs) : null;
       const pi = p ? cleanInputs(p.inputs) : null;
       return {
-        fiscalYear: fy, fiscalLabel: fiscalLabel(fy),
+        fiscalYear: fy, fiscalLabel: (p ?? t)?.outlook?.years.find((y: any) => y.fiscalYear === fy)?.label ?? fiscalLabel(fy),
         tuition: t && ti ? { versionId: t.id, versionName: t.name, approvedOn: day(t.tuition_approved_on), rates: ti.tuition.rates, fees: ti.tuition.fees, mix: ti.tuition.mix, moderateDiscount: ti.tuition.moderateDiscount, reducedDiscount: ti.tuition.reducedDiscount } : null,
-        plan: p && pi ? { versionId: p.id, versionName: p.name, approvedOn: day(p.approved_on), programs: pi.enrollment.programs, totals: totalsOf(pi) } : null,
+        plan: p && pi ? { versionId: p.id, versionName: p.name, approvedOn: day(p.approved_on), programs: pi.enrollment.programs, totals: totalsOf(pi, p.ratification?.computed) } : null,
         waiting: rows.some((r) => r.fiscal_year === fy && (r.status === "proposed" || r.tuition_status === "proposed")),
       };
     }),

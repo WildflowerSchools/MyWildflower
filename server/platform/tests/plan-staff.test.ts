@@ -1,6 +1,6 @@
 // The annual plan's staffing against Field Guide (a stand-in here; nothing leaves the machine): the state's rules,
 // the school's people, checking the named people (and only people at the school), and a person's own qualifications.
-// Reuses support.test.ts's stub MyWildflower users and schools (run it first).
+// Run support, calendar and menu first in an isolated database.
 // Run: DATABASE_URL=... npx tsx server/platform/tests/plan-staff.test.ts
 
 import assert from "node:assert/strict";
@@ -19,6 +19,7 @@ const tl = P("tl1@school.org"), other = P("other@example.org");
 const FG_SCHOOL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", ANA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", STRANGER = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const ME = "dddddddd-dddd-4ddd-8ddd-dddddddddddd", QID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const boardId = await asSystem(async (q) => {
+  await q("UPDATE mywildflower.schools SET fg_school_id = $1 WHERE external_identifier = 'sup-a'", [FG_SCHOOL]);
   await q("DELETE FROM board_boards WHERE school_name IN ('Acorn', 'Wildflower Acorn')");
   const [b] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Staffing test board', 'Acorn', 'tl1@school.org', $1) RETURNING id", [FG_SCHOOL]);
   await q("INSERT INTO board_members (board_id, email, kind, access, status) VALUES ($1, 'tl1@school.org', 'teacher_leader', 'manage', 'active') ON CONFLICT (board_id, email) DO UPDATE SET kind = 'teacher_leader', access = 'manage', status = 'active'", [b.id]);

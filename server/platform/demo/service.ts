@@ -229,7 +229,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   await part("founding plan (open school)", async () => { await plan.saveExercises(who, OPEN_KEY, { answers: openProfile, schoolName: OPEN }); return `${Object.keys(openProfile).length} answers`; });
   await part("annual plan", async () => {
     const v = await plan.createVersion(who, { schoolKey: OPEN_KEY, schoolName: OPEN, fiscalYear: thisFall, from: "exercises", name: `${thisFall}-${String((thisFall + 1) % 100).padStart(2, "0")} budget` });
-    await plan.recordDecision(who, v.id, { scope: "budget", decision: "approved", approvedOn: `${thisFall}-06-12`, note: "Approved at the June board meeting" });
+    await plan.recordDecision(who, v.id, { scope: "plan", confirm: true, revision: v.revision, decision: "approved", approvedOn: `${thisFall}-06-12`, note: "Approved at the June board meeting" });
     adoptedId = v.id;
     const next = await plan.createVersion(who, { from: v.id, fiscalYear: thisFall + 1, name: "Next year: add a summer program" });
     await plan.createVersion(who, { from: next.id, name: "Next year: second assistant" });

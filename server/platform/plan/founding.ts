@@ -1,10 +1,13 @@
 // The founding five-year plan (Matt, Dec 13 2026: the school profile is really the school's founding plan, its first
 // five years). Built from the same answers as Wildflower's Budget Planning Exercises sheet: each year is the first
 // draft budget those answers make for that year (enrollment from the year-by-year estimate, staff from the
-// startup-years table), in today's dollars. Pure functions, no database.
+// startup-years table). Reviewed visions carry annual growth and financing. Pure functions, no database.
 
 import type { FacilityDraft } from "@shared/facilities/workingPlan";
-import { compute, fiscalLabel, fromExercises, loanCheck, prePayrollCost, totalCapacity, type Question } from "./model";
+import { compute, fiscalLabel, fromExercises, fullEnrollmentInputs, loanCheck, prePayrollCost, totalCapacity, type Inputs, type Question } from "./model";
+import { loanYear, membershipLine, money, openingCosts, staffingEstimate } from "./outlook";
+import { annualCash } from "./cashPath";
+import type { Vision } from "./vision";
 
 export interface FoundingYear {
   index: number; label: string; fiscalYear: number | null;
@@ -17,6 +20,12 @@ export interface FoundingYear {
   requiredWorkNet: number; startupOverlap: number; assumedLease: boolean;
   /** A refundable deposit affects cash only. The reimbursement gap is temporary. */
   deposit: number; temporaryFloat: number; cashChange: number; cumulativeCash: number;
+  /** Integrated plans add estimates without changing historical results. */
+  rent?: number; rentMonths?: number; fullRentShare?: number | null; unconfirmedIncome?: number;
+  membership?: number; interest?: number; principal?: number; draw?: number; loanFee?: number; debtBalance?: number;
+  principalByMonth?: number[]; interestByMonth?: number[];
+  wages?: number; employerCosts?: number; fullTuition?: number[];
+  adultsNeeded?: number; hours?: number; coverageHours?: number; summerFees?: number; summerCost?: number;
 }
 export interface FoundingPlan {
   years: FoundingYear[];
@@ -45,48 +54,74 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? Math.max(0, n) : 0;
 };
 
-export function foundingPlan(answers: Record<string, unknown>, count = 5, facilityDraft: FacilityDraft | null = null): FoundingPlan {
+/** Keep the chosen annual version in its own fiscal year when taking a board snapshot. */
+export function foundingPlan(answers: Record<string, unknown>, count = 5, facilityDraft: FacilityDraft | null = null,
+  detail?: { index: number; inputs: Inputs }): FoundingPlan {
+  const v = answers.vision as Vision | undefined;
+  const round = v ? money : Math.round;
   const first = num(answers.firstYear);
   const years: FoundingYear[] = [];
-  const opening = fromExercises(answers, 0, facilityDraft);
-  const otherStartup = Math.round(num(answers.startupCosts));
+  const opening = detail?.index === 0 ? detail.inputs : fromExercises(answers, 0, facilityDraft);
+  const costs = openingCosts(answers, prePayrollCost(answers), opening.facilities.rentMonthly, facilityDraft);
   let cumulative = 0;
   let cumulativeCash = 0;
   for (let y = 0; y < count; y++) {
-    const i = y === 0 ? opening : fromExercises(answers, y, facilityDraft);
+    const edited = detail?.index === y;
+    // A revised annual budget affects a later estimate, never a locked assessment.
+    const i = edited ? detail.inputs : y === 0 ? opening : fromExercises(answers, y, facilityDraft, years[y - 2]?.totalIncome);
     const c = compute(i);
-    const sum = (lines: { name: string; amount: number }[], names: Set<string>) => lines.filter((l) => names.has(l.name)).reduce((n, l) => n + l.amount, 0);
-    const tuition = sum(c.income, new Set(["Tuition (full rates)", "Flexible tuition and aid"]));
-    const publicFunding = sum(c.income, new Set(i.publicFunding.map((f) => f.name)));
-    const fees = sum(c.income, new Set(i.tuition.fees.map((f) => f.name)));
-    const personnel = sum(c.expenses, new Set(["Salaries", "Payroll taxes and benefits"]));
-    const facility = sum(c.expenses, new Set(["Rent", "Utilities and other facility costs"]));
-    const prePayroll = y === 0 ? prePayrollCost(answers) : 0;
-    const initial = y === 0 ? facilityDraft : null;
-    const preRent = y === 0 ? Math.round(initial?.beforeOpening ?? i.facilities.rentMonthly * Math.min(24, num(answers.rentMonthsBefore))) : 0;
-    const requiredWorkNet = Math.round(initial?.requiredWorkNet ?? 0);
-    // A later edit to startup costs cannot turn the remaining amount negative.
-    const startupOverlap = Math.min(otherStartup, Math.round(initial?.startupOverlap ?? 0));
-    const startup = y === 0 ? otherStartup - startupOverlap + prePayroll + preRent + requiredWorkNet : 0;
-    const deposit = Math.round(initial?.deposit ?? 0);
-    const temporaryFloat = Math.round(initial?.temporaryFloat ?? 0);
-    const assumedLease = facilityDraft?.years[y].assumed ?? false;
-    const totalExpenses = c.totalExpenses + startup;
-    const net = c.totalIncome - totalExpenses;
-    cumulative += net;
-    // Assume the landlord reimburses during the opening year. Show the
-    // temporary funding gap separately, before operating receipts can mask it.
-    const cashChange = net - deposit;
-    cumulativeCash += cashChange;
+    const expense = (name: string) => c.expenses.find(l => l.name === name)?.amount ?? 0;
+    const line = (name: string) => round(i.otherExpenses.find(l => l.name === name)?.amount ?? 0);
+    const basedOnEnrollment = (lines: Inputs["publicFunding"]) =>
+      round(lines.reduce((sum, l) => sum + round(l.perStudent * l.students), 0));
+    const tuition = round(c.income[0].amount + (c.income[1]?.name === "Flexible tuition and aid" ? c.income[1].amount : 0));
+    const publicFunding = basedOnEnrollment(i.publicFunding);
+    const fees = basedOnEnrollment(i.tuition.fees);
+    const personnel = round(expense("Salaries") + expense("Payroll taxes and benefits"));
+    const facility = round(expense("Rent") + expense("Utilities and other facility costs"));
+    const { prePayroll, preRent, requiredWorkNet, startupOverlap } = y === 0 ? costs :
+      { prePayroll: 0, preRent: 0, requiredWorkNet: 0, startupOverlap: 0 };
+    // Integrated annual drafts already carry the one-time cost as an editable line.
+    const startup = y ? 0 : v ? line("One-time costs before opening") : costs.startup;
+    const deposit = y ? 0 : round(facilityDraft?.deposit ?? 0);
+    const temporaryFloat = y ? 0 : round(facilityDraft?.temporaryFloat ?? 0);
+    const assumedLease = facilityDraft?.years[y]?.assumed ?? false;
+    const totalExpenses = round(c.totalExpenses + (v ? 0 : startup));
+    const net = round(c.totalIncome - totalExpenses);
+    cumulative = round(cumulative + net);
+    const cashChange = round(net - deposit);
+    cumulativeCash = round(cumulativeCash + cashChange);
+    const extra = v && {
+      ...loanYear(v, y), ...staffingEstimate(i, v),
+      unconfirmedIncome: Math.max(0, money(c.fundraising.total - i.fundraising.institutions
+        .reduce((sum, grant) => sum + (grant.status === "awarded" ? grant.ask : 0), 0))),
+      wages: expense("Salaries"), employerCosts: expense("Payroll taxes and benefits"),
+      rent: expense("Rent"), rentMonths: i.facilities.rentMonths,
+      membership: line(membershipLine), interest: line("Wildflower loan interest"),
+      summerCost: line("Summer program costs"),
+      summerFees: basedOnEnrollment(i.tuition.fees.filter(f => f.name === "Summer program")),
+      fullTuition: i.tuition.rates.map(r => r.annual),
+    };
     const fy = first > 2000 && first < 2100 ? Math.floor(first) + y : null;
     years.push({
-      index: y, label: fy ? fiscalLabel(fy) : `Year ${y + 1}`, fiscalYear: fy,
+      ...extra, index: y, label: !fy ? `Year ${y + 1}` : v?.cash.fiscalStartMonth === 1 ? String(fy) : fiscalLabel(fy), fiscalYear: fy,
       students: c.students, seats: c.seats, fte: c.fte,
-      tuition, publicFunding, fees, otherIncome: c.totalIncome - tuition - publicFunding - fees, totalIncome: c.totalIncome,
-      personnel, facility, otherExpenses: c.totalExpenses - personnel - facility, startup, prePayroll, preRent, totalExpenses,
+      tuition, publicFunding, fees, otherIncome: round(c.totalIncome - tuition - publicFunding - fees), totalIncome: c.totalIncome,
+      personnel, facility, otherExpenses: round(totalExpenses - personnel - facility - startup), startup, prePayroll, preRent, totalExpenses,
       deposit, temporaryFloat, cashChange, cumulativeCash, requiredWorkNet, startupOverlap, assumedLease,
-      net, cumulative, incomePerStudent: c.perStudent.income, costPerStudent: c.students ? Math.round(totalExpenses / c.students) : 0,
+      net, cumulative, incomePerStudent: c.perStudent.income, costPerStudent: c.students ? round(totalExpenses / c.students) : 0,
     });
+  }
+  if (v) {
+    const cash = annualCash(years, v);
+    years.forEach((year, k) => Object.assign(year, cash[k]));
+    if (years[4]) {
+      const full = fullEnrollmentInputs(answers, 4, facilityDraft, years[2].totalIncome);
+      const expenses = compute(full).totalExpenses;
+      const base = full.facilities.rentMonthly * full.facilities.rentMonths;
+      const loanMissing = !v.loanAmount && ["Started", "Submitted", "Approved"].includes(String(answers.loanApplicationStage));
+      years[4].fullRentShare = expenses && !loanMissing && detail?.index !== 4 ? money(base * 100 / expenses) : null;
+    }
   }
   const charter = String(answers.kind ?? "").toLowerCase() === "charter";
   const capacity = totalCapacity(answers);
@@ -100,9 +135,24 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5, facili
       break;
     }
   }
-  if (!capacity) missing.push("your students each year (the first row)");
+  if (num(answers.capacity) && capacity > num(answers.capacity)) {
+    checks.push(`The programs list ${capacity} places. Check the school’s ${num(answers.capacity)} planned places.`);
+  }
+  const over = years.find(y => capacity > 0 && y.students > capacity);
+  if (over) checks.push(`${over.label} has ${over.students} students for ${capacity} planned places. Check enrollment or space.`);
+  if (v) {
+    if (v.rooms.some(r => !r.ratio)) checks.push("Verify the licensing ratio for each room. A room without a ratio has one adult in the cost estimate.");
+    const extra = years.find(y => y.coverageHours);
+    if (extra) checks.push(`${extra.label} includes ${extra.coverageHours} additional hours. Check shifts and qualifications before relying on this coverage.`);
+    const share = years[4]?.fullRentShare;
+    if (share != null && share > 13) checks.push(`Base rent is ${share}% of operating expenses at full enrollment. ${share >= 20 ? "Test a less expensive space before committing." : "Check the lease and other operating costs."}`);
+  }
+  if (!capacity) missing.push("your planned places");
   if (!num(answers.firstYear)) missing.push("your first school year (the first column)");
-  if (!years[0].tuition && !years[0].publicFunding) missing.push(charter ? "charter funding per pupil" : "your tuition");
+  const firstWithStudents = years.find(y => y.students > 0);
+  const funded = !!firstWithStudents && (firstWithStudents.tuition > 0 || firstWithStudents.publicFunding > 0);
+  if (!firstWithStudents) missing.push("the first year with students");
+  if (!funded && (firstWithStudents || !capacity)) missing.push(charter ? "charter funding per pupil" : "your tuition");
   if (!num(answers.salaryTL1)) missing.push("teacher leader pay");
   // Use the same area as the budget. A planned rental size can be known
   // before the school has checked the per-child licensing minimum.
@@ -112,16 +162,16 @@ export function foundingPlan(answers: Record<string, unknown>, count = 5, facili
   }
   const firstAssumed = years.find(y => y.assumedLease);
   if (firstAssumed) checks.push(`From ${firstAssumed.label}, projected costs assume these lease terms continue. Check renewal terms.`);
-  if (!num(answers.otherCostPerStudent)) missing.push("other running costs per student");
-  if (!num(answers.payrollTaxPct)) missing.push("payroll taxes and benefits");
+  if (!v && !num(answers.otherCostPerStudent)) missing.push("other running costs per student");
+  if (!v && !num(answers.payrollTaxPct)) missing.push("payroll taxes and benefits");
   return {
     years,
     fullIn: capacity ? years.find((y) => y.students >= capacity)?.label ?? null : null,
     breaksEvenIn: years.find((y) => y.totalIncome > 0 && y.net >= 0)?.label ?? null,
     lowestCumulative: Math.min(0, ...years.map((y) => y.cumulative)),
     lowestCumulativeCash: Math.min(0, ...years.map((y) => y.cumulativeCash)),
-    peakStartupFundingNeed: years[0].startup + years[0].deposit + years[0].temporaryFloat,
-    ready: !!capacity && (years[0].tuition > 0 || years[0].publicFunding > 0),
+    peakStartupFundingNeed: round(years[0].startup + years[0].deposit + years[0].temporaryFloat),
+    ready: !!capacity && funded,
     missing,
     loan: charter ? null : loanCheck(answers),
     checks,

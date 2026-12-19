@@ -20,22 +20,24 @@ const tl = P("tl1@school.org"), staff = P("staff.member@wildflowerschools.org");
 const FG_SCHOOL = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const boardId = await asSystem(async (q) => {
   await q("DELETE FROM plan_versions WHERE school_key = 'sup-a'");
+  await q("DELETE FROM plan_exercises WHERE school_key = 'sup-a'");
+  await q("ALTER TABLE mywildflower.schools ADD COLUMN IF NOT EXISTS fg_school_id uuid");
+  await q("UPDATE mywildflower.schools SET fg_school_id = $1 WHERE external_identifier = 'sup-a'", [FG_SCHOOL]);
   await q("DELETE FROM board_boards WHERE school_name IN ('Acorn', 'Wildflower Acorn')");
   const [b] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Adopt test board', 'Acorn', 'tl1@school.org', $1) RETURNING id", [FG_SCHOOL]);
   await q(`INSERT INTO board_members (board_id, email, kind, access, status) VALUES ($1, 'tl1@school.org', 'teacher_leader', 'manage', 'active'), ($1, 'treasurer@example.org', 'director', 'edit', 'active')
     ON CONFLICT (board_id, email) DO UPDATE SET kind = EXCLUDED.kind, access = EXCLUDED.access, status = 'active'`, [b.id]);
   return b.id;
 });
-/** A plan for the year, linked to the school's board (as the menu links it when the school has its board here). */
+await s.saveExercises(tl, "sup-a", { answers: { firstYear: 2027, capacity: 20, tuitionFull: 14000 } });
 async function newPlan(fiscalYear: number) {
   const v: any = await s.createVersion(tl, { schoolKey: "sup-a", schoolName: "Acorn", fiscalYear, from: "blank" });
-  await s.updateVersion(tl.userId, v.id, { inputs: plan() });
-  await asSystem((q) => q("UPDATE plan_versions SET board_id = $2 WHERE id = $1", [v.id, boardId]));
-  return v;
+  return s.updateVersion(tl.userId, v.id, { inputs: plan() });
 }
 
 // A stand-in Field Guide that takes adoptions only from the people in `allowed`.
 let mode: "ok" | "down" = "ok";
+let fiscalEnd = 6;
 let allowed = new Set(["tl1@school.org"]);
 const sent: Array<{ path: string; body: any; actingFor: string | null }> = [];
 process.env.FIELD_GUIDE_API_URL = "https://fieldguide.test";
@@ -46,6 +48,7 @@ setFieldGuideFetch((async (url: string, init: any) => {
   const actingFor = init?.headers?.["x-acting-for"] ?? null;
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   if (mode === "down") throw new TypeError("fetch failed");
+  if (path === `/schools/${FG_SCHOOL}`) return json({ school: { legalEntity: { fiscalYearEndMonth: fiscalEnd } } });
   sent.push({ path, body, actingFor });
   if (path === `/schools/${FG_SCHOOL}/facts/adopt`) {
     if (!allowed.has(actingFor)) return json({ error: "not at school", code: "not_at_school" }, 403);
@@ -56,7 +59,7 @@ setFieldGuideFetch((async (url: string, init: any) => {
 
 function plan() {
   const i = blankInputs("independent");
-  i.enrollment.programs = [{ name: "Primary", seats: 24, students: 20, ageGroup: "preschool", rooms: 1 }];
+  i.enrollment.programs = [{ name: "Primary", seats: 24, students: 20, ageGroup: "preschool", rooms: 1, tuitionOption: "Full day, 5 days" }];
   i.tuition.rates = [{ program: "Primary", option: "Full day, 5 days", annual: 14000 }, { program: "Primary", option: "Half day", annual: 9000 }];
   i.tuition.mix = { full: 60, moderate: 25, reduced: 15 };
   i.tuition.moderateDiscount = 20; i.tuition.reducedDiscount = 50;
@@ -110,7 +113,7 @@ let versionId = "";
 await check("recording the board's approval sends the plan and its tuition to Field Guide as the teacher leader", async () => {
   const v: any = await newPlan(2027);
   versionId = v.id;
-  const r: any = await s.recordDecision(tl, v.id, { scope: "budget", decision: "approved", approvedOn: "2027-05-10" });
+  const r: any = await s.recordDecision(tl, v.id, { scope: "plan", revision: v.revision, confirm: true, decision: "approved", approvedOn: "2025-05-10" });
   const call = sent.at(-1)!;
   assert.equal(call.path, `/schools/${FG_SCHOOL}/facts/adopt`);
   assert.equal(call.actingFor, "tl1@school.org");
@@ -125,33 +128,47 @@ await check("when Field Guide can't be reached the adoption waits, and is sent l
   await asSystem((q) => q("DELETE FROM plan_fact_writes WHERE version_id = $1", [versionId]));
   const v: any = await newPlan(2028);
   mode = "down";
-  const r: any = await s.recordDecision(tl, v.id, { scope: "tuition", decision: "approved", approvedOn: "2028-02-01" });
+  const r: any = await s.recordDecision(tl, v.id, { scope: "plan", revision: v.revision, confirm: true, decision: "approved", approvedOn: "2025-02-01" });
   assert.equal(r.factsToFieldGuide[0].state, "waiting");
   assert.match(r.factsToFieldGuide[0].message, /could not be reached/);
   mode = "ok";
-  assert.equal(await adopt.sendAdoptions(), 1);
+  const attempts = sent.length;
+  await asSystem(q => q("UPDATE mywildflower.schools SET fg_school_id=NULL WHERE external_identifier='sup-a'"));
+  assert.equal(await adopt.sendAdoptions(), 0);
+  assert.equal(sent.length, attempts, "a missing school link leaves the ratification pending");
+  await asSystem(q => q("UPDATE mywildflower.schools SET fg_school_id=$1 WHERE external_identifier='sup-a'", [FG_SCHOOL]));
+  const retried = await Promise.all([adopt.sendAdoptions(), adopt.sendAdoptions()]);
+  assert.equal(retried[0] + retried[1], 1);
   const call = sent.at(-1)!;
-  assert.equal(call.body.facts.planStudents, undefined, "a tuition adoption carries only tuition");
+  assert.equal(call.body.facts.planStudents, 20, "a retry still carries both parts");
   assert.equal(call.body.facts.tuitionFull, 14000);
   assert.equal(call.body.effectiveFrom, "2028-07-01");
   assert.equal((await s.getVersion(tl.userId, v.id) as any).factsToFieldGuide[0].state, "written");
   assert.equal(await adopt.sendAdoptions(), 0, "nothing left to send");
 });
 
-await check("staff record an approval: Field Guide refuses them, so it is sent for a board member instead", async () => {
-  const v: any = await newPlan(2029);
-  allowed = new Set(["treasurer@example.org"]);
-  const before = sent.length;
-  await s.recordDecision(staff, v.id, { scope: "budget", decision: "approved", approvedOn: "2029-06-01" });
-  const tries = sent.slice(before).map((c) => c.actingFor);
-  assert.deepEqual(tries, ["staff.member@wildflowerschools.org", "tl1@school.org", "treasurer@example.org"]);
-  assert.equal((await s.getVersion(tl.userId, v.id) as any).factsToFieldGuide[0].state, "written");
+await check("a changed calendar must be reviewed, then the new effective date survives", async () => {
+  const v = await newPlan(2031);
+  fiscalEnd = 12;
+  const vote = { scope:"plan", confirm: true, decision:"approved", approvedOn:"2025-05-01", revision:v.revision };
+  await assert.rejects(s.recordDecision(tl, v.id, vote), /fiscal calendar/);
+  const updated = await s.updateVersion(tl.userId, v.id, { revision:v.revision, attachOutlook:true });
+  const r = await s.recordDecision(tl, v.id, { ...vote, revision: updated.revision });
+  assert.equal(r.effectiveFrom, "2031-01-01");
+  assert.equal(sent.at(-1)!.body.effectiveFrom, r.effectiveFrom);
+  fiscalEnd = 6;
+});
+
+await check("a support role alone cannot read or approve a plan", async () => {
+  const v = await newPlan(2029);
+  await assert.rejects(s.recordDecision(staff, v.id, { scope: "plan", revision: v.revision, confirm: true, decision: "approved", approvedOn: "2025-06-01" }), /No such/);
+  assert.equal((await s.getVersion(tl.userId, v.id)).status, "draft");
 });
 
 await check("nobody Field Guide accepts: it keeps waiting, with the reason", async () => {
   const v: any = await newPlan(2030);
   allowed = new Set();
-  await s.recordDecision(tl, v.id, { scope: "budget", decision: "approved" });
+  await s.recordDecision(tl, v.id, { scope: "plan", confirm: true, revision: v.revision, decision: "approved", approvedOn: "2025-02-01" });
   const st = (await s.getVersion(tl.userId, v.id) as any).factsToFieldGuide[0];
   assert.equal(st.state, "waiting");
   assert.match(st.message, /teacher leaders/);

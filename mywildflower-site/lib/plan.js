@@ -1,6 +1,4 @@
-// Annual plans (served by the host app at /api/plan): a school's plan for each year, as versions. Drafts are
-// its scenarios. Each holds the enrollment plan, tuition and aid, the daily schedule, staffing checked against
-// licensing ratios, and the budget all of it adds up to. A plan (or only its tuition) goes to the board to approve.
+// The five-year plan, detailed budgets, versions and board ratification share this API.
 import { hostRequest } from "./appFeedback";
 
 const req = (path, options) => hostRequest(`/api/plan${path}`, options);
@@ -20,7 +18,10 @@ export const planApi = {
   exercises: (school) => req(`/exercises${q(school)}`),
   saveExercises: (school, b) => req(`/exercises${q(school)}`, json("PUT", b)),
   decideExercises: (school, b) => req(`/exercises/decide${q(school)}`, json("POST", b)),
-  foundingSheet: (school, b) => req(`/exercises/sheet${q(school)}`, json("POST", b)),
+  vision: (school) => req(`/vision${q(school)}`),
+  history: (school, id) => req(`/vision/history${id ? "/" + encodeURIComponent(id) : ""}${q(school)}`),
+  preview: (school, b) => req(`/vision/preview${q(school)}`, json("POST", b)),
+  setMain: (school, b) => req(`/vision${q(school)}`, json("PUT", b)),
   adopted: (school) => req(`/adopted${q(school)}`),
   fiscalYear: (school) => req(`/fiscal-year${q(school)}`),
   staffingRules: (state) => req(`/staffing/rules?state=${encodeURIComponent(state)}`),

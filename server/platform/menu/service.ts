@@ -39,10 +39,9 @@ function schoolSections(s: Omit<MenuSchool, "sections" | "home">, now = SITE_NOW
   const families: MenuItem = { key: "families", label: "Families", href: `${base}/families`, icon: "userCircle", match: [`${base}/families`, `${base}/enrollment`] };
   const staff: MenuItem = { key: "staff", label: "Staff", href: `${base}/staff`, icon: "user", match: [`${base}/staff`] };
   const finance: MenuItem = { key: "finance", label: "Finance", href: `${base}/finance`, icon: "wallet", match: [`${base}/finance`] };
-  // Planning holds the startup plan and the annual plans; gifts have their own Fundraising page (Matt, Dec 14 2026).
-  // An open school lands on its annual plans; a school on the Startup Journey on its startup plan, the first tab.
+  // Every school enters the same rolling plan. Existing annual URLs remain valid.
   const planning: MenuItem = {
-    key: "planning", label: "Planning", href: s.checklistKey ? `${base}/plan` : `${base}/profile`, icon: "calendarStar",
+    key: "planning", label: "Planning", href: `${base}/profile`, icon: "calendarStar",
     match: [`${base}/plan`, `${base}/profile`],
   };
   const fundraising: MenuItem = { key: "fundraising", label: "Fundraising", href: `${base}/fundraising`, icon: "star", match: [`${base}/fundraising`] };
