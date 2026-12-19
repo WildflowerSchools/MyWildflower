@@ -81,9 +81,9 @@ One Postgres database per deployment (Replit's), split by schema:
 Field Guide is a separate Replit app and repository: the system of record for people, schools, school staff roles,
 board service, school facts (filings, licensing, enrollment plans), state rules and service providers.
 
-- `server/platform/fieldguide.ts` is the one client for its API (`FIELD_GUIDE_API_URL`,
-  `WFTLS_MYWILDFLOWER_API_TOKEN`). Pass `actingFor` (the person's email) on writes so Field Guide records who changed
-  what, and an `idempotencyKey` on anything that may be retried.
+- `server/platform/fieldguide.ts` is the one client for its API. Live uses `FIELD_GUIDE_API_URL` and
+  `WFTLS_MYWILDFLOWER_API_TOKEN`. Pass `actingFor` (the person's email) on writes so Field Guide records who
+  changed what, and an `idempotencyKey` on anything that may be retried.
 - MyWildflower keeps Field Guide's ids beside its own rows. The network directory and school records are read from Field
   Guide and synced (`server/platform/directory/`); changes that must reach Field Guide go through outbox tables and
   background jobs, so a Field Guide outage delays a write instead of losing it.
@@ -100,7 +100,11 @@ board service, school facts (filings, licensing, enrollment plans), state rules 
   continuing access after a teacher leaves. The old email roster is retired.
 - Field Guide never calls MyWildflower. When a feature needs a new Field Guide endpoint or collection, that is a PR in
   the Field Guide repository first, merged and published before the MyWildflower PR that uses it.
-- Staging talks to Field Guide's development workspace, never to the live Field Guide (`docs/staging.md`).
+- MyWildflower staging can use a dedicated Field Guide API with synthetic records. The URL, staging credential
+  and database instance ID are checked together. Before each request the client verifies the authenticated
+  `/staging` response. The API checks the same ID again on the data request. The deployment has no staff web
+  interface. The previous development workspace remains available only without the new staging settings.
+  Live Field Guide is blocked, including lookups and reads. See [staging setup](staging.md#field-guide-for-staging).
 
 ## Other outside systems
 

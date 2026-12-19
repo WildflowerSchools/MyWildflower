@@ -18,7 +18,7 @@
 
 import { backgroundJobsAllowed } from "../../staging";
 import { asSystem, type Q } from "../db";
-import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
+import { FieldGuideError, fieldGuide, fieldGuideConfigured, fieldGuideJobReady } from "../fieldguide";
 
 type FgPerson = {
   id: string; legacyAirtableId: string | null; firstName: string | null; middleName: string | null; lastName: string | null;
@@ -403,7 +403,7 @@ const GIVE_UP_DAYS = 7;
 
 /** Send waiting edits, oldest first. Returns how many Field Guide took. */
 export async function sendDirectoryEdits(): Promise<number> {
-  if (!fieldGuideConfigured()) return 0;
+  if (!(await fieldGuideJobReady())) return 0;
   // An edit Field Guide could not take is tried every run for its first 50 tries, then once an hour, and after
   // GIVE_UP_DAYS days it is marked failed so staff see it. Before, it stopped at 50 tries without being marked, and
   // went on holding its school out of the copy for good.

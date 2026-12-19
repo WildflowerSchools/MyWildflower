@@ -3,10 +3,8 @@
 //   - lets only staff sign in (MyWildflower administrators, @wildflowerschools.org addresses, and the addresses
 //     in STAGING_ALLOWED_EMAILS);
 //   - sends email only to the addresses in STAGING_ALLOWED_EMAILS, with "[STAGING]" before the subject;
-//   - refuses outside writes: any request other than GET or HEAD to a host outside its own short list
-//     (its database, its file storage, Google sign-in tokens, OpenAI) fails instead of being sent, so nothing
-//     is written to Field Guide, Google Drive or any other outside system;
-//   - leaves the background jobs (nightly Library refresh, Field Guide sync) switched off.
+//   - limits outside writes and restricts Field Guide reads and writes to the configured test copy;
+//   - leaves scheduled writes off unless STAGING_JOBS=1.
 // Outside staging (MW_STAGING unset) none of this does anything.
 
 import { MailService } from "@sendgrid/mail";
@@ -43,23 +41,55 @@ const WRITE_HOSTS = ["localhost", "127.0.0.1", "::1", "storage.googleapis.com", 
   // Gusto's demo (test) host: its sign-in shares the API host, and a demo company holds no real payroll
   "api.gusto-demo.com"];
 const WRITE_HOST_SUFFIXES = [".neon.tech", ".replit.dev", ".repl.co"];
-// Field Guide lookups that send their question in a POST body (so emails stay out of URLs and logs) and change nothing.
-const READ_ONLY_POSTS = ["/api/integrations/mywildflower/v1/directory/match", "/api/integrations/mywildflower/v1/people/lookup"];
+
+export const FIELD_GUIDE_PATH = "/api/integrations/mywildflower/v1";
+const liveHost = (host: string) => ["wftls.replit.app", "mywildflower.replit.app"].includes(host.replace(/\.+$/, ""));
+
+/** A dedicated Field Guide needs both the configured Replit origin and a database identity.
+ * During the transition, only the old development workspace or loopback can run without a pin. */
+export function stagingFieldGuideTarget(env: NodeJS.ProcessEnv = process.env) {
+  const raw = env.FIELD_GUIDE_API_URL?.replace(/\/+$/, "");
+  if (!raw) return null;
+  let url: URL;
+  try { url = new URL(raw); } catch { return null; }
+  if (raw.toLowerCase() !== url.origin || liveHost(url.hostname)) return null;
+  const dev = /^(?:[a-z0-9-]+\.)+replit\.dev$/.test(url.hostname);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (!["http:", "https:"].includes(url.protocol)) return null;
+  if (!local && (url.protocol !== "https:" || url.port)) return null;
+  const id = env.FIELD_GUIDE_STAGING_ID?.toLowerCase();
+  const token = env.FG_STAGING_MYWILDFLOWER_API_TOKEN;
+  if (id !== undefined || token !== undefined) {
+    if (!token || !/^[!-~]{32,}$/.test(token) || token === env.WFTLS_MYWILDFLOWER_API_TOKEN) return null;
+    if (!id || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return null;
+    if (!dev && !/^[a-z0-9-]+\.replit\.app$/.test(url.hostname)) return null;
+    return { origin: url.origin, instanceId: id };
+  }
+  return dev || local ? { origin: url.origin, instanceId: null } : null;
+}
 
 export function writeAllowed(url: string, method: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const m = method.toUpperCase();
+  let target: URL;
+  try { target = new URL(url); } catch { return true; } // a relative URL is our own
+  if (isStaging(env)) {
+    if (liveHost(target.hostname)) return false;
+    // This precedes the general GET, development and extra-host allowances. Even a lookup can send personal data.
+    if (target.pathname.startsWith("/api/integrations/mywildflower/")) {
+      return !target.username && !target.password && target.pathname.startsWith(FIELD_GUIDE_PATH + "/")
+        && stagingFieldGuideTarget(env)?.origin === target.origin;
+    }
+  }
   if (m === "GET" || m === "HEAD" || m === "OPTIONS") return true;
-  let host: string;
-  try { host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch { return true; } // a relative URL is our own
+  const host = target.hostname.replace(/^\[|\]$/g, "");
   if (WRITE_HOSTS.includes(host) || WRITE_HOST_SUFFIXES.some((s) => host.endsWith(s))) return true;
-  if (m === "POST" && READ_ONLY_POSTS.includes(new URL(url).pathname)) return true;
   const extra = list(env.STAGING_ALLOW_HOSTS);
   return extra.some((h) => host === h || host.endsWith(`.${h}`));
 }
 
 export class StagingBlocked extends Error {
   status = 503;
-  constructor(what: string) { super(`Not sent: this is the staging copy, which does not write to outside systems (${what}).`); }
+  constructor(what: string) { super(`The staging copy blocked a request to an outside system (${what}).`); }
 }
 
 type Addr = string | { email: string; name?: string };
@@ -90,7 +120,7 @@ let installed = false;
 export function installStagingGuards(env: NodeJS.ProcessEnv = process.env): void {
   if (installed || !isStaging(env)) return;
   installed = true;
-  console.warn("[staging] MW_STAGING is on: staff-only sign-in, email to the allowlist only, outside writes off, background jobs off.");
+  console.warn("[staging] Sign-in, email and outside requests are restricted. Scheduled jobs enabled:", backgroundJobsAllowed(env));
 
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: any, init?: RequestInit) => {

@@ -8,7 +8,6 @@ import type { FacilitiesState } from "@shared/facilities/model";
 import type { Q } from "../db";
 import { fingerprint } from "../confirm";
 import { fieldGuide, FieldGuideError, fieldGuideConfigured } from "../fieldguide";
-import { isStaging } from "../../staging";
 import { FacilitiesError } from "./error";
 
 const uuid = z.string().uuid();
@@ -37,18 +36,8 @@ export async function targetFor(q: Q, key: string): Promise<Target> {
   return rows[0];
 }
 
-function checkConnection() {
-  if (!fieldGuideConfigured()) throw new FacilitiesError("Connect Field Guide to see the school’s spaces.", 503);
-  if (isStaging()) {
-    let host = "";
-    try { host = new URL(process.env.FIELD_GUIDE_API_URL!).hostname; } catch { /* refuse */ }
-    if (!host.endsWith(".replit.dev") && !["localhost", "127.0.0.1", "[::1]"].includes(host)) {
-      throw new FacilitiesError("Connect staging to the Field Guide development workspace before using the shared search.", 503);
-    }
-  }
-}
 export async function exchange(target: Target, write?: { body: object; key: string }): Promise<Remote> {
-  checkConnection();
+  if (!fieldGuideConfigured()) throw new FacilitiesError("Connect Field Guide to see the school’s spaces.", 503);
   try {
     const result = await fieldGuide<unknown>(write ? "POST" : "GET", "/schools/" + target.school_id + "/facilities", {
       actingFor: target.acting_email, body: write?.body, idempotencyKey: write?.key,

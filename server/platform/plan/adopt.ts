@@ -10,7 +10,7 @@
 
 import { backgroundJobsAllowed } from "../../staging";
 import { asSystem, type Q } from "../db";
-import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
+import { FieldGuideError, fieldGuide, fieldGuideConfigured, fieldGuideJobReady } from "../fieldguide";
 import { AGE_GROUPS, cleanInputs, compute, fiscalLabel, fundraisingPlan, type Inputs } from "./model";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -132,7 +132,7 @@ async function note(id: string, set: { written?: unknown; failed?: string; error
  * access then finds the school's Field Guide id when the board doesn't carry it). Never throws.
  */
 export async function sendAdoptions(o: { schoolKey?: string; viewer?: Viewer } = {}): Promise<number> {
-  if (!fieldGuideConfigured()) return 0;
+  if (!(await fieldGuideJobReady())) return 0;
   let sent = 0;
   try {
     const waiting = await asSystem((q) => q<Waiting>(

@@ -101,11 +101,13 @@ await check("maps Field Guide's statuses to MyWildflower's words", () => {
   assert.equal(d.mwSchoolStatus({ status: "something new" }), null);
 });
 
-await check("staging may send Field Guide's read-only lookups", async () => {
+await check("staging sends lookup bodies only to its own Field Guide", async () => {
   const { writeAllowed } = await import("../../staging");
-  const stg = { MW_STAGING: "1" } as NodeJS.ProcessEnv;
-  assert.equal(writeAllowed("https://wftls.replit.app/api/integrations/mywildflower/v1/directory/match", "POST", stg), true);
-  assert.equal(writeAllowed("https://wftls.replit.app/api/integrations/mywildflower/v1/people/lookup", "POST", stg), true);
+  const stg = { MW_STAGING: "1", FIELD_GUIDE_API_URL: "https://fixture.replit.dev" } as NodeJS.ProcessEnv;
+  for (const path of ["directory/match", "people/lookup"]) {
+    assert.equal(writeAllowed("https://wftls.replit.app/api/integrations/mywildflower/v1/" + path, "POST", stg), false);
+    assert.equal(writeAllowed("https://fixture.replit.dev/api/integrations/mywildflower/v1/" + path, "POST", stg), true);
+  }
   assert.equal(writeAllowed("https://wftls.replit.app/api/integrations/mywildflower/v1/directory/schools/x", "PATCH", stg), false);
   assert.equal(writeAllowed("https://wftls.replit.app/api/integrations/mywildflower/v1/people/x", "POST", stg), false);
 });
