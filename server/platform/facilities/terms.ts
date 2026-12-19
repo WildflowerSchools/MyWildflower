@@ -138,11 +138,11 @@ const METRICS: { col: string; label: string; unit: string }[] = [
 export async function otherSchools(state?: string): Promise<OtherSchools> {
   const code = state && /^[A-Z]{2}$/.test(state) ? state : "";
   return asSystem(async (q) => {
-    // One observation per known school, even across multiple searches. Older
-    // projects have no school id, so retain their existing project-level unit.
-    const contributions = `(SELECT DISTINCT ON (p.school_key, CASE WHEN p.school_key IS NULL THEN p.id END) t.*
+    // Count one contribution per Field Guide school, even across searches.
+    const contributions = `(SELECT DISTINCT ON (p.fg_search_school_id) t.*
       FROM facilities_deal_terms t JOIN facilities_projects p ON p.id = t.project_id
-      ORDER BY p.school_key, CASE WHEN p.school_key IS NULL THEN p.id END, t.updated_at DESC, p.id) contributed`;
+      WHERE p.fg_window_id IS NOT NULL AND p.fg_search_school_id IS NOT NULL
+      ORDER BY p.fg_search_school_id, t.updated_at DESC, p.id) contributed`;
     const [{ n: inState }] = code ? await q<{ n: string }>(`SELECT count(*) AS n FROM ${contributions} WHERE state = $1`, [code]) : [{ n: "0" }];
     const useState = code && Number(inState) >= MIN_SCHOOLS;
     const where = "WHERE ($1::text IS NULL OR state = $1)";

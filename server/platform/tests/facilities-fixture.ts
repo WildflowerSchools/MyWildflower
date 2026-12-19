@@ -5,6 +5,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { asSystem } from "../db";
 import { setFieldGuideFetch } from "../fieldguide";
 import { getProject, startSchoolSearch } from "../facilities/service";
+import { storedAnalysis } from "../facilities/storedAnalysis";
 import { sampleState } from "@shared/facilities/model";
 import type { SearchCandidate, SharedSearch } from "@shared/facilities/sharedSearch";
 
@@ -121,8 +122,7 @@ export async function facilityProject(userId: string, opts: Options) {
   // copy a sample school's facts or an address into the project state.
   const sample = sampleState();
   sample.prework2.jurisdiction = "Minneapolis, MN";
-  for (const sp of sample.spaces) sp.address = "";
-  const { prework2, spaces, lease } = sample;
+  const { prework2, spaces, lease } = storedAnalysis(sample);
   await asSystem(q => q("UPDATE facilities_projects SET state=state || $2::jsonb WHERE id=$1",
     [project.id, JSON.stringify({ prework2, spaces, lease })]));
   return getProject(userId, project.id);

@@ -10,6 +10,7 @@ import { fixtureSchool, cleanupFacilities } from "./facilities-fixture";
 import { applyFacilityDraft, previewFacilityDraft, previewRemoval, removeFacilityDraft } from "../facilities/workingPlan";
 import * as plan from "../plan/service";
 import { propertyId } from "@shared/facilities/property";
+import { readFacilityDraft } from "@shared/facilities/workingPlan";
 import type { Change } from "@shared/facilities/changes";
 
 await migratePlatform();
@@ -92,6 +93,8 @@ try {
   assert.equal(initial.proposed?.address, "Space 1");
   assert.equal(initial.proposed?.candidateId, main.candidates[0].id);
   assert.equal(initial.proposed?.windowId, main.window?.id);
+  const historical = { ...initial.proposed!, candidateId: undefined, windowId: undefined, address: "Previous site" };
+  assert.deepEqual(readFacilityDraft(historical), historical, "a pre-Field Guide draft stays readable");
   assert.equal(initial.proposed?.requiredWorkNet, 1500);
   assert.equal(initial.proposed?.temporaryFloat, 1500);
   assert.equal(initial.proposed?.years[0].rent, 21600);
@@ -120,8 +123,10 @@ try {
   const other = await search.startSchoolSearch(member.id, secondSchool);
   await denied(applyFacilityDraft(leader.id, other.id, pending, "web"), 403, 404);
   await denied(applyFacilityDraft(leader.id, project.id, { ...pending, confirmed: false }, "web"), 400);
-  await assert.rejects(asUser(leader.id, q => q("UPDATE plan_exercises SET facility_draft=$2 WHERE school_key=$1",
-    [school, JSON.stringify({ ...initial.proposed, address: "Wrong address" })])), (e: any) => e.code === "42501");
+  for (const address of ["Wrong address", "Space 1", null]) {
+    await assert.rejects(asUser(leader.id, q => q("UPDATE plan_exercises SET facility_draft=$2 WHERE school_key=$1",
+      [school, JSON.stringify({ ...initial.proposed, address })])), (e: any) => e.code === "42501");
+  }
   await denied(applyFacilityDraft(leader.id, project.id, { ...pending, propertyId: b }, "claude"), 409);
   await denied(applyFacilityDraft(leader.id, project.id, { ...pending, startupOverlap: 0 }, "web"), 409);
   await denied(preview(a, 5001), 400, 409);
@@ -150,6 +155,8 @@ try {
   assert.equal(selected.facility_draft.projectId, project.id);
   assert.equal(selected.facility_draft.propertyId, a);
   assert.equal(selected.facility_draft.candidateId, main.candidates[0].id);
+  assert.equal("address" in selected.facility_draft, false);
+  assert.equal(accepted.current?.address, "Space 1");
   assert.doesNotMatch(JSON.stringify(selected.facility_draft), /Pine Lane|Elm Road/);
   assert.equal(selected.facility_draft.years[0].rent, 24000);
   assert.deepEqual(selected.answers, baseline.answers);
@@ -205,6 +212,8 @@ try {
   const result = await tool("apply", confirmation);
   assert.equal(result.current?.propertyId, b);
   const replaced = await record();
+  assert.equal("address" in replaced.facility_draft, false);
+  assert.equal(result.current?.address, "Space 2");
   assert.equal(replaced.facility_draft.requiredWorkNet, 0);
   assert.equal(replaced.facility_draft.startupOverlap, 0);
   const replacement = (await search.getProject(leader.id, project.id)).planning!;
@@ -221,6 +230,7 @@ try {
   await denied(search.getProject(leader.id, project.id), 403, 404, 409, 410);
   await denied(apply(second), 403, 404, 409, 410);
   const undo = await tool("restore", { school_key: school });
+  assert.equal(undo.current?.address, "Space 2", "a closed search keeps its display number until the plan is restored");
   assert.equal(undo.planRevision, (await previewRemoval(leader.id, school)).planRevision);
   assert.equal(undo.after.years[0].facility, initial.before.years[0].facility);
   await unauthorized("restore", { school_key: school }, true);

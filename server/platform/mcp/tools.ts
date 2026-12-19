@@ -128,7 +128,8 @@ export function section(p: svc.Project, which: Section, space: number | null) {
         guidance: { whatFor: g.whatFor, whatToDo: g.whatToDo, ...(which === "search" ? { cdfiUrl: CONTENT.search.cdfiUrl, zoningCall: CONTENT.search.zoningCall } : {}), ...(which === "visit" ? { checks: CONTENT.visit.checks.map((x) => x.label), buildingCall: CONTENT.visit.buildingCall, licensingCall: CONTENT.visit.licensingCall } : {}) },
         ...(which === "renovations" ? { renovation_items: pathed("reno", { items: s.reno.items, softPct: s.reno.softPct, contingencyPct: s.reno.contingencyPct }) } : {}),
         spaces: list.map((i) => ({
-          space: i + 1, property_id: propertyId(s, i), inputs: pathed(`spaces.${i}`, s.spaces[i]),
+          space: i + 1, property_id: propertyId(s, i), listing_name: s.spaces[i].address,
+          inputs: pathed(`spaces.${i}`, { ...s.spaces[i], address: undefined, link: undefined }),
           ...(which === "visit" && s.spaces[i].address ? {
             priority_answers: priorityRows(s).filter(q => q.name.trim()).map(q => ({
               question: q.name, tier: q.kind, answer: priorityResult(s, i, q), path: answerPath(s, i, q),

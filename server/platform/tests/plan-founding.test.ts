@@ -236,7 +236,7 @@ await check("a working space blocks the sheet API before any Google request, inc
     });
     const before = (await svc.getExercises(tl.userId, "sup-a")).sheet;
     calls.length = 0;
-    await asUser(tl.userId, q => q("UPDATE plan_exercises SET facility_draft = $1 WHERE school_key = 'sup-a'", [JSON.stringify(draft)]));
+    await asUser(tl.userId, q => q("UPDATE plan_exercises SET facility_draft = $1 WHERE school_key = 'sup-a'", [JSON.stringify({ ...draft, address: undefined })]));
     await assert.rejects(sheet.updateFoundingSheet(tl, "sup-a", "Acorn"),
       (e: any) => e.status === 409 && e.message.includes("MyWildflower Planning") && !e.message.includes(draft.address));
     assert.deepEqual(calls, []);

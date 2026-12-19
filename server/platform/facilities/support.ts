@@ -191,8 +191,11 @@ export interface Flagged { id: string; project: string; shared: boolean; step: "
 /** Staff: every flagged answer, from any project (a team flags an answer to send it to facilities support), open ones first. */
 export async function flaggedAnswers(userId: string): Promise<Flagged[]> {
   await mustBeStaff(userId);
-  const rows = await asSystem((q) => q(`SELECT x.*, p.name AS project_name, p.share_with_wildflower AS shared, (SELECT lower(u.email) FROM users u WHERE u.id = x.handled_by) AS handler
-    FROM facilities_questions x JOIN facilities_projects p ON p.id = x.project_id WHERE x.flagged ORDER BY (x.handled_at IS NULL) DESC, coalesce(x.flagged_at, x.asked_at) DESC LIMIT 300`));
+  const rows = await asSystem((q) => q(`SELECT x.*, s.name AS project_name, p.share_with_wildflower AS shared, (SELECT lower(u.email) FROM users u WHERE u.id = x.handled_by) AS handler
+    FROM facilities_questions x JOIN facilities_projects p ON p.id = x.project_id
+    JOIN mywildflower.schools s ON s.external_identifier::text = p.school_key AND s.fg_school_id = p.fg_search_school_id
+      AND s.deleted_at IS NULL AND p.fg_window_id IS NOT NULL
+    WHERE x.flagged ORDER BY (x.handled_at IS NULL) DESC, coalesce(x.flagged_at, x.asked_at) DESC LIMIT 300`));
   return rows.map((r: any) => ({
     id: r.id, project: r.shared ? r.project_name : `${r.project_name} (not shared with Wildflower: only this question)`, shared: r.shared, step: r.step, question: r.question, answer: r.answer,
     quotes: ai.answerSources(r.quotes).map((x) => (x.source ? `${x.text} (${x.source})` : x.text)), escalated: r.escalated, reasons: r.reasons ?? [], flagNote: r.flag_note, flaggedAt: r.flagged_at ? new Date(r.flagged_at).toISOString() : null,

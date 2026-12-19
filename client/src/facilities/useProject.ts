@@ -27,7 +27,7 @@ const managed = (path: string) => isPlanningField(path) || /^prework1\.roles(\.|
 const field = (path: string) => path.replace(/(^|\.)ai\.(filled|confirmed)\.(.*)$/, (_, prefix, kind, key) => prefix + key.replaceAll("/", "."));
 
 // Slots contain analysis. Even an empty slot can never create a new listing.
-const fieldGuideAddress = (path: string) => /^(?:property\.space-\d+-\d+\.)?spaces\.\d+\.address$/.test(path);
+const listingIdentity = (path: string) => /^(?:property\.space-\d+-\d+\.)?spaces\.\d+\.(address|link)$/.test(field(path));
 
 function fieldLabel(s: FacilitiesState, path: string) {
   const [root, op, ref, index, last] = path.split(".");
@@ -98,7 +98,7 @@ export function reconcile(before: FacilitiesState, local: FacilitiesState, remot
   const pending: Change[] = [], conflicts: Conflict[] = [];
   for (const [path, changes] of groups) {
     const mine = read(local, path), theirs = read(latest, path);
-    const stale = !editable(remote) || (remote.linked && managed(path)) || fieldGuideAddress(path) || moved(before, latest, path);
+    const stale = !editable(remote) || (remote.linked && managed(path)) || listingIdentity(path) || moved(before, latest, path);
     let next: FacilitiesState | undefined;
     if (!stale) {
       try { next = applyChanges(state, changes); } catch { /* A removed or revised row needs review. */ }
@@ -166,7 +166,7 @@ export class ProjectSession {
     try {
       const changes = scopeChanges(state, state.afford.selected - 1, input);
       if (project.linked && changes.some(c => managed(field(c.path)))) throw new Error("Update school facts in Planning and assignments in Staff.");
-      if (changes.some(c => fieldGuideAddress(c.path))) throw new Error("Use Add a space or Edit listing to update Field Guide.");
+      if (changes.some(c => listingIdentity(c.path))) throw new Error("Use Add a space or Edit listing to update Field Guide.");
       const next = applyChanges(state, changes);
       this.readId++;
       for (const c of changes) {

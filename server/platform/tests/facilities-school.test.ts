@@ -111,6 +111,10 @@ try {
   await svc.updateProject(other.id, id, [{ path: "spaces.1.sqft", value: 2000 }], null, "web");
   const [saved] = await asSystem(q => q("SELECT state, fg_window_id, fg_site_links FROM facilities_projects WHERE id = $1", [id]));
   assert.equal(saved.state.spaces[1].sqft, 2000);
+  assert.ok(!("address" in saved.state.spaces[1]) && !("link" in saved.state.spaces[1]));
+  assert.ok(!("planning" in saved.state) && !("zoningRefs" in saved.state));
+  assert.ok(!("schoolName" in saved.state.prework1) && !("roles" in saved.state.prework1));
+  assert.ok(!("children" in saved.state.school) && !("tuition" in saved.state.school));
   assert.equal(saved.fg_window_id, school.window?.id);
   assert.equal(saved.fg_site_links["space-1-0"], school.candidates[1].id);
   assert.doesNotMatch(JSON.stringify(saved.state), /2031-09-08|nonSpaceExpenses|45789|West|East/);

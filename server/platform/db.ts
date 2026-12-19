@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { isStaging } from "../staging";
 
 // The platform keeps its own small pool on the plain Postgres driver. The app's main pool uses the
 // serverless WebSocket driver, which can throw an uncaught error (and leave the caller waiting forever)
@@ -166,7 +167,14 @@ export async function migratePlatform(opts: { apply?: boolean; lockTimeout?: str
         if (waiting.has(f.name)) {
           const [t] = await q<{ ok: boolean }>("SELECT to_regclass('platform.platform_sql_files') IS NOT NULL AS ok");
           const [done] = t?.ok ? await q<{ hash: string }>("SELECT hash FROM platform.platform_sql_files WHERE name = $1", [f.name]) : [];
-          if (done?.hash !== f.hash) { await q(f.text); applied.push(f.name); opts.log?.(`ran ${f.name}`); }
+          if (done?.hash !== f.hash) {
+            // Transaction-local. A staging-only file must also verify the copy marker in the target database.
+            await q("SELECT set_config('app.staging_origin', $1, true)",
+              [isStaging() ? (process.env.STAGING_APP_BASE_URL ?? "").replace(/\/+$/, "") : ""]);
+            await q(f.text);
+            applied.push(f.name);
+            opts.log?.(`ran ${f.name}`);
+          }
         }
         await q("CREATE TABLE IF NOT EXISTS platform.platform_sql_files (name text PRIMARY KEY, hash text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())");
         await q(`INSERT INTO platform.platform_sql_files(name, hash) VALUES ($1, $2)

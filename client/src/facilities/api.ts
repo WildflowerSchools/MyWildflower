@@ -94,7 +94,7 @@ export const api = {
   },
   reviewDocument: (id: string, doc: string, site?: string) => call<Doc>("POST", `/projects/${id}/documents/${doc}/review${siteQuery(site)}`, {}),
   shareUploadedLoi: (id: string, doc: string, site?: string) => call<{ lois: Loi[]; shareWithWildflower: true; emailed: boolean }>("POST", `/projects/${id}/documents/${doc}/share-loi${siteQuery(site)}`, {}),
-  readListing: (id: string, input: { url?: string; text?: string }) => call<{ read: ListingRead; source: string; link: string | null }>("POST", `/projects/${id}/listing`, input),
+  readListing: (id: string, input: { url?: string; text?: string }) => call<{ read: ListingRead }>("POST", `/projects/${id}/listing`, input),
   removeDocument: (id: string, doc: string, site?: string) => call<{ removed: true }>("DELETE", `/projects/${id}/documents/${doc}${siteQuery(site)}`),
   shareDocument: (id: string, doc: string, site?: string) => call<{ doc: Doc; shareWithWildflower: true; emailed: boolean }>("POST", `/projects/${id}/documents/${doc}/share${siteQuery(site)}`, {}),
   licensingFromGuide: (id: string, expectedVersion?: number) => call<LicensingPrefill>("POST", `/projects/${id}/licensing-from-guide`, { expectedVersion }),

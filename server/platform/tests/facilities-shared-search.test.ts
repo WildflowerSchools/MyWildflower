@@ -23,7 +23,7 @@ assert.ok(tl && staff && member, "Run support, calendar and menu first");
 const school = "shared-search-a", other = "shared-search-b", name = "Shared search fixture";
 const fgId = randomUUID(), otherId = randomUUID();
 const cleanup = () => asSystem(async q => {
-  await q("DELETE FROM facilities_projects WHERE school_key=$1 OR name=$2", [school, name]);
+  await q("DELETE FROM facilities_projects WHERE school_key=$1", [school]);
   await q(`DELETE FROM mywildflower.taggings WHERE taggable_type='SchoolRelationship' AND taggable_id IN
     (SELECT id FROM mywildflower.school_relationships WHERE school_id IN (8677,8678))`);
   await q("DELETE FROM mywildflower.school_relationships WHERE school_id IN (8677,8678)");
@@ -92,7 +92,7 @@ try {
       SELECT 1,'SchoolRelationship',id,'roles' FROM mywildflower.school_relationships
       WHERE (school_id=8677 AND person_id=7001) OR (school_id=8678 AND person_id=7004)`);
   });
-  const records = () => asSystem(q => q("SELECT id, fg_search_school_id, fg_window_id, fg_site_links, state, version FROM facilities_projects WHERE school_key=$1", [school]));
+  const records = () => asSystem(q => q("SELECT id, to_jsonb(p)->>'name' AS name, fg_search_school_id, fg_window_id, fg_site_links, state, version FROM facilities_projects p WHERE school_key=$1", [school]));
   const start = () => projects.startSchoolSearch(tl.id, school, "web");
   const request = { school_key: school };
   const startTool = async (args: Record<string, unknown>, fails = false) => {
@@ -111,8 +111,8 @@ try {
     await denied(projects.createProject(tl.id, params, "web"));
   }
   await assert.rejects(asUser(tl.id, q => q(
-    "INSERT INTO facilities_projects (name, state, created_by, school_key) VALUES ($1,$2,wf_me(),$3)",
-    [name, JSON.stringify(blankState()), school])), /search|Field Guide|permission denied/i);
+    "INSERT INTO facilities_projects (state, created_by, school_key) VALUES ($1,wf_me(),$2)",
+    [JSON.stringify(blankState()), school])), /search|Field Guide|permission denied/i);
   await asSystem(q => q("UPDATE mywildflower.schools SET fg_school_id=$1 WHERE id=8678", [fgId]));
   await denied(start());
   await asSystem(q => q("UPDATE mywildflower.schools SET fg_school_id=$1 WHERE id=8678", [otherId]));
@@ -141,6 +141,13 @@ try {
   assert.deepEqual(posts.map(p => p.body.action), ["open"], "concurrent starts open one search");
   const analyses = await records();
   assert.equal(analyses.length, 1);
+  assert.equal(analyses[0].name, null, "the school supplies the display name");
+  const [{ legacy }] = await asSystem(q => q("SELECT to_regclass('platform.facilities_members') IS NOT NULL AS legacy"));
+  if (legacy) {
+    assert.deepEqual(await asSystem(q => q("SELECT 1 FROM facilities_members WHERE project_id=$1", [id])), [],
+      "school roles supply access without copying members");
+    await assert.rejects(asUser(tl.id, q => q("SELECT 1 FROM facilities_members")), /permission denied/i);
+  }
   assert.equal(analyses[0].fg_search_school_id, fgId);
   assert.equal(analyses[0].fg_window_id, active.window!.id);
   assert.equal((await projects.schoolWorkspace(tl.id, school)).project?.id, id);
@@ -153,9 +160,13 @@ try {
   const onlyReferences = async () => {
     const row = await stored();
     const events = await asSystem(q => q("SELECT action, detail FROM facilities_events WHERE project_id=$1", [id]));
-    assert.ok(row.state.spaces.every((s: {address: string}) => !s.address));
+    assert.ok(row.state.spaces.every((s: object) => !("address" in s) && !("link" in s)));
+    assert.ok(!("roles" in row.state.prework1) && !("facilitiesContact" in row.state.prework1));
+    assert.ok(!("schoolName" in row.state.prework1) && !("children" in row.state.school));
+    assert.ok(!("planning" in row.state) && !("zoningRefs" in row.state));
     assert.doesNotMatch(JSON.stringify([row, events]), /Oak Hall|Oak Road|Birch Hall|Elm Street|Staff-only notes|Private trial/);
   };
+  await onlyReferences();
   for (const who of [member, staff]) {
     await denied(projects.getProject(who.id, id));
     await denied(getSharedSearch(who.id, id));
@@ -173,8 +184,11 @@ try {
   await denied(projects.getProject(member.id, id));
   await denied(projects.linkSchool(tl.id, id, school, first.version, "web"));
   await denied(projects.updateProject(tl.id, id, [{ path: "spaces.0.address", value: "Private trial" }], first.version, "web"));
-  await assert.rejects(asUser(tl.id, q => q(`UPDATE facilities_projects SET state=jsonb_set(state,
-    '{spaces,0,address}',to_jsonb('Private trial'::text)) WHERE id=$1`, [id])), /address|location|Field Guide|permission denied/i);
+  for (const path of ["spaces.0.address", "spaces.0.link", "spaces.0.status", "school.children", "prework1.roles", "planning", "zoningRefs"]) {
+    await assert.rejects(asUser(tl.id, q => q(`UPDATE facilities_projects SET state=jsonb_set(state,
+      $2::text[],to_jsonb('Private trial'::text)) WHERE id=$1`, [id, path.split(".")])),
+      /Field Guide|Planning and Staff|permission denied/i, `database must reject a copy of ${path}`);
+  }
   assert.equal((await stored()).version, first.version);
   console.log("ok one Field Guide window, one analysis, no local address creation or relinking");
 
@@ -271,6 +285,8 @@ try {
   const select = await preview({ action: "select", ...ref(oak) });
   assert.equal(oak.selectedLocationId, null, "previewing selection never creates a planned location");
   await asSystem(q => q("UPDATE mywildflower.school_relationships SET end_date='2020-01-01' WHERE school_id=8677 AND person_id=7001"));
+  assert.deepEqual(await asUser(tl.id, q => q("SELECT id FROM facilities_projects WHERE id=$1", [id])), [],
+    "creating the analysis does not preserve access after a role ends");
   await denied(confirm(select.token), 403, 404);
   assert.equal(oak.selectedLocationId, null, "authority is rechecked when confirming");
   await asSystem(q => q("UPDATE mywildflower.school_relationships SET end_date=NULL WHERE school_id=8677 AND person_id=7001"));

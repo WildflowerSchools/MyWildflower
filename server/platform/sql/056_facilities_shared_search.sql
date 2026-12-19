@@ -29,9 +29,26 @@ END $$;
 REVOKE ALL ON FUNCTION wf_facilities_target(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION wf_facilities_target(text) TO wf_app;
 
--- Existing unbound workbooks are preserved, never offered as searches, joined
--- by name, copied into Field Guide, or upgraded in place. All new analyses
--- are children of one exact Field Guide window and cannot be re-parented.
+-- A search is identified by Field Guide. Never populate a local name or
+-- membership roster. Preserve historical data outside the staging cleanup.
+DROP TRIGGER IF EXISTS facilities_projects_owner ON facilities_projects;
+DO $$
+BEGIN
+  IF to_regclass('platform.facilities_members') IS NOT NULL THEN
+    REVOKE ALL ON facilities_members FROM wf_app;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'platform.facilities_projects'::regclass
+             AND attname = 'name' AND NOT attisdropped) THEN
+    ALTER TABLE facilities_projects ALTER COLUMN name DROP NOT NULL;
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'platform.facilities_projects'::regclass
+                   AND conname = 'facilities_no_shared_name') THEN
+      ALTER TABLE facilities_projects ADD CONSTRAINT facilities_no_shared_name
+        CHECK (fg_window_id IS NULL OR name IS NULL);
+    END IF;
+  END IF;
+END $$;
+
+-- All new analyses belong to one exact window and cannot be re-parented.
 CREATE UNIQUE INDEX IF NOT EXISTS facilities_one_analysis_per_window
   ON facilities_projects (fg_window_id) WHERE fg_window_id IS NOT NULL;
 
@@ -47,6 +64,26 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = platform, public AS $$
   END FROM facilities_projects fp
   WHERE fp.id = p AND fp.fg_window_id IS NOT NULL AND fp.archived_at IS NULL
 $$;
+
+-- A former creator cannot read a school's private analysis after leaving.
+DROP POLICY IF EXISTS fp_select ON facilities_projects;
+CREATE POLICY fp_select ON facilities_projects FOR SELECT TO wf_app
+  USING (fg_window_id IS NOT NULL AND wf_facilities_role(id) IS NOT NULL);
+REVOKE DELETE ON facilities_projects FROM wf_app;
+
+-- Resolve school labels from the directory, including the staff list of
+-- questions. Restrict lookups to the same visible school analysis.
+CREATE OR REPLACE FUNCTION wf_facilities_school_name(analysis uuid)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = platform, public AS $$
+BEGIN
+  IF wf_facilities_role(analysis) IS NULL THEN RETURN NULL; END IF;
+  RETURN (SELECT s.name FROM facilities_projects p
+    JOIN mywildflower.schools s ON s.external_identifier::text = p.school_key
+      AND s.fg_school_id = p.fg_search_school_id AND s.deleted_at IS NULL
+    WHERE p.id = analysis AND p.fg_window_id IS NOT NULL);
+END $$;
+REVOKE ALL ON FUNCTION wf_facilities_school_name(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION wf_facilities_school_name(uuid) TO wf_app;
 
 CREATE OR REPLACE FUNCTION wf_facilities_before_update() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -77,7 +114,7 @@ BEGIN
   IF TG_OP = 'UPDATE' AND (
     OLD.fg_window_id IS DISTINCT FROM NEW.fg_window_id OR OLD.fg_search_school_id IS DISTINCT FROM NEW.fg_search_school_id
     OR OLD.school_key IS DISTINCT FROM NEW.school_key OR OLD.archived_at IS DISTINCT FROM NEW.archived_at
-    OR OLD.name IS DISTINCT FROM NEW.name OR NOT NEW.fg_site_links @> OLD.fg_site_links) THEN
+    OR NOT NEW.fg_site_links @> OLD.fg_site_links) THEN
     RAISE EXCEPTION 'A Field Guide search cannot change schools, windows or properties';
   END IF;
   IF TG_OP = 'INSERT' OR NEW.fg_site_links IS DISTINCT FROM OLD.fg_site_links THEN
@@ -89,9 +126,14 @@ BEGIN
   END IF;
   -- No second address book, including through bulk edits, past spaces, AI
   -- suggestions or an old client. Addresses are projected into responses only.
-  IF EXISTS (SELECT FROM jsonb_array_elements(NEW.state->'spaces') s WHERE coalesce(s->>'address','') <> '')
+  IF EXISTS (SELECT FROM jsonb_array_elements(NEW.state->'spaces') s WHERE s ?| ARRAY['address','link','name','street','city','state','postalCode','status'])
       OR coalesce(NEW.state#>'{properties,retired}', '{}'::jsonb) <> '{}'::jsonb THEN
     RAISE EXCEPTION 'Locations and addresses belong in Field Guide';
+  END IF;
+  IF NEW.state ?| ARRAY['planning','zoningRefs']
+    OR NEW.state->'prework1' ?| ARRAY['schoolName','cityState','schoolType','licensed','program','openingDate','roles']
+    OR NEW.state->'school' ?| ARRAY['children','classrooms','tuition','otherRevenue','yearlyIncrease','guidelinePct','closePts'] THEN
+    RAISE EXCEPTION 'Use current Planning and Staff facts instead of storing copies in Facilities';
   END IF;
   FOR link IN SELECT * FROM jsonb_each_text(NEW.fg_site_links) LOOP
     IF link.key !~ '^space-[0-9]+-[0-9]+$' OR link.value IS NULL OR link.value::uuid IS NULL THEN
@@ -134,7 +176,7 @@ BEGIN
       AND p.archived_at IS NULL AND wf_facilities_role(p.id) IN ('owner', 'editor')
       AND p.fg_window_id::text = NEW.facility_draft->>'windowId'
       AND (p.fg_site_links->>(NEW.facility_draft->>'propertyId')) = NEW.facility_draft->>'candidateId'
-      AND NEW.facility_draft->>'address' = concat('Space ', split_part(NEW.facility_draft->>'propertyId','-',2)::int + 1)
+      AND NOT (NEW.facility_draft ?| ARRAY['address','name','street','city','state','postalCode','status','link'])
   ) THEN
     RAISE EXCEPTION 'Choose a current space in an active school search you can edit' USING ERRCODE = '42501';
   END IF;

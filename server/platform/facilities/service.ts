@@ -19,6 +19,7 @@ import { fingerprint } from "../confirm";
 import { allocateSlots, enterWindow, exchange, snapshot, stale, targetFor, type Target, type Remote } from "./fieldGuideSearch";
 
 import { FacilitiesError } from "./error";
+import { storedAnalysis } from "./storedAnalysis";
 export { FacilitiesError };
 export type Source = "web" | "claude";
 export type Role = "owner" | "editor" | "viewer" | "staff";
@@ -80,15 +81,15 @@ async function verifiedSchool(q: Q, key: unknown) {
 }
 
 interface AnalysisRow {
-  id: string; name: string; state: FacilitiesState; role: Role; school_key: string;
+  id: string; state: FacilitiesState; role: Role; school_key: string;
   fg_search_school_id: string; fg_window_id: string; fg_site_links: Record<string, string>;
   version: number; share_with_wildflower: boolean; updated_at: Date; archived_at: Date | null;
 }
-type HydratedAnalysis = AnalysisRow & { search: SharedSearch };
+type HydratedAnalysis = AnalysisRow & { name: string; search: SharedSearch };
 
 const summaryOf = (r: AnalysisRow, school: FacilitySchool): ProjectSummary => ({
   linked: true, schoolKey: school.schoolKey, sample: false,
-  id: r.id, name: r.name, role: r.role, version: r.version, shareWithWildflower: r.share_with_wildflower,
+  id: r.id, name: school.schoolName, role: r.role, version: r.version, shareWithWildflower: r.share_with_wildflower,
   schoolName: school.schoolName, updatedAt: new Date(r.updated_at).toISOString(), archived: !!r.archived_at,
 });
 
@@ -96,8 +97,8 @@ export async function logEvent(q: Q, userId: string, projectId: string, source: 
   await q("INSERT INTO facilities_events(project_id, user_id, source, action, detail) VALUES ($1, $2, $3, $4, $5)", [projectId, userId, source, action, JSON.stringify(detail)]);
 }
 
-// Older workbooks remain intact. Never resolve one by its display name.
-const PROJECT_QUERY = `SELECT id, name, state, school_key, fg_search_school_id, fg_window_id, fg_site_links, version,
+// Identify an analysis by the verified school and window, never a name.
+const PROJECT_QUERY = `SELECT id, state, school_key, fg_search_school_id, fg_window_id, fg_site_links, version,
     share_with_wildflower, updated_at, archived_at, wf_facilities_role(id) AS role
   FROM facilities_projects WHERE fg_window_id IS NOT NULL AND archived_at IS NULL`;
 
@@ -171,9 +172,9 @@ export function startSchoolSearch(userId: string, schoolKey: string, source: Sou
       const id = randomUUID(), state = blankState();
       const links = allocateSlots(state, {}, remote);
       await q("SELECT set_config('app.reviewed_facilities_project', $1, true)", [id]);
-      await q(`INSERT INTO facilities_projects(id,name,state,created_by,school_key,fg_search_school_id,fg_window_id,fg_site_links)
-        VALUES ($1,$2,$3,wf_me(),$4,$5,$6,$7)`,
-        [id, school.schoolName, JSON.stringify(state), schoolKey, target.school_id, windowId, JSON.stringify(links)]);
+      await q(`INSERT INTO facilities_projects(id,state,created_by,school_key,fg_search_school_id,fg_window_id,fg_site_links)
+        VALUES ($1,$2,wf_me(),$3,$4,$5,$6)`,
+        [id, JSON.stringify(storedAnalysis(state)), schoolKey, target.school_id, windowId, JSON.stringify(links)]);
       await logEvent(q, userId, id, source, "created", { windowId });
       row = await loadRow(q, id);
     }
@@ -200,7 +201,7 @@ async function hydrate(q: Q, row: AnalysisRow, target: Target, remote: Remote): 
   const search = snapshot(target, remote, links, true);
   const byId = new Map(remote.candidates.map(c => [c.id, c]));
   state.spaces.forEach((sp, i) => { sp.address = byId.get(links[propertyId(state, i)])?.name ?? ""; });
-  return { ...row, state: withZoningRefs(state, search, fingerprint), search };
+  return { ...row, name: target.school_name ?? "", state: withZoningRefs(state, search, fingerprint), search };
 }
 
 export async function readAnalysis(q: Q, projectId: string, forUpdate = false) {
@@ -272,7 +273,7 @@ export function verifyAnalysisChanges(state: FacilitiesState, changes: Change[])
     const match = /^property\.(space-\d+-\d+)\.(.+)$/.exec(change.path);
     const field = (match?.[2] ?? change.path).replace(/^ai\.(filled|confirmed)\./, "").replaceAll("/", ".");
     const slot = /^spaces\.(\d+)(?:\.(.*))?$/.exec(field);
-    if (slot && (!slot[2] || slot[2] === "address")) throw new FacilitiesError("Edit a space’s name or address in Our search. Field Guide stores the listing.");
+    if (slot && (!slot[2] || slot[2] === "address" || slot[2] === "link")) throw new FacilitiesError("Edit listings in Our search. Field Guide stores the name and address. Listing links are used only for lookup.");
     if (field === "afford.selected") selected = Number(change.value) - 1;
     const index = slot ? Number(slot[1]) : match ? state.spaces.findIndex((_,i) => propertyId(state,i) === match[1])
       : /^(afford|reno|loi|lease|after)\./.test(field) ? selected : null;
@@ -294,9 +295,12 @@ export function updateProject(userId: string, id: string, changes: Change[], exp
     checkProjectChanges(!!r.school_key, changes);
     if (Array.isArray(changes)) verifyAnalysisChanges(r.state, changes);
     const state = applyChanges(r.state, changes);
-    const [u] = await q("UPDATE facilities_projects SET state = $2 WHERE id = $1 RETURNING version, updated_at", [id, JSON.stringify(privateState(state))]);
+    const [u] = await q("UPDATE facilities_projects SET state = $2 WHERE id = $1 RETURNING version, updated_at", [id, JSON.stringify(storedAnalysis(state))]);
     await logEvent(q, userId, id, source, "edited", {
-      changes: changes.slice(0, 100).map((c) => ({ path: c.path, value: typeof c.value === "string" && c.value.length > 200 ? c.value.slice(0, 200) + "…" : c.value })),
+      // The source of a suggestion can include pasted listing text or a URL.
+      changes: changes.slice(0, 100).map(c => /(^|\.)ai\.(filled|confirmed)\./.test(c.path)
+        ? { path: c.path }
+        : { path: c.path, value: typeof c.value === "string" && c.value.length > 200 ? c.value.slice(0, 200) + "…" : c.value }),
       ...(changes.length > 100 ? { more: changes.length - 100 } : {}),
     });
     return projectFor(q, userId, { ...r, state: withZoningRefs(state, r.search, fingerprint), version: u.version, updated_at: u.updated_at });
@@ -311,7 +315,7 @@ export function removeProjectRow(userId: string, id: string, list: string, index
     checkProjectChanges(!!r.school_key, [{ path: list, value: null }]);
     verifyAnalysisChanges(r.state, [{ path: list, value: null }]);
     const state = removeRow(r.state, list, index);
-    const [u] = await q("UPDATE facilities_projects SET state = $2 WHERE id = $1 RETURNING version", [id, JSON.stringify(privateState(state))]);
+    const [u] = await q("UPDATE facilities_projects SET state = $2 WHERE id = $1 RETURNING version", [id, JSON.stringify(storedAnalysis(state))]);
     if (!u) throw new FacilitiesError("A current Teacher Leader can change the analysis.", 403);
     await logEvent(q, userId, id, source, "removed row", { list, index });
     return { version: u.version as number };

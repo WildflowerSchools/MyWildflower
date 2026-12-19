@@ -224,4 +224,13 @@ function server(id = "first") {
   assert.ok(await session.flush());
   assert.equal(requests.length, 0, "a new lead must go through the Field Guide confirmation");
 }
-console.log("Facilities project saves: 13 checks passed");
+{
+  const { session, requests } = server();
+  await session.reload();
+  for (const path of ["spaces.0.link", "property.space-0-0.spaces.0.link", "ai.filled.spaces/0/link", "ai.filled.spaces/0/address"]) {
+    session.set(patch(path, "https://example.org/listings/12-Elm"));
+    assert.ok(await session.flush());
+    assert.equal(requests.length, 0, path + " should not be saved");
+  }
+}
+console.log("Facilities project saves: 14 checks passed");

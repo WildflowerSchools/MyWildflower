@@ -4,7 +4,7 @@ import { computeAll } from "@shared/facilities/calc";
 import { withPlanning } from "@shared/facilities/planning";
 import { propertyIndex, propertyView } from "@shared/facilities/property";
 import type { SharedSearch } from "@shared/facilities/sharedSearch";
-import { makeFacilityDraft, validateStartupOverlap, type FacilityDraft } from "@shared/facilities/workingPlan";
+import { makeFacilityDraft, readFacilityDraft, validateStartupOverlap, type FacilityDraft, type StoredFacilityDraft } from "@shared/facilities/workingPlan";
 import type { FacilityImpact, FacilityPreview } from "@shared/facilities/workingPreview";
 import { fingerprint } from "../confirm";
 import { asUser, type Q } from "../db";
@@ -20,7 +20,7 @@ interface Apply extends Choice, Confirmation { expectedVersion: number; action?:
 interface PlanRow {
   school_key: string;
   answers: Record<string, unknown>;
-  facility_draft: FacilityDraft | null;
+  facility_draft: StoredFacilityDraft | null;
   stamp: string;
 }
 
@@ -56,7 +56,7 @@ function impact(row: PlanRow, draft: FacilityDraft | null): FacilityImpact {
 // person, both revisions, the exact property and overlap, and the visible impact.
 const costs = (draft: FacilityDraft | null) => draft && { ...draft, appliedAt: undefined };
 function compare(userId: string, row: PlanRow, proposed: FacilityDraft | null, candidateRevision?: string): FacilityPreview {
-  const current = row.facility_draft;
+  const current = readFacilityDraft(row.facility_draft);
   const before = impact(row, current), after = impact(row, proposed);
   // A staff-side correction can change the site without changing the local
   // comparison version. Bind that revision to the preview only.
@@ -86,11 +86,13 @@ async function save(q: Q, userId: string, row: PlanRow, preview: FacilityPreview
     && revision.split(".")[0] === preview.planRevision.split(".")[0];
   if (revision !== preview.planRevision && !retry) throw new FacilitiesError("The plan or the terms changed. Preview the change again.", 409);
   if (unchanged) return { ...preview, proposed: current };
+  // Persist costs and identifiers only. The display label never belongs in the snapshot.
+  const { address: _label, ...snapshot } = proposed ?? {};
   const [saved] = await q<PlanRow>(`UPDATE plan_exercises
     SET facility_draft = $2::jsonb, updated_by = wf_me(), updated_at = clock_timestamp()
     WHERE school_key = $1 AND updated_at = $3::timestamptz
     RETURNING school_key, answers, facility_draft, updated_at::text AS stamp`,
-  [row.school_key, proposed ? JSON.stringify(proposed) : null, row.stamp]);
+  [row.school_key, proposed ? JSON.stringify(snapshot) : null, row.stamp]);
   if (!saved) throw new FacilitiesError("Planning changed. Preview the change again.", 409);
 
   // A school can undo the choice after losing access to the original search.

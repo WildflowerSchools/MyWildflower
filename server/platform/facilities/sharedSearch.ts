@@ -5,6 +5,7 @@ import { propertyId, propertyIndex } from "@shared/facilities/property";
 import { sharedStatuses, type SharedListing, type SearchCandidate, type SearchChange,
   type SearchPreview, type SearchResult, type SharedSearch } from "@shared/facilities/sharedSearch";
 import { asUser } from "../db";
+import { storedAnalysis } from "./storedAnalysis";
 import { ConfirmationError, fingerprint, issueConfirmation, redeemConfirmation } from "../confirm";
 import { exchange, snapshot, stale, targetFor } from "./fieldGuideSearch";
 import { FacilitiesError, loadRow, logEvent, privateState, readAnalysis, type Source } from "./service";
@@ -163,7 +164,7 @@ export async function confirmSearch(userId: string, projectId: string, value: un
     await q("SELECT set_config('app.reviewed_facilities_project', $1, true)", [projectId]);
     const [updated] = await q(`UPDATE facilities_projects SET fg_site_links = $2, state = coalesce($3::jsonb, state)
       WHERE id = $1 AND version = $4 RETURNING version`,
-      [projectId, JSON.stringify(links), next ? JSON.stringify(next) : null, input.expectedVersion]);
+      [projectId, JSON.stringify(links), next ? JSON.stringify(storedAnalysis(next)) : null, input.expectedVersion]);
     if (!updated) stale();
     await logEvent(q, userId, projectId, source, "shared search " + input.action, { propertyId: local, candidateId });
     const messages = { add: "Space added to your school’s search.", edit: "Listing updated.", select: "Planned location confirmed in Field Guide." };

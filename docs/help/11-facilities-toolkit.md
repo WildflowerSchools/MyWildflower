@@ -52,6 +52,10 @@ You can compare rent or use **Try in plan** without making that commitment.
   Check the local rules with the licensing office.
 - In **Our search**, open an address to record visit findings, check written zoning confirmation, compare
   renovation quotes and try lease terms. Local requirements apply regardless of the school’s priorities.
+- If AI assistance is available, choose **Fill in from the listing** to read a link or pasted text for
+  the space you have open. MyWildflower uses the link or text for that lookup only. It fills in missing
+  estimates like rent and square footage. Check each tagged value against the original listing.
+  Use **Edit listing or status** to change the address in Field Guide.
 - **Compare spaces** to see which choices fit. Check the monthly cost and cash needed before opening.
   The Year 5 rent check compares annual base rent with operating expenses at full enrollment.
   Review rent more closely above 13%, especially as it approaches 20%. Check cash at your expected enrollment.

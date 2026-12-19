@@ -26,7 +26,7 @@ export type FacilityYear = Readonly<{
 
 export type FacilityDraft = Readonly<FacilityDraftMeta & {
   startupOverlap: number;
-  address: string; // Historical snapshots have an address. New ones use a neutral space number.
+  address: string; // Display only. Historical snapshots may still contain an address.
   sqft: number;
   rentPerSqft: number;
   monthsBeforeOpening: number;
@@ -42,6 +42,17 @@ export type FacilityDraft = Readonly<FacilityDraftMeta & {
   years: readonly FacilityYear[];
   assumptions: readonly string[];
 }>;
+
+export type StoredFacilityDraft = Omit<FacilityDraft, "address"> & { readonly address?: string };
+
+/** Restore the display label even when the search is closed or offline.
+ * Only snapshots that predate Field Guide links use their historical address. */
+export function readFacilityDraft(draft: StoredFacilityDraft | null | undefined): FacilityDraft | null {
+  if (!draft) return null;
+  const slot = /^space-(\d+)-\d+$/.exec(draft.propertyId);
+  const label = slot ? `Space ${Number(slot[1]) + 1}` : "Space";
+  return { ...draft, address: draft.candidateId || draft.windowId ? label : draft.address || label };
+}
 
 const valid = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;

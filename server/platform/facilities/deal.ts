@@ -314,7 +314,10 @@ export async function createUploadLink(userId: string, projectId: string, kind: 
 
 /** The link's details if it can still be used: whose it is, the project and the kind of document. */
 export async function uploadTicket(token: string) {
-  const [t] = await asSystem((q) => q(`SELECT l.user_id, l.project_id, l.property_key, l.kind, p.name AS project_name FROM facilities_upload_links l JOIN facilities_projects p ON p.id = l.project_id
+  const [t] = await asSystem((q) => q(`SELECT l.user_id, l.project_id, l.property_key, l.kind, s.name AS project_name
+    FROM facilities_upload_links l JOIN facilities_projects p ON p.id = l.project_id
+    JOIN mywildflower.schools s ON s.external_identifier::text = p.school_key AND s.fg_school_id = p.fg_search_school_id
+      AND s.deleted_at IS NULL AND p.fg_window_id IS NOT NULL
     WHERE l.hash = $1 AND l.used_at IS NULL AND l.expires_at > now()`, [tokenHash(token)]));
   return t ? { propertyId: (t.property_key ?? undefined) as string | undefined, userId: t.user_id as string, projectId: t.project_id as string, kind: t.kind as DocKind, projectName: t.project_name as string, kindName: KIND_NAME[t.kind as DocKind] } : null;
 }
@@ -639,6 +642,6 @@ export async function flagAnswer(userId: string, projectId: string, questionId: 
 export async function staffQuestions(userId: string): Promise<Asked[]> {
   await getGuidance(userId); // staff only
   const d = await disclaimer();
-  return run(userId, async (q) => (await q(`SELECT x.*, wf_facilities_person(x.project_id, x.asked_by) AS email, p.name AS project_name FROM facilities_questions x JOIN facilities_projects p ON p.id = x.project_id
+  return run(userId, async (q) => (await q(`SELECT x.*, wf_facilities_person(x.project_id, x.asked_by) AS email, wf_facilities_school_name(p.id) AS project_name FROM facilities_questions x JOIN facilities_projects p ON p.id = x.project_id
                                             WHERE p.share_with_wildflower ORDER BY x.flagged DESC, x.asked_at DESC LIMIT 200`)).map((r) => askedOf(r, d)));
 }

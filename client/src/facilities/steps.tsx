@@ -220,7 +220,6 @@ export function Search({ s, c, index }: StepProps) {
           <Card key={i} title={`Space ${i + 1}`} right={<Badge>{r.result}</Badge>}>
             <Grid cols={4}>
               <PropertyAddress address={sp.address} />
-              <TextField path={`spaces.${i}.link`} value={sp.link} type="url" label="Listing link" help={H["Listing link"]} />
               <SelectField path={`spaces.${i}.cdfi`} value={sp.cdfi} options={O.cdfi} label="In a CDFI investment area?" help={H["In a CDFI investment area?"]} />
               <TextField path={`spaces.${i}.priorUse`} value={sp.priorUse} label="What it was used for before" />
               <NumField path={`spaces.${i}.sqft`} value={sp.sqft} label="Rentable sq ft" help={H["Rentable sq ft"]} />

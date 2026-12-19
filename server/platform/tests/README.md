@@ -2,6 +2,8 @@ These run against a real Postgres (not the app's database), as a non-superuser t
 like Neon's owner role. Seed a `users` table with tl1@school.org, tl2@other.org and
 staff.member@wildflowerschools.org, plus matching `platform_identities` rows. For Facilities, run `support.test.ts`, `calendar.test.ts` and
 `menu.test.ts` first on that disposable database to install school and relationship fixtures.
+Run `facilities-cleanup.test.ts` on disposable PostgreSQL for staging migration checks. It rolls back
+its own fixture schema. `facilities-storage.test.ts` tests private analysis and field ownership without a database.
 The shared `facilities-fixture.ts` helper serves fictional Field Guide listings in memory. Run
 `DATABASE_URL=... npx tsx server/platform/tests/service.test.ts` and `connector.test.ts`. Wildflower staff are the
 people on the staff list (`platform.program_staff`); the tests that need a staff member put staff.member on it.
