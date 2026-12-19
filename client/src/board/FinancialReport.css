@@ -1,0 +1,110 @@
+/* This report can sit in a narrow preview panel or fill the board page. */
+.wf-financial-report {
+  --rule: #dce7e5;
+  --muted: #52625f;
+  --ink: #192e2c;
+  --teal: #006861;
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--ink);
+  font-size: .875rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.wf-financial-report h2,
+.wf-financial-report h3,
+.wf-financial-report h4 { line-height: 1.3; font-weight: 650; }
+.wf-financial-report h2 { font-size: 1.5rem; letter-spacing: -.022em; }
+.wf-financial-report h3 { font-size: 1.075rem; }
+.wf-financial-report h4 { font-size: 1em; }
+.wf-financial-report .fr-sub { font-size: .8125rem; color: var(--muted); }
+.wf-financial-report .fr-eyebrow {
+  font-size: .71875rem;
+  font-weight: 700;
+  letter-spacing: .085em;
+  text-transform: uppercase;
+  color: var(--teal);
+}
+.wf-financial-report .fr-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  padding: 1rem 0;
+  border-block: 1px solid var(--rule);
+}
+.wf-financial-report .fr-metrics dt { color: var(--muted); font-size: .8125rem; font-weight: 550; }
+.wf-financial-report .fr-value {
+  font-size: clamp(1.25rem, 4cqw, 1.75rem);
+  font-weight: 650;
+  color: var(--teal);
+  letter-spacing: -.025em;
+}
+.wf-financial-report .fr-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  color: var(--teal);
+  text-align: left;
+  padding: .95rem 0;
+}
+.wf-financial-report .fr-toggle:hover { color: #00463f; }
+.wf-financial-report :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.wf-financial-report .fr-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+/* Keep visually hidden future-month labels inside their scrolling table. */
+.wf-financial-report .fr-scroll { position: relative; overflow-x: auto; }
+.wf-financial-report table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
+.wf-financial-report th, .wf-financial-report td {
+  padding: .55rem .7rem;
+  text-align: right;
+  vertical-align: top;
+  overflow-wrap: normal;
+  border-bottom: 1px solid var(--rule);
+}
+.wf-financial-report tr > :first-child { text-align: left; padding-left: .35rem; }
+.wf-financial-report tr > :last-child { padding-right: .35rem; }
+.wf-financial-report th { font-weight: 550; }
+.wf-financial-report td { white-space: nowrap; }
+.wf-financial-report thead th { color: var(--muted); font-size: .75rem; font-weight: 650; }
+.wf-financial-report .fr-total > * { background-color: #f1f8f7; font-weight: 650; }
+.wf-financial-report .fr-negative { color: #9d391e; }
+@container (max-width: 38rem) {
+  .wf-financial-report .fr-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wf-financial-report th, .wf-financial-report td { padding: .45rem .4rem; }
+  .wf-financial-report table { font-size: .775rem; }
+}
+@media screen {
+  .wf-financial-report .fr-closed { display: none; }
+}
+@media print {
+  .wf-financial-report {
+    container-type: normal;
+    color: black;
+    font-size: 9pt;
+    line-height: 1.22;
+    box-shadow: none;
+    padding: 0;
+    border: 0;
+    print-color-adjust: exact;
+  }
+  .wf-financial-report > * + *, .wf-financial-report .space-y-3 > * + *,
+  .wf-financial-report .fr-details div > * + * { margin-top: .35rem !important; }
+  .wf-financial-report h2 { font-size: 15pt; }
+  .wf-financial-report h3 { font-size: 11pt; }
+  .wf-financial-report .fr-details section > div { padding-bottom: .25rem; }
+  .wf-financial-report .fr-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-block: .5rem; }
+  .wf-financial-report .fr-value { font-size: 14pt; }
+  .wf-financial-report .fr-sub { font-size: 9pt; }
+  .wf-financial-report .fr-toggle { padding: .55rem 0; }
+  .wf-financial-report .fr-scroll { overflow: visible; }
+  .wf-financial-report table { font-size: 9pt; }
+  .wf-financial-report th, .wf-financial-report td { padding: .11rem .22rem; }
+  .wf-financial-report th .block { display: inline; padding-left: .35rem; font-size: 8pt; }
+  .wf-financial-report .fr-details { break-before: page; }
+  .wf-financial-report .fr-details > section:nth-child(3) { break-before: page; }
+  .wf-financial-report tr, .wf-financial-report .fr-metrics { break-inside: avoid; }
+  .wf-financial-report :is(h2,h3,h4,thead) { break-after: avoid; }
+  .wf-financial-report .fr-toggle svg { display: none; }
+}

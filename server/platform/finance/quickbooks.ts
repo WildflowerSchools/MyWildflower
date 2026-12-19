@@ -202,7 +202,178 @@ export function fiscalYear(fyEndMonth: number, today: string) {
 const UNCATEGORIZED = /^(uncategori[sz]ed (expense|income|asset)|ask my accountant)$/i;
 const LOAN_SUBTYPES = new Set(["LoanPayable", "LineOfCredit", "NotesPayable", "ShareholderNotesPayable", "OtherLongTermLiabilities"]);
 
+export type QboBasis = "Accrual" | "Cash" | null;
+type Amount = number | null;
+
+/** Closed calendar months only. Keep this list explicit. No account titles,
+ * people, invoices, bank account IDs, memos or transaction details. */
+export interface QboBoardMonth {
+  month: string; // YYYY-MM
+  endDate: string;
+  basis: QboBasis;
+  balanceBasis: QboBasis;
+  income: Amount;
+  expenses: Amount;
+  net: Amount;
+  studentEarnings: Amount;
+  fundraising: Amount;
+  facilities: Amount;
+  cashEnd: Amount;
+  receivables: Amount;
+  accountsPayable: Amount;
+  creditCards: Amount;
+  payables: Amount; // accounts payable including credit cards
+  loans: Amount;
+  assets: Amount;
+  liabilities: Amount;
+  equity: Amount;
+  currentAssets: Amount;
+  currentLiabilities: Amount;
+}
+
+function reportBasis(report: any): QboBasis {
+  const basis = String(report?.Header?.ReportBasis ?? "").trim().toLowerCase();
+  return basis === "accrual" ? "Accrual" : basis === "cash" ? "Cash" : null;
+}
+
+// The live Finance view treats empty cells as zero. A board update must show
+// the difference between a reported zero, a missing cell and an omitted line.
+function boardAmount(value: unknown): Amount {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const raw = String(value ?? "").trim();
+  const text = raw.startsWith("(") && raw.endsWith(")") ? "-" + raw.slice(1, -1) : raw;
+  if (!/^[+-]?\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)) return null;
+  const result = Number(text.replace(/[$,]/g, ""));
+  return Number.isFinite(result) ? result : null;
+}
+
+function sumReported(values: Amount[]): Amount {
+  if (!values.length || values.includes(null)) return null;
+  const sum = round(values.reduce<number>((n, v) => n + (v ?? 0), 0));
+  return Number.isFinite(sum) ? sum || 0 : null;
+}
+
+function fullMonthColumns(report: any, asOf: string, balance: boolean) {
+  const positions = new Map<string, number>();
+  const duplicates = new Set<string>();
+  const columns = report?.Columns?.Column;
+  if (!Array.isArray(columns)) return positions;
+  const options = report?.Header?.Option;
+  if (Array.isArray(options) && options.some(o => o?.Name === "NoReportData" && String(o.Value).toLowerCase() === "true")) return positions;
+  for (const [index, column] of columns.entries()) {
+    if (!index || !Array.isArray(column?.MetaData)) continue;
+    const meta = (key: string) => column.MetaData.find((m: any) => m?.Name === key)?.Value;
+    if (/^\s*(?:grand\s+)?total\b/i.test(column.ColTitle ?? "") || /^total$/i.test(meta("ColKey") ?? "")) continue;
+    if (column.ColType && column.ColType !== "Money") continue;
+    const start = meta("StartDate"), end = meta("EndDate");
+    if (typeof end !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end >= asOf) continue;
+    const [year, month, day] = end.split("-").map(Number);
+    if (!month || month > 12 || day !== new Date(Date.UTC(year, month, 0)).getUTCDate()) continue;
+    // P&L reports activity over an interval. A balance sheet is a point in
+    // time and some versions use the same start date for every column.
+    if (!balance && start !== end.slice(0, 7) + "-01") continue;
+    if (balance && start && start > end) continue;
+    const header = report.Header;
+    if (header?.EndPeriod && header.EndPeriod < end) continue;
+    if (header?.StartPeriod && header.StartPeriod > (balance ? end : start)) continue;
+    if (positions.has(end)) duplicates.add(end);
+    positions.set(end, index);
+  }
+  // Class/location splits can repeat dates. Never guess which column is the school.
+  for (const end of duplicates) positions.delete(end);
+  return positions;
+}
+
+const LOAN_ACCOUNTS = new Set(["LoanPayable", "LineOfCredit", "NotesPayable", "ShareholderNotesPayable",
+  "MortgagePayable", "LoanFromOfficers", "LoanUnderOtherCurrentLiability"]);
+const ACADEMIC = /\b(?:tuition|student fees?|school fees?|(?:child ?care|day ?care|preschool|after ?care|before ?care|extended day|summer school|summer program|after school|before school) (?:fees?|income|revenue|subsid(?:y|ies)|vouchers?)|(?:student|school|child ?care) vouchers?|ccap|ppr|per (?:pupil|student) (?:funding|income|revenue|aid)|after ?care|before ?care)\b/;
+const GIVING = /\b(?:fund ?raising|philanthropy|donations?|contributions?|annual (?:fund|giving)|charitable gifts?|gifts? received|individual gifts?)\b/;
+const EXCLUDED = /\b(?:grants?|reimburs\w*|refunds?|deposits?|prepaid|deferred|unearned|unapplied|interest)\b/;
+const BUILDING = /\b(?:facilit(?:y|ies)|occupancy|rent|building (?:lease|maintenance|repairs?)|utilities|janitorial|renovations?|common area maintenance)\b/;
+const DEBT = /\b(?:loans?|mortgages?|notes? payable|lines? of credit)\b/;
+const label = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const groupKey = (v: unknown) => label(v).replace(/ /g, "");
+
+/** Read one physical column at a time, using section summaries for statement
+ * totals and only detail rows for the narrower school-specific categories. */
+function statementColumn(report: any, index: number | undefined, loanIds: Set<string>) {
+  const totals = new Map<string, Amount>();
+  const students: Amount[] = [], gifts: Amount[] = [], space: Amount[] = [], debt: Amount[] = [];
+  const walk = (rows: any[], groups: string[], path: string[]) => {
+    if (!Array.isArray(rows)) return;
+    for (const row of rows) {
+      if (Array.isArray(row?.ColData)) {
+        const title = label(row.ColData[0]?.value);
+        const value = boardAmount(row.ColData[index!]?.value);
+        const account = [...path, title].join(" ");
+        if (groups.includes("income") || groups.includes("otherincome")) {
+          if (!EXCLUDED.test(account)) {
+            if (GIVING.test(account)) gifts.push(value);
+            else if (ACADEMIC.test(account)) students.push(value);
+          }
+        } else if (groups.includes("expenses") || groups.includes("otherexpenses") || groups.includes("cogs") || groups.includes("costofgoodssold")) {
+          if (BUILDING.test(account) && !/\b(?:equipment|vehicle|auto|car|truck|copier|computer|instrument|reimburs\w*)\b/.test(account)) space.push(value);
+        } else if (groups.some(g => ["liabilities", "totalliabilities", "currentliabilities", "longtermliabilities", "othercurrentliabilities"].includes(g))) {
+          const loan = loanIds.has(String(row.ColData[0]?.id ?? "")) || DEBT.test(title);
+          if (loan && !/\b(?:interest|fees?|receivable|prepaid)\b/.test(account)) debt.push(value);
+        }
+        continue;
+      }
+      const title = row?.Header?.ColData?.[0]?.value;
+      // A custom account may have the same display name as a statement
+      // heading. Only machine groups can define statement totals.
+      const key = groupKey(row?.group);
+      if (key && Array.isArray(row?.Summary?.ColData)) {
+        // Ambiguous repeated statement headings do not represent one total.
+        totals.set(key, totals.has(key) ? null : boardAmount(row.Summary.ColData[index!]?.value));
+      }
+      walk(row?.Rows?.Row, [...groups, key], [...path, label(title)]);
+    }
+  };
+  if (index != null && reportBasis(report) === "Accrual") walk(report?.Rows?.Row, [], []);
+  const sum = (...keys: string[]) => sumReported(keys.filter(k => totals.has(k)).map(k => totals.get(k)!));
+  const one = (...aliases: string[]) => {
+    const key = aliases.find(k => totals.has(k));
+    return key ? totals.get(key) ?? null : null;
+  };
+  return { totals, sum, one, studentEarnings: sumReported(students), fundraising: sumReported(gifts),
+    facilities: sumReported(space), loans: sumReported(debt) };
+}
+
+/** Join by the actual month-end date. Never infer a historical amount from
+ * today's account balances, the position of a report column or a YTD total. */
+export function readBoardMonths(pl: any, bs: any, asOf: string, accounts: any[] = []): QboBoardMonth[] {
+  const profit = fullMonthColumns(pl, asOf, false);
+  const balances = fullMonthColumns(bs, asOf, true);
+  const loanIds = new Set(accounts.filter(a => a?.Id != null && LOAN_ACCOUNTS.has(a.AccountSubType)).map(a => String(a.Id)));
+  const dates = new Set([...profit.keys(), ...balances.keys()]);
+  return [...dates].sort().map(endDate => {
+    const p = statementColumn(pl, profit.get(endDate), loanIds);
+    const b = statementColumn(bs, balances.get(endDate), loanIds);
+    const income = p.sum("income", "otherincome");
+    const expenses = p.sum("expenses", "cogs", "costofgoodssold", "otherexpenses");
+    const net = p.totals.has("netincome") ? p.one("netincome") : income == null || expenses == null ? null : round(income - expenses);
+    const accountsPayable = b.one("ap", "accountspayable");
+    const creditCards = b.one("creditcards", "creditcard");
+    const payables = sumReported([
+      ...(b.totals.has("ap") || b.totals.has("accountspayable") ? [accountsPayable] : []),
+      ...(b.totals.has("creditcards") || b.totals.has("creditcard") ? [creditCards] : []),
+    ]);
+    return {
+      month: endDate.slice(0, 7), endDate,
+      basis: profit.has(endDate) ? reportBasis(pl) : null,
+      balanceBasis: balances.has(endDate) ? reportBasis(bs) : null,
+      income, expenses, net, studentEarnings: p.studentEarnings, fundraising: p.fundraising, facilities: p.facilities,
+      cashEnd: b.one("bankaccounts"), receivables: b.one("ar", "accountsreceivable"),
+      accountsPayable, creditCards, payables, loans: b.loans,
+      assets: b.one("totalassets", "assets"), liabilities: b.one("totalliabilities", "liabilities"), equity: b.one("equity", "totalequity"),
+      currentAssets: b.one("currentassets"), currentLiabilities: b.one("currentliabilities"),
+    };
+  });
+}
+
 export interface QboSnapshot {
+  boardMonths?: QboBoardMonth[];
   company: { name: string | null; environment: string };
   asOf: string;
   fiscal: { label: string; start: number; end: number; startDate: string; planYear: number };
@@ -221,7 +392,7 @@ const INCOME_GROUPS = new Set(["Income", "OtherIncome"]);
 const EXPENSE_GROUPS = new Set(["COGS", "Expenses", "OtherExpenses"]);
 
 /** Read what the finance pages need from one QuickBooks company. today is YYYY-MM-DD in the school's time. */
-export async function readSnapshot(qb: QboClient, opts: { fyEndMonth: number; today: string; environment: string; companyName?: string | null }): Promise<QboSnapshot> {
+export async function readSnapshot(qb: QboClient, opts: { fyEndMonth: number; today: string; environment: string; companyName?: string | null; boardHistory?: boolean }): Promise<QboSnapshot> {
   const fy = fiscalYear(opts.fyEndMonth, opts.today);
   const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
@@ -281,7 +452,30 @@ export async function readSnapshot(qb: QboClient, opts: { fyEndMonth: number; to
       .slice(0, 100);
   }
 
+  // Board reports need the previous fiscal year even during the first month
+  // of the new one. Finance keeps its existing range and company basis.
+  let boardMonths: QboBoardMonth[] = [];
+  try {
+    let activity = pl, position = bs;
+    const priorStart = iso(fy.planYear - 1, fy.start % 12, 1);
+    if (opts.boardHistory) {
+      const end = new Date(Date.UTC(Math.floor(fy.now / 12), fy.now % 12, 0)).toISOString().slice(0, 10);
+      const params = { start_date: priorStart, end_date: end, summarize_column_by: "Month", accounting_method: "Accrual" };
+      // A failed supplemental report must never prevent a normal Finance
+      // refresh. Fall back to the independently dated originals when possible.
+      const extra = await Promise.allSettled(["ProfitAndLoss", "BalanceSheet"].map(async name => qb.report(name, params)));
+      if (extra[0].status === "fulfilled" && reportBasis(extra[0].value) === "Accrual" &&
+          fullMonthColumns(extra[0].value, opts.today, false).size) activity = extra[0].value;
+      if (extra[1].status === "fulfilled" && reportBasis(extra[1].value) === "Accrual" &&
+          fullMonthColumns(extra[1].value, opts.today, true).size) position = extra[1].value;
+    }
+    boardMonths = readBoardMonths(activity, position, opts.today, accounts).filter(m => m.endDate >= priorStart);
+  } catch {
+    // No historical totals is safer than substituting live bank balances.
+  }
+
   return {
+    boardMonths,
     company: { name: opts.companyName ?? null, environment: opts.environment },
     asOf: opts.today,
     fiscal: { label: fy.label, start: fy.start, end: fy.end, startDate: fy.startDate, planYear: fy.planYear },

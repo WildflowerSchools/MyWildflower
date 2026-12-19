@@ -108,6 +108,10 @@ await check("asked to, the tool proposes meetings 18 months ahead", async () => 
   assert.ok(all.every((m) => m.meetsOn >= t), "nothing planned in the past");
   const horizon = new Date(Date.parse(`${t}T00:00:00Z`) + 455 * 86400_000).toISOString().slice(0, 10);
   assert.ok(all.some((m) => m.meetsOn >= horizon), "a meeting at least 15 months out");
+  const nextYear = created.schoolYear + 1;
+  const nextQuarterlies = all.filter(m => b.schoolYearOf(m.meetsOn, created.board.fiscalYearStartMonth) === nextYear);
+  assert.deepEqual(nextQuarterlies.map(m => m.planKey).sort(), ["q1", "q2", "q3", "q4"],
+    "each quarter of the next fiscal year has its own meeting for the financial update");
   assert.ok(all.every((m) => !m.confirmed), "planned dates start unconfirmed");
   assert.equal(await b.planAhead(tlA, boardId), 0);
   const y = await b.getYear(tl, boardId, created.schoolYear + 1);

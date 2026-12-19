@@ -54,6 +54,8 @@ const BoardsPage = page(() => import("@/board/pages").then((m) => m.BoardsPage))
 const PublicBoardPage = page(() => import("@/board/pages").then((m) => m.PublicBoardPage));
 const BoardPage = page(() => import("@/board/board").then((m) => m.BoardPage));
 const MemberPage = page(() => import("@/board/board").then((m) => m.MemberPage));
+const PrepareFinancialUpdate = page(() => import("@/board/PrepareFinancialUpdate").then((m) => m.PrepareFinancialUpdate));
+const FinancialDeskPage = page(() => import("@/board/FinancialDesk").then((m) => m.FinancialDeskPage));
 const MeetingPage = page(() => import("@/board/meeting").then((m) => m.MeetingPage));
 
 /** Shown for the moment a tool's pages are on their way. */
@@ -133,6 +135,12 @@ function Router() {
       <Route path="/board/public/:slug" component={PublicBoardPage} />
       <Route path="/board">
         {() => (isLoading ? null : isAuthenticated ? <BoardsPage /> : <BoardSignInPage />)}
+      </Route>
+      <Route path="/board/financial-update">
+        {() => <RequireBoardAuth component={PrepareFinancialUpdate} />}
+      </Route>
+      <Route path="/board/:id/financial-updates">
+        {() => <RequireBoardAuth component={FinancialDeskPage} />}
       </Route>
       <Route path="/board/:id/meetings/:mid">
         {() => <RequireBoardAuth component={MeetingPage} />}

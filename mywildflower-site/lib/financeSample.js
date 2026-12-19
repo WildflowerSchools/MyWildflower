@@ -59,7 +59,6 @@ export const SAMPLE = {
     { step: "Payroll from Gusto is recorded", owner: "Automatic", status: "Recorded", done: true },
     { step: "Receipts attached for spending over $75", owner: "You", status: "2 missing", done: false },
     { step: "Bank and savings reconciled to statements", owner: "Wildflower bookkeeper", status: "Waiting for month end", done: false },
-    { step: "Monthly report to your board", owner: "Made for you", status: "Draft ready Jan 5", done: false },
   ],
 };
 export const money = (n, cents = false) =>

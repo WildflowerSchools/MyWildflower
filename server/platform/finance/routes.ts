@@ -14,12 +14,17 @@
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
+import { ZodError } from "zod";
+import { attachInput, reviewInput } from "@shared/board/financialInputs";
+import { BoardPacketError, attachPacket, boardPacketDesk, canOpenPacketDesk, meetingPackets, reviewPacket, schoolPacketDesk } from "./boardPackets";
+import { prepareUpdate, previewUpdate } from "./boardUpdate";
 
 export const financeRouter = Router();
 
 const handle = (fn: (req: Request) => Promise<unknown>, status = 200) => async (req: Request, res: Response) => {
   try { res.status(status).json(await fn(req)); } catch (e: any) {
-    if (e instanceof svc.FinanceError) { res.status(e.status).json({ message: e.message }); return; }
+    if (e instanceof ZodError) { res.status(400).json({ message: "Check the reporting month, amounts, dates and confirmation." }); return; }
+    if (e instanceof svc.FinanceError || e instanceof BoardPacketError) { res.status(e.status).json({ message: e.message }); return; }
     console.error("finance route failed:", e?.message ?? e);
     res.status(500).json({ message: "Something went wrong. Please try again." });
   }
@@ -66,3 +71,18 @@ financeRouter.get("/schools/:key/connections", handle((req) => svc.connections(w
 financeRouter.post("/schools/:key/connections/:provider", handle((req) =>
   req.params.provider === "stripe" && req.body?.key ? svc.connectStripeKey(who(req), k(req), req.body?.key) : svc.startConnect(who(req), k(req), req.params.provider)));
 financeRouter.delete("/schools/:key/connections/:provider", handle((req) => svc.disconnect(who(req), k(req), req.params.provider)));
+
+financeRouter.use("/board-updates", (_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
+const schools = "/board-updates/schools/:key";
+const boards = "/board-updates/boards/:id";
+financeRouter.get(schools, handle(async req => {
+  try { return await schoolPacketDesk(who(req).userId, k(req)); }
+  catch (e) { if (e instanceof BoardPacketError && e.status === 404) return null; throw e; }
+}));
+financeRouter.post(schools + "/preview", handle(req => previewUpdate(who(req).userId, k(req), req.body)));
+financeRouter.post(schools + "/prepare", handle(req => prepareUpdate(who(req).userId, k(req), req.body, "web"), 201));
+financeRouter.post(schools + "/attach", handle(req => attachPacket(who(req).userId, k(req), attachInput.parse(req.body), "web")));
+financeRouter.head(boards, handle(req => canOpenPacketDesk(who(req).userId, req.params.id)));
+financeRouter.get(boards, handle(req => boardPacketDesk(who(req).userId, req.params.id)));
+financeRouter.get(boards + "/meetings/:mid", handle(req => meetingPackets(who(req).userId, req.params.id, req.params.mid)));
+financeRouter.post(boards + "/review", handle(req => reviewPacket(who(req).userId, req.params.id, reviewInput.parse(req.body), "web")));
