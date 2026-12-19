@@ -1,4 +1,4 @@
-import { and, eq, getDb, inArray, indexRuns, itemChunks, itemMeta, items, placementSeeds, placements, sql, subjobs, typeResourceSeeds, typeResources, materialTypes } from "../../db/index.js";
+import { and, eq, getDb, getPool, inArray, indexRuns, itemChunks, itemMeta, items, placementSeeds, placements, sql, subjobs, typeResourceSeeds, typeResources, materialTypes } from "../../db/index.js";
 import { Bloomfire, type BfContent, type BfItem } from "../lib/bloomfire.js";
 import { extractText } from "../lib/extract.js";
 import { fetchGoogleDocText } from "../lib/google-docs.js";
@@ -19,7 +19,7 @@ let running: Promise<void> | null = null;
 /** Runs left in "running" by a process that died are marked failed so the admin page does not show them as live. */
 export async function markStaleRuns(): Promise<void> {
   // Tolerates a database that has not been migrated yet (first boot).
-  await getDb().update(indexRuns).set({ status: "failed", error: "Interrupted by a restart", finishedAt: new Date() }).where(eq(indexRuns.status, "running")).catch((e: Error) => logger.warn({ err: e.message }, "could not mark stale runs"));
+  await getDb().update(indexRuns).set({ status: "failed", error: "Interrupted by a restart", finishedAt: new Date() }).where(and(eq(indexRuns.kind, "reindex"), eq(indexRuns.status, "running"))).catch((e: Error) => logger.warn({ err: e.message }, "could not mark stale runs"));
 }
 export function isIndexing(): boolean { return running !== null; }
 
@@ -88,13 +88,31 @@ async function prepare(bf: Bloomfire, kind: Kind, it: BfItem, log: (m: string) =
   };
 }
 
-export async function runReindex(triggeredBy: string, opts: { full?: boolean; limit?: number } = {}): Promise<string> {
+// Keep the direct Postgres session until the asynchronous worker finishes. A restart
+// releases the lock automatically. Manual and scheduled runs share the same lock.
+export async function runReindex(triggeredBy: string, opts: { full?: boolean; limit?: number; since?: Date } = {}): Promise<string> {
   if (running) throw new Error("A re-index is already running");
-  if (isImporting()) throw new Error("Wait for the Connected import to finish first");
   const db = getDb();
-  await markStaleRuns();
-  const [run] = await db.insert(indexRuns).values({ kind: "reindex", triggeredBy }).returning({ id: indexRuns.id });
-  const runId = run!.id;
+  const lock = await getPool().connect();
+  lock.on("error", () => logger.warn("Library index lock connection dropped"));
+  let runId: string;
+  try {
+    const result = await lock.query("select pg_try_advisory_lock(172910, 310) as acquired");
+    if (!result.rows[0].acquired || isImporting()) throw new Error("Library is busy");
+    await markStaleRuns();
+    if (opts.since) {
+      const [done] = await db.select({ id: indexRuns.id }).from(indexRuns).where(and(
+        eq(indexRuns.kind, "reindex"), eq(indexRuns.status, "done"),
+        sql`${indexRuns.startedAt} >= ${opts.since.toISOString()}::timestamptz`,
+      )).limit(1);
+      if (done) { lock.release(true); return done.id; }
+    }
+    const [run] = await db.insert(indexRuns).values({ kind: "reindex", triggeredBy }).returning({ id: indexRuns.id });
+    runId = run!.id;
+  } catch (error) {
+    lock.release(true);
+    throw error;
+  }
   const lines: string[] = [];
   const clean = (m: string) => m.replace(/\u0000/g, "").replace(/\s+/g, " ").slice(0, 400);
   const log = (m: string) => { const c = clean(m); lines.push(`${new Date().toISOString().slice(11, 19)} ${c}`); logger.info({ runId }, c); };
@@ -176,8 +194,8 @@ export async function runReindex(triggeredBy: string, opts: { full?: boolean; li
     } catch (e) {
       log(`FAILED: ${(e as Error).message}`);
       await db.update(indexRuns).set({ status: "failed", finishedAt: new Date(), error: (e as Error).message, stats, log: lines.slice(-400).join("\n") }).where(eq(indexRuns.id, runId));
-    } finally { running = null; }
-  })();
+    } finally { running = null; lock.release(true); }
+  })().catch(() => logger.error({ runId }, "Could not record Library index failure"));
   return runId;
 }
 
