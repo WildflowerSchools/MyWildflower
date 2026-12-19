@@ -17,7 +17,7 @@ for (const override of [{ MW_STAGING: "true" }, { MW_STAGING: "1" }, { WISDOM_FI
   assert.deepEqual(pickerConfig({ ...env, ...override }), { reader, picker: null });
 }
 assert.deepEqual(sourceUses([
-  { id: "a", googleFileId: "shared", snapshotOf: null, nativeAttachments: [{ driveId: "shared" }] },
-  { id: "b", googleFileId: null, snapshotOf: { googleFileId: "shared" }, nativeAttachments: [{ driveId: "attachment" }] },
-]), [{ file: "shared", items: ["a", "b"] }, { file: "attachment", items: ["b"] }]);
+  { id: "a", googleFileId: "shared", snapshotOf: null, inlineImages: [{ driveId: "image" }], nativeAttachments: [{ driveId: "shared" }] },
+  { id: "b", googleFileId: null, inlineImages: [{ driveId: "image" }], snapshotOf: { googleFileId: "shared" }, nativeAttachments: [{ driveId: "attachment" }] },
+]), [{ file: "shared", items: ["a", "b"] }, { file: "image", items: ["a", "b"] }, { file: "attachment", items: ["b"] }]);
 console.log("Source policy tests passed");
