@@ -30,6 +30,8 @@ const answers = {
 const cleanup = () => asSystem(async q => {
   await q("DELETE FROM facilities_projects WHERE name = $1 OR school_key = $2", [name, schoolKey]);
   await q("DELETE FROM plan_exercises WHERE school_key = $1", [schoolKey]);
+  await q(`DELETE FROM mywildflower.taggings WHERE taggable_type = 'SchoolRelationship' AND taggable_id IN
+    (SELECT id FROM mywildflower.school_relationships WHERE school_id = 8319)`);
   await q("DELETE FROM mywildflower.school_relationships WHERE school_id = 8319");
   await q("DELETE FROM mywildflower.schools WHERE id = 8319 AND external_identifier = $1", [schoolKey]);
 });
@@ -51,6 +53,9 @@ try {
   await asSystem(async q => {
     await q("INSERT INTO mywildflower.schools (id, external_identifier, name) VALUES (8319,$1,'Acorn')", [schoolKey]);
     await q("INSERT INTO mywildflower.school_relationships (person_id, school_id) VALUES (7001,8319)");
+    await q(`INSERT INTO mywildflower.taggings (tag_id, taggable_type, taggable_id, context)
+      SELECT 1, 'SchoolRelationship', id, 'roles' FROM mywildflower.school_relationships
+      WHERE person_id = 7001 AND school_id = 8319`);
     await q("INSERT INTO plan_exercises (school_key, answers) VALUES ($1,$2)", [schoolKey, JSON.stringify(answers)]);
   });
   const mine = await svc.listSchools(owner.id);
@@ -81,6 +86,7 @@ try {
   assert.equal(empty.school.schoolName, wrongSchool.schoolName);
   assert.equal(empty.project, null, "skip practice, unlinked and same-name projects at another school");
   assert.equal(empty.planning?.capacity, 18, "Getting started can read Planning before a search exists");
+  assert.equal(empty.planning?.canApplySpace, true, "the owner is a teacher leader for this school");
   assert.equal((await svc.schoolWorkspace(owner.id, "sup-a")).project?.id, wrongSchool.id);
   await assert.rejects(svc.schoolWorkspace(owner.id, "sup-c"), /current member/);
   await assert.rejects(svc.startSchoolSearch(other.id, "sup-a"), /current member/);
