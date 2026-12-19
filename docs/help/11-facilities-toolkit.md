@@ -1,7 +1,14 @@
 # The Facilities Toolkit
 keywords: facilities, space, lease, rent, landlord, letter of intent, loi, zoning, building, toolkit, visit, licensing, guarantee, shortlist, check-in
 
-Open [Facilities](/facilities) to start or reopen a project. Choose **Try it with sample data** to practice.
+Choose **Facilities** in your school menu to open **Getting started**. If you have several searches for this school,
+the most recently updated one you can edit opens first. Use **All projects** to switch searches or connect earlier work.
+If there is no linked search, you can already review Planning, the Facility role and the guide. Choose **Start our search**
+when you are ready to save a search.
+
+For examples, open **Our search** or **Compare spaces** and choose **Explore sample spaces**. Practice stays separate
+from your school. The [project directory](/facilities?view=projects) also lists projects shared with you.
+
 You can save a promising address as soon as you find it. **Add a space** needs just an address
 or building name. Each project holds up to 20 spaces. Saving keeps the listing in this project.
 It does not select a site or send it to Field Guide.

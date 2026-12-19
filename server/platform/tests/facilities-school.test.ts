@@ -28,7 +28,7 @@ const answers = {
   salaryTL1: 45789, salaryAssistant: 27654, payrollTaxPct: 20, otherCostPerStudent: 800,
 };
 const cleanup = () => asSystem(async q => {
-  await q("DELETE FROM facilities_projects WHERE name = $1", [name]);
+  await q("DELETE FROM facilities_projects WHERE name = $1 OR school_key = $2", [name, schoolKey]);
   await q("DELETE FROM plan_exercises WHERE school_key = $1", [schoolKey]);
   await q("DELETE FROM mywildflower.school_relationships WHERE school_id = 8319");
   await q("DELETE FROM mywildflower.schools WHERE id = 8319 AND external_identifier = $1", [schoolKey]);
@@ -71,6 +71,52 @@ try {
 
   const legacy = await svc.createProject(owner.id, { name, schoolName: "Acorn" }, "web");
   assert.equal(legacy.linked, false, "matching names do not identify a school");
+  const wrongSchool = await svc.createProject(owner.id, { name, schoolKey: "sup-a" }, "web");
+  const workspace = () => svc.schoolWorkspace(owner.id, schoolKey);
+  const start = () => svc.startSchoolSearch(owner.id, schoolKey);
+  const projectCount = () => asSystem(async q => (await q("SELECT count(*)::int AS n FROM facilities_projects"))[0].n);
+  const count = await projectCount();
+  const empty = await workspace();
+  assert.equal(empty.school.schoolKey, schoolKey);
+  assert.equal(empty.school.schoolName, wrongSchool.schoolName);
+  assert.equal(empty.project, null, "skip practice, unlinked and same-name projects at another school");
+  assert.equal(empty.planning?.capacity, 18, "Getting started can read Planning before a search exists");
+  assert.equal((await svc.schoolWorkspace(owner.id, "sup-a")).project?.id, wrongSchool.id);
+  await assert.rejects(svc.schoolWorkspace(owner.id, "sup-c"), /current member/);
+  await assert.rejects(svc.startSchoolSearch(other.id, "sup-a"), /current member/);
+  await assert.rejects(svc.schoolWorkspace(support.id, schoolKey), /current member/);
+  assert.equal(await projectCount(), count, "navigation and refused starts never create projects");
+
+  const [first, second] = await Promise.all([start(), start()]);
+  assert.equal(first.id, second.id, "simultaneous starts reuse the same search");
+  assert.equal(first.schoolKey, schoolKey);
+  assert.equal(first.sample, false);
+  assert.equal(first.role, "owner");
+  assert.equal((await workspace()).project?.id, first.id);
+  assert.equal((await start()).id, first.id);
+  assert.equal(await projectCount(), count + 1);
+  await svc.setArchived(owner.id, first.id, true, "web");
+  assert.equal((await workspace()).project, null, "archived searches are never the landing page");
+  assert.equal(await projectCount(), count + 1);
+  console.log("ok school entry is read-only, concurrent starts reuse one active search, and schools stay separate");
+
+  // A school relationship does not grant access to someone else's private search.
+  await asSystem(q => q("INSERT INTO mywildflower.school_relationships (person_id, school_id) VALUES (7004,8319)"));
+  const mineAgain = await start();
+  assert.notEqual(mineAgain.id, first.id, "an explicit start does not reopen an archived project");
+  assert.equal((await svc.schoolWorkspace(other.id, schoolKey)).project, null);
+  const invited = await svc.createProject(other.id, { name, schoolKey }, "web");
+  await svc.addMember(other.id, invited.id, owner.email, "viewer", "web");
+  assert.equal((await workspace()).project?.id, mineAgain.id, "prefer editable searches over a newer view-only invitation");
+  await svc.addMember(other.id, invited.id, owner.email, "editor", "web");
+  assert.equal((await workspace()).project?.id, invited.id, "open the most recent editable search");
+  await svc.setArchived(owner.id, mineAgain.id, true, "web");
+  await svc.addMember(other.id, invited.id, owner.email, "viewer", "web");
+  assert.equal((await start()).role, "viewer", "a repeated start cannot upgrade access");
+  await asSystem(q => q("DELETE FROM mywildflower.school_relationships WHERE school_id=8319 AND person_id=7004"));
+  await assert.rejects(svc.schoolWorkspace(other.id, schoolKey), /current member/);
+  console.log("ok direct entry preserves project access and checks active school membership each time");
+
   const id = legacy.id;
   const old = await svc.updateProject(owner.id, id, [
     { path: "prework1.cityState", value: "Old manual city" },

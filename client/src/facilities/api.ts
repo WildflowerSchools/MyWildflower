@@ -9,6 +9,7 @@ import type { ListingRead } from "@shared/facilities/dealFlow";
 
 export type Role = "owner" | "editor" | "viewer" | "staff";
 export interface FacilitySchool { schoolKey: string; schoolName: string }
+export interface SchoolWorkspace { school: FacilitySchool; project: ProjectSummary | null; planning: PlanningSummary | null }
 export interface ProjectSummary { linked: boolean; schoolKey: string | null; sample: boolean; id: string; name: string; role: Role; version: number; shareWithWildflower: boolean; schoolName: string; updatedAt: string; archived: boolean }
 export interface Project extends ProjectSummary { planning: PlanningSummary | null; state: FacilitiesState; computed: Computed; members: { email: string; role: Exclude<Role, "staff"> }[] }
 export interface HistoryEntry { at: string; who: string; source: "web" | "claude"; action: string; detail: any }
@@ -60,6 +61,8 @@ const siteQuery = (key?: string, afterStep = false) => key ? (afterStep ? "&" : 
 export const api = {
   me: () => call<{ email: string; firstName: string | null; isStaff: boolean }>("GET", "/me"),
   list: (archived = false) => call<ProjectSummary[]>("GET", `/projects${archived ? "?archived=1" : ""}`),
+  workspace: (schoolKey: string) => call<SchoolWorkspace>("GET", `/workspace?schoolKey=${encodeURIComponent(schoolKey)}`),
+  startSearch: (schoolKey: string) => call<Project>("POST", "/workspace/start", { schoolKey }),
   schools: () => call<FacilitySchool[]>("GET", "/schools"),
   previewSpace: (id: string, propertyId: string, startupOverlap: number) =>
     call<FacilityPreview>("POST", `/projects/${id}/working-plan/preview`, { propertyId, startupOverlap }),

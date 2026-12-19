@@ -2,11 +2,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
 import { CityGuidesCard, FlaggedCard, LessonsCard, StuckCard } from "./round2";
-import { api, type FacilitySchool, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
+import { api, type SchoolWorkspace, type FacilitySchool, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
 import { AnswerView, UnlinkedDealHistory } from "./deal";
 import { AiToConfirm } from "./steps";
 import { AddSpace, Comparison, Details, Property, SearchList, StartSearch, type Navigate, type SearchStep } from "./SearchWorkspace";
-import { GuideButton } from "./FacilitiesGuide";
+import { GuideButton, GettingStartedAdvice } from "./FacilitiesGuide";
+import { StaffResponsibilities } from "./StaffResponsibilities";
+import { PlanSummary } from "./PlanSummary";
+import { blankState } from "@shared/facilities/model";
+import { withPlanning } from "@shared/facilities/planning";
 import { propertyId, propertyIndex, propertyView, scopeChanges } from "@shared/facilities/property";
 import { computeAll } from "@shared/facilities/calc";
 import type { Change } from "@shared/facilities/changes";
@@ -33,7 +37,7 @@ export function SignInPage() {
   const [devEmail, setDevEmail] = useState("");
   useEffect(() => { fetch("/api/auth/config").then((r) => r.json()).then(setCfg).catch(() => setCfg({ google: false, emailLogin: null, devLogin: false })); }, []);
   const params = new URLSearchParams(window.location.search);
-  const next = params.get("next") || "/facilities";
+  const next = params.get("next") || (params.has("schoolKey") ? "/facilities" + window.location.search : "/facilities");
   const error = params.get("auth_error");
   return (
     <div className={`${plainShell} flex items-center justify-center px-4`}>
@@ -70,8 +74,16 @@ export function SignInPage() {
   );
 }
 
-// ---------- the list ----------
+// The school menu and Planning both link here. Keep the directory available
+// explicitly, including for people who only share a project or support schools.
 export function ProjectsPage() {
+  const query = new URLSearchParams(useSearch());
+  const schoolKey = query.get("schoolKey");
+  if (!schoolKey || query.get("view") === "projects") return <ProjectDirectory key={schoolKey} />;
+  return <SchoolEntry key={schoolKey} schoolKey={schoolKey} query={query} />;
+}
+
+function ProjectDirectory() {
   const [, go] = useLocation();
   const [list, setList] = useState<ProjectSummary[] | null>(null);
   const [name, setName] = useState("");
@@ -191,9 +203,122 @@ export function GuidancePage() {
 
 // ---------- one project ----------
 const tabs = [["start","Getting started"],["search","Our search"],["compare","Compare spaces"],["settings","Search details"]] as const;
+type Tab = typeof tabs[number][0];
+function WorkspaceTabs({ active, select }: { active: Tab; select: (tab: Tab) => void }) {
+  return <nav aria-label="Facilities" className={tabRow+" max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2 max-sm:gap-y-1"}>
+    {tabs.map(([key,title]) =>
+      <button key={key} className={tabClass(active===key)+" max-sm:!text-sm"} aria-current={active===key?"page":undefined} onClick={()=>select(key)}>{title}</button>)}
+  </nav>;
+}
 const known = new Set<string>([...STEPS.map(s=>s.key),"compare","settings","property"]);
 const gettingStarted = ["start","prework1","prework2","school"];
 const projectUrl = (p: ProjectSummary) => `/facilities/${p.id}` + (p.schoolKey ? "?schoolKey=" + encodeURIComponent(p.schoolKey) : "");
+
+const directoryUrl = (key: string | null) => key ? `/facilities?schoolKey=${encodeURIComponent(key)}&view=projects` : "/facilities";
+
+function projectDestination(project: ProjectSummary, query: URLSearchParams) {
+  const params = new URLSearchParams();
+  if (project.schoolKey) params.set("schoolKey", project.schoolKey);
+  for (const key of ["step", "property"]) {
+    const value = query.get(key);
+    if (value) params.set(key, value);
+  }
+  return `/facilities/${project.id}?${params}`;
+}
+
+function SchoolEntry({ schoolKey, query }: { schoolKey: string; query: URLSearchParams }) {
+  const [, navigate] = useLocation();
+  const [data, setData] = useState<SchoolWorkspace | null>(null);
+  const [error, report] = useState("");
+  const [busy, setBusy] = useState(false);
+  const directory = directoryUrl(schoolKey);
+  const step = query.get("step") || "start";
+  const tab = tabs.find(([key]) => key === step)?.[0] ?? "start";
+  useEffect(() => {
+    let active = true;
+    api.workspace(schoolKey).then(result => {
+      if (active) setData(result);
+    }, e => { if (active) report(e.message); });
+    return () => { active = false; };
+  }, [schoolKey]);
+  const destination = data?.project && projectDestination(data.project, query);
+  useEffect(() => {
+    if (destination) navigate(destination, { replace: true });
+  }, [destination, navigate]);
+
+  // A new school can review its actual Planning and Staff information
+  // before anyone chooses to create a private search.
+  const state = useMemo(() => data && !data.project ? withPlanning(blankState(), data.planning) : null, [data]);
+  const start = async () => {
+    setBusy(true); report("");
+    try {
+      const project = await api.startSearch(schoolKey);
+      navigate(projectDestination(project, query), { replace: true });
+    } catch (e: any) { report(e.message); setBusy(false); }
+  };
+  if (!data || !state) return <div className={shell}><TopBar /><main className={pageBody}>
+    {error ? <><Note tone="bad">{error}</Note><Link href={directory} className="underline">All projects</Link></> : "Opening Facilities…"}
+  </main></div>;
+  const select = (key: Tab) => navigate("/facilities?" + new URLSearchParams({schoolKey, step: key}));
+  const action = <button className={btn} disabled={busy} onClick={start}>{busy ? "Opening…" : "Start our search"}</button>;
+  return <div className={shell}>
+    <TopBar />
+    <main className={pageBody}>
+      <div className="mb-5 border-b border-[#E5E5E5]">
+        <Link href={directory} className="text-xs text-[#6B6B6B] hover:underline">← All projects</Link>
+        <div className="mb-4 mt-1 flex flex-wrap items-center justify-between gap-3">
+          <h1 className={pageTitle}>Facilities · {data.school.schoolName}</h1>
+          <div className="flex flex-wrap items-center gap-3"><GuideButton />{action}</div>
+        </div>
+        <WorkspaceTabs active={tab} select={select} />
+      </div>
+      {error && <Note tone="bad">{error}</Note>}
+      {tab === "start" ? <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="min-w-0 space-y-4">
+          <PlanSummary schoolKey={schoolKey} planning={data.planning} school={computeAll(state).school} />
+          <h2 className="text-xl font-semibold">Before you visit</h2>
+          <StaffResponsibilities schoolKey={schoolKey} state={state} canEdit />
+          <Note>Start your search to save must-haves, a wish list, local rules and contacts. If you’ve already started an unlinked search, open it from <Link href={directory} className="underline">All projects</Link> to connect it here.</Note>
+        </div>
+        <GettingStartedAdvice />
+      </div> : <div className="space-y-4">
+        <Card title={tab === "search" ? "Spaces we’re considering" : tab === "compare" ? "Compare spaces" : "Search details"}>
+          <p className="text-sm">{tab === "compare" ? "Add two addresses to compare costs and see how well each space fits your needs." :
+            tab === "search" ? "Start your search to add your first address. You can enter the size and rent later." :
+            "Start your search to save your timeline, contacts and space needs. You choose who can see it."}</p>
+        </Card>
+        {tab !== "settings" && <PracticeSearches tab={tab} />}
+      </div>}
+    </main>
+  </div>;
+}
+
+// Practice projects have their own permissions and never become a school's search.
+function PracticeSearches({ tab, beforeLeave }: { tab: "search" | "compare"; beforeLeave?: () => Promise<boolean> }) {
+  const [, navigate] = useLocation();
+  const [samples, setSamples] = useState<ProjectSummary[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, report] = useState("");
+  const open = async (sample?: ProjectSummary) => {
+    setBusy(true); report("");
+    try {
+      if (beforeLeave && !await beforeLeave()) return;
+      const project = sample ?? await api.create({ name: "Sample Montessori (practice)", sample: true });
+      navigate(projectDestination(project, new URLSearchParams({ step: tab })));
+    } catch (e: any) { report(e.message); } finally { setBusy(false); }
+  };
+  return <details onToggle={e => {
+    if (e.currentTarget.open && !samples) api.list().then(list => setSamples(list.filter(p => p.sample && !p.archived)), e => report(e.message));
+  }}>
+    <summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Explore sample spaces</summary>
+    <div className="mt-3 space-y-2 text-sm">
+      <p>Practice separately from your school’s search.</p>
+      {error && <Note tone="bad">{error}</Note>}
+      {samples?.map(p => <div key={p.id}><button className="text-[#007E77] underline" disabled={busy} onClick={() => open(p)}>{p.name}</button></div>)}
+      <button className={btn2} disabled={busy} onClick={() => open()}>Try a new sample</button>
+    </div>
+  </details>;
+}
 
 function schoolLabel(s:FacilitySchool, schools:FacilitySchool[]) {
   return schools.some(other=>other.schoolKey!==s.schoolKey && other.schoolName===s.schoolName)
@@ -279,7 +404,7 @@ function ProjectScreen({id}:{id:string}) {
   const props={s,c,go,set,canEdit:P.canEdit,linked:project.linked,project,step,
     removeRow:(list:string,n:number)=>P.removeRow(i>=0 && list==="loi.history" ? `property.${info.propertyId}.${list}` : list,n)};
   const saveText = { saved: "All changes saved", saving: "Saving…", unsaved: "Saving soon…", error: "Not saved" }[P.status];
-  const allUrl="/facilities"+(project.schoolKey?"?schoolKey="+encodeURIComponent(project.schoolKey):"");
+  const allUrl = directoryUrl(project.schoolKey);
   const confirmations=unconfirmedAi(s).length;
   const canLink=P.canEdit && project.role==="owner" && !project.linked && !project.sample;
   return <div className={shell}>
@@ -303,8 +428,7 @@ function ProjectScreen({id}:{id:string}) {
                 </div>
                 <div className="flex flex-wrap items-center gap-3"><GuideButton goTo={info.goTo}/><AddSpace {...props} /></div>
               </div>
-              <nav aria-label="Facilities" className={tabRow+" max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2 max-sm:gap-y-1"}>{tabs.map(([key,title])=>
-                <button key={key} className={tabClass(tab===key)+" max-sm:!text-sm"} aria-current={tab===key?"page":undefined} onClick={()=>go(key)}>{title}</button>)}</nav>
+              <WorkspaceTabs active={tab} select={go} />
             </div>
             <main className="min-w-0 space-y-5 pb-14">
               {P.message && <div className="flex items-start gap-3"><Note tone={P.status==="error"?"bad":"warn"}>{P.message}</Note>
@@ -330,6 +454,8 @@ function ProjectScreen({id}:{id:string}) {
                   {target && <Note tone="warn">That address is no longer available. Choose another space below.</Note>}
                   <SearchList {...props} requested={step==="property"||step==="search" ? undefined : step as StepKey} />
                 </>}
+                {!project.sample && (tab==="compare" || (tab==="search" && i<0)) &&
+                  <PracticeSearches tab={tab} beforeLeave={P.flush} />}
               </div>
             </main>
           </AiCtx.Provider>
