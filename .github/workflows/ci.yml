@@ -37,6 +37,8 @@ jobs:
           for t in server/tests/source-policy.test.ts server/tests/direct-drive.test.ts server/mywildflower/tests/mail-recipients.test.ts server/platform/tests/facilities-listing.test.ts server/tests/no-duplicates.test.ts; do
             if [ -f "$t" ]; then npx tsx "$t"; else echo "not on this branch: $t"; fi
           done
+      - name: Planning projections and school calendars
+        run: node --import tsx --test server/platform/tests/plan-{classrooms,vision,outlook,cash-path}.test.ts
       - name: Network search paging rules
         run: if [ -f mywildflower-site/lib/searchPaging.test.cjs ]; then node mywildflower-site/lib/searchPaging.test.cjs; fi
       - name: build

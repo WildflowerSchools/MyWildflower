@@ -1,0 +1,159 @@
+import { Fragment, useState } from "react";
+import { Box, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import { Action, Amount, DataTable, Details, Fields, Note, dollars } from "./AssumptionsFields";
+import { PlanSection } from "./PlanSection";
+
+const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+// The sidebar and monthly view use the same projection returned by the server.
+export function CashCheck({ cash, onSection }) {
+  const insight = cash?.insights?.[0];
+  if (!insight) return null;
+  return <Box component="aside" sx={{ bgcolor: "#EFF7F5", borderRadius: 2, p: 2, overflowWrap: "anywhere" }}>
+    <Typography component="h3" sx={{ fontWeight: 600, mb: 0.5 }}>{insight.title}</Typography>
+    <Note>{insight.detail}</Note>
+    {onSection && <Action onClick={() => onSection(insight.section)}>{insight.action} →</Action>}
+  </Box>;
+}
+
+function Timing({ vision, cash, disabled, onChange }) {
+  const values = vision.cash;
+  const set = (key, value) => onChange({ cash: { ...values, [key]: value } });
+  function field(key, label, clear, props = {}) {
+    return <Amount label={label} value={values[key]} disabled={disabled} max={1e9}
+      onChange={value => set(key, value)} onClear={() => set(key, clear)} {...props} />;
+  }
+  function month(key, label, suggested) {
+    return <TextField select fullWidth label={label} size="small" value={values[key] ?? "suggested"}
+      disabled={disabled} onChange={event => set(key, event.target.value === "suggested" ? null : event.target.value)}>
+      {suggested && <MenuItem value="suggested">Suggested · {months[suggested - 1]}</MenuItem>}
+      {months.map((name, i) => <MenuItem key={name} value={i + 1}>{name}</MenuItem>)}
+    </TextField>;
+  }
+  return <Details title="Opening cash and payment dates" summary={values.openingCash === null ? "Check starting balance" : dollars(values.openingCash)}>
+    <Fields>
+      {field("openingCash", "Usable cash at the start ($)", null, { min: -1e9 })}
+      {field("reserve", "Month-end reserve goal ($)", 0)}
+    </Fields>
+    <Note>Exclude restricted money and the proposed loan. Leave costs in the plan if they still need to be paid.</Note>
+    <Fields>
+      {month("fiscalStartMonth", "First fiscal month")}
+      {month("serviceStartMonth", "First teaching month", cash.suggestedStart)}
+      {field("serviceMonths", "Teaching months per year", null, { whole: true, min: 1, max: 12,
+        hint: values.serviceMonths === null ? "Using " + cash.serviceMonths + " from the classroom calendar" : "Clear to use the classroom calendar" })}
+      {field("publicLagMonths", "Months until public funds clear", 0, { whole: true, max: 12 })}
+      {field("familyPrepayment", "First-year tuition paid up front ($)", 0)}
+      {field("debitBeforeReceipts", "Monthly debit before receipts ($)", null, {
+        hint: "Leave blank to test payroll first. Enter 0 to skip." })}
+    </Fields>
+    {values.familyPrepayment > cash.years[0].prepayment && <Note warning>Only {dollars(cash.years[0].prepayment)} fits this year’s family tuition. Check the excess before relying on it.</Note>}
+    <Note>Confirm the fiscal start with Finance. The school uses one collection calendar, suggested from the longest classroom year.
+      Teaching months repeat annually, including across a fiscal boundary. Moving these dates redistributes the same annual tuition.
+      If teaching is lost, revise the annual amount too.</Note>
+    <Note>The first month includes startup costs, deposits, any loan draw and prepayment. The prepayment covers later bills once.
+      Other costs are spread over the year. Payroll follows the pay months. Separate summer costs and fees fall outside the term when possible.
+      A landlord reimbursement is estimated in the final month.</Note>
+  </Details>;
+}
+
+function Breakdown({ row }) {
+  const lines = [
+    ["Opening cash", row.opening], ["Family tuition received", row.familyReceived],
+    ["Public receipts", row.publicReceived], ["Other program fees", row.fees],
+    ["Other income", row.otherIncome], ["Loan proceeds", row.draw], ["Landlord reimbursement", row.reimbursement],
+    ["Payroll and benefits", -row.payroll], ["Space", -row.facility], ["Other costs", -row.other],
+    ["Membership", -row.dues], ["Startup costs", -row.startup], ["Refundable deposit", -row.deposit],
+    ["Work awaiting reimbursement", -row.work], ["Loan fee", -row.loanFee],
+    ["Loan principal", -row.principal], ["Interest", -row.interest], ["Closing cash", row.closing],
+  ];
+  return <Box sx={{ bgcolor: "#F7FAF9", p: 1.5, borderRadius: 1 }}>
+    <DataTable title={"Cash detail for " + row.label} labels={[row.label, "Cash effect"]}
+      rows={lines.filter(([, amount], index) => amount || index === 0 || index === lines.length - 1)
+        .map(([label, amount]) => [label, dollars(amount)])} />
+    <Box sx={{ mt: 1 }}>
+      <Note>Tuition earned {dollars(row.familyEarned)} · Advance left {dollars(row.advance)}</Note>
+      <Note>Public funding earned {dollars(row.publicEarned)} · Awaiting payment {dollars(row.pending)}</Note>
+      {row.debt > 0 && <Note>Loan balance {dollars(row.debt)}</Note>}
+      {row.debitGap > 0 && <Note warning>Gap if {dollars(row.earlyDebit)} clears first · {dollars(row.debitGap)}</Note>}
+    </Box>
+  </Box>;
+}
+
+function Monthly({ year, reserve }) {
+  const [selected, select] = useState(null);
+  return <Stack spacing={1}>
+    <Note>Choose a month to see its bills and receipts.</Note>
+    <Box sx={{ overflowX: "auto", maxWidth: "100%" }} tabIndex={0} role="region" aria-label={"Monthly cash for " + year.label}>
+      <Box component="table" sx={{
+        width: "100%", borderCollapse: "collapse", fontVariantNumeric: "tabular-nums", fontSize: 14,
+        "& > * > tr > :is(th, td)": { p: 0.75, borderBottom: "1px solid #E5E5E5", textAlign: "right", whiteSpace: "nowrap" },
+        "& > * > tr > :first-child": { whiteSpace: "normal", textAlign: "left" },
+      }}>
+        <thead><tr>{["Month", "Cash in", "Cash out", "End cash"].map(title => <th key={title} scope="col">{title}</th>)}</tr></thead>
+        <tbody>{year.months.map((m, i) => <Fragment key={m.label}>
+          <tr>
+            <th scope="row"><Button type="button" size="small" aria-expanded={selected === i}
+              sx={{ color: "#006862", textTransform: "none", fontWeight: 600, p: 0.5, textAlign: "left", bgcolor: selected === i ? "#D9F1EE" : undefined }}
+              onClick={() => select(selected === i ? null : i)}>{m.label}</Button></th>
+            <td>{dollars(m.receipts)}</td><td>{dollars(m.payments)}</td>
+            <td style={{ fontWeight: 600, color: m.closing < reserve ? "#8A390A" : "inherit" }}>
+              {dollars(m.closing)}{m.closing < reserve ? " *" : ""}
+            </td>
+          </tr>
+          {selected === i && <tr><td colSpan={4}><Breakdown row={m} /></td></tr>}
+        </Fragment>)}</tbody>
+      </Box>
+    </Box>
+    {year.firstTight && <Note warning>* Below the month-end goal of {dollars(reserve)}</Note>}
+  </Stack>;
+}
+
+function CashChange({ year }) {
+  const lines = [
+    ["Income less expenses", year.net],
+    ["Unconfirmed fundraising", -year.unconfirmedIncome],
+    ["Change from public payment timing", year.claimTiming],
+    ["Loan proceeds", year.draw],
+    ["Loan fee", -year.loanFee],
+    ["Principal paid", -year.principal],
+    ["Refundable deposit", -year.deposit],
+    ["Annual cash change", year.cashChange],
+  ];
+  return <Details title="From annual result to cash">
+    <DataTable title="How the operating result becomes cash" labels={["Item", "Amount"]}
+      rows={lines.filter(([, amount], index) => amount || index === 0 || index === lines.length - 1)
+        .map(([label, amount]) => [label, dollars(amount)])} />
+    {year.debt > 0 && <Note>Principal left at year end · {dollars(year.debt)}</Note>}
+  </Details>;
+}
+
+export function CashPath({ vision, cash, onChange, disabled, openSection, onSection, standalone = false }) {
+  const [index, choose] = useState(0);
+  const year = cash?.years?.[index] ?? cash?.years?.[0];
+  if (!vision?.cash || !year) return null;
+  const debit = year.months.find(m => m.debitGap > 0);
+  const end = year.months[11];
+  const content = <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+    <TextField select value={index} onChange={event => choose(event.target.value)} size="small" label="Fiscal year" sx={{ maxWidth: 300 }}>
+      {cash.years.map((y, i) => <MenuItem key={i} value={i}>{y.months[0].label} – {y.months[11].label}</MenuItem>)}
+    </TextField>
+    <Box aria-live="polite" sx={{ p: 1.5, borderRadius: 1, bgcolor: year.firstTight ? "#FFF6ED" : "#EFF7F5" }}>
+      <Typography component="p" sx={{ fontWeight: 600 }}>Lowest month · {year.lowMonth} ends at {dollars(year.low)}</Typography>
+      {year.firstTight && <Note warning>Below the goal from {year.firstTight}. Largest gap {dollars(year.shortfall)}.
+        {year.recovered ? " Back at the goal through year end from " + year.recovered + "." : " Still below goal at year end."}</Note>}
+      {vision.cash.openingCash === null && <Note warning>Opening cash is unknown. This estimate starts the first year at $0.</Note>}
+      {cash.tentative && <Note warning>This draft includes an unconfirmed loan. Without it or the related payments, the low is {dollars(year.without.low)} in {year.without.lowMonth} and year end is {dollars(end.withoutLoan)}.</Note>}
+      {debit && <Note warning>If {vision.cash.debitBeforeReceipts === null ? "payroll of " : "a debit of "}{dollars(debit.earlyDebit)} clears before receipts in {debit.label}, the gap is {dollars(debit.debitGap)}{cash.tentative ? " without the proposed loan" : ""}. Check the bank cutoff. This test adds no expense.</Note>}
+    </Box>
+    <Timing vision={vision} cash={cash} onChange={onChange} disabled={disabled} />
+    <DataTable title="From opening to closing cash" labels={["Opening", "Annual change", "Year end"]}
+      rows={[[dollars(year.opening), dollars(year.cashChange), dollars(year.closing)]]} />
+    <CashChange year={year} />
+    {year.months.some(m => m.publicReceived || m.publicEarned) &&
+      <Note>Public funds still due at year end · {dollars(year.pending)}. If payments take one extra month, the low becomes {dollars(year.delayed.low)} in {year.delayed.lowMonth} and year end becomes {dollars(end.delayedClosing)}. Earned income stays the same.</Note>}
+    <Monthly key={index} year={year} reserve={vision.cash.reserve} />
+  </Stack>;
+  if (standalone) return content;
+  return <PlanSection id="cash" title="Monthly cash" summary={year.lowMonth + " low · " + dollars(year.low)}
+    openSection={openSection} onSection={onSection}>{content}</PlanSection>;
+}

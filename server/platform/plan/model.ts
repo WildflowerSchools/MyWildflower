@@ -7,12 +7,14 @@
 // ratio and group-size rules, and the budget that all of it adds up to.
 
 import type { FacilityDraft } from "@shared/facilities/workingPlan";
+import { applyOutlook, money, openingCosts } from "./outlook";
+import type { Vision } from "./vision";
 
 export type AgeGroup = "infant" | "toddler" | "twos" | "preschool" | "schoolage";
 export const AGE_GROUPS: Record<AgeGroup, string> = { infant: "Infants", toddler: "Toddlers", twos: "Twos", preschool: "Preschool (3 to 6)", schoolage: "School age (6 and up)" };
-export interface Program { name: string; seats: number; students: number; ageGroup: AgeGroup; rooms: number }
+export interface Program { name: string; seats: number; students: number; ageGroup: AgeGroup; rooms: number; tuitionOption?: string }
 /** A part of the day: which share of enrolled children are there (before and after care are usually a share). */
-export interface Block { name: string; start: string; end: string; attendance: number }
+export interface Block { name: string; start: string; end: string; attendance: number; programs?: string[] }
 /** A licensing rule for one age group: children per adult, and the largest group in one room (0 = no limit). */
 export interface RatioRule { ageGroup: AgeGroup; childrenPerAdult: number; maxGroup: number }
 export interface TuitionRate { program: string; option: string; annual: number }
@@ -30,6 +32,8 @@ export interface Line { name: string; amount: number; group?: ExpenseGroup }
 export type ExpenseGroup = "education" | "admin" | "professional" | "other";
 
 export interface Inputs {
+  /** New integrated annual drafts reconcile to cents. Historical budgets round lines to dollars. */
+  precision?: "cents";
   kind: "independent" | "charter";
   state: string; // two-letter code, for the licensing card shown beside the ratios
   enrollment: { programs: Program[] };
@@ -80,6 +84,7 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 
 /** The fundraising plan added up: by source, by campaign (against its goal), and what to watch. */
 export function fundraisingPlan(i: Inputs) {
+  const round = i.precision === "cents" ? money : Math.round;
   const f = i.fundraising;
   const people = f.people.reduce((n, p) => n + expectedFromPerson(p), 0);
   const institutions = f.institutions.reduce((n, x) => n + expectedFromFunder(x), 0);
@@ -188,11 +193,13 @@ export function cleanInputs(raw: any): Inputs {
   const per = (x: any): PerStudentLine => ({ name: text(x?.name) || "Unnamed", perStudent: num(x?.perStudent), students: num(x?.students, 0, 10000) });
   const group = (g: unknown): ExpenseGroup => (g === "education" || g === "admin" || g === "professional" ? g : "other");
   return {
+    ...(r.precision === "cents" ? { precision: "cents" as const } : {}),
     kind: r.kind === "charter" ? "charter" : "independent",
     state: /^[A-Za-z]{2}$/.test(String(r.state ?? "")) ? String(r.state).toUpperCase() : "",
     enrollment: { programs: list(r.enrollment?.programs, (p) => ({
       name: text(p?.name) || "Program", seats: num(p?.seats, 0, 10000), students: num(p?.students, 0, 10000),
       ageGroup: ageGroup(p?.ageGroup, text(p?.name)), rooms: Math.max(1, Math.round(num(p?.rooms, 1, 20))),
+      ...(text(p?.tuitionOption) ? { tuitionOption: text(p.tuitionOption) } : {}),
     }), 20) },
     tuition: {
       rates: list(r.tuition?.rates, (t) => ({ program: text(t?.program), option: text(t?.option) || "Full day, 5 days", annual: num(t?.annual) }), 60),
@@ -218,7 +225,10 @@ export function cleanInputs(raw: any): Inputs {
       utilitiesMonthly: num(r.facilities?.utilitiesMonthly), otherAnnual: num(r.facilities?.otherAnnual), squareFeet: num(r.facilities?.squareFeet, 0, 1e6),
     },
     schedule: { blocks: Array.isArray(r.schedule?.blocks)
-      ? list(r.schedule.blocks, (b) => ({ name: text(b?.name) || "Part of the day", start: time(b?.start, "08:00"), end: time(b?.end, "09:00"), attendance: pct(b?.attendance) }), 20)
+      ? list(r.schedule.blocks, (b) => ({
+          name: text(b?.name) || "Part of the day", start: time(b?.start, "08:00"), end: time(b?.end, "09:00"), attendance: pct(b?.attendance),
+          ...(Array.isArray(b?.programs) ? { programs: list(b.programs, name => text(name), 20) } : {}),
+        }), r.precision === "cents" ? 100 : 20)
           .sort((a, b) => a.start.localeCompare(b.start))
       : DEFAULT_BLOCKS.map((b) => ({ ...b })) },
     ratios: list(r.ratios, (x) => ({ ageGroup: ageGroup(x?.ageGroup), childrenPerAdult: num(x?.childrenPerAdult, 0, 50), maxGroup: num(x?.maxGroup, 0, 200) }), 8)
@@ -282,6 +292,7 @@ export function coverage(i: Inputs): Coverage {
   for (const b of i.schedule.blocks) {
     let short = 0, anyUnknown = false;
     for (const p of i.enrollment.programs) {
+      if (b.programs && !b.programs.includes(p.name)) continue;
       const children = Math.round((p.students * b.attendance) / 100);
       const rule = i.ratios.find((r) => r.ageGroup === p.ageGroup);
       // Children fill rooms at the program's seats per room, so a small before-care group uses one room.
@@ -299,7 +310,8 @@ export function coverage(i: Inputs): Coverage {
     const groupsOk = rows.filter((r) => r.block === b.name && r.start === b.start).every((r) => r.groupOk);
     blocks.push({ block: b.name, start: b.start, end: b.end, short, floaters, ok: anyUnknown ? null : short <= floaters && groupsOk });
   }
-  const first = i.schedule.blocks[0], last = i.schedule.blocks[i.schedule.blocks.length - 1];
+  const first = i.schedule.blocks[0], last = i.schedule.blocks.reduce<Block | undefined>(
+    (last, b) => !last || minutes(last.end) < minutes(b.end) ? b : last, undefined);
   return {
     rows, blocks, missingRules: Array.from(missing),
     outOfRatio: blocks.filter((b) => b.ok === false).length,
@@ -318,21 +330,23 @@ export function staffingNeeds(i: Inputs): string[] {
   });
 }
 
-const round = (n: number) => Math.round(n);
-
 /** Lines and totals for one fiscal year. */
 export function compute(i: Inputs): Computed {
+  const round = i.precision === "cents" ? money : Math.round;
   const warnings: string[] = [];
   const students = i.enrollment.programs.reduce((n, p) => n + p.students, 0);
   const seats = i.enrollment.programs.reduce((n, p) => n + p.seats, 0);
   if (seats && students > seats) warnings.push("More students are budgeted than there are seats.");
 
-  // Tuition: each program's students at that program's first listed rate (the schedule's other options
-  // are published to families but not priced separately here).
+  // Use the selected schedule when one is available. Older drafts did not
+  // record a choice, so they keep their original first-listed rate.
   let gross = 0;
   const unpriced: string[] = [];
   for (const p of i.enrollment.programs) {
-    const rate = i.tuition.rates.find((t) => t.program.toLowerCase() === p.name.toLowerCase()) ?? (i.enrollment.programs.length === 1 ? i.tuition.rates[0] : undefined);
+    const matching = i.tuition.rates.filter(t => sameName(t.program, p.name));
+    const option = p.tuitionOption;
+    const rate = option && matching.length > 1 ? matching.find(t => sameName(t.option, option)) :
+      matching[0] ?? (i.enrollment.programs.length === 1 ? i.tuition.rates[0] : undefined);
     if (!rate && p.students) unpriced.push(p.name);
     gross += p.students * (rate?.annual ?? 0);
   }
@@ -377,11 +391,11 @@ export function compute(i: Inputs): Computed {
   const cov = coverage(i);
   if (cov.missingRules.length) warnings.push(`Enter the licensing ratio for ${cov.missingRules.map((g) => AGE_GROUPS[g].toLowerCase()).join(" and ")}.`);
   if (cov.outOfRatio) warnings.push(`${cov.outOfRatio} part${cov.outOfRatio === 1 ? "" : "s"} of the day ${cov.outOfRatio === 1 ? "doesn't" : "don't"} have enough adults for the ratios.`);
-  const totalIncome = income.reduce((n, l) => n + l.amount, 0);
-  const totalExpenses = expenses.reduce((n, l) => n + l.amount, 0);
+  const totalIncome = round(income.reduce((n, l) => n + l.amount, 0));
+  const totalExpenses = round(expenses.reduce((n, l) => n + l.amount, 0));
   // What the bottom line rests on, so "nothing to look at" can't sit beside a deficit, costs not entered yet, or a
   // surplus that needs gifts nobody has agreed to yet.
-  const net = totalIncome - totalExpenses;
+  const net = round(totalIncome - totalExpenses);
   if (students && !salaries) warnings.unshift("No pay is entered yet, so the result is income before staff costs, not a surplus.");
   else if (students && !totalExpenses) warnings.unshift("No costs are entered yet, so the result is income, not a surplus.");
   if (net < 0) warnings.push(`Expenses are ${dollars(-net)} more than income.`);
@@ -588,7 +602,7 @@ export function programsFor(answers: Record<string, unknown>, yearIndex: number,
 /** The answers' pay before opening, with payroll taxes and benefits: each person's yearly pay × months / 12 × percent time. */
 export function prePayrollCost(answers: Record<string, unknown>): number {
   let leaders = 0;
-  const tl1 = num(a(answers, "salaryTL1")), tl2 = num(a(answers, "salaryTL2")) || tl1;
+  const tl1 = num(a(answers, "salaryTL1")), tl2 = (answers.vision as Vision | undefined)?.salaryTL2 ?? (num(a(answers, "salaryTL2")) || tl1);
   const total = tableRows(answers, "prePayroll").reduce((n, r) => {
     const who = text(r[0]);
     const pay = num(r[3]) || (/assist/i.test(who) ? num(a(answers, "salaryAssistant")) : /teacher|leader|\btl/i.test(who) ? (leaders++ === 0 ? tl1 : tl2) : 0);
@@ -597,7 +611,7 @@ export function prePayrollCost(answers: Record<string, unknown>): number {
     if (share > 0 && share <= 1 && !/%/.test(String(r[2]))) share *= 100;
     return n + (pay * months * share) / 1200;
   }, 0);
-  return Math.round(total * (1 + pct(a(answers, "payrollTaxPct")) / 100));
+  return (answers.vision ? money : Math.round)(total * (1 + pct(a(answers, "payrollTaxPct")) / 100));
 }
 
 /** What the Wildflower loan asks of a school's families: at least a third low income, at least two thirds low to middle. */
@@ -609,12 +623,27 @@ export function loanCheck(answers: Record<string, unknown>) {
 }
 
 /** A first draft budget for the opening year (or a later year) from the exercises' answers. */
-export function fromExercises(answers: Record<string, unknown>, yearIndex = 0, facilityDraft: FacilityDraft | null = null): Inputs {
+export function fromExercises(answers: Record<string, unknown>, yearIndex = 0, facilityDraft: FacilityDraft | null = null,
+  revenueTwoYearsEarlier?: number): Inputs {
+  return annualInputs(answers, yearIndex, facilityDraft, false, revenueTwoYearsEarlier);
+}
+
+/** Rent is checked at planned capacity. Do not alter earlier years used to assess membership. */
+export function fullEnrollmentInputs(answers: Record<string, unknown>, yearIndex = 4, facilityDraft: FacilityDraft | null = null,
+  revenueTwoYearsEarlier?: number): Inputs {
+  return annualInputs(answers, yearIndex, facilityDraft, true, revenueTwoYearsEarlier);
+}
+
+function annualInputs(answers: Record<string, unknown>, yearIndex: number, facilityDraft: FacilityDraft | null,
+  fullEnrollment: boolean, revenueTwoYearsEarlier?: number): Inputs {
+  const vision = answers.vision as Vision | undefined;
   const kind = String(a(answers, "kind") ?? "").toLowerCase() === "charter" ? "charter" : "independent";
   const i = blankInputs(kind);
   const capacity = totalCapacity(answers);
-  const byYear = Array.isArray(a(answers, "enrollmentByYear")) ? (a(answers, "enrollmentByYear") as unknown[]).map((v) => num(v, 0, 10000)) : [];
-  const programs = programsFor(answers, yearIndex, byYear[yearIndex] || capacity, capacity);
+  const count = Array.isArray(answers.enrollmentByYear) ? answers.enrollmentByYear[yearIndex] : null;
+  // A blank retains the full-school estimate. An explicit zero earns no tuition.
+  const programs = programsFor(answers, yearIndex, blankCell(count) ? capacity : num(count, 0, 10000), capacity);
+  if (fullEnrollment) for (const row of programs) row.students = row.seats;
   const students = programs.reduce((n, p) => n + p.students, 0);
   const program = programs[0].name;
   // A program whose own name says nothing about age ("Program") takes the age the startup plan's "Which ages will
@@ -645,24 +674,25 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0, f
     }
   }
   // Before, after and summer care: the children expected once full, fewer while the school fills.
-  const filled = capacity ? Math.min(1, students / capacity) : 1;
+  const filled = capacity ? Math.min(1, students / capacity) : Number(students > 0);
   for (const [id, count, name] of [["feeBefore", "careBefore", "Before care"], ["feeAfter", "careAfter", "After care"], ["feeSummer", "careSummer", "Summer program"]] as const) {
+    if (id === "feeSummer" && answers.calendarType === "Year-round") continue;
     const fee = num(a(answers, id));
     if (fee) i.tuition.fees.push({ name, perStudent: fee, students: Math.round(num(a(answers, count), 0, 10000) * filled) });
   }
 
   // Staffing: the startup-years table when it has this year, else the full-enrollment plan.
-  const table = Array.isArray(a(answers, "staffByYear")) ? (a(answers, "staffByYear") as unknown[][]) : [];
+  const table = !fullEnrollment && Array.isArray(a(answers, "staffByYear")) ? (a(answers, "staffByYear") as unknown[][]) : [];
   // A blank cell, or a year past the table's last column, falls back to the full-enrollment answer.
   const fromTable = (re: RegExp) => {
     const row = table.find((r) => re.test(String(r?.[0] ?? "")));
     const cell = row?.[1 + yearIndex];
     return cell === undefined || cell === null || String(cell).trim() === "" ? NaN : num(cell, 0, 200);
   };
-  const tls = Number.isNaN(fromTable(/teacher/i)) ? num(a(answers, "staffTeacherLeaders"), 0, 20) || 1 : fromTable(/teacher/i);
-  const assistants = Number.isNaN(fromTable(/assist/i)) ? num(a(answers, "staffAssistants"), 0, 50) : fromTable(/assist/i);
+  const tls = Number.isNaN(fromTable(/teacher/i)) ? vision?.teacherLeaders ?? (num(a(answers, "staffTeacherLeaders"), 0, 20) || 1) : fromTable(/teacher/i);
+  const assistants = Number.isNaN(fromTable(/assist/i)) ? vision?.assistants ?? num(a(answers, "staffAssistants"), 0, 50) : fromTable(/assist/i);
   const extra = Number.isNaN(fromTable(/before|after/i)) ? num(a(answers, "staffBeforeAfter"), 0, 50) : fromTable(/before|after/i);
-  const tl1 = num(a(answers, "salaryTL1")), tl2 = num(a(answers, "salaryTL2")) || tl1;
+  const tl1 = num(a(answers, "salaryTL1")), tl2 = vision?.salaryTL2 ?? (num(a(answers, "salaryTL2")) || tl1);
   // The school day ("8:30 to 3:00") sets the core of the schedule; before and after care sit around it.
   const hours = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to|-|–)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(String(a(answers, "dayHours") ?? ""));
   let dayStart = "08:30", dayEnd = "15:00";
@@ -690,13 +720,14 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0, f
   i.staffing.positions = [
     { role: "Teacher leader 1", count: Math.min(1, tls), fte: 1, salary: tl1, ...room },
     ...(tls > 1 ? [{ role: "Teacher leader 2", count: 1, fte: Math.min(1, tls - 1), salary: tl2, ...room }] : []),
+    ...(vision && tls > 2 ? [{ role: "Additional teacher leaders", count: Math.ceil(tls - 2), fte: (tls - 2) / Math.ceil(tls - 2), salary: tl2, ...room }] : []),
     ...(assistants ? [{ role: "Assistant", count: Math.ceil(assistants), fte: Math.min(1, assistants / Math.ceil(assistants)), salary: num(a(answers, "salaryAssistant")), ...room }] : []),
     ...(extra ? [{ role: "Before and after school staff", count: Math.ceil(extra), fte: Math.min(1, extra / Math.ceil(extra)), salary: Math.round(num(a(answers, "hourlyRate")) * 2080), room: "", start: "07:30", end: "17:30" }] : []),
   ];
 
   i.staffing.payrollTaxPct = pct(a(answers, "payrollTaxPct"));
   const perStudent = num(a(answers, "otherCostPerStudent"));
-  if (perStudent) i.otherExpenses.push({ name: "Other running costs", amount: Math.round(perStudent * students), group: "other" });
+  if (perStudent) i.otherExpenses.push({ name: "Other running costs", amount: (vision ? money : Math.round)(perStudent * students), group: "other" });
 
   if (facilityDraft) {
     // Use only the selected snapshot for these lines. Do not compound the
@@ -710,13 +741,21 @@ export function fromExercises(answers: Record<string, unknown>, yearIndex = 0, f
       utilitiesMonthly: year.utilities / 12,
       otherAnnual: Math.max(0, year.extras - year.utilities),
     };
-    return i;
+  } else {
+    const sqft = vision?.sqftRent ?? (num(a(answers, "sqftRent"), 0, 1e6) || indoorSquareFeet(answers));
+    const perSqft = num(a(answers, "rentPerSqft"));
+    i.facilities.squareFeet = sqft;
+    i.facilities.rentMonthly = Math.round((sqft * perSqft) / 12);
   }
-  const sqft = num(a(answers, "sqftRent"), 0, 1e6) || indoorSquareFeet(answers);
-  const perSqft = num(a(answers, "rentPerSqft"));
-  i.facilities.squareFeet = sqft;
-  i.facilities.rentMonthly = Math.round((sqft * perSqft) / 12);
-  i.facilities.rentMonths = 12;
+  if (vision) {
+    // Only earlier earned income is relevant, never loan proceeds or cash received.
+    const earlierRevenue = () => revenueTwoYearsEarlier ?? compute(fromExercises(answers, yearIndex - 2, facilityDraft)).totalIncome;
+    applyOutlook(i, vision, yearIndex, !!facilityDraft, earlierRevenue);
+    if (yearIndex === 0) {
+      const costs = openingCosts(answers, prePayrollCost(answers), i.facilities.rentMonthly, facilityDraft);
+      if (costs.startup) i.otherExpenses.push({ name: "One-time costs before opening", amount: costs.startup, group: "other" });
+    }
+  }
   return i;
 }
 
@@ -727,8 +766,9 @@ export function cleanAnswers(raw: any): Record<string, unknown> {
   for (const [id, v] of Object.entries(raw && typeof raw === "object" ? raw : {})) {
     const q = ids.get(id);
     if (!q || v === null || v === undefined || v === "") continue;
-    if (q.type === "years") out[id] = list(v, (x) => (x === "" || x == null ? null : num(x, 0, 10000)), 7);
-    else if (q.type === "table") out[id] = list(v, (row) => list(row, (c) => text(c, 500), 8), 20);
+    if (q.type === "years") out[id] = list(v, (x) => (blankCell(x) ? null : num(x, 0, 10000)), 7);
+    else if (q.type === "table") out[id] = list(v, (row) => list(row, (c) =>
+      typeof c === "number" && Number.isFinite(c) ? String(c) : text(c, 500), Math.max(8, q.columns?.length ?? 0)), 20);
     else if (q.type === "number" || q.type === "money" || q.type === "percent") out[id] = q.type === "percent" ? pct(v) : num(v);
     // Several of the listed options (a single one, as older answers have it, becomes a list of one).
     else if (q.type === "multi") { const l = (Array.isArray(v) ? v : [v]).map((x) => text(x, 300)).filter((x) => x && (!q.options || q.options.includes(x))); if (l.length) out[id] = Array.from(new Set(l)).slice(0, 10); }

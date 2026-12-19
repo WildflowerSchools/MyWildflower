@@ -1,51 +1,14 @@
-// The founding five-year plan: the years worked out from the Budget Planning Exercises' answers, and the Google Sheet
-// made from them (Google is replaced by a stub; nothing leaves the machine).
+// The founding five-year plan, its assumptions and historical link. No Drive requests.
 // Run support.test.ts, calendar.test.ts and menu.test.ts first for the school and teacher-leader fixtures.
 // Run: DATABASE_URL=... npx tsx server/platform/tests/plan-founding.test.ts
 
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
-import { asSystem, asUser, migratePlatform } from "../db";
+import { asSystem, migratePlatform } from "../db";
 
-const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: "sa@test.iam", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) });
-delete process.env.GOOGLE_IMPERSONATE_EMAIL;
-delete process.env.SCHOOL_DOCS_FOLDER_ID;
-delete process.env.FIELD_GUIDE_API_URL;
-
-const calls: { method: string; url: string; body: any }[] = [];
-const tabs: { sheetId: number; title: string }[] = [];
-let gone = false;
-globalThis.fetch = (async (input: any, init: any = {}) => {
-  const url = String(input);
-  const method = (init.method ?? "GET").toUpperCase();
-  const body = init.body && typeof init.body === "string" ? JSON.parse(init.body) : null;
-  calls.push({ method, url, body });
-  const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-  if (url.startsWith("https://oauth2.googleapis.com/token")) return json({ access_token: "tok", expires_in: 3600 });
-  if (url.includes("sheets.googleapis.com")) {
-    if (url.includes(":batchUpdate") && body?.requests) {
-      for (const r of body.requests) {
-        if (r.addSheet) tabs.push({ sheetId: tabs.length + 100, title: r.addSheet.properties.title });
-        if (r.updateSheetProperties?.fields === "title") tabs.find((t) => t.sheetId === r.updateSheetProperties.properties.sheetId)!.title = r.updateSheetProperties.properties.title;
-      }
-    }
-    if (method === "GET") return json({ sheets: tabs.map((t) => ({ properties: t })) });
-    return json({});
-  }
-  const m = /drive\/v3\/files(?:\/([^/?]+))?(\/permissions)?/.exec(url)!;
-  if (!m[1] && method === "POST" && body.mimeType === "application/vnd.google-apps.spreadsheet") {
-    tabs.length = 0; tabs.push({ sheetId: 0, title: "Sheet1" });
-    return json({ id: "sheetAAAAAAAAAAAAAAAA", name: body.name, mimeType: body.mimeType });
-  }
-  if (!m[1] && method === "POST") return json({ id: "folderAAAAAAAAAAAAAAA", name: body.name });
-  if (m[2]) return json({ id: "perm" });
-  if (gone) return json({ error: "gone" }, 404);
-  return json({ id: m[1], name: "x", mimeType: "application/vnd.google-apps.spreadsheet" });
-}) as typeof fetch;
+let calls = 0;
+globalThis.fetch = async () => { calls++; throw new Error("Unexpected provider request"); };
 
 const { foundingPlan, answerText } = await import("../plan/founding");
-const { planRows } = await import("../plan/sheet");
 const sheet = await import("../plan/sheet");
 const svc = await import("../plan/service");
 const { EXERCISES } = await import("../plan/model");
@@ -91,21 +54,7 @@ await check("few answers: not ready, and says what's missing", () => {
   assert.equal(p.years[0].label, "Year 1");
 });
 
-await check("the sheet's rows: totals are formulas over the lines above, the running total chains", () => {
-  const r = planRows("Acorn", answers, "December 14, 2026");
-  const row = (label: string) => r.rows.findIndex((x) => x[0] === label) + 1;
-  const ti = row("Total income");
-  assert.equal(r.rows[ti - 1][1], `=SUM(B${row("Tuition, after flexible tuition")}:B${row("Other income")})`);
-  assert.equal(r.rows[row("Total expenses") - 1][2], `=SUM(C${row("Staff pay, payroll taxes and benefits")}:C${row("One-time costs before opening")})`);
-  assert.equal(r.rows[row("Surplus or (deficit)") - 1][3], `=D${ti}-D${row("Total expenses")}`);
-  const run = row("Running total");
-  assert.equal(r.rows[run - 1][1], `=B${row("Surplus or (deficit)")}`);
-  assert.equal(r.rows[run - 1][2], `=B${run}+C${row("Surplus or (deficit)")}`);
-  assert.ok(r.money.includes(ti) && !r.money.includes(row("Students")));
-  assert.equal(r.rows[r.header - 1][1], "2027-28");
-});
-
-await check("answers as text for the assumptions tab", () => {
+await check("answers as text for the assumptions report", () => {
   const q = (id: string) => EXERCISES.flatMap((s) => s.questions).find((x) => x.id === id)!;
   assert.equal(answerText(q("enrollmentByYear"), [12, null, 24]), "Year 1: 12, Year 3: 24");
   assert.equal(answerText(q("tuitionFull"), 15000), "$15,000");
@@ -194,66 +143,16 @@ const tl = P("tl1@school.org"), other = P("other@example.org");
 await asSystem((q) => q("DELETE FROM plan_exercises WHERE school_key = 'sup-a'"));
 await svc.saveExercises(tl, "sup-a", { answers, schoolName: "Acorn" });
 
-await check("the sheet is made in the school's folder, set up with two tabs, filled, and shared once", async () => {
-  calls.length = 0;
-  const r = await sheet.updateFoundingSheet(tl, "sup-a", "Acorn");
-  assert.equal(r.made, true);
-  assert.equal(r.url, "https://docs.google.com/spreadsheets/d/sheetAAAAAAAAAAAAAAAA/edit");
-  assert.deepEqual(tabs.map((t) => t.title).sort(), ["Assumptions", "Five-year plan"]);
-  const values = calls.find((c) => c.url.includes("values:batchUpdate"))!.body;
-  assert.equal(values.valueInputOption, "USER_ENTERED");
-  assert.equal(values.data[0].values[0][0], "Acorn: startup five-year plan");
-  assert.ok(values.data[1].values.some((row: string[]) => row[2] === "$15,000"));
-  assert.ok(calls.some((c) => c.url.includes("/permissions")));
+await check("the retired sheet action never creates, opens or shares a file", async () => {
+  await assert.rejects(sheet.updateFoundingSheet(tl, "sup-a"), (e: any) => e.status === 410);
+  const id = "sheetAAAAAAAAAAAAAAAA";
+  await asSystem(q => q("UPDATE plan_exercises SET sheet_id = $1 WHERE school_key = 'sup-a'", [id]));
+  await assert.rejects(sheet.updateFoundingSheet(tl, "sup-a"), (e: any) => e.status === 410);
   const ex = await svc.getExercises(tl.userId, "sup-a");
-  assert.equal(ex.sheet?.url, r.url);
+  assert.equal(ex.sheet?.url, `https://docs.google.com/spreadsheets/d/${id}/edit`);
   assert.equal(ex.fiveYear.years.length, 5);
-});
-
-await check("pressing it again redoes the same sheet without sharing again; a deleted sheet is made anew", async () => {
-  calls.length = 0;
-  const again = await sheet.updateFoundingSheet(tl, "sup-a", "Acorn");
-  assert.equal(again.made, false);
-  assert.ok(!calls.some((c) => c.url.includes("/permissions")));
-  assert.ok(!calls.some((c) => c.body?.mimeType === "application/vnd.google-apps.spreadsheet"));
-  gone = true;
-  const fresh = await sheet.updateFoundingSheet(tl, "sup-a", "Acorn");
-  gone = false;
-  assert.equal(fresh.made, true);
-});
-
-await check("a working space blocks the sheet API before any Google request, including an existing sheet", async () => {
-  const { sampleState } = await import("@shared/facilities/model");
-  const { computeAll } = await import("@shared/facilities/calc");
-  const { makeFacilityDraft } = await import("@shared/facilities/workingPlan");
-  const facilities = await import("../facilities/service");
-  const project = await facilities.createProject(tl.userId, { name: "Acorn export test", schoolKey: "sup-a" }, "web");
-  try {
-    const s = sampleState();
-    s.spaces[0].address = "Test property";
-    const saved = await facilities.updateProject(tl.userId, project.id, [
-      { path: "spaces.0.address", value: s.spaces[0].address },
-    ], project.version, "web");
-    const draft = makeFacilityDraft(s, computeAll(s), {
-      projectId: saved.id, propertyId: "space-0-0", projectVersion: saved.version, appliedAt: "2027-03-02T00:00:00Z",
-    });
-    const before = (await svc.getExercises(tl.userId, "sup-a")).sheet;
-    calls.length = 0;
-    await asUser(tl.userId, q => q("UPDATE plan_exercises SET facility_draft = $1 WHERE school_key = 'sup-a'", [JSON.stringify(draft)]));
-    await assert.rejects(sheet.updateFoundingSheet(tl, "sup-a", "Acorn"),
-      (e: any) => e.status === 409 && e.message.includes("MyWildflower Planning") && !e.message.includes(draft.address));
-    assert.deepEqual(calls, []);
-    assert.deepEqual((await svc.getExercises(tl.userId, "sup-a")).sheet, before);
-  } finally {
-    await asUser(tl.userId, q => q("UPDATE plan_exercises SET facility_draft = NULL WHERE school_key = 'sup-a'"));
-    await asSystem(q => q("DELETE FROM facilities_projects WHERE id = $1", [project.id]));
-  }
-  const restored = await sheet.updateFoundingSheet(tl, "sup-a", "Acorn");
-  assert.equal(restored.made, false);
-});
-
-await check("someone not at the school can't make it", async () => {
-  await assert.rejects(sheet.updateFoundingSheet(other, "sup-a", "Acorn"), (e: any) => e.status === 403);
+  await assert.rejects(sheet.updateFoundingSheet(other, "sup-a"), (e: any) => e.status === 403);
+  assert.equal(calls, 0);
 });
 
 console.log(`${n} passed`);

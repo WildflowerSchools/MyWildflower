@@ -1,13 +1,13 @@
 // One version of a school's annual plan. Its parts: the enrollment plan, tuition and aid, the daily schedule,
 // staffing (checked against the licensing ratios for every part of the day), the budget it all adds up to,
-// and approval by the board (the whole plan, or the tuition schedule alone). Drafts save as you type.
+// and a single proposal for board review. Drafts save as you type.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Alert, Box, Chip, MenuItem, Skeleton, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@mui/material";
 import { Stack, Typography, Button, Link } from "@ui";
 import useAuth from "@lib/utils/useAuth";
-import { planApi, STATUS, AGE_GROUPS, EXPENSE_GROUPS, LICENSED_ROLES, FUNDER_KINDS, FUNDER_STATUS, CAMPAIGN_KINDS, fiscalLabel, money } from "@lib/plan";
+import { planApi, STATUS, AGE_GROUPS, EXPENSE_GROUPS, LICENSED_ROLES, FUNDER_KINDS, FUNDER_STATUS, CAMPAIGN_KINDS, money } from "@lib/plan";
 import { stateCardsApi } from "@lib/stateCards";
 import { PlanFrame, Panel, Num, Rows, Summary } from "@components/plan/PlanParts";
 
@@ -18,7 +18,8 @@ const PARTS = [
   ["staffing", "Staffing and ratios"],
   ["fundraising", "Fundraising"],
   ["budget", "Budget"],
-  ["approval", "Approval"],
+  ["outlook", "Outlook and cash"],
+  ["approval", "Board review"],
 ];
 const ageOptions = Object.entries(AGE_GROUPS);
 const RATIO_FACTS = ["Age groups", "Ratios and group sizes", "Mixed-age groups", "Nap time"];
@@ -35,25 +36,36 @@ export default function PlanVersion() {
   const [notice, setNotice] = useState(null);
   const timer = useRef(null);
   const latest = useRef(null);
+  const revision = useRef(null);
+  const queue = useRef(Promise.resolve());
+  const [busy, setBusy] = useState(false);
+  const pending = busy || (saving !== "" && saving !== "Saved");
 
   const load = useCallback(async () => {
-    if (!versionId) return;
+    if (!versionId || !schoolId) return;
     try {
       const r = await planApi.get(versionId);
+      if (r.schoolKey !== schoolId) throw new Error("Open this version from its own school.");
+      revision.current = r.revision;
       setV(r); setInputs(r.inputs);
     } catch (e) { setError(e.message); }
-  }, [versionId]);
+  }, [versionId, schoolId]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (router.query.part) setPart(String(router.query.part)); }, [router.query.part]);
 
-  const save = useCallback(async (body) => {
+  // Serialize overlapping blur and line changes against this browser’s latest
+  // acknowledged revision. A stale revision can never replace another editor's work.
+  const save = useCallback((body) => {
     setSaving("Saving…");
-    try {
-      const r = await planApi.update(versionId, body);
-      setV(r);
-      if (body.inputs && latest.current === body.inputs) setInputs(r.inputs);
-      setSaving("Saved");
-    } catch (e) { setSaving(""); setError(`Not saved: ${e.message}`); }
+    queue.current = queue.current.then(async () => {
+      try {
+        const r = await planApi.update(versionId, { ...body, revision: revision.current });
+        revision.current = r.revision;
+        setV(r);
+        if (latest.current === body.inputs) { setInputs(r.inputs); latest.current = null; }
+        if (latest.current === null) setSaving("Saved");
+      } catch (e) { setSaving("Not saved"); setError(`Not saved: ${e.message}`); }
+    });
   }, [versionId]);
 
   // Every change saves itself a moment after typing stops, so no work is lost.
@@ -66,24 +78,25 @@ export default function PlanVersion() {
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    const warn = (e) => { if (saving.startsWith("Changes") || saving === "Saving…") { e.preventDefault(); e.returnValue = ""; } };
+    const warn = (e) => { if (saving && saving !== "Saved") { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [saving]);
 
   const act = async (fn, done) => {
-    setError(null); setNotice(null);
-    try { const r = await fn(); if (r?.id === versionId) { setV(r); setInputs(r.inputs); } if (done) setNotice(done(r)); return r; } catch (e) { setError(e.message); return null; }
+    if (pending) return null;
+    setBusy(true); setError(null); setNotice(null);
+    try { const r = await fn(); if (r?.id === versionId) { revision.current = r.revision; setV(r); setInputs(r.inputs); } if (done) setNotice(done(r)); return r; } catch (e) { setError(e.message); return null; } finally { setBusy(false); }
   };
   const copy = async (revise) => {
-    const r = await act(() => planApi.create({ from: versionId, revise }));
+    const r = await act(() => planApi.create({ schoolKey: schoolId, from: versionId, revision: v.revision, revise }));
     if (r) router.push(`/school/${schoolId}/plan/${r.id}`);
   };
 
-  if (!v || !inputs) {
-    return <PlanFrame schoolId={schoolId} tab="">{error ? <Alert severity="error">{error}</Alert> : <Skeleton height={300} />}</PlanFrame>;
+  if (!v || !inputs || v.id !== versionId || v.schoolKey !== schoolId) {
+    return <PlanFrame schoolId={schoolId} tab="year">{error ? <Alert severity="error">{error}</Alert> : <Skeleton height={300} />}</PlanFrame>;
   }
-  const locked = !v.editable;
+  const locked = !v.editable || busy;
   const tuitionLocked = locked || v.tuitionLocked;
   const c = v.computed;
   const set = (path, value) => {
@@ -97,25 +110,26 @@ export default function PlanVersion() {
   const programNames = inputs.enrollment.programs.map((p) => [p.name, p.name]);
 
   return (
-    <PlanFrame schoolId={schoolId} tab="" title={v.name}>
+    <PlanFrame schoolId={schoolId} tab="year" title={v.name}>
       <Stack spacing={2}>
         <Box sx={{ display: "flex", gap: 1.5, alignItems: "center", flexWrap: "wrap" }}>
-          <Link href={`/school/${schoolId}/plan`}><Typography variant="bodySmall">All plans</Typography></Link>
-          <Typography variant="bodySmall" lightened>/ {fiscalLabel(v.fiscalYear)}</Typography>
+          <Link href={`/school/${schoolId}/plan`}><Typography variant="bodySmall">Versions</Typography></Link>
+          <Typography variant="bodySmall" lightened>/ {v.fiscalLabel}</Typography>
+          {v.revises || v.copiedFrom ? <Link href={`/school/${schoolId}/plan/${v.revises || v.copiedFrom}`}><Typography variant="bodySmall">{v.revises ? "Earlier budget" : "Source version"}</Typography></Link> : null}
           <Chip size="small" color={STATUS[v.status].color} label={STATUS[v.status].label} />
           {v.tuitionStatus !== "draft" && v.tuitionStatus !== v.status ? <Chip size="small" color={STATUS[v.tuitionStatus].color} label={`Tuition: ${STATUS[v.tuitionStatus].label.toLowerCase()}`} /> : null}
-          <Box sx={{ ml: "auto", display: "flex", gap: 1 }}>
-            <Button small variant="light" onClick={() => copy(false)}><Typography variant="bodySmall" bold>Copy as a new scenario</Typography></Button>
-            {v.status === "approved" ? <Button small onClick={() => copy(true)}><Typography variant="bodySmall" bold light>Revise this budget</Typography></Button> : null}
-          </Box>
+          {v.canChange ? <Box sx={{ ml: "auto", display: "flex", gap: 1, flexWrap: "wrap" }}>
+            <Button small variant="light" disabled={pending} onClick={() => copy(false)}><Typography variant="bodySmall" bold>Copy as a new scenario</Typography></Button>
+            {v.status === "approved" ? <Button small disabled={pending} onClick={() => copy(true)}><Typography variant="bodySmall" bold light>Revise this budget</Typography></Button> : null}
+          </Box> : null}
         </Box>
         <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
-          <TextField size="small" label="Name" defaultValue={v.name} disabled={locked} sx={{ width: 360 }}
+          <TextField size="small" label="Name" defaultValue={v.name} disabled={locked} sx={{ width: 360, maxWidth: "100%" }}
             onBlur={(e) => e.target.value.trim() && e.target.value !== v.name && save({ name: e.target.value })} />
           <TextField size="small" label="Notes" defaultValue={v.notes} disabled={locked} sx={{ flex: "1 1 300px" }}
             onBlur={(e) => e.target.value !== v.notes && save({ notes: e.target.value })} />
         </Box>
-        {locked ? <Alert severity="info">This version has gone to the board, so it no longer changes. Copy it to try something else{v.status === "approved" ? ", or revise it to change the approved budget" : ""}.</Alert> : null}
+        {!v.canChange ? <Alert severity="info">You can review the school’s plan here. Teacher leaders make changes.</Alert> : !v.editable ? <Alert severity="info">This version has gone to the board, so it no longer changes. Copy it to try something else{v.status === "approved" ? ", or revise it to change the approved budget" : ""}.</Alert> : null}
         {error ? <Alert severity="error" onClose={() => setError(null)}>{error}</Alert> : null}
         {notice ? <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert> : null}
         <Summary s={v.summary} saving={locked ? "" : saving} />
@@ -142,10 +156,19 @@ export default function PlanVersion() {
         {part === "tuition" ? (
           <Stack spacing={2}>
             {v.tuitionLocked && !locked ? <Alert severity="info">Your board adopted this tuition schedule{v.tuitionApprovedOn ? ` on ${v.tuitionApprovedOn}` : ""}. It stays as adopted; the rest of the plan can still change.</Alert> : null}
-            <Panel title="Tuition schedule" intro="The yearly price for each program and option. The first rate listed for a program is the one the budget uses.">
+            <Panel title="Tuition schedule" intro="The yearly price for each program and option. Choose the option to use for each program with more than one rate.">
               <Rows disabled={tuitionLocked} rows={inputs.tuition.rates} onChange={(r) => set("tuition.rates", r)} addLabel="Add a rate"
                 blank={{ program: inputs.enrollment.programs[0]?.name || "", option: "Full day, 5 days", annual: 0 }}
                 columns={[{ key: "program", label: "Program", type: programNames.length ? "select" : "text", options: programNames }, { key: "option", label: "Option", type: "text" }, { key: "annual", label: "A year", type: "money", width: 140 }]} />
+              {inputs.enrollment.programs.map((p, n) => {
+                const choices = inputs.tuition.rates.filter(t => t.program.toLowerCase() === p.name.toLowerCase());
+                if (choices.length < 2) return null;
+                return <TextField key={n} select label={`Budget rate for ${p.name}`} disabled={tuitionLocked} size="small" fullWidth sx={{ mt: 1.5 }}
+                  value={p.tuitionOption || ""} onChange={e => set(`enrollment.programs.${n}.tuitionOption`, e.target.value)}>
+                  <MenuItem value="">Choose a schedule</MenuItem>
+                  {choices.map((t, k) => <MenuItem key={k} value={t.option}>{t.option} · {money(t.annual)}</MenuItem>)}
+                </TextField>;
+              })}
             </Panel>
             <Panel title="Flexible tuition and aid" intro="The share of students at each level, and how much less the two lower levels pay than full tuition. Students on subsidies or vouchers pay no tuition here: list their funding under Public funding.">
               <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
@@ -177,13 +200,15 @@ export default function PlanVersion() {
           </Panel>
         ) : null}
 
+        {part === "staffing" ? <Link href={`/school/${schoolId}/staff`}><Typography variant="bodySmall">Open staff records</Typography></Link> : null}
         {part === "staffing" ? <Staffing inputs={inputs} c={c} needs={v.staffingNeeds} locked={locked} set={set} programNames={programNames} versionId={v.id} schoolKey={v.schoolKey} saving={saving} /> : null}
 
         {part === "fundraising" ? <Fundraising inputs={inputs} c={c} locked={locked} set={set} schoolId={schoolId} v={v} /> : null}
 
         {part === "budget" ? <Budget inputs={inputs} c={c} locked={locked} set={set} /> : null}
 
-        {part === "approval" ? <Approval v={v} schoolId={schoolId} act={act} /> : null}
+        {part === "outlook" || part === "approval" ? <Outlook v={v} act={act} pending={pending} /> : null}
+        {part === "approval" ? <Approval v={v} schoolId={schoolId} act={act} pending={pending} /> : null}
 
         {c.warnings.length ? (
           <Alert severity="warning"><Stack spacing={0.5}>{c.warnings.map((w) => <span key={w}>{w}</span>)}</Stack></Alert>
@@ -439,54 +464,110 @@ const Line = ({ l }) => (
   </Box>
 );
 
-function Approval({ v, schoolId, act }) {
-  const [on, setOn] = useState(new Date().toLocaleDateString("en-CA"));
+const dollars = (n) => n == null ? "—" : n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+function Outlook({ v, act, pending }) {
+  const o = v.outlook;
+  const vision = o?.assumptions.vision;
+  const refresh = () => {
+    if (o && !window.confirm("Replace this draft’s five-year assumptions with the latest saved copy? Your annual lines will stay in place.")) return;
+    act(() => planApi.update(v.id, { revision: v.revision, attachOutlook: true }), () => "Five-year assumptions attached. Review the result before proposing it.");
+  };
+  return <Panel title="Five-year outlook" intro={o ? `Based on the plan saved ${new Date(o.sourceUpdatedAt).toLocaleString()}. Annual edits apply to the highlighted year. Opening costs appear once in the outlook.` : "This version has no saved five-year outlook."}>
+    <Stack spacing={1.5}>
+      {o ? <>
+        {vision ? <Typography variant="bodySmall">Annual growth · tuition {vision.tuitionGrowth}% · pay {vision.wageGrowth}% · rent {vision.rentGrowth}%</Typography> : null}
+        {o.calendar.source === "default" ? <Alert severity="info">The legal entity’s fiscal calendar is unavailable. Verify the year starts below before confirming.</Alert> : null}
+        <Box sx={{ overflowX: "auto" }}>
+          <Table size="small" aria-label="Five-year plan">
+            <TableHead><TableRow>{["Year starts", "Children", "Income", "Expenses", "Net", "Cash change"].map(h => <TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead>
+            <TableBody>{o.years.map(y => <TableRow key={y.startsOn} selected={y.fiscalYear === v.fiscalYear}>
+              <TableCell component="th" scope="row" sx={{ whiteSpace: "nowrap" }}>{y.startsOn}</TableCell>
+              <TableCell>{y.students}</TableCell>
+              {[y.totalIncome, y.totalExpenses, y.net, y.cashChange].map((a, i) => <TableCell key={i}>{dollars(a)}</TableCell>)}
+            </TableRow>)}</TableBody>
+          </Table>
+        </Box>
+        {o.months ? <details>
+          <summary>Monthly cash for {v.fiscalLabel}</summary>
+          <Typography variant="bodySmall">Unconfirmed gifts stay out of cash. {o.tentativeLoan ? "This projection includes a tentative loan. Check the balance without it." : ""}</Typography>
+          <Box sx={{ overflowX: "auto" }}>
+            <Table size="small" aria-label="Monthly cash">
+              <TableHead><TableRow>{["Month","Opening","Receipts","Payments","Closing", ...(o.tentativeLoan ? ["Without loan"] : [])].map(h => <TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead>
+              <TableBody>{o.months.map(m => <TableRow key={m.label}><TableCell component="th" scope="row">{m.label}</TableCell>
+                {[m.opening, m.receipts, m.payments, m.closing, ...(o.tentativeLoan ? [m.withoutLoan] : [])].map((a, i) => <TableCell key={i}>{dollars(a)}</TableCell>)}
+              </TableRow>)}</TableBody>
+            </Table>
+          </Box>
+        </details> : null}
+        <details>
+          <summary>Saved assumptions</summary>
+          {vision?.rooms.map(r => <Typography key={r.id} variant="bodySmall">{r.name} · {r.seats} places · {r.weeks} weeks · {dollars(r.tuition)} base tuition</Typography>)}
+          <Typography variant="bodySmall">Opening costs {dollars(o.years[0].startup)} · Deposit {dollars(o.years[0].deposit)}</Typography>
+          {o.years.map(y => <Typography key={y.startsOn} variant="bodySmall">{y.label} · {y.seats} places · {dollars(y.personnel)} personnel · {dollars(y.facility)} premises</Typography>)}
+        </details>
+      </> : null}
+      {v.editable && !v.tuitionLocked ? <Box><Button small variant="light" disabled={pending} onClick={refresh}><Typography variant="bodySmall" bold>{o ? "Refresh assumptions from the saved plan" : "Attach the saved five-year plan"}</Typography></Button></Box> : null}
+    </Stack>
+  </Panel>;
+}
+
+function Approval({ v, schoolId, act, pending }) {
+  const [on, setOn] = useState("");
   const [note, setNote] = useState("");
-  const draft = v.status === "draft";
-  const send = (scope) => act(() => planApi.send(v.id, { scope }), () => `Sent to the board as the resolution "${scope === "tuition" ? "Tuition schedule" : "Operating budget"} for ${fiscalLabel(v.fiscalYear)}". It's on the board's Resolutions list to put on a meeting's agenda.`);
-  const decide = (scope, decision) => act(() => planApi.decision(v.id, { scope, decision, approvedOn: on, note }), () => "Recorded.");
+  const [meeting, setMeeting] = useState("");
+  const draft = v.editable && !v.reviewIssue;
+  const reviewed = { scope: "plan", revision: v.revision, confirm: true };
+  const send = () => {
+    if (window.confirm(`Freeze revision ${v.revision} of “${v.name}” and create one resolution for this school’s board?`)) {
+      act(() => planApi.send(v.id, { ...reviewed, meetingId: meeting || undefined }), () => "The board can review one resolution for this plan.");
+    }
+  };
+  const decide = (decision) => {
+    if (window.confirm(`Record that the board ${decision === "approved" ? "ratified" : "did not ratify"} the complete plan on ${on}? This locks the version.`)) {
+      act(() => planApi.decision(v.id, { ...reviewed, decision, approvedOn: on, note }), () => "Decision recorded.");
+    }
+  };
   const waiting = v.status === "proposed" || v.tuitionStatus === "proposed";
   return (
-    <Stack spacing={2}>
-      <Panel title="Board approval" intro="Your board approves the budget for the year, and often the tuition schedule on its own earlier, before enrollment opens. Sending makes a draft resolution on your board's page; once the board records its vote there, this plan shows it.">
-        <Stack spacing={1.5}>
-          <Typography variant="bodyRegular">
-            Budget: <b>{STATUS[v.status].label}</b>{v.approvedOn ? ` on ${v.approvedOn}` : ""}. Tuition schedule: <b>{STATUS[v.tuitionStatus].label}</b>{v.tuitionApprovedOn ? ` on ${v.tuitionApprovedOn}` : ""}.
-          </Typography>
-          {v.approvalNote ? <Typography variant="bodySmall" lightened>{v.approvalNote}</Typography> : null}
-          {v.boardId ? (
+    <Panel title="Board review" intro="One vote covers the annual detail, tuition schedule, assumptions and five dated years. New changes to the working plan leave this proposal intact.">
+      <Stack spacing={1.5}>
+        {v.wholePlan ? <Typography variant="bodyRegular" bold>{STATUS[v.status].label} {v.decidedOn ? `· vote ${v.decidedOn}` : ""}{v.effectiveFrom ? ` · effective ${v.effectiveFrom}` : ""}</Typography>
+          : <Typography variant="bodyRegular">Budget · {STATUS[v.status].label} {v.approvedOn} · Tuition · {STATUS[v.tuitionStatus].label} {v.tuitionApprovedOn}</Typography>}
+        {v.approvalNote ? <Typography variant="bodySmall" lightened>{v.approvalNote}</Typography> : null}
+        {v.factsToFieldGuide?.map((item, n) => <Alert key={n} severity={item.state === "written" && !item.skipped.length ? "success" : "warning"}>
+          Field Guide · {item.state === "written" ? item.skipped.length ? `${item.skipped.length} fields need review` : "Synced" : item.state === "waiting" ? "Pending" : "Needs review"} {item.message}
+        </Alert>)}
+        {v.reviewIssue ? <Alert severity="warning">{v.reviewIssue}</Alert> : null}
+        {draft && v.boardId ? <>
+          <TextField label="Board meeting" size="small" select value={meeting} onChange={e => setMeeting(e.target.value)}>
+            <MenuItem value="">Choose a meeting later</MenuItem>
+            {v.meetings?.map(m => <MenuItem key={m.id} value={m.id}>{m.date} · {m.title}</MenuItem>)}
+          </TextField>
+          <Box><Button small disabled={pending} onClick={send}><Typography variant="bodySmall" bold light>Propose the complete plan</Typography></Button></Box>
+        </> : null}
+        {waiting && v.canChange ? <Box><Button small variant="light" disabled={pending} onClick={() => act(() => planApi.withdraw(v.id), () => "The proposal is a draft again.")}><Typography variant="bodySmall" bold>Withdraw proposal</Typography></Button></Box> : null}
+        {v.boardId ? [...new Set([v.resolutionId, v.tuitionResolutionId].filter(Boolean))].map(rid =>
+          <Link key={rid} href={`/board/${v.boardId}?tab=resolutions&resolution=${rid}`}><Typography variant="bodySmall">Open {rid === v.resolutionId ? v.wholePlan ? "plan" : "budget" : "tuition"} resolution</Typography></Link>) : null}
+        {draft ? <details>
+          <summary>Record a vote held outside MyWildflower</summary>
+          <Stack spacing={1.5} sx={{ pt: 2 }}>
+            <Typography variant="bodySmall">Use only after the board has reviewed this exact version and voted.</Typography>
+            <TextField size="small" type="date" label="Date of the vote" InputLabelProps={{ shrink: true }} value={on} onChange={e => setOn(e.target.value)} />
+            <TextField size="small" label="Meeting and vote" value={note} onChange={e => setNote(e.target.value)} />
             <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-              {draft ? <Button small onClick={() => send("budget")}><Typography variant="bodySmall" bold light>Send the budget to the board</Typography></Button> : null}
-              {draft && v.tuitionStatus === "draft" ? <Button small variant="light" onClick={() => send("tuition")}><Typography variant="bodySmall" bold>Send only the tuition schedule</Typography></Button> : null}
-              {waiting ? <Button small variant="light" onClick={() => act(() => planApi.withdraw(v.id), () => "Taken back from the board.")}><Typography variant="bodySmall" bold>Take it back</Typography></Button> : null}
-              <Link href={`/board/${v.boardId}?tab=resolutions`}><Button small variant="text"><Typography variant="bodySmall">Open the board's resolutions</Typography></Button></Link>
+              <Button small disabled={!on || pending} onClick={() => decide("approved")}><Typography variant="bodySmall" bold light>Record ratification</Typography></Button>
+              <Button small disabled={!on || pending} variant="light" onClick={() => decide("not_approved")}><Typography variant="bodySmall" bold>Record a vote against</Typography></Button>
             </Box>
-          ) : null}
-          {!v.boardId && (draft || waiting) ? (
-            <Stack spacing={1.5}>
-              <Alert severity="info">Your board isn't in MyWildflower yet, so record its decision here once it votes. (Set up your board under Board to send resolutions from here.)</Alert>
-              <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", alignItems: "center" }}>
-                <TextField size="small" type="date" label="Date of the vote" InputLabelProps={{ shrink: true }} value={on} onChange={(e) => setOn(e.target.value)} />
-                <TextField size="small" label="Note (meeting, vote)" value={note} onChange={(e) => setNote(e.target.value)} sx={{ width: 320 }} />
-              </Box>
-              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                {v.status === "draft" || v.status === "proposed" ? <Button small onClick={() => decide("budget", "approved")}><Typography variant="bodySmall" bold light>The board approved the budget</Typography></Button> : null}
-                {v.status === "draft" && v.tuitionStatus === "draft" ? <Button small variant="light" onClick={() => decide("tuition", "approved")}><Typography variant="bodySmall" bold>The board approved only the tuition</Typography></Button> : null}
-                <Button small variant="text" onClick={() => decide("budget", "not_approved")}><Typography variant="bodySmall">The board didn't approve it</Typography></Button>
-              </Box>
-            </Stack>
-          ) : null}
-          {v.status === "approved" ? <Typography variant="bodySmall">To change an approved budget mid-year, use "Revise this budget" at the top: the revision goes to the board the same way and replaces this one once approved.</Typography> : null}
-        </Stack>
-      </Panel>
-      {v.status === "draft" && v.tuitionStatus === "draft" ? (
-        <Box>
-          <Button small variant="text" onClick={async () => { if (window.confirm("Delete this draft?")) { const r = await act(() => planApi.remove(v.id)); if (r) window.location.href = `/school/${schoolId}/plan`; } }}>
+          </Stack>
+        </details> : null}
+        {v.editable && !v.tuitionLocked ? <Box>
+          <Button small disabled={pending} variant="text" onClick={async () => { if (window.confirm("Delete this draft?")) { const r = await act(() => planApi.remove(v.id)); if (r) window.location.href = `/school/${schoolId}/plan`; } }}>
             <Typography variant="bodySmall">Delete this draft</Typography>
           </Button>
-        </Box>
-      ) : null}
-    </Stack>
+        </Box> : null}
+      </Stack>
+    </Panel>
   );
 }
 

@@ -1069,7 +1069,7 @@ async function placeResolution(q: Q, boardId: string, r: { id: string; title: st
 }
 
 /** Draft a resolution (from a Library template or your own words), or change a draft, or move it to another meeting. */
-export async function saveResolution(a: Actor, boardId: string, input: { id?: unknown; title?: unknown; body?: unknown; templateKey?: unknown; method?: unknown; meetingId?: unknown; number?: unknown }) {
+export async function saveResolution(a: Actor, boardId: string, input: { id?: unknown; title?: unknown; body?: unknown; templateKey?: unknown; method?: unknown; meetingId?: unknown; number?: unknown }, onCreate?: (q: Q, resolutionId: string) => Promise<void>) {
   const template = input.templateKey === undefined || input.templateKey === null ? null : RESOLUTION_TEMPLATES.find((t) => t.key === input.templateKey);
   if (input.templateKey && !template) throw new BoardError(400, `No such template. Templates: ${RESOLUTION_TEMPLATES.map((t) => t.key).join(", ")}.`);
   const meetingId: string | null | undefined = input.meetingId === undefined ? undefined : input.meetingId === null || input.meetingId === "" ? null
@@ -1108,6 +1108,8 @@ export async function saveResolution(a: Actor, boardId: string, input: { id?: un
     const [r0] = await q(`INSERT INTO board_resolutions (board_id, title, body, template_key, method, number) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
       [boardId, title, body, cols.template_key ?? null, cols.method ?? "meeting", cols.number ?? ""]);
     if (meetingId) await placeResolution(q, boardId, r0, meetingId);
+    // A proposal and its resolution must commit together, even under a concurrent edit.
+    if (onCreate) await onCreate(q, r0.id);
     await log(q, a, boardId, `drafted the resolution "${title}"`);
     const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [r0.id]);
     return shapeResolution(r);

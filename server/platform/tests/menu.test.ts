@@ -45,6 +45,7 @@ await check("own school first, with its board; then guided schools; then other b
   assert.equal(acorn.stage, "open");
   assert.ok(acorn.boardId, "the Acorn board is matched to Acorn by name");
   const items = acorn.sections.flatMap((s) => s.items);
+  assert.equal(items.find((i) => i.key === "planning")!.href, "/school/sup-a/profile");
   assert.equal(items.find((i) => i.key === "board")!.href, `/board/${acorn.boardId}`);
   assert.ok(items.find((i) => i.key === "checklist")!.href.startsWith("/school/sup-a/open-school/osc-a/checklist/"));
   const daisy = m.schools.find((s) => s.name === "Daisy")!;

@@ -1,9 +1,13 @@
 // Budgets, under /api/plan. Thin: each calls ./service.ts as the signed-in person.
 //
+//   GET    /api/plan/vision?school=KEY          the dated five-year plan, school link and reviewed source
+//   POST   /api/plan/vision/preview?school=KEY  { vision, answers?, expectedUpdatedAt, sourceToken }
+//   PUT    /api/plan/vision?school=KEY          the same plus reviewToken and confirm: true
+//   GET    /api/plan/vision/history[/:id]       dated originals, scoped by ?school=KEY
 //   GET    /api/plan/exercises?school=KEY       the planning exercises' questions and the school's answers
-//   PUT    /api/plan/exercises?school=KEY       { answers, schoolName? } (also sent to Field Guide as working school facts)
-//   POST   /api/plan/exercises/decide?school=KEY { note? } marks the working answers decided in Field Guide
-//   POST   /api/plan/exercises/sheet?school=KEY  { schoolName? } makes or redoes the founding plan's Google Sheet
+//   PUT    /api/plan/exercises?school=KEY       { expectedUpdatedAt, answers, schoolName? } (local only)
+//   POST   /api/plan/exercises/decide?school=KEY { sourceToken, confirm: true, note? } settles all working facts
+//   POST   /api/plan/exercises/sheet?school=KEY  retired (410)
 //   GET    /api/plan?school=KEY                 the school's versions (drafts are its scenarios)
 //   GET    /api/plan/fiscal-year?school=KEY     the month the school's fiscal year ends (Field Guide, else June)
 //   GET    /api/plan/adopted?school=KEY         adopted tuition schedules and enrollment plans, by year (for Enrollment)
@@ -32,6 +36,8 @@ import * as staff from "./staff";
 import * as gifts from "./gifts";
 import { updateFoundingSheet } from "./sheet";
 import * as facts from "./facts";
+import * as working from "./working";
+import { VisionError } from "./vision";
 import { BoardError } from "../board/service";
 import { sendAdoptions } from "./adopt";
 
@@ -44,7 +50,7 @@ planRouter.use((req, res, next) => {
 
 const handle = (fn: (req: Request) => Promise<unknown>, status = 200) => async (req: Request, res: Response) => {
   try { res.status(status).json(await fn(req)); } catch (e: any) {
-    if (e instanceof svc.BudgetError || e instanceof BoardError) { res.status(e.status).json({ message: e.message }); return; }
+    if (e instanceof svc.BudgetError || e instanceof BoardError || e instanceof VisionError) { res.status(e.status).json({ message: e.message }); return; }
     console.error("budget route failed:", e?.message ?? e);
     res.status(500).json({ message: "Something went wrong. Please try again." });
   }
@@ -55,10 +61,15 @@ const who = (req: Request): svc.Person => {
 };
 const school = (req: Request) => String(req.query.school ?? "");
 
+planRouter.get("/vision", handle(req => working.vision(who(req), school(req))));
+planRouter.post("/vision/preview", handle(req => working.previewVision(who(req), school(req), req.body ?? {})));
+planRouter.put("/vision", handle(req => working.setMain(who(req), school(req), req.body ?? {})));
+planRouter.get("/vision/history", handle(req => working.history(who(req), school(req))));
+planRouter.get("/vision/history/:id", handle(req => working.history(who(req), school(req), req.params.id)));
 planRouter.get("/exercises", handle((req) => facts.profile(who(req), school(req))));
 planRouter.put("/exercises", handle((req) => facts.saveProfile(who(req), school(req), req.body ?? {})));
 planRouter.post("/exercises/decide", handle((req) => facts.decideProfile(who(req), school(req), req.body ?? {})));
-planRouter.post("/exercises/sheet", handle((req) => updateFoundingSheet(who(req), school(req), typeof req.body?.schoolName === "string" ? req.body.schoolName : null)));
+planRouter.post("/exercises/sheet", handle((req) => updateFoundingSheet(who(req), school(req))));
 planRouter.get("/fiscal-year", handle((req) => staff.fiscalYearEnd(who(req).userId, school(req))));
 planRouter.get("/adopted", handle((req) => svc.adopted(who(req).userId, school(req))));
 planRouter.get("/compare", handle((req) => svc.compare(who(req).userId, String(req.query.ids ?? "").split(","))));

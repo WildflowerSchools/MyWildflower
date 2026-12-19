@@ -53,6 +53,7 @@ const U = await asSystem((q) => q<{ id: string; email: string }>("SELECT id, ema
 const id = (email: string) => U.find((u) => u.email === email)!.id;
 await asSystem(async (q) => {
   await q("DELETE FROM plan_exercises WHERE school_key = 'sup-a'");
+  await q("UPDATE mywildflower.schools SET fg_school_id = $1 WHERE external_identifier = 'sup-a'", [FG_SCHOOL]);
   await q("DELETE FROM school_documents"); await q("DELETE FROM school_doc_folders"); await q("DELETE FROM school_doc_templates");
   await q("INSERT INTO school_doc_templates (key, title, about, google_file_id, kind, stages, position, active) VALUES ('family-handbook', 'Family handbook', 'For families', 'templateAAAAAAAAAAAA', 'document', '{startup}', 1, true), ('old', 'Old', '', 'templateBBBBBBBBBBBB', 'document', '{}', 2, false)");
   await q("DELETE FROM board_boards WHERE school_name IN ('Acorn', 'Wildflower Acorn')");
@@ -83,24 +84,24 @@ await check("the profile reads every question, with no answers yet", async () =>
   assert.ok(q.every((x: any) => x.answer === null && x.status === null));
 });
 
-await check("saving some answers keeps the others and marks them working in Field Guide", async () => {
-  await tl("school_profile_save", { schoolId: "sup-a", answers: { capacity: 24, kind: "Independent" } });
-  const r = await tl("school_profile_save", { schoolId: "sup-a", answers: { dayHours: "8:30 to 3:00" } });
+await check("saving some answers keeps the others without publishing to Field Guide", async () => {
+  const first = await tl("school_profile_save", { schoolId: "sup-a", expectedUpdatedAt: null, answers: { capacity: 24, kind: "Independent" } });
+  const r = await tl("school_profile_save", { schoolId: "sup-a", expectedUpdatedAt: first.data.updatedAt, answers: { dayHours: "8:30 to 3:00" } });
   assert.deepEqual(r.data.saved, ["dayHours"]);
   const q = Object.fromEntries(r.data.sections.flatMap((s: any) => s.questions).map((x: any) => [x.id, x]));
   assert.equal(q.capacity.answer, 24);
-  assert.equal(q.capacity.status, "working");
+  assert.equal(q.capacity.status, "saved here only");
   assert.equal(q.dayHours.answer, "8:30 to 3:00");
-  assert.equal(store.get("kind"), "Independent");
+  assert.equal(store.size, 0);
 });
 
 await check("null clears one answer; an unknown question id is refused", async () => {
-  const r = await tl("school_profile_save", { schoolId: "sup-a", answers: { kind: null } });
+  const r = await tl("school_profile_save", { schoolId: "sup-a", expectedUpdatedAt: (await tl("school_profile_get", {schoolId:"sup-a"})).data.updatedAt, answers: { kind: null } });
   const q = Object.fromEntries(r.data.sections.flatMap((s: any) => s.questions).map((x: any) => [x.id, x]));
   assert.equal(q.kind.answer, null);
   assert.equal(q.capacity.answer, 24);
   assert.equal(store.has("kind"), false);
-  const bad = await tl("school_profile_save", { schoolId: "sup-a", answers: { favouriteColour: "green" } });
+  const bad = await tl("school_profile_save", { schoolId: "sup-a", expectedUpdatedAt: null, answers: { favouriteColour: "green" } });
   assert.equal(bad.error, true);
   assert.match(bad.data.error, /favouriteColour/);
 });
@@ -108,6 +109,24 @@ await check("null clears one answer; an unknown question id is refused", async (
 await check("someone not at the school can't read its profile", async () => {
   const r = await outsider("school_profile_get", { schoolId: "sup-a" });
   assert.equal(r.error, true);
+});
+
+await check("a connector preview is private and confirmation publishes only linked answers once", async () => {
+  const read = await tl("school_plan_get", { schoolId: "sup-a" });
+  assert.equal(read.error, false);
+  const { vision, sourceToken, updatedAt } = read.data;
+  const args = { schoolId: "sup-a", vision, sourceToken, expectedUpdatedAt: updatedAt };
+  const preview = await tl("school_plan_main", args);
+  assert.equal(preview.data.step, "preview");
+  assert.equal(store.size, 0);
+  const send = { ...args, confirmation_key: preview.data.confirmation_key };
+  assert.equal((await outsider("school_plan_main", send)).error, true);
+  assert.equal(store.size, 0);
+  const saved = await tl("school_plan_main", send);
+  assert.equal(saved.data.step, "sent");
+  assert.equal(store.get("capacity"), 24);
+  assert.equal(store.has("vision"), false);
+  assert.equal((await tl("school_plan_main", send)).error, true);
 });
 
 await check("templates list shows only switched-on ones, without Drive ids", async () => {

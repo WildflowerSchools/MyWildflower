@@ -5,25 +5,11 @@ import { Stack, Typography, Button } from "@ui";
 import { money, ratioColor, ratioLabel } from "@lib/plan";
 import AreaPage from "@components/AreaPage";
 
-/**
- * Planning (Matt, Dec 14 2026): the startup plan and the annual plans, one menu item with two tabs. `tab` is "profile"
- * for the startup plan; anything else is the annual plans (their list, one plan, and the side-by-side comparison).
- */
-const INTRO = {
-  profile: "Your school's first five years: the program and ages, size, hours, staff and pay, tuition and space you decide on during the Startup Journey, and what they add up to each year. You answer it a step at a time, and it stays the same unless you decide to reconsider something. Your first annual plan can be made from it.",
-  plans: "Your enrollment, tuition, daily schedule, staffing and budget for a school year, worked out together. Use one part or all of them. Drafts are scenarios: copy one to try another idea, compare them, and send the one you choose to your board.",
-};
 export function PlanFrame({ schoolId, tab, title, children }) {
-  const which = tab === "profile" ? "profile" : "plans";
-  const tabs = [["profile", "Startup plan", `/school/${schoolId}/profile`], ["plans", "Annual plans and scenarios", `/school/${schoolId}/plan`]];
+  const base = `/school/${schoolId}`;
+  const tabs = [["profile", "5 year plan", `${base}/profile`], ["year", "Year 1 detail", `${base}/profile?view=year`], ["plans", "Versions", `${base}/plan`]];
   return (
-    <AreaPage
-      pageTitle={title || (which === "profile" ? "Startup plan" : "Annual plans")}
-      title="Planning"
-      intro={INTRO[which]}
-      tabs={tabs}
-      tab={which}
-    >
+    <AreaPage pageTitle={title || "Planning"} title="Planning" tabs={tabs} tab={tab || "plans"}>
       {children}
     </AreaPage>
   );

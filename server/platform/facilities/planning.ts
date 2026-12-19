@@ -2,7 +2,7 @@ import { planningSpaceCost } from "@shared/facilities/calc";
 import type { FacilityDraft } from "@shared/facilities/workingPlan";
 import type { Q } from "../db";
 import { foundingPlan } from "../plan/founding";
-import { cleanAnswers, compute, fromExercises, programsFor, totalCapacity } from "../plan/model";
+import { cleanAnswers, compute, fromExercises, fullEnrollmentInputs, programsFor, totalCapacity } from "../plan/model";
 import { emptyPlanning, type PlanningSummary } from "@shared/facilities/planning";
 
 type Row = {
@@ -40,7 +40,9 @@ export function projectPlan(schoolKey: string, row: Row): PlanningSummary {
   const raw = row.answers ?? {};
   const programDetails = Array.isArray(raw.programDetails) ? raw.programDetails.map(r =>
     Array.isArray(r) ? r.map(c => typeof c === "number" ? String(c) : c) : []) : [];
+  // Only the locally reviewed, validated snapshot from plan_exercises can supply a vision.
   const a = cleanAnswers({ ...raw, programDetails });
+  if (raw.vision) a.vision = raw.vision;
   p.schoolType = String(a.kind ?? "");
   p.licensed = a.licensingPath === "Licensed" ? "Yes" : a.licensingPath === "License-exempt" ? "No" : a.licensingPath ? "Don't know" : "";
   p.openingDate = String(a.firstDayOfSchool ?? "");
@@ -60,13 +62,14 @@ export function projectPlan(schoolKey: string, row: Row): PlanningSummary {
     return programsFor(a, y, enrollment ?? capacity, capacity).reduce((n, r) => n + r.students, 0);
   });
 
-  // Recompute at full enrollment, independent of the ramp and one-time costs.
-  // Use a single full row to avoid a per-program Year 5 count overriding capacity.
-  const inputs = fromExercises({ ...a, programDetails: [], enrollmentByYear: [null, null, null, null, capacity], staffByYear: [] }, 4);
+  // Preserve each room's staffing requirements at full enrollment. The rent
+  // offered for the opening year and the fifth-year cost test use different dates.
+  const inputs = a.vision ? fullEnrollmentInputs(a) :
+    fromExercises({ ...a, programDetails: [], enrollmentByYear: [null, null, null, null, capacity], staffByYear: [] }, 4);
   p.plannedArea = inputs.facilities.squareFeet || null;
   p.indoorPerChild = typeof a.sqftIndoor === "number" ? a.sqftIndoor : null;
   p.outdoorPerChild = typeof a.sqftOutdoor === "number" ? a.sqftOutdoor : null;
-  if (inputs.facilities.squareFeet > 0 && a.rentPerSqft != null) p.rentMonthly = inputs.facilities.rentMonthly;
+  if (inputs.facilities.squareFeet > 0 && a.rentPerSqft != null) p.rentMonthly = fromExercises(a).facilities.rentMonthly;
   if (!row.facility_draft && p.rentMonthly != null) {
     const estimate = foundingPlan(a);
     p.estimatedYearCosts = estimate.years.map(y => y.facility);
@@ -87,15 +90,18 @@ export function projectPlan(schoolKey: string, row: Row): PlanningSummary {
   const missing = (label: string, step: string) => p.missing.push({ label, step });
   if (!capacity) missing("Planned places", "enrollment");
   if (!p.firstYear) missing("First school year", "enrollment");
-  if (!a.staffTeacherLeaders || Number(a.staffTeacherLeaders) > 2 || a.staffAssistants == null || a.staffBeforeAfter == null) missing("Staffing at full enrollment", "schedule");
+  if (!a.staffTeacherLeaders || a.staffAssistants == null || (!a.vision && (Number(a.staffTeacherLeaders) > 2 || a.staffBeforeAfter == null))) missing("Staffing at full enrollment", "schedule");
   if (inputs.staffing.positions.some(r => r.count && !r.salary) || (Number(a.staffTeacherLeaders) > 1 && !a.salaryTL2)) missing("Staff pay", "compensation");
   if (a.payrollTaxPct == null || a.otherCostPerStudent == null) missing("Payroll and running costs", "costs");
-  // The founding plan has no structured interest schedule. An active loan
-  // prevents calculating an expense share until Planning can supply it.
-  if (["Started", "Submitted", "Approved"].includes(String(a.loanApplicationStage))) missing("Loan interest unavailable", "startup");
+  if (["Started", "Submitted", "Approved"].includes(String(a.loanApplicationStage)) &&
+      !(a.vision as { loanAmount?: number } | undefined)?.loanAmount) missing("Loan interest unavailable", "startup");
   if (!p.missing.length) {
     inputs.facilities.rentMonthly = 0;
-    for (const role of inputs.staffing.positions) role.salary *= 1.03 ** 4;
+    // Facilities adds its own utilities, lease charges and repairs. The
+    // integrated budget already includes projected wages and interest.
+    inputs.facilities.utilitiesMonthly = 0;
+    inputs.facilities.otherAnnual = 0;
+    if (!a.vision) for (const role of inputs.staffing.positions) role.salary *= 1.03 ** 4;
     const expenses = compute(inputs).totalExpenses;
     if (expenses > 0) p.nonSpaceExpenses = expenses;
   }

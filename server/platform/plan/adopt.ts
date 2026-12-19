@@ -12,7 +12,6 @@ import { backgroundJobsAllowed } from "../../staging";
 import { asSystem, type Q } from "../db";
 import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
 import { AGE_GROUPS, cleanInputs, compute, fiscalLabel, fundraisingPlan, type Inputs } from "./model";
-import { fieldGuideSchool } from "./staff";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const minutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
@@ -100,7 +99,7 @@ export async function queueAdoption(q: Q, v: any, scope: "budget" | "tuition", a
     [v.id, v.school_key, scope, JSON.stringify(facts), effectiveFrom(v.fiscal_year, adoptedOn), source]);
 }
 
-interface Waiting { id: string; version_id: string; school_key: string; facts: Record<string, unknown>; effective_from: unknown; source: string; board_id: string | null; fg_school_id: string | null }
+interface Waiting { id: string; version_id: string; school_key: string; facts: Record<string, unknown>; effective_from: unknown; source: string; board_id: string | null; fg_school_id: string | null; target: string | null }
 export interface Viewer { userId: string; email: string }
 
 const dayOf = (v: unknown) => (v instanceof Date ? `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}` : String(v).slice(0, 10));
@@ -110,7 +109,7 @@ async function candidates(w: Waiting, viewer?: Viewer): Promise<string[]> {
   const out: string[] = viewer?.email ? [viewer.email.toLowerCase()] : [];
   if (w.board_id) {
     const rows = await asSystem((q) => q<{ email: string }>(
-      `SELECT email FROM board_members WHERE board_id = $1 AND status = 'active' AND kind IN ('teacher_leader', 'director')
+      `SELECT email FROM board_members WHERE board_id = $1 AND status = 'active' AND kind IN ('teacher_leader', 'director') AND (term_start IS NULL OR term_start <= current_date) AND (term_end IS NULL OR term_end >= current_date)
         ORDER BY kind = 'teacher_leader' DESC, email LIMIT 12`, [w.board_id]));
     for (const r of rows) if (!out.includes(r.email)) out.push(r.email);
   }
@@ -119,7 +118,7 @@ async function candidates(w: Waiting, viewer?: Viewer): Promise<string[]> {
 
 async function note(id: string, set: { written?: unknown; failed?: string; error?: string }) {
   await asSystem((q) => q(
-    `UPDATE plan_fact_writes SET attempts = attempts + 1, updated_at = now(),
+    `UPDATE plan_fact_writes SET attempts = attempts + 1, updated_at = now(), sending_since = NULL,
             written_at = CASE WHEN $2::jsonb IS NOT NULL THEN now() ELSE written_at END,
             result = coalesce($2::jsonb, result),
             failed_at = CASE WHEN $3::text IS NOT NULL THEN now() ELSE failed_at END,
@@ -137,14 +136,24 @@ export async function sendAdoptions(o: { schoolKey?: string; viewer?: Viewer } =
   let sent = 0;
   try {
     const waiting = await asSystem((q) => q<Waiting>(
-      `SELECT w.id, w.version_id, w.school_key, w.facts, w.effective_from, w.source, v.board_id, b.fg_school_id
+      `SELECT w.id, w.version_id, w.school_key, w.facts, w.effective_from, w.source, v.board_id, wf_plan_sync_target(w.school_key) AS fg_school_id, v.ratification->>'target' AS target
          FROM plan_fact_writes w JOIN plan_versions v ON v.id = w.version_id
-         LEFT JOIN board_boards b ON b.id = v.board_id
         WHERE w.written_at IS NULL AND w.failed_at IS NULL AND ($1::text IS NULL OR w.school_key = $1)
         ORDER BY w.effective_from, w.created_at LIMIT 50`, [o.schoolKey ?? null]));
     for (const w of waiting) {
-      let fg = w.fg_school_id;
-      if (!fg && o.viewer && o.schoolKey === w.school_key) fg = await fieldGuideSchool(o.viewer.userId, w.school_key).catch(() => null);
+      // The background worker and the user opening Planning can race. Claim
+      // just this row and allow recovery if a worker stops mid-request.
+      const [claim] = await asSystem(q => q(
+        `UPDATE plan_fact_writes SET sending_since = now()
+           WHERE id = $1 AND written_at IS NULL AND failed_at IS NULL
+             AND (sending_since IS NULL OR sending_since < now() - interval '5 minutes')
+         RETURNING id`, [w.id]));
+      if (!claim) continue;
+      const fg = w.fg_school_id;
+      if ((w.target && fg !== w.target) || (w.board_id && fg !== w.board_id)) {
+        await note(w.id, { error: "The school link changed. Check the ratified plan and its school before retrying." });
+        continue;
+      }
       if (!fg) { await note(w.id, { error: "This school isn't linked to Field Guide yet." }); continue; }
       const body = { facts: w.facts, source: w.source, effectiveFrom: dayOf(w.effective_from) };
       let done = false;

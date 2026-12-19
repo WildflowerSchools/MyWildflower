@@ -8,7 +8,7 @@
 //
 // Field Guide moves a school only forward, only while it is working toward opening, and never to year 1 (opening and
 // pausing stay with staff for now). The other milestones whose facts Field Guide had no place for (licensing, bank,
-// state filings, calendar, benefits, loan stage, handbook) are answered on the School profile, which saves them there.
+// state filings, calendar, benefits, loan stage, handbook) are published only from a reviewed main plan.
 //
 // Each completion waits in journey_fact_writes (sql/029) with who completed it, so nothing is lost when Field Guide
 // can't be reached; the server sends it at once and tries again every few minutes.
@@ -17,7 +17,7 @@ import { backgroundJobsAllowed } from "../../staging";
 import { asSystem } from "../db";
 import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
 import { menuFor } from "../menu/service";
-import { fieldGuideSchool } from "./staff";
+import { planningTarget } from "./staff";
 
 export interface MilestoneWrite { stage?: "planning" | "startup"; dateFact?: string; settleWorking?: boolean; profileSection?: string }
 
@@ -55,8 +55,8 @@ export async function milestoneCompleted(o: { userId: string; email: string; wor
     const w = milestoneWrites(o.title);
     if (!w || (!w.stage && !w.dateFact && !w.settleWorking) || !fieldGuideConfigured()) return;
     const school = (await menuFor(o.userId)).schools.find((s) => s.journeyKey === o.workflowKey);
-    if (!school) return;
-    const fg = await fieldGuideSchool(o.userId, school.key);
+    if (!school || school.relation !== "teacher_leader") return;
+    const fg = await planningTarget(o.userId, school.key);
     if (!fg) return;
     const completedOn = o.completedOn ?? todayIso();
     const payload = {

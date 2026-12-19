@@ -72,8 +72,14 @@ export async function fieldGuideSchool(userId: string, schoolKey: string): Promi
   return row?.fg_school_id ?? null;
 }
 
+/** Resolve the verified relationship directly, including schools without a board. */
+export async function planningTarget(userId: string, schoolKey: string): Promise<string | null> {
+  const [row] = await asUser(userId, q => q("SELECT wf_plan_target($1) AS target", [schoolKey]));
+  return row?.target ?? null;
+}
+
 async function mustSee(userId: string, schoolKey: string) {
-  const [r] = await asUser(userId, (q) => q<{ ok: boolean }>("SELECT wf_plan_school_ok($1) AS ok", [schoolKey]));
+  const [r] = await asUser(userId, (q) => q<{ ok: boolean }>("SELECT wf_plan_details($1) AS ok", [schoolKey]));
   if (!r?.ok) throw new BudgetError(403, "You can only see your own school's plans.");
 }
 
@@ -83,7 +89,7 @@ export interface SchoolPeople { connected: boolean; linked: boolean; people: Arr
 export async function schoolPeople(userId: string, schoolKey: string): Promise<SchoolPeople> {
   await mustSee(userId, schoolKey);
   if (!fieldGuideConfigured()) return { connected: false, linked: false, people: [] };
-  const fg = await fieldGuideSchool(userId, schoolKey);
+  const fg = await planningTarget(userId, schoolKey);
   if (!fg) return { connected: true, linked: false, people: [] };
   try {
     const r = await fieldGuide<{ staff: Array<{ personId: string; name: string; role: string | null }> }>("GET", `/schools/${fg}/staff`);
@@ -178,7 +184,7 @@ export async function fiscalYearEnd(userId: string, schoolKey: string): Promise<
   await mustSee(userId, schoolKey);
   const dflt = { month: 6, source: "default" as const };
   if (!fieldGuideConfigured()) return dflt;
-  const fg = await fieldGuideSchool(userId, schoolKey);
+  const fg = await planningTarget(userId, schoolKey);
   if (!fg) return dflt;
   try {
     const d = await fieldGuide<{ school: { legalEntity: { fiscalYearEndMonth: number | null } | null } }>("GET", `/schools/${fg}`);

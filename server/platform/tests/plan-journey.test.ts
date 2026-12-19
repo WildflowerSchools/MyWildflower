@@ -18,6 +18,7 @@ const tl = { userId: u.id, email: "tl1@school.org" };
 const FG_SCHOOL = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 await asSystem(async (q) => {
   await q("DELETE FROM journey_fact_writes");
+  await q("UPDATE mywildflower.schools SET fg_school_id = $1 WHERE external_identifier = 'sup-c'", [FG_SCHOOL]);
   await q("DELETE FROM board_boards WHERE school_name = 'Clover'");
   const [b] = await q<{ id: string }>("INSERT INTO board_boards (name, school_name, creator_email, fg_school_id) VALUES ('Clover board', 'Clover', 'tl1@school.org', $1) RETURNING id", [FG_SCHOOL]);
   await q(`INSERT INTO board_members (board_id, email, kind, access, status) VALUES ($1, 'tl1@school.org', 'teacher_leader', 'manage', 'active')
@@ -46,6 +47,15 @@ await check("knows which milestones write to Field Guide", () => {
   assert.deepEqual(j.milestoneWrites("Sign Wildflower Network Membership Agreement"), { stage: "startup" });
   assert.deepEqual(j.milestoneWrites("Open a bank account"), { profileSection: "startup" });
   assert.equal(j.milestoneWrites("Learn about the Wildflower school model"), null);
+});
+
+await check("a guide or a matching board name cannot authorize a school write", async () => {
+  await j.milestoneCompleted({ ...tl, workflowKey: "ssj-c", title: "Complete Visioning Advice Process" });
+  assert.equal(sent.length, 0);
+  await asSystem(async q => {
+    const [r] = await q("INSERT INTO mywildflower.school_relationships (person_id, school_id) VALUES (7001, 8003) RETURNING id");
+    await q("INSERT INTO mywildflower.taggings(tag_id, taggable_type, taggable_id, context) VALUES (1,'SchoolRelationship',$1,'roles')", [r.id]);
+  });
 });
 
 await check("the visioning advice process: the date, decided, then the stage, for the person who completed it", async () => {
@@ -91,5 +101,10 @@ await check("a journey that isn't the person's own, or a milestone that writes n
   assert.equal(sent.length, before);
 });
 
+await asSystem(async q => {
+  await q("DELETE FROM mywildflower.taggings WHERE taggable_type='SchoolRelationship' AND taggable_id IN (SELECT id FROM mywildflower.school_relationships WHERE school_id=8003 AND person_id=7001)");
+  await q("DELETE FROM mywildflower.school_relationships WHERE school_id=8003 AND person_id=7001");
+  await q("UPDATE mywildflower.schools SET fg_school_id = NULL WHERE external_identifier = 'sup-c'");
+});
 console.log(`${n} checks passed`);
 process.exit(0);

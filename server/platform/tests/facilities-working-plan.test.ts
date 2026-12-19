@@ -127,8 +127,9 @@ try {
   for (const user of [member, support]) {
     assert.equal((await search.getProject(user.id, project.id)).role, "editor");
     await denied(applyFacilityDraft(user.id, project.id, pending, "web"), 403);
-    await assert.rejects(asUser(user.id, q => q("UPDATE plan_exercises SET facility_draft=$2 WHERE school_key=$1",
-      [school, JSON.stringify(initial.proposed)])), (e: any) => e.code === "42501");
+    // Planning RLS now hides the row even from a project editor.
+    assert.deepEqual(await asUser(user.id, q => q("UPDATE plan_exercises SET facility_draft=$2 WHERE school_key=$1 RETURNING school_key",
+      [school, JSON.stringify(initial.proposed)])), []);
   }
   const viewer = await search.createProject(member.id, { name, schoolKey: school }, "web");
   await search.addMember(member.id, viewer.id, leader.email, "viewer", "web");

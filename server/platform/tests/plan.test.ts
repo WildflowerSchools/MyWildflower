@@ -1,11 +1,13 @@
-// Budgets: the planning exercises, versions (drafts are scenarios), comparing them, sending a budget or only
-// its tuition schedule to the board as a resolution, the board's vote coming back as approval (and replacing
+// Budgets: the planning exercises, versions (drafts are scenarios), comparing them, sending a complete plan and preserving historical
+// tuition decisions as a resolution, the board's vote coming back as approval (and replacing
 // the year's earlier approved budget), approval recorded by hand, revisions, and what Enrollment reads.
-// Reuses support.test.ts's stub MyWildflower users and schools (run it first).
+// Reuses support, calendar and menu tests’ stub MyWildflower users and schools (run it first).
 // Run: DATABASE_URL=... npx tsx server/platform/tests/budget.test.ts
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { asSystem, asUser, migratePlatform } from "../db";
+import { visionResult } from "../plan/vision";
 import { compute, coverage, fromExercises, blankInputs, cleanInputs, staffingNeeds } from "../plan/model";
 
 const s = await import("../plan/service");
@@ -84,14 +86,14 @@ await check("ratios: each part of the day is checked against the rule, room by r
   assert.ok(compute(i).warnings.some((w) => /enough adults/.test(w)));
 });
 
-await check("exercises: only the school and the support team; answers kept to known questions; a first draft from them", async () => {
+await check("exercises: only the school teacher leaders; answers kept to known questions; a first draft from them", async () => {
   await rejects(s.getExercises(other.userId, "sup-a"), /own school/, 403);
   const r = await s.saveExercises(tl, "sup-a", { schoolName: "Acorn", answers: { kind: "Independent", capacity: 24, firstYear: 2026, enrollmentByYear: [12, 18, 24], tuitionFull: 15000, tuitionModerate: 11250, tuitionReduced: 7500, mixFull: 60, mixModerate: 25, mixReduced: 15, salaryTL1: 52000, sqftIndoor: 35, rentPerSqft: 24, nonsense: "x" } });
   assert.equal(r.answers.capacity, 24);
   assert.equal((r.answers as any).nonsense, undefined);
   assert.equal(r.indoorSquareFeet, 1050);
   assert.equal(r.preview.students, 12);
-  assert.equal((await s.getExercises(staff.userId, "sup-a")).answers.tuitionFull, 15000);
+  await rejects(s.getExercises(staff.userId, "sup-a"), /own school/, 403);
   const i = fromExercises(r.answers, 1);
   assert.equal(i.enrollment.programs[0].students, 18);
   assert.equal(i.tuition.moderateDiscount, 25);
@@ -125,23 +127,31 @@ await check("drafts change; compare shows them side by side", async () => {
   await rejects(s.compare(tl.userId, [first.id]), /two to four/, 400);
 });
 
-let tuitionRes: string;
-await check("the tuition schedule alone goes to the board; the board's vote makes it adopted; the rest stays editable", async () => {
-  const r = await s.sendToBoard(tl, first.id, { scope: "tuition" });
-  assert.equal(r.tuitionStatus, "proposed");
-  assert.equal(r.status, "draft");
-  assert.equal(r.editable, false);
-  tuitionRes = r.resolution.id;
-  const res = await board.listResolutions(tl.userId, boardId);
-  assert.match(res.find((x: any) => x.id === tuitionRes)!.title, /Tuition schedule for 2027-28/);
-  await rejects(s.updateVersion(tl.userId, first.id, { notes: "x" }), /gone to the board/, 409);
+async function reviewed(id: string) {
+  return { scope: "plan", revision: (await s.getVersion(tl.userId, id)).revision, confirm: true };
+}
+await check("reject partial votes and preserve an existing tuition-only proposal through two migrations", async () => {
+  for (const scope of ["budget","tuition", undefined]) {
+    await rejects(s.sendToBoard(tl, first.id, { scope }), /complete plan/, 409);
+    await rejects(s.recordDecision(tl, first.id, { scope, decision: "approved" }), /complete plan/, 409);
+  }
+  const legacy = await s.createVersion(tl, { from: first.id });
+  const { id: tuitionRes } = await board.saveResolution(actor, boardId, { title: "Historical tuition", body: "Adopt the tuition schedule." });
+  const sql = readFileSync(new URL("../sql/055_annual_outlook.sql", import.meta.url), "utf8");
+  await asSystem(async q => {
+    await q("UPDATE plan_versions SET tuition_status='proposed', scope='tuition', tuition_resolution_id=$2, board_id=$3, outlook=NULL WHERE id=$1", [legacy.id, tuitionRes, boardId]);
+    await q(sql); await q(sql);
+  });
+  await rejects(s.updateVersion(tl.userId, legacy.id, { notes: "x" }), /gone to the board/, 409);
   await board.decideResolution(actor, boardId, tuitionRes, { status: "adopted", adoptedOn: "2026-11-20", votesYes: 2 });
-  const v = await s.getVersion(tl.userId, first.id);
+  const v = await s.getVersion(tl.userId, legacy.id);
   assert.equal(v.tuitionStatus, "approved");
+  assert.equal(v.wholePlan, false);
+  await rejects(s.sendToBoard(tl, v.id, await reviewed(v.id)), /earlier tuition/, 409);
   assert.equal(v.tuitionApprovedOn, "2026-11-20");
   assert.equal(v.editable, true);
   const changed = { ...v.inputs, tuition: { ...v.inputs.tuition, rates: [{ program: "x", option: "", annual: 1 }] }, otherIncome: [{ name: "Grant", amount: 5000 }] };
-  const u = await s.updateVersion(tl.userId, first.id, { inputs: changed });
+  const u = await s.updateVersion(tl.userId, legacy.id, { inputs: changed });
   assert.equal(u.inputs.tuition.rates[0].annual, 15000, "the adopted schedule doesn't change");
   assert.equal(u.inputs.otherIncome[0].amount, 5000);
   const a = await s.adopted(tl.userId, "sup-a");
@@ -151,19 +161,29 @@ await check("the tuition schedule alone goes to the board; the board's vote make
 
 let approvedId: string;
 await check("the budget goes to the board; withdraw takes it back; adopted makes it approved and locked", async () => {
-  let r = await s.sendToBoard(tl, first.id, { scope: "budget" });
+  let r = await s.sendToBoard(tl, first.id, await reviewed(first.id));
   assert.equal(r.status, "proposed");
-  assert.equal(r.tuitionStatus, "approved", "the tuition adopted on its own stays as it was");
+  assert.equal(r.tuitionStatus, "proposed");
+  assert.equal(r.resolutionId, r.tuitionResolutionId);
+  assert.equal(r.outlook?.years.length, 5);
+  await rejects(board.saveResolution(actor, boardId, { id: r.resolution.id, body: "A different vote" }), /Withdraw/);
   r = await s.withdraw(tl, first.id);
   assert.equal(r.status, "draft");
   assert.ok(!(await board.listResolutions(tl.userId, boardId)).some((x: any) => /Operating budget/.test(x.title)), "its draft resolution is gone");
-  r = await s.sendToBoard(tl, first.id, { scope: "budget" });
+  r = await s.sendToBoard(tl, first.id, await reviewed(first.id));
   const res = (await board.listResolutions(tl.userId, boardId)).find((x: any) => x.id === r.resolution.id)!;
   assert.match(res.body, /Total income/);
+  assert.match(res.body, /five-year outlook/);
+  assert.ok(!res.body.includes("52,000"));
+  const before = r.outlook;
+  await s.saveExercises(tl, "sup-a", { answers: { capacity: 25, firstYear: 2027, tuitionFull: 10000 } });
   await board.decideResolution(actor, boardId, r.resolution.id, { status: "adopted", adoptedOn: "2026-12-05", votesYes: 2 });
   const v = await s.getVersion(tl.userId, first.id);
   assert.equal(v.status, "approved");
   assert.equal(v.approvedOn, "2026-12-05");
+  assert.deepEqual(v.outlook, before);
+  assert.equal(v.wholePlan, true);
+  assert.equal(v.factsToFieldGuide.length, 1);
   assert.equal(v.editable, false);
   await rejects(s.deleteVersion(tl.userId, first.id), /Only drafts/, 409);
   // Nobody gets round the server: the database refuses changes to a version that isn't a draft.
@@ -184,8 +204,8 @@ await check("a revision of the approved budget, approved by hand, replaces it; s
     await q("INSERT INTO board_members (board_id, email, kind, access, status) VALUES ($1, 'chair@board.test', 'director', 'manage', 'active') ON CONFLICT DO NOTHING", [boardId]);
     await q("UPDATE board_members SET access = 'view' WHERE board_id = $1 AND email = 'tl1@school.org'", [boardId]);
   });
-  await rejects(s.sendToBoard(tl, rev.id, { scope: "budget", boardId }), /edit the board's papers/, 403);
-  const d = await s.recordDecision(tl, rev.id, { scope: "budget", decision: "approved", approvedOn: "2027-11-02", note: "Approved at the November meeting" });
+  await rejects(s.sendToBoard(tl, rev.id, { ...await reviewed(rev.id), boardId }), /read this board/, 403);
+  const d = await s.recordDecision(tl, rev.id, { ...await reviewed(rev.id), decision: "approved", approvedOn: "2026-11-02", note: "Approved at the November meeting" });
   assert.equal(d.status, "approved");
   assert.match(d.approvalNote, /November meeting/);
   const old = await s.getVersion(tl.userId, approvedId);
@@ -198,11 +218,17 @@ await check("a revision of the approved budget, approved by hand, replaces it; s
 
 await check("a resolution the board voted down comes back as not approved; a deleted one as a draft again", async () => {
   await asSystem((q) => q("UPDATE board_members SET access = 'manage' WHERE board_id = $1 AND email = 'tl1@school.org'", [boardId]));
-  const r = await s.sendToBoard(tl, scenario.id, { scope: "budget" });
+  await rejects(s.sendToBoard(tl, scenario.id, { scope:"plan", confirm:true, revision: scenario.revision }), /changed/, 409);
+  const choice = await reviewed(scenario.id);
+  const outcomes = await Promise.allSettled([s.sendToBoard(tl, scenario.id, choice), s.sendToBoard(tl, scenario.id, choice)]);
+  const accepted = outcomes.filter(o => o.status === "fulfilled");
+  assert.equal(accepted.length, 1);
+  const r = accepted[0].value;
+  assert.equal((await board.listResolutions(tl.userId, boardId)).filter((x: any) => x.body.includes(scenario.id)).length, 1);
   await board.decideResolution(actor, boardId, r.resolution.id, { status: "failed" });
   assert.equal((await s.getVersion(tl.userId, scenario.id)).status, "not_approved");
   const again = await s.createVersion(tl, { from: scenario.id, name: "Try again" });
-  const r2 = await s.sendToBoard(tl, again.id, { scope: "budget" });
+  const r2 = await s.sendToBoard(tl, again.id, await reviewed(again.id));
   await board.deleteResolution(actor, boardId, r2.resolution.id);
   const v = await s.getVersion(tl.userId, again.id);
   assert.equal(v.status, "draft");
@@ -213,7 +239,7 @@ await check("a resolution the board voted down comes back as not approved; a del
 
 await check("the board can't rescind the resolution that approved a budget; adopting a new one replaces it", async () => {
   const draft = await s.createVersion(tl, { from: scenario.id, name: "Adopted, then replaced" });
-  const sent = await s.sendToBoard(tl, draft.id, { scope: "budget" });
+  const sent = await s.sendToBoard(tl, draft.id, await reviewed(draft.id));
   await board.decideResolution(actor, boardId, sent.resolution.id, { status: "adopted", adoptedOn: "2026-12-10", votesYes: 2 });
   assert.equal((await s.getVersion(tl.userId, draft.id)).status, "approved");
   for (const status of ["rescinded", "failed", "draft"]) await rejects(board.decideResolution(actor, boardId, sent.resolution.id, { status }), /can't be rescinded/, 409);
@@ -221,7 +247,7 @@ await check("the board can't rescind the resolution that approved a budget; adop
   assert.equal(still.status, "approved");
   assert.equal(still.approvedOn, "2026-12-10");
   const next = await s.createVersion(tl, { from: draft.id, name: "The new budget" });
-  const sent2 = await s.sendToBoard(tl, next.id, { scope: "budget" });
+  const sent2 = await s.sendToBoard(tl, next.id, await reviewed(next.id));
   await board.decideResolution(actor, boardId, sent2.resolution.id, { status: "adopted", adoptedOn: "2026-12-12", votesYes: 2 });
   assert.equal((await s.getVersion(tl.userId, next.id)).status, "approved");
   assert.equal((await s.getVersion(tl.userId, draft.id)).status, "replaced");
@@ -246,6 +272,34 @@ await check("the age group follows the program's name or the ages the startup pl
   i.staffing.positions[0].salary = 88000;
   i.fundraising.institutions = [{ name: "A funder", kind: "foundation", ask: 100000, likelihood: 50, status: "prospect", deadline: "", campaign: "", restricted: "no", note: "" }];
   assert.ok(compute(i).warnings.some((w) => /not awarded yet/.test(w)), JSON.stringify(compute(i).warnings));
+});
+
+await check("dated plan, cash, copy and outlook remain tied to one reviewed revision", async () => {
+  const a = visionResult({ firstYear: 2031, capacity: 12, tuitionFull: 13500 }, null);
+  const model = visionResult(a.answers, null, { ...a.vision, startupCosts: 5000, cash: { fiscalStartMonth: 1 } });
+  await asSystem(q => q("UPDATE plan_exercises SET answers = $1, updated_at = now() WHERE school_key = 'sup-a'", [model.answers]));
+  const annual = await s.createVersion(tl, { schoolKey: "sup-a", fiscalYear: 2031, from: "exercises" });
+  assert.equal(annual.outlook!.years[0].startsOn, "2031-01-01");
+  assert.equal(annual.outlook!.months!.length, 12);
+  assert.equal(annual.outlook!.months![9].label, "Oct 2031");
+  assert.equal(annual.outlook!.years[0].net, annual.summary.net);
+  assert.equal(annual.summary.net, model.plan.years[0].net);
+  assert.equal(annual.outlook!.months![11].closing, model.cash.years[0].closing);
+  const updated = await s.updateVersion(tl.userId, annual.id, {
+    revision: annual.revision, inputs: { ...annual.inputs, otherIncome: [{ name: "Extra", amount: 1000 }] },
+  });
+  assert.equal(updated.outlook!.years[0].totalIncome, model.plan.years[0].totalIncome + 1000);
+  await rejects(s.updateVersion(tl.userId, annual.id, { revision: annual.revision, notes: "stale" }), /changed/, 409);
+  const vote = await s.recordDecision(tl, annual.id, { ...await reviewed(annual.id), decision:"approved", approvedOn:"2025-11-10" });
+  assert.equal(vote.effectiveFrom, "2031-01-01");
+  const next = await s.createVersion(tl, { from: annual.id, fiscalYear: 2032 });
+  assert.equal(next.inputs!.tuition.rates[0].annual, model.plan.years[1].fullTuition![0]);
+  assert.equal(next.inputs!.otherIncome[0].amount, 1000);
+  assert.equal(next.outlook!.years[1].startup, 0);
+  assert.deepEqual(vote.outlook, (await s.getVersion(tl.userId, annual.id)).outlook);
+  const blank = await s.createVersion(tl, { schoolKey: "sup-a", fiscalYear: 2032, from: "blank" });
+  assert.equal((await s.compare(tl.userId, [annual.id, next.id, blank.id, scenario.id])).versions.length, 4);
+  await rejects(s.sendToBoard(tl, blank.id, await reviewed(blank.id)), /planned places/, 409);
 });
 
 await asSystem(async (q) => {
