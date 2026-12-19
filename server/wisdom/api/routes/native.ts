@@ -1,3 +1,4 @@
+import { pickerConfig, sourceUses } from "../lib/source-policy.js";
 import { Router } from "express5";
 import multer from "multer";
 import { z } from "zod";
@@ -5,7 +6,7 @@ import { and, desc, eq, getDb, inArray, itemMeta, itemVersions, items, jobs, pla
 import { actor, requireStaff, requireUser } from "../auth.js";
 import { extractText } from "../lib/extract.js";
 import { embedItems, summarizeItems } from "../services/indexer.js";
-import { copyToWisdomDrive, driveDownload, driveMeta, exportGoogle, googleUrl, inWisdomDrive, mirrorImages, guessMime, hasEmbeddedImages, isGoogleAppsMime, markdownToHtml, parseGoogleLink, readNativeContent, refreshNativeItem, snapshotIfChanged, toNodeStream, uploadToDrive, type GoogleKind, type NativeKind } from "../services/native.js";
+import { copyToWisdomDrive, driveDownload, driveMeta, googleUrl, inWisdomDrive, mirrorImages, guessMime, hasEmbeddedImages, isGoogleAppsMime, markdownToHtml, parseGoogleLink, readNativeContent, refreshNativeItem, snapshotIfChanged, toNodeStream, uploadToDrive, type GoogleKind, type NativeKind } from "../services/native.js";
 import { resolveLanguage } from "../services/language.js";
 import { getSettings } from "../settings.js";
 import { loadVectors } from "../services/vectors.js";
@@ -26,9 +27,11 @@ export async function createNativeItem(input: CreateInput): Promise<{ id: string
   if (input.kind === "google") {
     const g = parseGoogleLink(input.url ?? ""); if (!g) throw new Error("That is not a Google Docs, Sheets, Slides, or Drive link");
     googleFileId = g.id; googleKind = g.kind; url = googleUrl(g.kind, g.id);
-    const meta = await driveMeta(g.id); if (meta) { driveMime = meta.mimeType; if (!title) title = meta.name; if (meta.webViewLink) url = meta.webViewLink; }
-    // Without the service account (or for a file shared only by link) the export itself carries the title.
-    if (!title) { const ex = await exportGoogle(g.kind, g.id, driveMime); if (ex.status !== "ok") throw new Error(ex.status === "private" ? "That Google file is private. Share it with anyone with the link, or with the Wildflower Wisdom service account." : "That Google file could not be read."); title = ex.title?.trim() || "Untitled Google file"; }
+    const meta = await driveMeta(g.id);
+    if (!meta) throw new Error("Wisdom needs access to this file. Choose it in Google Drive or ask its owner to share it with the Library account. Check that downloading is allowed.");
+    driveMime = meta.mimeType;
+    if (!title) title = meta.name;
+    if (meta.webViewLink) url = meta.webViewLink;
   } else if (input.kind === "file") {
     const f = input.file; if (!f) throw new Error("No file was uploaded");
     const mime = guessMime(f.originalname, f.mimetype);
@@ -62,6 +65,15 @@ const contributionSelect = { id: items.id, title: items.title, description: item
 /** Anyone signed in can share a Google file or upload one for staff review. */
 export const contributionsRouter = Router();
 contributionsRouter.use(requireUser);
+contributionsRouter.get("/drive-config", (_req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({ config: pickerConfig(process.env) });
+});
+contributionsRouter.post("/drive-check", async (req, res) => {
+  const g = parseGoogleLink(z.string().max(2000).parse(req.body?.url));
+  if (!g) { res.status(400).json({ error: "Use a Google document or file link." }); return; }
+  res.json({ accessible: Boolean(await driveMeta(g.id)) });
+});
 contributionsRouter.get("/", async (req, res) => {
   const rows = await getDb().select(contributionSelect).from(items).leftJoin(users, eq(users.id, items.authorUserId)).where(and(eq(items.sourceKind, "native"), eq(items.authorUserId, req.wisdomUser!.id))).orderBy(desc(items.publishedAt));
   res.json({ contributions: rows });
@@ -202,6 +214,22 @@ export async function toGoogleDoc(id: string, by: string): Promise<{ url: string
 /** Staff: add and edit resources, review contributions, restore versions. */
 export const nativeAdminRouter = Router();
 nativeAdminRouter.use(requireStaff);
+// Read-only cutover report. Include held originals and attachments as well as live links.
+nativeAdminRouter.get("/source-access", async (req, res) => {
+  const offset = z.coerce.number().int().min(0).parse(req.query.offset ?? 0);
+  const rows = await getDb().select({ id: items.id, googleFileId: items.googleFileId,
+    snapshotOf: items.snapshotOf, nativeAttachments: items.nativeAttachments }).from(items)
+    .where(sql`${items.removedAt} is null`).orderBy(items.id);
+  const files = sourceUses(rows);
+  const checks = [];
+  for (const row of files.slice(offset, offset + 20)) {
+    let readable = false;
+    try { readable = !!(await driveMeta(row.file)); } catch { /* treat outages as unresolved */ }
+    checks.push({ ...row, readable });
+  }
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({ total: files.length, checks, next: offset + checks.length < files.length ? offset + checks.length : null });
+});
 nativeAdminRouter.get("/contributions", async (req, res) => {
   const status = String(req.query.status ?? "pending");
   const rows = await getDb().select({ ...contributionSelect, bodyText: sql<string>`left(coalesce(${items.bodyText}, ''), 600)` }).from(items).leftJoin(users, eq(users.id, items.authorUserId)).where(and(eq(items.sourceKind, "native"), status === "all" ? sql`true` : eq(items.status, status))).orderBy(desc(items.publishedAt)).limit(200);
@@ -255,7 +283,7 @@ export function nativeEditRoutes(r: ReturnType<typeof Router>, guard: (req: any,
     if (body.language !== undefined) set.language = body.language;
     if (body.introHtml !== undefined) set.introHtml = body.introHtml ? sanitizeBody(body.introHtml) : null;
     if (body.removeAttachment) set.nativeAttachments = (it.nativeAttachments ?? []).filter((a) => a.driveId !== body.removeAttachment);
-    if (body.url !== undefined) { const g = parseGoogleLink(body.url); if (!g) { res.status(400).json({ error: "That is not a Google link" }); return; } set.googleFileId = g.id; set.googleKind = g.kind; set.url = googleUrl(g.kind, g.id); set.nativeModifiedAt = null; }
+    if (body.url !== undefined) { const g = parseGoogleLink(body.url); if (!g) { res.status(400).json({ error: "That is not a Google link" }); return; } if (!(await driveMeta(g.id))) { res.status(400).json({ error: "Wisdom needs access to this file. Choose it in Google Drive or ask its owner to share it with the Library account. Check that downloading is allowed." }); return; } set.googleFileId = g.id; set.googleKind = g.kind; set.url = googleUrl(g.kind, g.id); set.nativeModifiedAt = null; }
     if (Object.keys(set).length) await db.update(items).set(set).where(eq(items.id, id));
     if (body.subjobKeys !== undefined || body.stages !== undefined) await setPlacements(id, body.subjobKeys ?? [], body.stages ?? (await db.select({ stages: itemMeta.stages }).from(itemMeta).where(eq(itemMeta.itemId, id)))[0]?.stages ?? []);
     const r = await refreshNativeItem(id, actor(req));

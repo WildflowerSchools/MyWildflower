@@ -25,9 +25,14 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 /** Parse any Google link into a file id and kind. */
 export function parseGoogleLink(url: string): { id: string; kind: GoogleKind } | null {
-  const doc = /docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([A-Za-z0-9_-]{20,})/.exec(url);
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || !["docs.google.com", "drive.google.com"].includes(u.hostname) || u.username || u.password || u.port) return null;
+    url = u.hostname + u.pathname + (u.pathname === "/open" || u.pathname === "/uc" ? "?id=" + (u.searchParams.get("id") || "") : "");
+  } catch { return null; }
+  const doc = /^docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([A-Za-z0-9_-]{20,})/.exec(url);
   if (doc) return { id: doc[2]!, kind: doc[1] as GoogleKind };
-  const file = /drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([A-Za-z0-9_-]{20,})/.exec(url);
+  const file = /^drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([A-Za-z0-9_-]{20,})/.exec(url);
   if (file) return { id: file[1]!, kind: "file" };
   return null;
 }
@@ -39,9 +44,10 @@ export interface DriveMeta { id: string; name: string; mimeType: string; modifie
 export async function driveMeta(id: string): Promise<DriveMeta | null> {
   const h = await authHeaders();
   if (!h.Authorization) return null;
-  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,webViewLink`, { headers: h });
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,webViewLink,trashed,capabilities(canDownload)`, { headers: h });
   if (!r.ok) return null;
-  const j = await r.json() as DriveMeta;
+  const j = await r.json() as DriveMeta & { trashed?: boolean; capabilities?: { canDownload?: boolean } };
+  if (j.trashed || j.capabilities?.canDownload === false || j.mimeType === "application/vnd.google-apps.folder" || j.mimeType === "application/vnd.google-apps.shortcut") return null;
   return j;
 }
 
@@ -392,7 +398,8 @@ export async function checkSnapshotSources(log: (m: string) => void): Promise<nu
     const src = r.snapshotOf!;
     try {
       const meta = await driveMeta(src.googleFileId!);
-      const at = meta?.modifiedTime ? new Date(meta.modifiedTime) : null;
+      if (!meta) { log("Source access needs review for held item " + r.id); continue; }
+      const at = meta.modifiedTime ? new Date(meta.modifiedTime) : null;
       const base = new Date(src.sourceModifiedAt ?? src.copiedAt);
       const moved = at && at.getTime() > base.getTime() + 60_000 ? at.toISOString() : null;
       if (moved && moved !== src.sourceChangedAt) changed++;
@@ -411,8 +418,10 @@ export async function refreshNativeItems(log: (m: string) => void): Promise<stri
   for (const r of rows) {
     try {
       const meta = r.googleFileId ? await driveMeta(r.googleFileId) : null;
-      if (meta?.modifiedTime && r.nativeModifiedAt && new Date(meta.modifiedTime).getTime() <= r.nativeModifiedAt.getTime()) continue;
+      if (!meta) { log("Source access needs review for linked item " + r.id); continue; }
+      if (meta.modifiedTime && r.nativeModifiedAt && new Date(meta.modifiedTime).getTime() <= r.nativeModifiedAt.getTime()) continue;
       const res = await refreshNativeItem(r.id, "nightly refresh");
+      if (res.status !== "ok" && !res.changed) log("Check refresh for " + r.id + " (" + res.status + ")");
       if (res.changed) changed.push(r.id);
     } catch (e) { logger.warn({ err: (e as Error).message, itemId: r.id }, "native refresh failed"); }
   }
