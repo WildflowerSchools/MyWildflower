@@ -50,7 +50,7 @@ export function registerMessagingRoutes(app: Express, isAuthenticated: any) {
       res.status(201).json(channel);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Invalid channel data', errors: error.errors });
+        return res.status(400).json({ message: 'Invalid channel data', errors: error.issues });
       }
       console.error('Error creating channel:', error);
       res.status(500).json({ message: 'Failed to create channel' });
@@ -95,7 +95,7 @@ export function registerMessagingRoutes(app: Express, isAuthenticated: any) {
       res.status(201).json(message);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Invalid message data', errors: error.errors });
+        return res.status(400).json({ message: 'Invalid message data', errors: error.issues });
       }
       console.error('Error creating message:', error);
       res.status(500).json({ message: 'Failed to create message' });

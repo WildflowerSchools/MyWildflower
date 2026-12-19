@@ -90,7 +90,7 @@ export const boardConnectorModule: ConnectorModule = {
       status: z.enum(["planned", "held", "cancelled"]).optional(),
       noticeSentOn: day.nullable().optional(), packetSentOn: day.nullable().optional(), booksReconciledThrough: day.nullable().optional(),
       packetLinks: z.array(z.object({ title: z.string().max(200), url: z.string().url().startsWith("https://") })).max(30).optional().describe("Replaces the whole list"),
-      attendance: z.record(z.enum(["present", "remote", "absent"])).optional().describe("Member id to present, remote or absent; replaces the whole map"),
+      attendance: z.record(z.string(), z.enum(["present", "remote", "absent"])).optional().describe("Member id to present, remote or absent; replaces the whole map"),
       guests: z.string().max(2000).optional(),
       minutes: z.string().max(100000).optional(), minutesStatus: z.enum(["none", "draft"]).optional().describe("Only the board approves minutes, in /board"),
     };

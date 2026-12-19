@@ -33,7 +33,7 @@ The queue (MyWildflower administrators; program staff can read it): feedback_lis
         source: z.enum(svc.SOURCES).optional().describe("Which part of the app: mywildflower (default), facilities or board"),
         page_url: z.string().max(2000).optional().describe("The page the person was on, if known"),
         page_title: z.string().max(500).optional(),
-        context: z.record(z.unknown()).optional().describe("Anything else useful: the school, the milestone or step, what was tried"),
+        context: z.record(z.string(), z.unknown()).optional().describe("Anything else useful: the school, the milestone or step, what was tried"),
         request_id: z.string().regex(/^[\w.:-]{1,100}$/).optional().describe("Any short id for this note, so a retry does not send it twice"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
