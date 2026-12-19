@@ -5,9 +5,8 @@
 // It is behind the "library" beta switch (Admin > Beta access): for anyone the switch is off for,
 // every /library-api address answers 404. People sign in with their MyWildflower account.
 //
-// First round: reading only (the map of jobs and sub-jobs, resources, search, the reader's language
-// and region choices, ratings, files). Contributing, curation, the Ask screen and the nightly sync
-// from Connected and Google are not mounted yet, and no scheduled job runs.
+// The nightly refresh starts only after the live Library is ready.
+import { startScheduler } from "./api/scheduler.js";
 import express from "express5";
 import type { Request as Req4, Response as Res4, NextFunction as Next4, Express as Express4 } from "express";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -152,6 +151,7 @@ export async function mountLibrary(app: Express4, opts: MountLibraryOptions): Pr
   app.use(LIBRARY_PATH, lib as unknown as (req: Req4, res: Res4, next: Next4) => void);
   // The search index is read once the app is up, not in the middle of getting ready: it is a large read that held
   // every other start-up step back. A search that arrives before it is loaded loads it itself (search.ts).
+  afterStart(() => startScheduler());
   afterStart(() => loadVectors().catch((e) => console.warn("[wisdom] search index load failed:", (e as Error).message)));
   console.log(`[wisdom] Library mounted at ${LIBRARY_PATH} (behind the "${LIBRARY_FEATURE}" switch)`);
   return true;
