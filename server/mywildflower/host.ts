@@ -597,7 +597,7 @@ export async function registerConnectorTools(opts: MwOptions) {
         "Change my demographics or home address",
         "Change the signed-in person's own demographic answers or home address in Field Guide (the \"About you\" card). answers is keyed by the keys mywildflower_get_my_demographics gives: { values: [...] } from the options, or { declined: true }. homeAddress null clears it. These are sensitive: change only what the person asked, read it back and get a yes. Only ever the person's own record.",
         {
-          answers: z.record(z.union([z.object({ values: z.array(z.string().max(200)).max(20) }), z.object({ declined: z.literal(true) })])).optional(),
+          answers: z.record(z.string(), z.union([z.object({ values: z.array(z.string().max(200)).max(20) }), z.object({ declined: z.literal(true) })])).optional(),
           homeAddress: z.string().max(1000).nullable().optional(),
         },
         async (me, args) => ({ ...(await own.saveOwnProfile(email(), args)), link: await myPage(me) }),

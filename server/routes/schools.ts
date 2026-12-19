@@ -33,7 +33,7 @@ export function registerSchoolRoutes(app: any, isAuthenticated: any) {
       res.status(201).json(school);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: "Invalid school data", errors: error.errors });
+        return res.status(400).json({ message: "Invalid school data", errors: error.issues });
       }
       console.error("Error creating school:", error);
       res.status(500).json({ message: "Failed to create school" });
@@ -85,7 +85,7 @@ export function registerSchoolRoutes(app: any, isAuthenticated: any) {
       res.status(201).json(schoolYear);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: "Invalid school year data", errors: error.errors });
+        return res.status(400).json({ message: "Invalid school year data", errors: error.issues });
       }
       console.error("Error creating school year:", error);
       res.status(500).json({ message: "Failed to create school year" });
@@ -220,7 +220,7 @@ export function registerSchoolRoutes(app: any, isAuthenticated: any) {
       res.status(201).json(closure);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: "Invalid closure data", errors: error.errors });
+        return res.status(400).json({ message: "Invalid closure data", errors: error.issues });
       }
       console.error("Error creating calendar closure:", error);
       res.status(500).json({ message: "Failed to create calendar closure" });

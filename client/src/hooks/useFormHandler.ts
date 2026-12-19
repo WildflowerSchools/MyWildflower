@@ -62,7 +62,7 @@ export function useFormHandler<T extends Record<string, any>>({
     } catch (error) {
       if (error instanceof z.ZodError) {
         const newErrors: Partial<Record<keyof T, string>> = {};
-        error.errors.forEach((err) => {
+        error.issues.forEach((err) => {
           if (err.path.length > 0) {
             const field = err.path[0] as keyof T;
             newErrors[field] = err.message;
@@ -71,7 +71,7 @@ export function useFormHandler<T extends Record<string, any>>({
         setErrors(newErrors);
         
         // Show first error in toast
-        const firstError = error.errors[0];
+        const firstError = error.issues[0];
         toast({
           title: "Validation Error",
           description: firstError.message,
