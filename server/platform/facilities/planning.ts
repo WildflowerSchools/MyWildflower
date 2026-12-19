@@ -1,12 +1,12 @@
 import { planningSpaceCost } from "@shared/facilities/calc";
-import type { FacilityDraft } from "@shared/facilities/workingPlan";
+import { readFacilityDraft, type StoredFacilityDraft } from "@shared/facilities/workingPlan";
 import type { Q } from "../db";
 import { foundingPlan } from "../plan/founding";
 import { cleanAnswers, compute, fromExercises, fullEnrollmentInputs, programsFor, totalCapacity } from "../plan/model";
 import { emptyPlanning, type PlanningSummary } from "@shared/facilities/planning";
 
 type Row = {
-  facility_draft?: FacilityDraft | null;
+  facility_draft?: StoredFacilityDraft | null;
   can_apply?: boolean;
   school_name: string;
   state: string | null;
@@ -76,7 +76,7 @@ export function projectPlan(schoolKey: string, row: Row): PlanningSummary {
     if (a.rentMonthsBefore != null) p.rentBeforeOpening = estimate.years[0].preRent;
   }
   p.canApplySpace = row.can_apply === true;
-  const d = row.facility_draft;
+  const d = readFacilityDraft(row.facility_draft);
   if (d) {
     p.activeSpace = {
       projectId: d.projectId, propertyId: d.propertyId, address: d.address, projectVersion: d.projectVersion,

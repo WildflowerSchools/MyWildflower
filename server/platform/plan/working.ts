@@ -1,5 +1,6 @@
 // The five-year worksheet uses the existing school answers. A local preview
 // recalculates only. A confirmed main plan owns one revision across all rooms.
+import { readFacilityDraft } from "@shared/facilities/workingPlan";
 import { asUser } from "../db";
 import { stableJson } from "../confirm";
 import { BudgetError, type Person } from "./service";
@@ -99,6 +100,6 @@ export async function history(who: Person, key: string, id?: string) {
     const [row] = await q(`SELECT saved_at AS "savedAt", answers, facility_draft AS "facilityDraft"
       FROM plan_exercise_history WHERE school_key = $1 AND id::text = $2`, [key, id]);
     if (!row) throw new BudgetError(404, "That revision is unavailable.");
-    return row;
+    return { ...row, facilityDraft: readFacilityDraft(row.facilityDraft) };
   });
 }

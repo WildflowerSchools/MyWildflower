@@ -16,7 +16,7 @@ import { jurisdictionParts, searchJurisdiction, zoningSubject } from "@shared/fa
 import type { FacilitiesState } from "@shared/facilities/model";
 import { tab } from "@shared/facilities/steps";
 import { api, type Doc, type Helper, type HelperSource, type LocalFunding, type ZoningRead } from "./api";
-import { Closing, TalkFirst, confirmSupportShare, useDeal } from "./deal";
+import { Closing, TalkFirst, SupportAccess, confirmSupportShare, useDeal } from "./deal";
 import { AiTag, Badge, Card, EditCtx, Note, ProjectCtx, TabLink, money } from "./ui";
 
 const C: any = CONTENT;
@@ -193,7 +193,7 @@ export function QuoteReader({ s, i }: { s: FacilitiesState; i: number }) {
       const live = latest.current;
       if (!mounted.current || !live.canEdit) return;
       if (live.i !== i || live.site !== P.propertyId || live.version !== P.propertyVersion || live.s.spaces[i].address !== s.spaces[i].address) {
-        setErr("The project changed while we read the quote. Check the address and try again.");
+        setErr("The space changed while we read the quote. Check the address and try again.");
         return;
       }
       const fills = quoteFills(live.s, i, slot, r, r.filename);
@@ -316,7 +316,7 @@ export function DraftLeaseExtras({ r }: { r: any }) {
   );
 }
 
-/** "Share with Wildflower facilities support": the same as sharing a letter of intent (shares the project, emails support). */
+/** "Share with Wildflower facilities support": the same as sharing a letter of intent (shares materials, emails support). */
 export function ShareCheck({ d, onShared }: { d: Doc; onShared: () => void }) {
   const P = useContext(ProjectCtx);
   const { canEdit } = useContext(EditCtx);
@@ -330,12 +330,12 @@ export function ShareCheck({ d, onShared }: { d: Doc; onShared: () => void }) {
     try {
       const r = await api.shareDocument(P.id, d.id, P.propertyId);
       P.onShared(); onShared();
-      setMsg({ tone: "good", text: r.emailed ? "Sent. Facilities support has an email with the link, and can see this project." : "Shared. Facilities support can see this project; send them a note too, because the email didn't go out." });
+      setMsg({ tone: "good", text: r.emailed ? "Sent. Facilities support has a link to the shared materials." : "Staff access is on. The notification email was not sent." });
     } catch (e: any) { setMsg({ tone: "bad", text: e.message }); } finally { setBusy(false); }
   };
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      {canEdit ? <button className={btn} disabled={busy} onClick={share}>{busy ? "Sharing…" : sharedAt ? "Share with Wildflower facilities support again" : "Share with Wildflower facilities support"}</button> : null}
+      {canEdit ? <SupportAccess><button className={btn} disabled={busy} onClick={share}>{busy ? "Sharing…" : sharedAt ? "Share with Wildflower facilities support again" : "Share with Wildflower facilities support"}</button></SupportAccess> : null}
       {sharedAt ? <span className="text-xs text-[#6B6B6B]">Shared {new Date(sharedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}{d.review?.sharedBy ? ` by ${d.review.sharedBy}` : ""}.</span> : null}
       {msg ? <div className="w-full"><Note tone={msg.tone}>{msg.text}</Note></div> : null}
     </div>

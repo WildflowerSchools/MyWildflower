@@ -38,12 +38,24 @@ export function useDeal(id: string) {
   return info?.key === key ? info.data : null;
 }
 
-/** Every notification requires a fresh confirmation, even with existing project access. */
+/** Each send needs confirmation even when support already has access. */
+export function SupportAccess({ children }: { children: ReactNode }) {
+  const { role, shareWithWildflower } = useContext(ProjectCtx);
+  return role === "owner" || shareWithWildflower
+    ? <>{children}</>
+    : <p className="text-xs text-[#6B6B6B]">The Teacher Leader who first opened this search in MyWildflower can turn on sharing with facilities support.</p>;
+}
+
 export function confirmSupportShare(email: string | undefined, shared: boolean, what: string) {
   if (email == null) { window.alert("Wait for the sharing details to load before sending."); return false; }
-  if (!email) return window.confirm("No facilities support email is configured. Share the whole project with Wildflower staff for viewing without sending an email?");
-  const access = shared ? "Wildflower staff can already view this whole project." : "Wildflower staff will get view access to this whole project, including every property and its notes.";
-  return window.confirm(`Email Wildflower facilities support (${email})?\n\n${what} The email includes your address and a link to the property.\n\n${access} The landlord receives nothing.`);
+  const access = "Wildflower staff " + (shared ? "can already" : "will be able to") +
+    " read all letters, uploaded documents, reviews and questions for every space in this search. This includes any financial details in those materials. Your comparison notes and Planning stay private.";
+  if (!email) return window.confirm("Share with staff without sending an email? No support address is configured.\n\n" + access);
+  return window.confirm(`Email Wildflower facilities support (${email})?
+
+${what} The email includes your email address and a link to the shared materials.
+
+${access} The landlord receives nothing.`);
 }
 
 /** New letter versions saved elsewhere on the page (an uploaded LOI sent to facilities support): the letter card picks them up. */
@@ -114,7 +126,7 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
     if (dirty) got(await api.saveLoi(P.id, draft, "", P.propertyId));
     const r = await api.shareLoi(P.id, P.propertyId);
     got(r.lois); P.onShared(); fillAsked();
-    setMsg({ tone: "good", text: r.emailed ? "Sent. Facilities support has an email with the link, and can see this project." : "Shared. Facilities support can see this project; send them a note too, because the email didn't go out." });
+    setMsg({ tone: "good", text: r.emailed ? "Sent. Facilities support has a link to the shared materials." : "Staff access is on. The notification email was not sent." });
   });
   const copy = () => { void navigator.clipboard?.writeText(viewing?.body ?? draft).then(() => setMsg({ tone: "good", text: "Copied." })); };
 
@@ -150,10 +162,10 @@ export function LoiLetter({ s, c }: { s: FacilitiesState; c: Computed }) {
             {latest?.googleDocUrl && !dirty ? <a className={btn2} href={latest.googleDocUrl} target="_blank" rel="noreferrer">Open the Google Doc</a>
               : canEdit && info?.features.googleDocs ? <button className={btn2} disabled={busy} onClick={googleDoc}>Make an editable Google Doc</button> : null}
             <button className={btn2} onClick={copy}>Copy the letter</button>
-            {canEdit ? <button className={btn} disabled={busy} onClick={share}>Share with facilities support</button> : null}
+            {canEdit ? <SupportAccess><button className={btn} disabled={busy} onClick={share}>Share with facilities support</button></SupportAccess> : null}
             {canEdit ? <button className="ml-auto text-xs text-[#6B6B6B] underline" disabled={busy} onClick={create}>Fill in again from the toolkit</button> : null}
           </div>
-          <p className="mt-3 text-xs text-[#6B6B6B]">Send the letter to Wildflower facilities support before the landlord sees it. If you finish it in Google Docs, paste the final wording back here and save, so this project keeps what was sent.</p>
+          <p className="mt-3 text-xs text-[#6B6B6B]">Send the letter to Wildflower facilities support before the landlord sees it. If you finish it in Google Docs, paste the final wording back here and save, to keep a copy of what you sent.</p>
           {lois.length > 1 || viewing ? (
             <details className="mt-4 border-t border-[#F0F0F0] pt-3 text-sm">
               <summary className="cursor-pointer font-semibold text-[#007E77]">Saved versions ({lois.length})</summary>
@@ -231,7 +243,7 @@ function LoiReviewView({ r }: { r: any }) {
   );
 }
 
-function LeaseReviewView({ r, s }: { r: any; s: FacilitiesState }) {
+function LeaseReviewView({ r, s }: { r: any; s?: FacilitiesState }) {
   const { set, canEdit } = useContext(EditCtx);
   const [done, setDone] = useState(false);
   const items: any[] = (CONTENT as any).lease.items;
@@ -257,7 +269,7 @@ function LeaseReviewView({ r, s }: { r: any; s: FacilitiesState }) {
           {x.suggested ? <p className="mt-1"><strong>Ask for:</strong> {x.suggested}</p> : null}</li>;
       })}</ul>
       {done ? <p className="text-[#005651]">The checklist above now shows these results.</p> : canEdit && found.length ? <button className={btn2} onClick={apply}>Put these results in the checklist above</button> : null}
-      {s.lease.deal ? null : <p className="text-xs text-[#6B6B6B]">Tip: name the deal you're checking at the top of this tab, so everyone knows which draft this was.</p>}
+      {!s || s.lease.deal ? null : <p className="text-xs text-[#6B6B6B]">Tip: name the deal you're checking at the top of this tab, so everyone knows which draft this was.</p>}
       <DraftLeaseExtras r={r} />
     </div>
   );
@@ -347,7 +359,7 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
             ) : null}
             {canEdit ? <div className="mt-3 flex gap-4 text-xs">
               {d.reviewStatus !== "running" || d.stuck ? <button className="underline" onClick={() => act(() => api.reviewDocument(P.id, d.id, P.propertyId))}>{d.reviewStatus === "done" ? "Review it again" : d.reviewStatus === "none" ? "Review it" : "Try again"}</button> : null}
-              <button className="text-[#8a2a1f] underline" onClick={() => { if (window.confirm(`Remove ${d.filename} and its review from this project?`)) void act(() => api.removeDocument(P.id, d.id, P.propertyId)); }}>Remove</button>
+              <button className="text-[#8a2a1f] underline" onClick={() => { if (window.confirm(`Remove ${d.filename} and its review from this search?`)) void act(() => api.removeDocument(P.id, d.id, P.propertyId)); }}>Remove</button>
             </div> : null}
           </div>
         </details>
@@ -420,35 +432,37 @@ export function UnlinkedDealHistory({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
   return <details className="rounded-lg border border-[#EAEAEA] bg-white p-4 text-sm" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold">Earlier records without a property</summary>
-    {open && <EarlierRecords key={id} id={id} />}
+    {open && <SharedMaterials key={id} id={id} />}
   </details>;
 }
 
-function EarlierRecords({ id }: { id: string }) {
+export function SharedMaterials({ id, site, step }: { id: string; site?: string; step?: "lease" | "loi" }) {
   const [data, setData] = useState<{ lois: Loi[]; docs: Doc[]; questions: Asked[] } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    Promise.all([api.deal(id), api.documents(id), api.questions(id, "loi"), api.questions(id, "lease")])
+    Promise.all([api.deal(id, site), api.documents(id, site), api.questions(id, "loi", site), api.questions(id, "lease", site)])
       .then(([deal, docs, first, second]) => {
         if (active) setData({ lois: deal.lois, docs, questions: [...first, ...second] });
       })
       .catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [id]);
+  }, [id, site]);
   if (error) return <Note tone="warn">{error}</Note>;
-  if (!data) return <p role="status">Looking for earlier records…</p>;
-  if (!data.lois.length && !data.docs.length && !data.questions.length) return <p className="mt-3">No unlinked records.</p>;
+  if (!data) return <p role="status">Loading materials…</p>;
+  if (!data.lois.length && !data.docs.length && !data.questions.length) return <p className="mt-3">{site ? "There are no shared materials for this space." : "No earlier records."}</p>;
   return <div className="mt-3 space-y-3">
-    <p>We couldn’t verify which property these records belong to. They stay here for reference. Check the address before using an older letter or uploading a file again.</p>
-    {data.lois.map(l => <details key={l.id}>
+    {!site && <p>We couldn’t verify which property these records belong to. They stay here for reference. Check the address before using an older letter or uploading a file again.</p>}
+    {data.lois.map((l,i) => <details key={l.id} open={step === "loi" && i === 0}>
       <summary className="cursor-pointer text-[#007E77]">Letter {l.n} · {when(l.at)} · {l.status}</summary>
       <Highlighted text={l.body} />
       {l.googleDocUrl && <a className={link} href={l.googleDocUrl} target="_blank" rel="noreferrer">Open the saved Google Doc</a>}
     </details>)}
-    {data.docs.map(d => <details key={d.id}>
+    {data.docs.map(d => <details key={d.id} open={step === "lease" && d.kind === "draft_lease"}>
       <summary className="cursor-pointer text-[#007E77]">{d.filename} · {when(d.at)}</summary>
-      <p>{d.review?.plainSummary || d.review?.summary || d.reviewError || "No summary is available."}</p>
+      {site && d.review && d.kind === "draft_lease" ? <LeaseReviewView r={d.review} /> :
+        site && d.review && d.kind === "landlord_loi" ? <LoiReviewView r={d.review} /> :
+        <p>{d.review?.plainSummary || d.review?.summary || d.reviewError || "No summary is available."}</p>}
       {d.review?.escalate && <TalkFirst e={d.review.escalate} />}
     </details>)}
     {data.questions.length > 0 && <details>

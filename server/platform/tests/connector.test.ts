@@ -1,17 +1,19 @@
+// Disposable Postgres with support, calendar and menu fixtures. Field Guide is in memory.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import express from "express";
 import { setupAuth } from "../auth";
 import { setupPlatform } from "../index";
 import { pool } from "../../db";
+import { asSystem, closePlatformPool } from "../db";
+import { cleanupFacilities, fixtureSchool } from "./facilities-fixture";
 
 process.env.SESSION_SECRET = "test-secret"; process.env.DEV_LOGIN_ENABLED = "1"; process.env.APP_BASE_URL = "http://127.0.0.1:5055";
-process.env.DATABASE_URL = "postgres://appowner:pw@localhost:5432/wfos";
 const app = express();
 process.env.EMAIL_LOGIN_PATH = "/login";
 await setupAuth(app);
 await setupPlatform(app);
-const srv = app.listen(5055);
+const srv = app.listen(5055, "127.0.0.1");
 const B = "http://127.0.0.1:5055";
 let cookie = "";
 const go = async (path: string, init: RequestInit = {}) => {
@@ -51,7 +53,26 @@ try {
   };
   const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } }); assert.equal(init.status, 200, JSON.stringify(init.body)); assert.match(init.body.result.instructions, /Facilities Toolkit/); console.log("ok initialize");
   const list = await rpc("tools/list", {}); const names = list.body.result.tools.map((t: any) => t.name); assert.ok(names.includes("facilities_update")); console.log("ok tools/list", names.length, "tools");
-  const call = await rpc("tools/call", { name: "facilities_create_project", arguments: { name: "Via connector", sample: true } }); const data = JSON.parse(call.body.result.content[0].text); assert.equal(data.project.your_role, "owner"); console.log("ok create via connector");
+  assert.ok(names.includes("facilities_start_search"));
+  assert.ok(!names.includes("facilities_create_project"));
+  assert.ok(!names.includes("facilities_link_school"));
+  const [leader] = await asSystem(q => q("SELECT id FROM public.users WHERE email='tl1@school.org'"));
+  const school = await fixtureSchool(leader.id, { name: "Connector school" });
+  school.window = null;
+  const start = async (confirmation_key?: string) => {
+    const call = await rpc("tools/call", { name: "facilities_start_search", arguments: { school_key: school.schoolKey, confirmation_key } });
+    assert.equal(call.status, 200);
+    assert.ok(!call.body.result.isError, call.body.result.content[0].text);
+    return JSON.parse(call.body.result.content[0].text);
+  };
+  const preview = await start();
+  assert.equal(preview.step, "preview");
+  assert.equal(school.window, null);
+  const data = await start(preview.confirmation_key);
+  assert.ok(school.window);
+  assert.equal(data.project.school_key, school.schoolKey);
+  assert.equal(data.project.your_role, "owner");
+  console.log("ok preview then open the school's Field Guide search via connector");
   const h = await rpc("tools/call", { name: "facilities_history", arguments: { project_id: data.project.id } }); assert.equal(JSON.parse(h.body.result.content[0].text)[0].source, "claude"); console.log("ok history shows claude");
   // 7. Refresh and revoke.
   const ref = await (await go("/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: tok.refresh_token, client_id: reg.client_id }).toString() })).json(); assert.ok(ref.access_token, JSON.stringify(ref)); console.log("ok refresh");
@@ -62,4 +83,4 @@ try {
   const forbidden = await go(`/api/facilities/projects/${data.project.id}`); assert.equal(forbidden.status, 404); console.log("ok web: 404 for others");
   cookie = ""; const anon = await go("/api/facilities/projects"); assert.equal(anon.status, 401); console.log("ok web: signed out 401");
   console.log("CONNECTOR FLOW PASSES");
-} finally { srv.close(); await pool.end(); }
+} finally { srv.close(); await cleanupFacilities(); await closePlatformPool(); await pool.end(); }

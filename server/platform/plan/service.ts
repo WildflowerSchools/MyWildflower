@@ -9,7 +9,7 @@ import {
   EXERCISES, ageGroupFromName, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, staffingNeeds, type Inputs,
 } from "./model";
 import { foundingPlan } from "./founding";
-import type { FacilityDraft } from "@shared/facilities/workingPlan";
+import { readFacilityDraft } from "@shared/facilities/workingPlan";
 import { adoptionStatus, budgetFacts, tuitionFacts, queueAdoption, sendAdoptions } from "./adopt";
 
 export class BudgetError extends Error {
@@ -44,7 +44,8 @@ const schoolKeyOf = (v: unknown) => {
 function shape(v: any, opts: { full?: boolean } = {}) {
   const inputs = cleanInputs(v.inputs);
   const c: ReturnType<typeof compute> = v.ratification?.computed ?? compute(inputs);
-  const outlook: Outlook | null = v.outlook;
+  const outlook: Outlook | null = v.outlook?.facility
+    ? { ...v.outlook, facility: readFacilityDraft(v.outlook.facility) } : v.outlook;
   const canChange = v.can_edit === true;
   const fiscal = outlook?.years.find(y => y.fiscalYear === v.fiscal_year);
   const start = v.ratification?.startsOn;
@@ -156,7 +157,7 @@ export async function getExercises(userId: string, schoolKey: string) {
     await canSee(q, k);
     return (await q("SELECT *, wf_facility_plan_tl(school_key) AS can_restore_space FROM plan_exercises WHERE school_key = $1", [k]))[0];
   });
-  const facilityDraft = (row?.facility_draft ?? null) as FacilityDraft | null;
+  const facilityDraft = readFacilityDraft(row?.facility_draft);
   const answers = (row?.answers ?? {}) as Record<string, unknown>;
   return {
     sections: EXERCISES, answers, facilityDraft, canRestoreSpace: row?.can_restore_space === true, updatedAt: row?.updated_at ?? null,
@@ -267,7 +268,7 @@ export async function createVersion(who: Person, b: any) {
     const first = Number(answers.firstYear);
     const year = fy - first;
     if (!Number.isInteger(year) || year < 0 || year >= 5) throw new BudgetError(400, "Choose a dated year from the saved five-year plan.");
-    const facilityDraft = (ex.facility_draft ?? null) as FacilityDraft | null;
+    const facilityDraft = readFacilityDraft(ex.facility_draft);
     if (facilityDraft && year >= facilityDraft.years.length) {
       throw new BudgetError(400, "This year falls beyond the projection for your space. Check the opening year or start a separate annual draft.");
     }

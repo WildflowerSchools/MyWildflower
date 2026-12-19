@@ -1,6 +1,10 @@
 These run against a real Postgres (not the app's database), as a non-superuser that owns the database,
 like Neon's owner role. Seed a `users` table with tl1@school.org, tl2@other.org and
-staff.member@wildflowerschools.org, plus matching `platform_identities` rows, then:
+staff.member@wildflowerschools.org, plus matching `platform_identities` rows. For Facilities, run `support.test.ts`, `calendar.test.ts` and
+`menu.test.ts` first on that disposable database to install school and relationship fixtures.
+Run `facilities-cleanup.test.ts` on disposable PostgreSQL for staging migration checks. It rolls back
+its own fixture schema. `facilities-storage.test.ts` tests private analysis and field ownership without a database.
+The shared `facilities-fixture.ts` helper serves fictional Field Guide listings in memory. Run
 `DATABASE_URL=... npx tsx server/platform/tests/service.test.ts` and `connector.test.ts`. Wildflower staff are the
 people on the staff list (`platform.program_staff`); the tests that need a staff member put staff.member on it.
 
@@ -87,6 +91,10 @@ key and by sign-in.
 `finance-gusto.test.ts` covers reading Gusto (finance/gusto.ts) against a stand-in company: sign-in and the single-use
 refresh, the company a token is for, payroll costs this fiscal year, the next payday, people on payroll, and staging. No
 database: `npx tsx server/platform/tests/finance-gusto.test.ts`. `finance.test.ts` also covers connecting Gusto.
+
+`facilities-school.test.ts` and `facilities-shared-search.test.ts` use the same fixtures. They exercise
+Teacher Leader access, simultaneous entry, web and connector confirmations, staff additions and withdrawals,
+restorations, failures and new windows. They check the analysis and audit history for copied listings.
 
 `facilities-working-plan.test.ts` needs a disposable database with the support, calendar and menu fixtures.
 It covers the preview, confirmation, replacement and restoration of a school’s space costs through the

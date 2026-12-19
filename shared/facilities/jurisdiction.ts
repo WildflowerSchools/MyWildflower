@@ -4,6 +4,7 @@
 import type { FacilitiesState } from "./model";
 import { readPlanning } from "./planning";
 import { propertyId } from "./property";
+import type { SharedSearch } from "./sharedSearch";
 
 export function searchJurisdiction(s: FacilitiesState): string {
   const value = s.prework2.jurisdiction?.trim() || (readPlanning(s) === undefined ? s.prework1.cityState.trim() : "");
@@ -16,11 +17,24 @@ export function jurisdictionParts(s: FacilitiesState) {
   return i > 0 ? { city: place.slice(0, i).trim(), state: place.slice(i + 1).trim() } : { city: place, state: "" };
 }
 
-// Old standalone lookups used the address only. For a named jurisdiction
-// include the slot generation and place, so another town's advice cannot
-// appear under a similar street or a property that replaced the old one.
+// Only the read projection carries these helpers. An address correction, a
+// different candidate in the same slot or a change of jurisdiction needs a
+// fresh read. Neither the helper key nor its audit log should store a location.
+type ZoningView = FacilitiesState & { zoningRefs?: Record<string, string>; zoningJurisdiction?: string };
+export function withZoningRefs(state: FacilitiesState, search: SharedSearch, fingerprint: (value: unknown) => string): FacilitiesState {
+  const zoningRefs: Record<string, string> = {};
+  const jurisdiction = searchJurisdiction(state);
+  for (const [site, id] of Object.entries(search.links)) {
+    const candidate = search.candidates.find(c => c.id === id);
+    if (candidate) zoningRefs[site] = fingerprint({ site, id, revision: candidate.revision, jurisdiction });
+  }
+  const view: ZoningView = { ...state, zoningRefs, zoningJurisdiction: jurisdiction };
+  return view;
+}
+
 export function zoningSubject(s: FacilitiesState, index: number): string {
-  const address = s.spaces[index].address.trim();
-  if (!s.prework2.jurisdiction?.trim() && readPlanning(s) === undefined) return address.slice(0, 300);
-  return `${propertyId(s, index)} · ${searchJurisdiction(s)} · ${address}`.slice(0, 300);
+  const view = s as ZoningView;
+  // During an unsaved local edit, hide the previous jurisdiction's advice.
+  if (view.zoningJurisdiction !== searchJurisdiction(s)) return "";
+  return view.zoningRefs?.[propertyId(s, index)] ?? "";
 }

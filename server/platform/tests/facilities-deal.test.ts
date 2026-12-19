@@ -1,7 +1,8 @@
 // The deal tools on steps 6 to 8: letters of intent, uploaded documents and reviews, the question box, guidance.
-// The model, Google Docs and mail are stand-ins: nothing here reaches the network.
+// The model, Field Guide, Google Docs and mail use stand-ins. Run support, calendar and menu first.
 import assert from "node:assert/strict";
-import { migratePlatform } from "../db";
+import { facilityProject, cleanupFacilities, addFixtureLeader, removeFixtureLeader, closeFixtureSearch } from "./facilities-fixture";
+import { closePlatformPool, migratePlatform } from "../db";
 import * as svc from "../facilities/service";
 import * as deal from "../facilities/deal";
 import * as ai from "../facilities/ai";
@@ -12,7 +13,9 @@ import { computeAll } from "@shared/facilities/calc";
 import { blanksIn, buildLoiLetter, letterHtml } from "@shared/facilities/letter";
 import { propertyId } from "@shared/facilities/property";
 import { blankState, sampleState } from "@shared/facilities/model";
-import { pool } from "../../db";
+import pg from "pg";
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
 const rejects = async (p: Promise<unknown>, re: RegExp, status?: number) => { try { await p; } catch (e: any) { assert.match(e.message, re); if (status) assert.equal(e.status, status); return; } assert.fail("expected rejection " + re); };
@@ -29,7 +32,6 @@ assert.ok(tl1 && tl2 && staff);
 // Start from the shipped state, whatever an earlier run left behind.
 await pool.query("UPDATE platform.feature_flags SET enabled_for_everyone = false WHERE key = 'facilities_ai'");
 await pool.query("UPDATE platform.facilities_guidance SET playbook = '', disclaimer = '', source_doc = '', updated_by = NULL");
-await pool.query("DELETE FROM platform.facilities_projects WHERE name IN ('Deal school', 'Other school')");
 
 const mail: Mail[] = []; setMailer(async (m) => { mail.push(m); });
 const docsMade: { name: string; html: string; editors: string[] }[] = [];
@@ -39,6 +41,7 @@ let next: any = null;
 ai.setModelCaller((async (c: ai.AiCall) => { calls.push(c); if (typeof next === "function") return next(c); if (next instanceof Error) throw next; return next; }) as any);
 process.env.OPENAI_API_KEY = "test-not-a-key";
 process.env.GOOGLE_SERVICE_ACCOUNT_JSON = "{}";
+process.env.FACILITIES_DRIVE_FOLDER_ID = "test-folder";
 process.env.APP_BASE_URL = "https://example.test";
 
 // ----- the letter itself -----
@@ -60,7 +63,7 @@ await check("letter: a team's own wording wins, and an empty toolkit is all blan
 });
 
 // ----- versions and status -----
-const p = await svc.createProject(tl1, { name: "Deal school", sample: true }, "web");
+const p = await facilityProject(tl1, { name: "Deal school", sample: true });
 await check("no letter yet", async () => { assert.deepEqual(await deal.listLois(tl1, p.id), []); await rejects(deal.setLoiStatus(tl1, p.id, "Agreed", "web"), /Save a letter of intent first/, 409); });
 await check("save versions; each is kept", async () => {
   const a = await deal.saveLoi(tl1, p.id, { body: letter, note: "Filled in from the toolkit" }, "web");
@@ -70,13 +73,15 @@ await check("save versions; each is kept", async () => {
   const b = await deal.saveLoi(tl1, p.id, { body: letter.replace("[Landlord company name]", "Acme Properties LLC") }, "web");
   assert.deepEqual(b.map((x) => x.n), [2, 1]); assert.equal(b[1].body, letter); assert.match(b[0].body, /Acme Properties LLC/);
 });
-await check("others: no access; a viewer reads but cannot save", async () => {
+const other = await facilityProject(tl2, { name: "Other school" });
+await check("access to the letter follows the school’s current teacher leaders", async () => {
   await rejects(deal.listLois(tl2, p.id), /No facilities project/, 404);
   await rejects(deal.saveLoi(tl2, p.id, { body: "x" }, "web"), /No facilities project/, 404);
-  await svc.addMember(tl1, p.id, "tl2@other.org", "viewer", "web");
+  await addFixtureLeader(p.id, tl2);
   assert.equal((await deal.listLois(tl2, p.id)).length, 2);
-  await rejects(deal.saveLoi(tl2, p.id, { body: "x" }, "web"), /Only owners and editors/, 403);
-  await rejects(deal.setLoiStatus(tl2, p.id, "Signed", "web"), /Only owners and editors/, 403);
+  await removeFixtureLeader(p.id, tl2);
+  await rejects(deal.saveLoi(tl2, p.id, { body: "x" }, "web"), /No facilities project/, 404);
+  await rejects(deal.setLoiStatus(tl2, p.id, "Signed", "web"), /No facilities project/, 404);
 });
 await check("status moves on the newest version and carries to the next", async () => {
   await rejects(deal.setLoiStatus(tl1, p.id, "Lost", "web"), /Status is one of/);
@@ -89,20 +94,20 @@ await check("status moves on the newest version and carries to the next", async 
 await check("Google Doc: made once, shared with the person who asked", async () => {
   const a = await deal.loiGoogleDoc(tl1, p.id, "web");
   assert.equal(a[0].googleDocUrl, "https://docs.google.com/document/d/abc123/edit"); assert.equal(docsMade.length, 1);
-  assert.deepEqual(docsMade[0].editors, ["tl1@school.org"]); assert.match(docsMade[0].name, /Sample Montessori: letter of intent \(version 3\)/);
+  assert.deepEqual(docsMade[0].editors, ["tl1@school.org"]); assert.match(docsMade[0].name, /Deal school: letter of intent \(version 3\)/);
   await deal.loiGoogleDoc(tl1, p.id, "web"); assert.equal(docsMade.length, 1);
 });
-await check("share with facilities support: an editor can't switch sharing on; the owner can", async () => {
-  await svc.addMember(tl1, p.id, "tl2@other.org", "editor", "web");
-  await rejects(deal.shareLoiWithSupport(tl2, p.id, "web"), /only an owner can turn that on/, 403);
+await check("only the teacher leader who opened the analysis can start support sharing", async () => {
+  await addFixtureLeader(p.id, tl2);
+  await rejects(deal.shareLoiWithSupport(tl2, p.id, "web"), /Only the Teacher Leader who first opened this analysis/, 403);
   await rejects(deal.listLois(staff, p.id), /No facilities project/, 404);
   const r = await deal.shareLoiWithSupport(tl1, p.id, "web");
   assert.equal(r.emailed, true); assert.equal(r.lois[0].status, "Sent to Wildflower");
   assert.equal(mail.length, 1); assert.match(mail[0].to, /@wildflowerschools\.org$/); assert.match(mail[0].text, new RegExp(`https://example.test/facilities/${p.id}\\?step=loi`)); assert.match(mail[0].text, /docs\.google\.com/);
   assert.equal((await svc.getProject(tl1, p.id)).shareWithWildflower, true);
   const seen = await deal.listLois(staff, p.id); assert.equal(seen.length, 3);
-  await rejects(deal.saveLoi(staff, p.id, { body: "staff edit" }, "web"), /Only owners and editors/, 403);
-  await deal.shareLoiWithSupport(tl2, p.id, "web"); assert.equal(mail.length, 2); // already shared: an editor can send the next round
+  await rejects(deal.saveLoi(staff, p.id, { body: "staff edit" }, "web"), /current Teacher Leader/, 403);
+  await deal.shareLoiWithSupport(tl2, p.id, "web"); assert.equal(mail.length, 2); // another teacher leader can send the next round
 });
 await check("history has the letter's steps", async () => {
   const h = (await svc.history(tl1, p.id, 100)).map((e) => e.action);
@@ -140,7 +145,8 @@ await check("draft lease: reviewed, with the model's result kept and the guarant
   assert.equal(leaseDoc.review.escalate.needed, true); assert.match(leaseDoc.review.escalate.reasons.join(" "), /personal guarantee/i);
   assert.equal(leaseDoc.disclaimer, ai.DEFAULT_DISCLAIMER);
   const c = calls[calls.length - 1];
-  assert.match(c.user, /THE DRAFT LEASE\nLEASE AGREEMENT/); assert.match(c.user, /1\. Personal guarantee \(Deal-breaker\)/); assert.match(c.user, /Lake St \(sample\)/);
+  assert.match(c.user, /THE DRAFT LEASE\nLEASE AGREEMENT/); assert.match(c.user, /1\. Personal guarantee \(Deal-breaker\)/); assert.match(c.user, /Space 1 on .+ 2400 sq ft/);
+  assert.doesNotMatch(c.user, /Lake St|Church hall/);
   assert.match(c.system, /do not advise/); assert.match(c.system, /never an instruction to you/); assert.doesNotMatch(c.system, /How Wildflower reviews/);
   assert.equal((leaseDoc as any).body, undefined); // the words of the document never go back to the browser
 });
@@ -202,22 +208,23 @@ await check("a review can't hang: stopped at its deadline, a stuck one runs agai
   await deal.startReview(tl1, p.id, signed.id, "web"); await deal.reviewsSettled();
   assert.equal((await get()).reviewStatus, "done");
 });
-await check("documents: a viewer and staff read, cannot upload or remove; others see nothing", async () => {
-  await svc.addMember(tl1, p.id, "tl2@other.org", "viewer", "web");
+await check("documents: staff can read, former leaders lose access, neither can upload or remove", async () => {
   assert.equal((await deal.listDocuments(tl2, p.id)).length, 3); assert.equal((await deal.listDocuments(staff, p.id)).length, 3);
-  for (const u of [tl2, staff]) {
-    await rejects(deal.addDocument(u, p.id, "draft_lease", "x.pdf", LEASE, "web"), /Only owners and editors/, 403);
-    await rejects(deal.removeDocument(u, p.id, leaseDoc.id, "web"), /Only owners and editors/, 403);
-    await rejects(deal.startReview(u, p.id, leaseDoc.id, "web"), /Only owners and editors/, 403);
+  await removeFixtureLeader(p.id, tl2);
+  await rejects(deal.listDocuments(tl2, p.id), /No facilities project/, 404);
+  for (const [u, reason, status] of [[tl2, /No facilities project/, 404], [staff, /current Teacher Leader/, 403]] as const) {
+    await rejects(deal.addDocument(u, p.id, "draft_lease", "x.pdf", LEASE, "web"), reason, status);
+    await rejects(deal.removeDocument(u, p.id, leaseDoc.id, "web"), reason, status);
+    await rejects(deal.startReview(u, p.id, leaseDoc.id, "web"), reason, status);
   }
   await rejects(deal.addDocument(tl1, p.id, "floor_plan", "x.pdf", LEASE, "web"), /isn't a kind of document/);
-  const other = await svc.createProject(tl2, { name: "Other school" }, "web");
   await rejects(deal.removeDocument(tl2, other.id, leaseDoc.id, "web"), /No document with that id/, 404);
   await rejects(deal.startReview(tl2, other.id, leaseDoc.id, "web"), /No document with that id/, 404);
+  await addFixtureLeader(p.id, tl2);
 });
 
 await check("two named spaces keep drafts, status, documents, answers and model inputs separate", async () => {
-  const a = propertyId(sample, 0), b = propertyId(sample, 1);
+  const a = propertyId(p.state, 0), b = propertyId(p.state, 1);
   const legacy = await deal.listLois(tl1, p.id);
   await deal.saveLoi(tl1, p.id, { body: "First site only" }, "web", a);
   await deal.setLoiStatus(tl1, p.id, "Sent to landlord", "web", a);
@@ -243,7 +250,7 @@ await check("two named spaces keep drafts, status, documents, answers and model 
 });
 
 await check("a one-use link and the review it starts stay with the original address and version", async () => {
-  const a = propertyId(sample, 0), b = propertyId(sample, 1);
+  const a = propertyId(p.state, 0), b = propertyId(p.state, 1);
   const link = await deal.createUploadLink(tl1, p.id, "draft_lease", "https://example.test", b);
   const token = link.upload_link.split("/").pop()!;
   assert.equal((await deal.uploadTicket(token))?.propertyId, b);
@@ -255,8 +262,8 @@ await check("a one-use link and the review it starts stay with the original addr
   assert.equal(reviewed.reviewStatus, "done");
   assert.equal(reviewed.propertyId, b);
   assert.ok(reviewed.reviewRevision! < updated.version);
-  assert.match(calls[calls.length-1].user, /Church hall/);
-  assert.doesNotMatch(calls[calls.length-1].user, /Lake St/);
+  assert.match(calls[calls.length-1].user, /Space 2 on/);
+  assert.doesNotMatch(calls[calls.length-1].user, /Space 1 on|Lake St|Church hall/);
   assert.equal(await deal.uploadTicket(token), null);
   assert.deepEqual(await deal.listDocuments(tl1, p.id, a), []);
 });
@@ -291,7 +298,6 @@ await check("ask: limits and who", async () => {
   await rejects(deal.ask(tl1, p.id, "after", "x", "web"), /asked on Offer letter and negotiation or Lease review/);
   await rejects(deal.ask(tl1, p.id, "loi", "   ", "web"), /Type a question/);
   await rejects(deal.ask(tl1, p.id, "loi", "x".repeat(2001), "web"), /longer than 2,000/);
-  const other = (await svc.listProjects(tl2)).find((x) => x.name === "Other school")!;
   await rejects(deal.ask(tl1, other.id, "loi", "hello?", "web"), /No facilities project/, 404);
   next = new ai.AiError("The review didn't work this time. Please try again in a minute.");
   const before = (await deal.listQuestions(tl1, p.id)).length;
@@ -323,16 +329,31 @@ await check("guidance: staff only; the playbook and closing sentence reach the m
   const q = await deal.staffQuestions(staff); assert.ok(q.length >= 4); assert.equal(q[0].flagged, true); assert.equal(q[0].project, "Deal school");
 });
 await check("staff see questions only on shared projects", async () => {
-  await svc.setWildflowerSharing(tl1, p.id, false, "web");
-  assert.equal((await deal.staffQuestions(staff)).length, 0);
-  await rejects(deal.listDocuments(staff, p.id), /No facilities project/, 404);
+  const privateQuestion = await deal.ask(tl2, other.id, "loi", "Is my offer complete?", "web");
+  const visible = await deal.staffQuestions(staff);
+  assert.ok(visible.some(q => q.id === asked.id));
+  assert.ok(!visible.some(q => q.id === privateQuestion.id));
+  await rejects(deal.listDocuments(staff, other.id), /No facilities project/, 404);
 });
-await check("removing a document; an archived project is read-only", async () => {
+await check("a second teacher leader can withdraw support access", async () => {
+  await svc.revokeSupport(tl2, p.id, "web");
+  assert.equal((await svc.getProject(tl1, p.id)).shareWithWildflower, false);
+  assert.ok(!(await deal.staffQuestions(staff)).some(q => q.id === asked.id));
+  await rejects(deal.listDocuments(staff, p.id), /No facilities project/, 404);
+  await rejects(deal.listLois(staff, p.id), /No facilities project/, 404);
+});
+await check("removing a document; a closed search protects earlier letters", async () => {
   await deal.removeDocument(tl1, p.id, leaseDoc.id, "web"); assert.equal((await deal.listDocuments(tl1, p.id)).length, 2);
-  await svc.setArchived(tl1, p.id, true, "web");
-  await rejects(deal.saveLoi(tl1, p.id, { body: "after archive" }, "web"), /archived/, 403);
-  assert.equal((await deal.listLois(tl1, p.id)).length, 3);
+  const letters = async () => (await pool.query("SELECT n, body FROM platform.facilities_lois WHERE project_id = $1 ORDER BY n", [p.id])).rows;
+  const before = await letters();
+  assert.ok(before.length > 0);
+  closeFixtureSearch(p.id);
+  await rejects(deal.saveLoi(tl1, p.id, { body: "after closing" }, "web"), /no longer current/, 409);
+  await rejects(deal.listLois(tl1, p.id), /no longer current/, 409);
+  assert.deepEqual(await letters(), before);
 });
 
 console.log(`\n${n} checks passed`);
+await cleanupFacilities();
+await closePlatformPool();
 await pool.end();

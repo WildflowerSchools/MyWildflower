@@ -41,34 +41,28 @@ const okNum = (x: unknown, max: number): number | null => (typeof x === "number"
 /**
  * The fields a listing fills for space i. On Search and screen it fills the space's own facts and the landlord's
  * numbers it states; on Can we afford this space? the asking rent is also the landlord's offered rent.
- * `source` names the listing (the link's site, or "the listing text you pasted"); each field adds its own quote.
+ * Only a source label survives. Quotes, page links and even hostnames can identify a specific street address.
  */
-export function listingFills(r: ListingRead, i: number, opts: { source: string; on: "search" | "afford" }): AiFill[] {
-  const quote = (field: string) => {
-    const q = r.quotes?.find((x) => x.field === field)?.quote?.trim();
-    return q ? `${opts.source}, read by AI: "${q.slice(0, 140)}"` : `${opts.source}, read by AI`;
-  };
+export function listingFills(r: ListingRead, i: number, opts: { mode: "url" | "text"; on: "search" | "afford" }): AiFill[] {
+  const source = opts.mode === "url" ? "Listing page, read by AI" : "Pasted listing, read by AI";
   const sqft = okNum(r.sqft, 1_000_000);
   const rent = okNum(r.askingRentPerSqft, 1000);
   const out: AiFill[] = [];
-  const add = (field: keyof Space, value: unknown, from: string) => { if (value !== null && value !== undefined && value !== "") out.push({ path: `spaces.${i}.${field}`, value, source: quote(from) }); };
-  add("address", (r.address ?? "").trim().slice(0, 300) || null, "address");
-  add("sqft", sqft === null ? null : Math.round(sqft), "sqft");
-  add("askingRent", rent, "askingRentPerSqft");
-  if (opts.on === "afford") add("rentOffered", rent, "askingRentPerSqft");
-  add("leaseType", r.leaseType && ["NNN", "Modified gross", "Gross"].includes(r.leaseType) ? r.leaseType : null, "leaseType");
-  add("nnn", okNum(r.nnnPerSqft, 200), "nnnPerSqft");
-  add("cam", okNum(r.camPerSqft, 200), "camPerSqft");
-  add("ti", okNum(r.tiDollars, 50_000_000), "tiDollars");
-  add("leaseYears", okNum(r.leaseYears, 99), "leaseYears");
+  const add = (field: Exclude<keyof Space, "address" | "link">, value: number | Space["leaseType"] | null) => {
+    if (value !== null) out.push({ path: `spaces.${i}.${field}`, value, source });
+  };
+  add("sqft", sqft === null ? null : Math.round(sqft));
+  add("askingRent", rent);
+  if (opts.on === "afford") add("rentOffered", rent);
+  add("leaseType", r.leaseType && ["NNN", "Modified gross", "Gross"].includes(r.leaseType) ? r.leaseType : null);
+  add("nnn", okNum(r.nnnPerSqft, 200));
+  add("cam", okNum(r.camPerSqft, 200));
+  add("ti", okNum(r.tiDollars, 50_000_000));
+  add("leaseYears", okNum(r.leaseYears, 99));
   const inc = okNum(r.rentIncreasePct, 50);
-  add("rentIncrease", inc === null ? null : inc / 100, "rentIncreasePct");
+  add("rentIncrease", inc === null ? null : inc / 100);
   return out;
 }
-
-/** The link the team gave, kept on the space when its Listing link is empty. The team typed it, so it is not AI. */
-export const listingLinkChange = (s: FacilitiesState, i: number, link: string | null | undefined): Change[] =>
-  link && blank(s.spaces[i]?.link) ? [{ path: `spaces.${i}.link`, value: link.slice(0, 1000) }] : [];
 
 // ---------- the landlord's letter ----------
 

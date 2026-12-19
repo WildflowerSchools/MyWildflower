@@ -14,31 +14,32 @@ const check = (name: string, fn: () => void) => { fn(); n++; console.log("ok", n
 
 const listing: D.ListingRead = {
   found: true, address: "12 Elm St", sqft: 2650.4, askingRentPerSqft: 22.5, leaseType: "NNN", nnnPerSqft: 4.25, camPerSqft: null,
-  tiDollars: 40000, leaseYears: 5, rentIncreasePct: 3, quotes: [{ field: "askingRentPerSqft", quote: "$22.50/SF/YR NNN" }], notes: "",
+  tiDollars: 40000, leaseYears: 5, rentIncreasePct: 3, quotes: [{ field: "askingRentPerSqft", quote: "12 Elm St $22.50/SF/YR NNN https://example.org/12-Elm-St" }], notes: "",
 };
 
-check("listing: a new space on Search and screen, every field tagged with the listing and its words", () => {
+check("listing: only analysis and safe attribution are written, even when the quote identifies the site", () => {
   const s = blankState();
-  const ch = D.listingFills(listing, 0, { source: "the listing at loopnet.com", on: "search" });
-  const t = applyChanges(s, [...aiFill(s, ch), ...D.listingLinkChange(s, 0, "https://www.loopnet.com/x")]);
-  assert.equal(t.spaces[0].address, "12 Elm St"); assert.equal(t.spaces[0].sqft, 2650); assert.equal(t.spaces[0].askingRent, 22.5);
+  const ch = D.listingFills(listing, 0, { mode: "url", on: "search" });
+  const changes = aiFill(s, ch);
+  assert.doesNotMatch(JSON.stringify(changes), /address|link|Elm|https|example\.org/i);
+  const t = applyChanges(s, changes);
+  assert.equal(t.spaces[0].address, ""); assert.equal(t.spaces[0].sqft, 2650); assert.equal(t.spaces[0].askingRent, 22.5);
   assert.equal(t.spaces[0].leaseType, "NNN"); assert.equal(t.spaces[0].nnn, 4.25); assert.equal(t.spaces[0].cam, null); assert.equal(t.spaces[0].ti, 40000);
   assert.equal(t.spaces[0].rentIncrease, 0.03); assert.equal(t.spaces[0].rentOffered, null, "on Search and screen the offer is left to the landlord");
-  assert.equal(t.spaces[0].link, "https://www.loopnet.com/x"); assert.equal(aiMark(t, "spaces.0.link"), null, "the team gave the link");
-  assert.match(aiMark(t, "spaces.0.askingRent")!.source, /loopnet\.com, read by AI: "\$22\.50\/SF\/YR NNN"/);
+  assert.equal(aiMark(t, "spaces.0.askingRent")!.source, "Listing page, read by AI");
   assert.equal(aiMark(t, "spaces.0.askingRent")!.confirmed, false);
 });
 
 check("listing: on Can we afford this space? only empty fields fill, and the asking rent is the offered rent", () => {
   const s = sampleState(); // space 1 has its numbers
   s.spaces[0].ti = null; s.spaces[0].rentOffered = null;
-  const ch = aiFill(s, D.listingFills(listing, 0, { source: "the listing text you pasted", on: "afford" }));
+  const ch = aiFill(s, D.listingFills(listing, 0, { mode: "text", on: "afford" }));
   const t = applyChanges(s, ch);
   assert.equal(t.spaces[0].sqft, s.spaces[0].sqft, "a filled field is left alone"); assert.equal(t.spaces[0].address, s.spaces[0].address);
   assert.equal(t.spaces[0].ti, 40000); assert.equal(t.spaces[0].rentOffered, 22.5);
-  assert.equal(aiMark(t, "spaces.0.sqft"), null); assert.ok(aiMark(t, "spaces.0.rentOffered"));
+  assert.equal(aiMark(t, "spaces.0.sqft"), null); assert.equal(aiMark(t, "spaces.0.rentOffered")!.source, "Pasted listing, read by AI");
   // Nonsense numbers are dropped, not filled.
-  const bad = D.listingFills({ ...listing, sqft: -4, askingRentPerSqft: 1e9, leaseType: "Weird" as any }, 1, { source: "x", on: "search" });
+  const bad = D.listingFills({ ...listing, sqft: -4, askingRentPerSqft: 1e9, leaseType: "Weird" as any }, 1, { mode: "url", on: "search" });
   assert.ok(!bad.some((f) => /sqft|askingRent|leaseType/.test(f.path)));
 });
 
