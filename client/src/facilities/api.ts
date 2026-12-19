@@ -1,4 +1,5 @@
 // Calls to /api/facilities. The server runs every change through the same service Claude's tools use.
+import type { SearchChange, SearchPreview, SearchResult, SharedSearch } from "@shared/facilities/sharedSearch";
 import type { FacilityPreview } from "@shared/facilities/workingPreview";
 import type { PlanningSummary } from "@shared/facilities/planning";
 import type { Computed } from "@shared/facilities/calc";
@@ -11,7 +12,7 @@ export type Role = "owner" | "editor" | "viewer" | "staff";
 export interface FacilitySchool { schoolKey: string; schoolName: string }
 export interface SchoolWorkspace { school: FacilitySchool; project: ProjectSummary | null; planning: PlanningSummary | null }
 export interface ProjectSummary { linked: boolean; schoolKey: string | null; sample: boolean; id: string; name: string; role: Role; version: number; shareWithWildflower: boolean; schoolName: string; updatedAt: string; archived: boolean }
-export interface Project extends ProjectSummary { planning: PlanningSummary | null; state: FacilitiesState; computed: Computed; members: { email: string; role: Exclude<Role, "staff"> }[] }
+export interface Project extends ProjectSummary { linkedPropertyIds?: string[]; planning: PlanningSummary | null; state: FacilitiesState; computed: Computed; members: { email: string; role: Exclude<Role, "staff"> }[] }
 export interface HistoryEntry { at: string; who: string; source: "web" | "claude"; action: string; detail: any }
 
 export type LoiStatus = "Draft" | "Sent to Wildflower" | "Sent to landlord" | "Landlord countered" | "Agreed" | "Signed";
@@ -64,6 +65,11 @@ export const api = {
   workspace: (schoolKey: string) => call<SchoolWorkspace>("GET", `/workspace?schoolKey=${encodeURIComponent(schoolKey)}`),
   startSearch: (schoolKey: string) => call<Project>("POST", "/workspace/start", { schoolKey }),
   schools: () => call<FacilitySchool[]>("GET", "/schools"),
+  sharedSearch: (schoolKey: string, id?: string) => call<SharedSearch>("GET", id
+    ? `/projects/${id}/shared-search`
+    : `/workspace/shared-search?schoolKey=${encodeURIComponent(schoolKey)}`),
+  previewSearch: (id: string, change: SearchChange) => call<SearchPreview>("POST", `/projects/${id}/shared-search/preview`, change),
+  confirmSearch: (id: string, token: string) => call<SearchResult>("POST", `/projects/${id}/shared-search/confirm`, { token, confirmed: true }),
   previewSpace: (id: string, propertyId: string, startupOverlap: number) =>
     call<FacilityPreview>("POST", `/projects/${id}/working-plan/preview`, { propertyId, startupOverlap }),
   applySpace: (id: string, propertyId: string, preview: FacilityPreview) =>

@@ -1,5 +1,5 @@
 # The Facilities Toolkit
-keywords: facilities, space, lease, rent, landlord, letter of intent, loi, zoning, building, toolkit, visit, licensing, guarantee, shortlist, check-in
+keywords: facilities, space, lease, rent, landlord, letter of intent, loi, zoning, building, toolkit, visit, licensing, guarantee, shortlist, check-in, shared search, planned site, planned location, listing, field guide
 
 Choose **Facilities** in your school menu to open **Getting started**. If you have several searches for this school,
 the most recently updated one you can edit opens first. Use **All projects** to switch searches or connect earlier work.
@@ -9,9 +9,38 @@ when you are ready to save a search.
 For examples, open **Our search** or **Compare spaces** and choose **Explore sample spaces**. Practice stays separate
 from your school. The [project directory](/facilities?view=projects) also lists projects shared with you.
 
-You can save a promising address as soon as you find it. **Add a space** needs just an address
-or building name. Each project holds up to 20 spaces. Saving keeps the listing in this project.
-It does not select a site or send it to Field Guide.
+Your MyWildflower project holds up to 20 spaces for detailed comparison. **Our search** also shows
+teacher leaders the school's current listings in Field Guide. Sharing a listing leaves your notes,
+quotes and financial experiments in the project. It never selects a site.
+
+## Sharing a search with your support team
+
+Teacher leaders who can edit the connected project can work with the same listings as staff.
+Look in **Our search** first so you can use an address your guide already found.
+
+- **Staff added a space.** Choose **Add to project**. Start a new comparison or match the listing
+  to a space you already saved. Check the address before confirming.
+- **You found a space.** Choose **Add a space** and enter an address or building name. Choose
+  **Review listing** and check what staff will see before confirming. If the school has no open
+  search, the first shared listing starts a lease search today. Use **Start a shared search**
+  if you are ready to look but have no leads yet. To keep a lead in this project only, clear
+  **Share listing with Field Guide** before saving.
+- **You saved a space earlier.** Open the space and choose **Share or match in Field Guide**.
+  Choose the matching listing if one exists. Otherwise, review it as a new listing.
+- **Something changed.** Use **Edit listing or status** for a correction or progress update.
+  Choose **Refresh** to see staff changes. If the name has changed, review it before updating
+  the project name. Keep private notes out of the shared name and address.
+
+If Field Guide is unavailable, you can still save a space in your project. Review it for sharing
+when the connection returns. Earlier searches keep their original comparisons. If a new search
+has begun, use **All projects** to start a project for it.
+
+## Choosing the school's planned location
+
+Only a teacher leader at this school can confirm the site. Check the street or the city and state
+under **Address details** on the shared listing. Choose **Review as planned site**, verify the address
+and choose **Confirm planned location**. This creates the school's planned location in Field Guide.
+You can compare rent or use **Try in plan** without making that commitment.
 
 ## Connecting your school
 
@@ -50,8 +79,8 @@ Practice projects always stay separate.
 3. If the other startup costs in Planning already cover part of this expense, enter that amount and refresh
    the preview. For instance, if you allowed $4,000 for repairs there and now have a $5,000 quote, enter $4,000.
    The working plan will include the $5,000 once. Check any prior allowance again when changing spaces.
-4. Choose **Update working plan** to save a dated copy of the terms. People with access to Planning, including
-   support staff, can see the address and costs. Private search notes stay in Facilities. The school’s location
+4. Choose **Update working plan** to save a dated copy of the terms. People with access to Planning
+   can see the address and costs. Private search notes stay in Facilities. The school’s location
    in Field Guide, signed agreements, ratified budgets and existing annual drafts stay unchanged.
 5. See the result in **Planning** and the **Finance** overview. New annual drafts built from startup estimates
    use the corresponding year’s ongoing costs. The QuickBooks forecast stays separate. Review monthly timing

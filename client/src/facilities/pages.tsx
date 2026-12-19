@@ -5,7 +5,8 @@ import { CityGuidesCard, FlaggedCard, LessonsCard, StuckCard } from "./round2";
 import { api, type SchoolWorkspace, type FacilitySchool, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
 import { AnswerView, UnlinkedDealHistory } from "./deal";
 import { AiToConfirm } from "./steps";
-import { AddSpace, Comparison, Details, Property, SearchList, StartSearch, type Navigate, type SearchStep } from "./SearchWorkspace";
+import { AddSpace, SharedSearchProvider, BeforeSearch } from "./SharedSearch";
+import { Comparison, Details, Property, SearchList, StartSearch, type Navigate, type SearchStep } from "./SearchWorkspace";
 import { GuideButton, GettingStartedAdvice } from "./FacilitiesGuide";
 import { StaffResponsibilities } from "./StaffResponsibilities";
 import { PlanSummary } from "./PlanSummary";
@@ -283,9 +284,9 @@ function SchoolEntry({ schoolKey, query }: { schoolKey: string; query: URLSearch
         <GettingStartedAdvice />
       </div> : <div className="space-y-4">
         <Card title={tab === "search" ? "Spaces we’re considering" : tab === "compare" ? "Compare spaces" : "Search details"}>
-          <p className="text-sm">{tab === "compare" ? "Add two addresses to compare costs and see how well each space fits your needs." :
-            tab === "search" ? "Start your search to add your first address. You can enter the size and rent later." :
-            "Start your search to save your timeline, contacts and space needs. You choose who can see it."}</p>
+          {tab === "search" ? <BeforeSearch schoolKey={schoolKey} /> : <p className="text-sm">{tab === "compare"
+            ? "Add two addresses to compare costs and see how well each space fits your needs."
+            : "Start your search to save your timeline, contacts and space needs. You choose who can see it."}</p>}
         </Card>
         {tab !== "settings" && <PracticeSearches tab={tab} />}
       </div>}
@@ -410,6 +411,11 @@ function ProjectScreen({id}:{id:string}) {
   return <div className={shell}>
     <TopBar key={project.schoolKey} />
     <div className={pageBody}>
+      <SharedSearchProvider session={P} openProperty={site => {
+        const params = new URLSearchParams({step:"property", property:site});
+        if (project.schoolKey) params.set("schoolKey",project.schoolKey);
+        navigate(`/facilities/${id}?${params}`);
+      }}>
       <ProjectCtx.Provider value={info}>
         <EditCtx.Provider value={{set,canEdit:P.canEdit}}>
           <AiCtx.Provider value={s.ai}>
@@ -426,7 +432,7 @@ function ProjectScreen({id}:{id:string}) {
                     {P.canEdit || P.status==="error" ? saveText : project.role==="staff" ? "View only (shared with Wildflower)" : "View only"}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3"><GuideButton goTo={info.goTo}/><AddSpace {...props} /></div>
+                <div className="flex flex-wrap items-center gap-3"><GuideButton goTo={info.goTo}/><AddSpace /></div>
               </div>
               <WorkspaceTabs active={tab} select={go} />
             </div>
@@ -461,6 +467,7 @@ function ProjectScreen({id}:{id:string}) {
           </AiCtx.Provider>
         </EditCtx.Provider>
       </ProjectCtx.Provider>
+      </SharedSearchProvider>
     </div>
   </div>;
 }

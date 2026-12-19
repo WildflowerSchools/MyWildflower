@@ -132,7 +132,7 @@ oauthPagesRouter.get("/consent", async (req, res) => {
     res.type("html").send(page("Connect to MyWildflower", `
 <p><strong>${esc(name)}</strong> is asking to use MyWildflower as you.</p>
 <p style="background:#e1f3f0;border-radius:8px;padding:10px 12px;margin:14px 0">${esc(display)}<br><span style="color:#566c66">${esc(user.claims.email)}${user.isStaff ? " · Wildflower Foundation staff" : ""}</span></p>
-<p>It will be able to see and change the facilities projects you can see and change in MyWildflower, and nothing else. Everything it changes is recorded in the project's history.</p>
+<p>It can use the MyWildflower connector tools with your permissions, including your facilities projects. If you are a teacher leader, it can also read your school's shared space search in Field Guide. Review each shared change before confirming, especially when choosing a planned school location.</p>
 <p style="color:#566c66;font-size:.9rem">After you approve, you will be sent to <strong>${esc(host)}</strong>. Only continue if you started this from Claude.</p>
 <p style="display:flex;gap:10px;flex-wrap:wrap;margin:22px 0 0">
 <a href="/oauth/approve?g=${encodeURIComponent(id)}&amp;t=${approve}" style="background:#137070;color:#fffdf8;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:8px">Allow</a>

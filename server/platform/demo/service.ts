@@ -11,7 +11,6 @@
 // again first removes the one made before. Only in staging; no email is sent while it runs, and nothing goes to Field
 // Guide, Google Drive or SignWell (so School documents and signing requests aren't part of it).
 
-import { randomUUID } from "node:crypto";
 import { isStaging } from "../../staging";
 import { createPool } from "../../mywildflower/api/db";
 import * as rec from "../../mywildflower/api/records";
@@ -122,10 +121,15 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     if (!r.rows[0]) throw new Error(`no published ${recurring ? "open school checklist" : "startup journey"} definition found`);
     return r.rows[0].id as number;
   }
-  async function makeSchool(name: string, status: string) {
+  // The two IDs are fixed fixtures from Field Guide scripts/dev-demo/mywildflower-demo-schools.sql.
+  // Set the link on the newly created school itself, even when the development
+  // workspace is asleep. Never derive a shared search from a board or a name.
+  const demoIds = { open: "d3e30000-0000-4000-8000-0000000000c1", startup: "d3e30000-0000-4000-8000-0000000000c2" };
+  async function makeSchool(name: string, status: string, fgSchoolId: string) {
     const school = await rec.transaction(opts, async (db) => rec.insert(db, opts, "schools", {
       name, status, affiliated: true, governance_type: "Non-Profit", external_identifier: await rec.newExternalId(db, "schools"),
     }));
+    await pool.query("UPDATE schools SET fg_school_id = $2 WHERE id = $1 AND fg_school_id IS NULL", [school.id, fgSchoolId]);
     await rec.transaction(opts, (db) => rec.saveAddress(db, opts, "School", school.id, { city: "Minneapolis", state: "MN", zip: "55406", country: "United States" })).catch(() => {});
     return school;
   }
@@ -168,8 +172,8 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   }
 
   await part("schools", async () => {
-    open = await makeSchool(OPEN, "Open");
-    startup = await makeSchool(STARTUP, "Emerging");
+    open = await makeSchool(OPEN, "Open", demoIds.open);
+    startup = await makeSchool(STARTUP, "Emerging", demoIds.startup);
     return `${open.external_identifier}, ${startup.external_identifier}`;
   });
   if (!open || !startup) return result();
@@ -408,7 +412,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   // ---------- board ----------
   await part("board", async () => {
     // A board is its school's: it takes the school's Field Guide id (made directly; the database adds its creator as a manager).
-    const school = await demoSchoolId(OPEN);
+    const school = await demoSchoolId(OPEN, demoIds.open);
     const [row] = await asSystem((q) => q<{ id: string }>(
       "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by, fg_school_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
       [BOARD_NAME, OPEN, email, who.name, who.userId, school.id]));
@@ -448,7 +452,7 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   await part("board (startup school)", async () => {
     // MyWildflower finds a school's Field Guide record through its board, so the startup school gets one too (no
     // members or meetings yet); without it, its Startup Journey milestones and filings never reach Field Guide.
-    const school = await demoSchoolId(STARTUP);
+    const school = await demoSchoolId(STARTUP, demoIds.startup);
     const [row] = await asSystem((q) => q<{ id: string }>(
       "INSERT INTO board_boards (name, school_name, creator_email, creator_name, created_by, fg_school_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
       [STARTUP_BOARD_NAME, STARTUP, email, who.name, who.userId, school.id]));
@@ -465,21 +469,21 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   // ---------- Field Guide ----------
   // Staging's Field Guide is the Field Guide development workspace (docs/staging.md), which keeps two demo schools of
   // the same names; each demo board is that school's board (its id is the school's). Only reads are sent here.
-  if (fieldGuideConfigured() && fgMisses.length) problems.push(`Field Guide: no single school named ${fgMisses.join(" or ")}, so its demo board has a made-up school id`);
+  if (fieldGuideConfigured() && fgMisses.length) problems.push(`The Field Guide demo for ${fgMisses.join(" or ")} was unavailable. Its development ID is reserved for the school and board.`);
 
   return result();
 
-  /** The demo school's Field Guide id: the one Field Guide school with exactly this name, or a made-up id when there's none. */
-  async function demoSchoolId(name: string): Promise<{ id: string; inFieldGuide: boolean }> {
+  /** Check availability for the sample board facts without changing the identity. */
+  async function demoSchoolId(name: string, id: string): Promise<{ id: string; inFieldGuide: boolean }> {
     if (fieldGuideConfigured()) {
       try {
         const found = await fieldGuide<{ schools: Array<{ id: string; name: string }> }>("GET", `/schools?q=${encodeURIComponent(name)}`);
-        const match = (found?.schools ?? []).filter((x) => x.name === name);
+        const match = (found?.schools ?? []).filter((x) => x.name === name && x.id === id);
         if (match.length === 1) return { id: match[0].id, inFieldGuide: true };
       } catch { /* treated as not found */ }
       fgMisses.push(name);
     }
-    return { id: randomUUID(), inFieldGuide: false };
+    return { id, inFieldGuide: false };
   }
 
   function result(): DemoResult {

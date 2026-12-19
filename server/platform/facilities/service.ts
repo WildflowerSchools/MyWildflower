@@ -16,7 +16,7 @@ export type Source = "web" | "claude";
 export type Role = "owner" | "editor" | "viewer" | "staff";
 
 export class FacilitiesError extends Error {
-  constructor(message: string, public status: 400 | 403 | 404 | 409 | 410 = 400, public extra: Record<string, unknown> = {}) { super(message); }
+  constructor(message: string, public status: 400 | 403 | 404 | 409 | 410 | 503 = 400, public extra: Record<string, unknown> = {}) { super(message); }
 }
 
 export interface FacilitySchool { schoolKey: string; schoolName: string }
@@ -26,6 +26,7 @@ export interface ProjectSummary {
   schoolName: string; updatedAt: string; archived: boolean;
 }
 export interface Project extends ProjectSummary {
+  linkedPropertyIds: string[];
   state: FacilitiesState;
   computed: Computed;
   planning: PlanningSummary | null;
@@ -44,6 +45,7 @@ function checkId(id: string) {
 function dbMessage(e: any): never {
   const m = String(e?.message ?? e);
   if (e instanceof FacilitiesError || e instanceof ChangeError) throw e;
+  if (/Review the shared address/.test(m)) throw new FacilitiesError("Review the shared address in Our search before changing it.", 409);
   if (/row-level security|permission denied/i.test(m)) throw new FacilitiesError("You don't have permission to do that on this project.", 403);
   if (/only an owner|at least one owner|cannot change/i.test(m)) throw new FacilitiesError(m.replace(/^error:\s*/i, ""), 403);
   if (/facilities_projects_name_check/.test(m)) throw new FacilitiesError("A project name needs 1 to 200 characters.");
@@ -80,19 +82,19 @@ const summaryOf = (r: any, school?: FacilitySchool): ProjectSummary => ({
   schoolName: r.school_key ? school?.schoolName ?? "" : r.state?.prework1?.schoolName ?? "", updatedAt: new Date(r.updated_at).toISOString(), archived: !!r.archived_at,
 });
 
-async function logEvent(q: Q, userId: string, projectId: string, source: Source, action: string, detail: Record<string, unknown> = {}) {
+export async function logEvent(q: Q, userId: string, projectId: string, source: Source, action: string, detail: Record<string, unknown> = {}) {
   await q("INSERT INTO facilities_events(project_id, user_id, source, action, detail) VALUES ($1, $2, $3, $4, $5)", [projectId, userId, source, action, JSON.stringify(detail)]);
 }
 
 // Practice projects have always been identified by their creation event.
 // An editable name or altered sample answers cannot change that identity.
-const PROJECT_QUERY = `SELECT id, name, state, school_key, version, share_with_wildflower, updated_at, archived_at,
+const PROJECT_QUERY = `SELECT id, name, state, school_key, fg_search_school_id, fg_window_id, fg_site_links, version, share_with_wildflower, updated_at, archived_at,
      wf_facilities_role(id) AS role,
      EXISTS (SELECT FROM facilities_events e WHERE e.project_id = p.id
              AND e.action = 'created' AND e.detail->>'sample' = 'true') AS sample
    FROM facilities_projects p`;
 
-async function loadRow(q: Q, id: string, forUpdate = false) {
+export async function loadRow(q: Q, id: string, forUpdate = false) {
   checkId(id);
   const sql = PROJECT_QUERY + " WHERE id = $1";
   const [r] = await q(sql, [id]);
@@ -167,7 +169,7 @@ async function projectFor(q: Q, userId: string, r: any): Promise<Project> {
       for (const path of Object.keys(marks)) if (assignment(path)) delete marks[path];
     }
   }
-  return { ...summaryOf(r, school), planning, state, computed: computeAll(state, today()), members };
+  return { ...summaryOf(r, school), linkedPropertyIds: Object.keys(r.fg_site_links ?? {}), planning, state, computed: computeAll(state, today()), members };
 }
 
 export function getProject(userId: string, id: string): Promise<Project> {

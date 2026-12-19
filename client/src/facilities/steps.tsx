@@ -1,6 +1,7 @@
 // The toolkit's steps, one screen each, following Amy's tabs. Inputs bind to state paths; every
 // number and result shown comes from computeAll (@shared/facilities/calc), never from this file.
 import { searchJurisdiction } from "@shared/facilities/jurisdiction";
+import { PropertyAddress } from "./SharedSearch";
 import { VisitPriorities } from "./Priorities";
 import { LICENSING_BLANK, type Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
@@ -243,7 +244,7 @@ export function Search({ s, c, index }: StepProps) {
         return (
           <Card key={i} title={`Space ${i + 1}`} right={<Badge>{r.result}</Badge>}>
             <Grid cols={4}>
-              <TextField path={`spaces.${i}.address`} value={sp.address} label="Address or name" />
+              <PropertyAddress index={i} address={sp.address} />
               <TextField path={`spaces.${i}.link`} value={sp.link} type="url" label="Listing link" help={H["Listing link"]} />
               <SelectField path={`spaces.${i}.cdfi`} value={sp.cdfi} options={O.cdfi} label="In a CDFI investment area?" help={H["In a CDFI investment area?"]} />
               <TextField path={`spaces.${i}.priorUse`} value={sp.priorUse} label="What it was used for before" />

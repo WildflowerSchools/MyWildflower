@@ -6,6 +6,7 @@
 // (@shared/facilities/calc): Claude reads results, it never recomputes them.
 
 import * as workingPlan from "../facilities/workingPlan";
+import * as sharedSearch from "../facilities/sharedSearch";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -27,13 +28,14 @@ import { ConfirmationError, fingerprint, previewThenSend } from "../confirm";
 import { connectorContext, connectorModules, type ConnectorUser } from "./modules";
 export type { ConnectorUser } from "./modules";
 
-export const SERVER_INSTRUCTIONS = `MyWildflower holds a Wildflower school's working tools. Today that is the Facilities Toolkit (Amy Gips's toolkit for planning, finding and leasing a school space), as projects the person can see.
+export const SERVER_INSTRUCTIONS = `The Facilities Toolkit in MyWildflower helps a school plan, find and lease a space. Field Guide holds the school's shared search. MyWildflower holds the team's detailed project work.
 
 How to work with it:
 - Start with facilities_list_projects, then facilities_get_overview for the project in question. Use facilities_get_section for details. Choose a property_id by address before working on a letter, document or question. Switching calculator views never selects a site for the school.
 - School links require the owner to confirm a current school from facilities_list_projects. Do not infer the school from its name. On linked projects, change school facts in Planning and assignments in Staff. Keep private Planning data out of shared project notes and documents.
 - All numbers (space needed, base rent as a share of Year 5 operating expenses at full enrollment, rent that fits the 13% target, LOI terms, results such as "Go" or "Stop") come from the toolkit's own formulas. Quote them; never recompute or overrule them. If a number looks wrong, check the inputs it came from and say which input to change.
-- To change anything, call facilities_update with the version you last read. If someone saved in between, read again, then reapply. Confirm with the person before changing values they did not give you.
+- For a teacher leader's school search, read facilities_shared_search before adding an address. Match an existing Field Guide listing by its ID. Keep visit notes and financial details in the project. Use facilities_shared_search_preview, show the exact change and who can see it, and wait for a clear yes before facilities_shared_search_confirm. Selecting a planned site needs its own explicit approval. A comparison or a planning choice never counts as approval.
+- Use facilities_update for local project fields with the version you last read. If anything changes, read again, explain the difference and get fresh confirmation. Never silently retry a shared change.
 - The toolkit supports decisions; the school's budget and team decide. Repeat its ground rules when they apply: never sign a personal guarantee, get zoning confirmed in writing before signing, run the numbers through the school budget, and check in with Wildflower's facilities support (Amy Gips) at the four check-ins.
 - facilities_get_guidance returns the toolkit's own wording (ground rules, scripts for calls to the zoning, building and licensing offices, the lease checklist, the glossary). Use it rather than general knowledge when it covers the question.
 - Projects are private to the people on them. Sharing with Wildflower lets Foundation staff see a project (not change it); only an owner can turn it on.`;
@@ -190,7 +192,7 @@ export function quickScreen(input: { children: number[]; tuition?: number; other
 }
 
 const projectId = z.string().describe("The project's id, from facilities_list_projects.");
-const schoolKey = z.string().min(1).max(100).describe("Exact schoolKey from facilities_list_projects. Confirm the school with the owner first.");
+const schoolKey = z.string().min(1).max(100).describe("Exact schoolKey from facilities_list_projects. Confirm the school with the person first.");
 const siteKey = z.string().regex(/^space-\d+-\d+$/).optional().describe("The property_id of this address from facilities_get_overview. Omit on a history read to see older, unassigned records.");
 
 // A new letter, upload or answer belongs to one address. Resolve even a
@@ -224,23 +226,49 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_create_project", {
     title: "Create a facilities project",
-    description: "Start a new facilities toolkit project for a school. The person creating it becomes its owner. Use school_key to link an explicitly chosen current school. A school_name alone is only a label. Practice projects stay unlinked.",
+    description: "Start a new facilities toolkit project for a school. This saves a project without opening a Field Guide search. The creator becomes its owner. Use school_key to link an explicitly chosen current school. A school_name alone is only a label. Practice projects stay unlinked.",
     inputSchema: { name: z.string().min(1).max(200), school_name: z.string().max(200).optional(), school_key: schoolKey.optional(), sample: z.boolean().optional() },
   }, (a) => run(async () => ok(overview(await svc.createProject(uid, { name: a.name, schoolName: a.school_name, schoolKey: a.school_key, sample: a.sample }, "claude"), base))));
 
   server.registerTool("facilities_link_school", {
     title: "Link a facilities project to its school",
-    description: "Owners only. Permanently connect an existing search to the explicitly confirmed school. Current school members see Planning facts in this project. Project access alone gives no access to Planning or Staff.",
+    description: "Owners only. Permanently connect an existing project to the explicitly confirmed school. This does not publish the project's listings. Planning, Staff and the shared Field Guide search each check school access separately.",
     inputSchema: { project_id: projectId, expected_version: z.number().int(), school_key: schoolKey },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   }, (a) => run(async () => ok(overview(await svc.linkSchool(uid, a.project_id, a.school_key, a.expected_version, "claude"), base))));
 
   server.registerTool("facilities_get_overview", {
     title: "Facilities project overview",
-    description: "Where a school is in the facilities process: space needed, cost guideline, overdue and next milestones, each space's result and next step, the selected space's affordability, what to push on in the offer, and the lease checklist. Includes the version to pass to facilities_update.",
+    description: "Project milestones, space needs, costs, next steps, the space in the calculator and the lease checklist. Includes project.version for edits. For the school's current candidates and planned site use facilities_shared_search.",
     inputSchema: { project_id: projectId },
     annotations: { readOnlyHint: true },
   }, ({ project_id }) => run(async () => ok(overview(await svc.getProject(uid, project_id), base))));
+
+  server.registerTool("facilities_shared_search", {
+    title: "Read the school's shared space search",
+    description: "For this school's teacher leader. Give project_id to see the current Field Guide search, listings and links from local property IDs to candidate IDs. Before starting a project, give only school_key. Reading never opens a search.",
+    inputSchema: { project_id: projectId.optional(), school_key: schoolKey.optional() },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, ({ project_id, school_key }) => run(async () => {
+    if (project_id !== undefined && school_key === undefined) return ok(await sharedSearch.getSharedSearch(uid, project_id));
+    if (school_key !== undefined && project_id === undefined) return ok(await sharedSearch.getSchoolSearch(uid, school_key));
+    return fail("Choose exactly one project_id or school_key.");
+  }));
+
+  server.registerTool("facilities_shared_search_preview", {
+    title: "Review a change to the school's space search",
+    description: "Teacher leaders who can edit the project. Use expectedVersion from the project and windowId from the shared search. With no window, open or add starts a lease search on confirmation. Use link to bring an existing candidate into the project, add for a new listing. For either, include propertyId to use an existing local space. For link, edit or select, pass the candidateId and revision just read. Edit includes all address parts to keep. Use select only to create a planned school location. Use null for windowId if none. Show the preview and wait for explicit approval.",
+    inputSchema: { project_id: projectId, change: sharedSearch.searchChangeSchema },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, ({ project_id, change }) => run(async () => ok(await sharedSearch.previewSearch(uid, project_id, change))));
+
+  server.registerTool("facilities_shared_search_confirm", {
+    title: "Confirm the reviewed space search change",
+    description: "Use the token from facilities_shared_search_preview only after the teacher leader confirms that exact change. Choosing a planned location needs its own confirmation, separate from a change in Planning. If stale, read the search and project again, preview again and ask again.",
+    inputSchema: { project_id: projectId, token: z.string().min(1), confirmed: z.literal(true) },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  }, ({ project_id, token, confirmed }) => run(async () =>
+    ok(await sharedSearch.confirmSearch(uid, project_id, { token, confirmed }, "claude"))));
 
   server.registerTool("facilities_get_section", {
     title: "One step of the facilities toolkit",
@@ -258,7 +286,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_update", {
     title: "Change facilities project fields",
-    description: "Set fields in a project. Use Planning and Staff for linked school facts and assignments. For a particular offer, prefix deal fields with property.<property_id>. using the property ID from the overview. Paths come from facilities_get_section (path_prefix + field), e.g. school.children.0, spaces.1.askingRent, spaces.1.checks.3, afford.selected, loi.overrides.Rent starts. Number fields take numbers (or null to clear); text fields take text. Use prework2.priority_edit to replace both priority lists together, one item per line in must and wish. Use visit priority_answers paths for individual observations. The original mustHaves field is historical. Pass expected_version from your last read; if someone saved since, nothing changes and you get the current version.",
+    description: "Change local project details. Use facilities_shared_search_preview for a shared listing or status. Use Planning and Staff for school facts and assignments. For a particular offer, prefix deal fields with property.<property_id>. using the property ID from the overview. Paths come from facilities_get_section (path_prefix + field), e.g. school.children.0, spaces.1.askingRent, spaces.1.checks.3, afford.selected, loi.overrides.Rent starts. Number fields take numbers (or null to clear); text fields take text. Use prework2.priority_edit to replace both priority lists together, one item per line in must and wish. Use visit priority_answers paths for individual observations. The original mustHaves field is historical. Pass expected_version from your last read; if someone saved since, nothing changes and you get the current version.",
     inputSchema: { project_id: projectId, expected_version: z.number().int(), changes: z.array(changeSchema).min(1).max(200) },
   }, ({ project_id, expected_version, changes }) => run(async () => {
     const p = await svc.updateProject(uid, project_id, changes, expected_version, "claude");

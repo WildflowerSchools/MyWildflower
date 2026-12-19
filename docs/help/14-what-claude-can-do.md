@@ -14,6 +14,10 @@ Through the connector Claude can, as you and only for your own schools:
 - work on facilities projects and boards you belong to: write and track a letter of intent, list a project's
   documents and give you a link to upload one, ask facilities support a question; set up your school's board, add
   members and invite them;
+- as a teacher leader, read your school's shared space search in Field Guide. If you can edit the connected
+  project, you can review and confirm a new listing, match a space staff found, or update its status.
+  Creating a planned school location requires separate confirmation. Trying a rent amount in Planning leaves
+  your school's site decision open.
 - help with a board financial update within your role. Teacher leaders can preview and prepare it, the assigned
   reviewer can record their checks or request changes, and a teacher leader can attach the reviewed version to a
   meeting. Current board members can read the summary in that meeting’s packet.

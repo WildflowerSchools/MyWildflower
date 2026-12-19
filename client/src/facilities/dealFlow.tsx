@@ -76,6 +76,7 @@ export function ListingFill({ s, i, on, creating }: { s: FacilitiesState; i: num
       {!open ? <button className="text-sm font-semibold text-[#007E77] underline" onClick={() => setOpen(true)}>{label}</button> : (
         <div className="rounded-lg border border-[#EAEAEA] p-3">
           <p className="text-sm font-semibold">{label}</p>
+          {creating && <p className="mt-1 text-sm">This saves a draft in your project only. Check the details before sharing it.</p>}
           <p className="mt-1 text-xs text-[#6B6B6B]">Paste the listing's link, or its text. The AI fills in only empty fields ({on === "afford" ? "rent, sq ft, lease type, NNN and CAM, landlord money for renovations and lease length" : "address, sq ft, lease type, asking rent, NNN and CAM, landlord money and lease length"}) and tags each one for you to check.</p>
           <div className="mt-2 flex flex-col gap-2 sm:flex-row">
             <input className={box} type="url" placeholder="https://… link to the listing" value={url} onChange={(e) => setUrl(e.target.value)} />

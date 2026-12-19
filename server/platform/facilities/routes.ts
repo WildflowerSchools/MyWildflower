@@ -1,6 +1,7 @@
 // REST routes for the web app, under /api/facilities. Thin: each one calls the same service function
 // Claude's tools call, as the signed-in person.
 
+import * as sharedSearch from "./sharedSearch";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
 import { CONTENT } from "@shared/facilities/content";
@@ -75,6 +76,10 @@ const versionOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) 
 facilitiesRouter.get("/content", (_req, res) => { res.setHeader("cache-control", "public, max-age=300"); res.json(CONTENT); });
 facilitiesRouter.get("/me", handle(async (req) => { const u = currentUser(req)!; return { email: u.claims.email, firstName: u.claims.first_name ?? null, isStaff: u.isStaff }; }));
 
+facilitiesRouter.get("/workspace/shared-search", handle(req => sharedSearch.getSchoolSearch(uid(req), String(req.query.schoolKey ?? ""))));
+facilitiesRouter.get("/projects/:id/shared-search", handle(req => sharedSearch.getSharedSearch(uid(req), req.params.id)));
+facilitiesRouter.post("/projects/:id/shared-search/preview", handle(req => sharedSearch.previewSearch(uid(req), req.params.id, req.body)));
+facilitiesRouter.post("/projects/:id/shared-search/confirm", handle(req => sharedSearch.confirmSearch(uid(req), req.params.id, req.body, "web")));
 facilitiesRouter.get("/workspace", handle(req => svc.schoolWorkspace(uid(req), String(req.query.schoolKey ?? ""))));
 facilitiesRouter.post("/workspace/start", handle(req => svc.startSchoolSearch(uid(req), req.body?.schoolKey)));
 facilitiesRouter.get("/schools", handle((req) => svc.listSchools(uid(req))));
