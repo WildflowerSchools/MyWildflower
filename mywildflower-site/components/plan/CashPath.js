@@ -139,7 +139,10 @@ export function CashPath({ vision, cash, onChange, disabled, openSection, onSect
     </TextField>
     <Box aria-live="polite" sx={{ p: 1.5, borderRadius: 1, bgcolor: year.firstTight ? "#FFF6ED" : "#EFF7F5" }}>
       <Typography component="p" sx={{ fontWeight: 600 }}>Lowest month · {year.lowMonth} ends at {dollars(year.low)}</Typography>
-      {year.firstTight && <Note warning>Below the goal from {year.firstTight}. Largest gap {dollars(year.shortfall)}.
+      {year.firstTight && <Note warning>Below the goal for {year.monthsBelow === 1 ? "1 month" : year.monthsBelow + " months"}, starting in {year.firstTight}.
+        {year.episodes > 1 && " Longest stretch below goal · " + year.longest + (year.longest === 1 ? " month." : " months.")}
+        {" Largest gap to goal · " + dollars(year.shortfall) + "."}
+        {year.firstNegative && " Cash turns negative in " + year.firstNegative + ". At the low point, " + dollars(year.negativeGap) + " would bring cash back to zero."}
         {year.recovered ? " Back at the goal through year end from " + year.recovered + "." : " Still below goal at year end."}</Note>}
       {vision.cash.openingCash === null && <Note warning>Opening cash is unknown. This estimate starts the first year at $0.</Note>}
       {cash.tentative && <Note warning>This draft includes an unconfirmed loan. Without it or the related payments, the low is {dollars(year.without.low)} in {year.without.lowMonth} and year end is {dollars(end.withoutLoan)}.</Note>}

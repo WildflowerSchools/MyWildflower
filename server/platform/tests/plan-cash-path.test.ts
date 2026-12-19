@@ -184,4 +184,22 @@ for (const [index, y] of projected.plan.years.entries()) {
   assert.equal(y.cashChange, total([y.net, y.draw ?? 0, -(y.loanFee ?? 0), -(y.principal ?? 0), -y.deposit,
     projected.cash.years[index - 1]?.pending ?? 0, -c.pending]));
 }
+
+const reserveCheck = (...amounts: number[]) => cashPressure(amounts.map((closing, i) => ({ label: String(i), closing })), 1000)!;
+const brief = reserveCheck(840, 1000, 1010, 1100, 1200, 1300, 1400);
+assert.equal(brief.shortfall, 160);
+assert.equal(brief.monthsAfterRecovery, 6);
+assert.equal(brief.negativeGap, 0);
+const recurring = reserveCheck(500, 1000, 800, 700, 1200);
+assert.equal(recurring.episodes, 2);
+assert.equal(recurring.longest, 2);
+assert.equal(recurring.shortfall, 500);
+assert.equal(recurring.monthsAfterRecovery, 1);
+assert.equal(reserveCheck(1000, 1000).episodes, 0);
+assert.equal(reserveCheck(999).monthsAfterRecovery, 0);
+const overdrawn = run([year({ startup: 1200.25 })], { reserve: 1000, openingCash: 1000 });
+assert.equal(overdrawn.years[0].negativeGap, 200.25);
+assert.equal(overdrawn.years[0].shortfall, 1200.25);
+assert.match(overdrawn.insights[0].title, /negative/);
+assert.match(overdrawn.insights[0].detail, /200.25 needed to reach zero/);
 console.log("Monthly cash path checks passed.");
