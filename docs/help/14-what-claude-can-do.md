@@ -11,13 +11,14 @@ Through the connector Claude can, as you and only for your own schools:
 - search the Library, add a resource for review, and flag one as out of date (when the Library is on for you);
 - read and record your school's facts in Field Guide, check a classroom's staffing against your state's rules, look up
   what your state requires (with its sources) and find service providers other Wildflower schools have used;
-- work on facilities projects and boards you belong to: write and track a letter of intent, list a project's
-  documents and give you a link to upload one, ask facilities support a question; set up your school's board, add
-  members and invite them;
-- as a teacher leader, read your school's shared space search in Field Guide. If you can edit the connected
-  project, you can review and confirm a new listing, match a space staff found, or update its status.
-  Creating a planned school location requires separate confirmation. Trying a rent amount in Planning leaves
-  your school's site decision open.
+- work on your school's facilities analysis. Claude can draft and track a letter of intent, list saved documents,
+  provide an upload link and use the facilities question box. You can ask it to stop sharing the school's
+  letters, uploaded documents, reviews and questions with staff in MyWildflower. Sent emails, Google Drive
+  permissions and Field Guide listings stay unchanged.
+- set up your school's board, add members and invite them.
+- as a current teacher leader, enter the school's Field Guide search or start one after reviewing it.
+  Spaces added by staff appear automatically. You can confirm a new listing, a correction or a status
+  change. Creating a planned school location requires separate confirmation from a financial trial.
 - help with a board financial update within your role. Teacher leaders can preview and prepare it, the assigned
   reviewer can record their checks or request changes, and a teacher leader can attach the reviewed version to a
   meeting. Current board members can read the summary in that meeting’s packet.

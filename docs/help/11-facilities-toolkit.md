@@ -1,55 +1,42 @@
 # The Facilities Toolkit
 keywords: facilities, space, lease, rent, landlord, letter of intent, loi, zoning, building, toolkit, visit, licensing, guarantee, shortlist, check-in, shared search, planned site, planned location, listing, field guide
 
-Choose **Facilities** in your school menu to open **Getting started**. If you have several searches for this school,
-the most recently updated one you can edit opens first. Use **All projects** to switch searches or connect earlier work.
-If there is no linked search, you can already review Planning, the Facility role and the guide. Choose **Start our search**
-when you are ready to save a search.
+Choose **Facilities** in your school menu to open **Getting started**. Use the estimates and the
+Facilities guide to prepare for visits. Your school's current teacher leaders work on the same search.
 
-For examples, open **Our search** or **Compare spaces** and choose **Explore sample spaces**. Practice stays separate
-from your school. The [project directory](/facilities?view=projects) also lists projects shared with you.
+## Where to find your spaces
 
-Your MyWildflower project holds up to 20 spaces for detailed comparison. **Our search** also shows
-teacher leaders the school's current listings in Field Guide. Sharing a listing leaves your notes,
-quotes and financial experiments in the project. It never selects a site.
+**Our search** shows the school's current search in Field Guide. Field Guide keeps every listing,
+its address and status, and the location your school chooses. MyWildflower uses those same listings
+to help the team compare costs, record visits and test the plan.
 
-## Sharing a search with your support team
+- **Getting started.** Choose **Open our search** to work with the current search. If none is open,
+  choose **Start our search** and review the school before confirming. This starts a lease search
+  in Field Guide today.
+- **Staff found a space.** Choose **Refresh** to see the latest listings. Open the space to add
+  your observations. Everyone works from the same list, so you only enter a space once.
+- **You found a space.** Check for an existing listing. If it's new, choose **Add a space**, enter
+  an address or building name, then choose **Review listing**. Confirm the details you want staff
+  to see. Under **I know the size or rent**, enter the area along with monthly base rent to get
+  a price per square foot. Your visit notes, costs and financial experiments stay in MyWildflower.
+- **Something changed.** Open the space and choose **Edit listing or status**. Check the change
+  before confirming. Use **Dropped** for a space you have stopped considering.
 
-Teacher leaders who can edit the connected project can work with the same listings as staff.
-Look in **Our search** first so you can use an address your guide already found.
-
-- **Staff added a space.** Choose **Add to project**. Start a new comparison or match the listing
-  to a space you already saved. Check the address before confirming.
-- **You found a space.** Choose **Add a space** and enter an address or building name. Choose
-  **Review listing** and check what staff will see before confirming. If the school has no open
-  search, the first shared listing starts a lease search today. Use **Start a shared search**
-  if you are ready to look but have no leads yet. To keep a lead in this project only, clear
-  **Share listing with Field Guide** before saving.
-- **You saved a space earlier.** Open the space and choose **Share or match in Field Guide**.
-  Choose the matching listing if one exists. Otherwise, review it as a new listing.
-- **Something changed.** Use **Edit listing or status** for a correction or progress update.
-  Choose **Refresh** to see staff changes. If the name has changed, review it before updating
-  the project name. Keep private notes out of the shared name and address.
-
-If Field Guide is unavailable, you can still save a space in your project. Review it for sharing
-when the connection returns. Earlier searches keep their original comparisons. If a new search
-has begun, use **All projects** to start a project for it.
+You can compare up to 20 spaces in detail. Additional listings still appear in **Our search**.
+If Field Guide is unavailable, try again before entering or changing a listing. If a save is
+interrupted, refresh the search and check for the change before retrying.
 
 ## Choosing the school's planned location
 
 Only a teacher leader at this school can confirm the site. Check the street or the city and state
-under **Address details** on the shared listing. Choose **Review as planned site**, verify the address
+under **Address details** on the listing. Choose **Review as planned site**, verify the address
 and choose **Confirm planned location**. This creates the school's planned location in Field Guide.
 You can compare rent or use **Try in plan** without making that commitment.
 
-## Connecting your school
-
-Select your school when you create a search. For an existing search, an owner can use **Connect school**.
-Check the school and the people with access under **Search details** first. Connecting is permanent.
-Practice projects always stay separate.
+## Preparing to visit
 
 - **Planning** supplies the school details. Follow **Open Planning** to change them, then refresh Facilities.
-  Missing rent estimates list what is still needed. **Try in plan** compares the address with the saved budget
+  Missing rent estimates list what is still needed. **Try in plan** compares the space’s terms with the saved budget
   for up to five years and leaves that plan unchanged.
 - **Staff** holds the Facility role. Use **Roles and responsibilities** to change the role holder.
   Open the assignments below that name to assign any of the seven duties. Choosing someone to make calls
@@ -80,7 +67,7 @@ Practice projects always stay separate.
    the preview. For instance, if you allowed $4,000 for repairs there and now have a $5,000 quote, enter $4,000.
    The working plan will include the $5,000 once. Check any prior allowance again when changing spaces.
 4. Choose **Update working plan** to save a dated copy of the terms. People with access to Planning
-   can see the address and costs. Private search notes stay in Facilities. The school’s location
+   can see the space number and costs. For the current address, open **Our search**. Visit notes stay in Facilities. The school’s location
    in Field Guide, signed agreements, ratified budgets and existing annual drafts stay unchanged.
 5. See the result in **Planning** and the **Finance** overview. New annual drafts built from startup estimates
    use the corresponding year’s ongoing costs. The QuickBooks forecast stays separate. Review monthly timing
@@ -101,13 +88,19 @@ separately before sharing.
 - After signing, check renewal dates against the signed lease. Ask for help if rent gets tight, a notice
   arrives or you might move. Speak to your lawyer before answering a landlord notice.
 
-## Project access and documents
+## Access and documents
 
-A project owner can add people or give Wildflower facilities support read access in **Search details**.
-Sharing the project includes your notes and the other addresses. It does not by itself give access to the
-school’s Planning or Staff records. A support email is a separate, confirmed action. Review changes in project
-history. Older letters or reviews without a confirmed address are kept separately under **Search details**.
+Access to the team's analysis follows the school's current teacher leader roles. Staff can see
+the listing and status in Field Guide. Sending materials to facilities support is a separate action.
+Check the recipients and what becomes visible before confirming. Only the teacher leader who
+first opened the analysis can turn on staff access when sending materials. Staff can then read
+the saved letters, uploaded documents, reviews and questions for **every space in this search**,
+including financial details you put in those materials. Visit notes and Planning stay separate.
 
-Through Claude you can draft and track a letter of intent, make it a Google Doc, list project documents,
-request a 30-minute upload link or ask facilities support a question. If you ask Claude to share a letter
-with support, review the email before confirming.
+To end staff access in MyWildflower, choose **Stop sharing materials with staff** and confirm.
+This leaves the Field Guide search in place. It cannot recall an email or change permissions in
+Google Drive. Review changes in the history.
+
+Through Claude you can draft and track a letter of intent, make it a Google Doc, list documents,
+request a 30-minute upload link or ask a question. If you ask Claude to share a letter with support,
+review the email and any access it grants before confirming.

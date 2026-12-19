@@ -8,6 +8,7 @@ export interface SearchCandidate {
   status: EditableStatus | "Selected"; revision: string; selectedLocationId: string | null;
 }
 export interface SharedSearch {
+  schoolRef: string;
   window: { id: string; sequence: number; openedOn: string | null; geographies: string[]; pursuingLease: boolean; pursuingPurchase: boolean } | null;
   candidates: SearchCandidate[];
   linkedWindowId: string | null;
@@ -16,9 +17,7 @@ export interface SharedSearch {
 }
 type CandidateRef = { candidateId: string; revision: string };
 export type SearchChange = { expectedVersion: number; windowId: string | null } & (
-  | { action: "open" }
-  | ({ action: "add"; propertyId?: string; sqft?: number; monthlyRent?: number } & SharedListing)
-  | ({ action: "link"; propertyId?: string } & CandidateRef)
+  | ({ action: "add"; sqft?: number; monthlyRent?: number } & SharedListing)
   | ({ action: "edit"; status: EditableStatus } & CandidateRef & SharedListing)
   | ({ action: "select" } & CandidateRef)
 );

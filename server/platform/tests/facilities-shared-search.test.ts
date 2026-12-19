@@ -8,6 +8,7 @@ import { asSystem, asUser, migratePlatform } from "../db";
 import { setFieldGuideFetch } from "../fieldguide";
 import * as projects from "../facilities/service";
 import { getSchoolSearch, getSharedSearch, previewSearch, confirmSearch } from "../facilities/sharedSearch";
+import { blankState } from "@shared/facilities/model";
 import { propertyId, propertyIndex } from "@shared/facilities/property";
 import type { SearchCandidate, SharedSearch } from "@shared/facilities/sharedSearch";
 
@@ -22,7 +23,7 @@ assert.ok(tl && staff && member, "Run support, calendar and menu first");
 const school = "shared-search-a", other = "shared-search-b", name = "Shared search fixture";
 const fgId = randomUUID(), otherId = randomUUID();
 const cleanup = () => asSystem(async q => {
-  await q("DELETE FROM facilities_projects WHERE name=$1", [name]);
+  await q("DELETE FROM facilities_projects WHERE school_key=$1 OR name=$2", [school, name]);
   await q(`DELETE FROM mywildflower.taggings WHERE taggable_type='SchoolRelationship' AND taggable_id IN
     (SELECT id FROM mywildflower.school_relationships WHERE school_id IN (8677,8678))`);
   await q("DELETE FROM mywildflower.school_relationships WHERE school_id IN (8677,8678)");
@@ -57,8 +58,7 @@ setFieldGuideFetch(async (url, init) => {
     active.window ??= newWindow(1);
     return Response.json(active);
   }
-  if (body.action === "add" && body.windowId === null && !active.window) active.window = newWindow(1);
-  else if (!active.window || body.windowId !== active.window.id) return Response.json({ error: "Search changed" }, { status: 409 });
+  if (!active.window || body.windowId !== active.window.id) return Response.json({ error: "Search changed" }, { status: 409 });
   const row = body.action === "add" ? candidate(body.name) : active.candidates.find(c => c.id === body.candidateId);
   if (!row || (body.action !== "add" && body.revision !== row.revision)) return Response.json({ error: "Site changed" }, { status: 409 });
   if (body.action === "add") active.candidates.push(row);
@@ -92,49 +92,102 @@ try {
       SELECT 1,'SchoolRelationship',id,'roles' FROM mywildflower.school_relationships
       WHERE (school_id=8677 AND person_id=7001) OR (school_id=8678 AND person_id=7004)`);
   });
-  const { id } = await projects.createProject(tl.id, { name, schoolKey: school }, "web");
+  const records = () => asSystem(q => q("SELECT id, fg_search_school_id, fg_window_id, fg_site_links, state, version FROM facilities_projects WHERE school_key=$1", [school]));
+  const start = () => projects.startSchoolSearch(tl.id, school, "web");
+  const request = { school_key: school };
+  const startTool = async (args: Record<string, unknown>, fails = false) => {
+    const response: any = await mcp.callTool({ name: "facilities_start_search", arguments: { ...request, ...args } });
+    assert.equal(!!response.isError, fails, response.content[0].text);
+    return JSON.parse(response.content[0].text);
+  };
+  const tools = (await mcp.listTools()).tools.map(tool => tool.name);
+  assert.ok(tools.includes("facilities_start_search"));
+  assert.ok(!tools.includes("facilities_create_project") && !tools.includes("facilities_link_school"));
+  for (const who of [member, staff]) {
+    await denied(getSchoolSearch(who.id, school));
+    await denied(projects.startSchoolSearch(who.id, school));
+  }
+  for (const params of [{ name }, { name, sample: true }, { name, schoolKey: school }]) {
+    await denied(projects.createProject(tl.id, params, "web"));
+  }
+  await assert.rejects(asUser(tl.id, q => q(
+    "INSERT INTO facilities_projects (name, state, created_by, school_key) VALUES ($1,$2,wf_me(),$3)",
+    [name, JSON.stringify(blankState()), school])), /search|Field Guide|permission denied/i);
+  await asSystem(q => q("UPDATE mywildflower.schools SET fg_school_id=$1 WHERE id=8678", [fgId]));
+  await denied(start());
+  await asSystem(q => q("UPDATE mywildflower.schools SET fg_school_id=$1 WHERE id=8678", [otherId]));
+  process.env.FIELD_GUIDE_API_URL = "https://outside-development.invalid";
+  await denied(start(), 503);
+  process.env.FIELD_GUIDE_API_URL = "https://field-guide.replit.dev";
+  assert.equal(calls.length, 0, "unauthorized schools and ambiguous matches make no remote requests");
+  assert.equal((await projects.schoolWorkspace(tl.id, school)).project, null);
+  assert.equal((await call("", request)).window, null);
+  offline = true;
+  await denied(start(), 503);
+  offline = false;
+  const review = await startTool({});
+  assert.ok(review.confirmation_key);
+  active.window = newWindow(1);
+  await startTool({ confirmation_key: review.confirmation_key }, true);
+  assert.equal(posts.length, 0, "reading, failed starts and stale previews do not open searches");
+  assert.equal((await records()).length, 0, "there is no independent local search");
+  console.log("ok no standalone or practice searches, stale starts or ambiguous school links");
+
+  active.window = null;
+  const [first, second] = await Promise.all([start(), start()]);
+  const { id } = first;
+  assert.equal(second.id, id);
+  assert.equal((await start()).id, id);
+  assert.deepEqual(posts.map(p => p.body.action), ["open"], "concurrent starts open one search");
+  const analyses = await records();
+  assert.equal(analyses.length, 1);
+  assert.equal(analyses[0].fg_search_school_id, fgId);
+  assert.equal(analyses[0].fg_window_id, active.window!.id);
+  assert.equal((await projects.schoolWorkspace(tl.id, school)).project?.id, id);
   const current = () => projects.getProject(tl.id, id);
   const shared = () => getSharedSearch(tl.id, id);
   const preview = async (change: object) => previewSearch(tl.id, id,
     { expectedVersion: (await current()).version, windowId: active.window?.id ?? null, ...change });
   const confirm = (token: string) => confirmSearch(tl.id, id, { token, confirmed: true }, "web");
+  const stored = async () => (await records()).find(row => row.id === id)!;
+  const onlyReferences = async () => {
+    const row = await stored();
+    const events = await asSystem(q => q("SELECT action, detail FROM facilities_events WHERE project_id=$1", [id]));
+    assert.ok(row.state.spaces.every((s: {address: string}) => !s.address));
+    assert.doesNotMatch(JSON.stringify([row, events]), /Oak Hall|Oak Road|Birch Hall|Elm Street|Staff-only notes|Private trial/);
+  };
   for (const who of [member, staff]) {
-    await projects.addMember(tl.id, id, who.email, "editor", "web");
+    await denied(projects.getProject(who.id, id));
     await denied(getSharedSearch(who.id, id));
-    await denied(previewSearch(who.id, id, { action: "open", windowId: null, expectedVersion: (await current()).version }));
   }
-  for (const sample of [true, false]) {
-    const local = await projects.createProject(tl.id, { name, sample }, "web");
-    await denied(getSharedSearch(tl.id, local.id));
-  }
-  await asSystem(q => q("UPDATE mywildflower.schools SET fg_school_id=$1 WHERE id=8678", [fgId]));
-  await denied(shared());
-  await asSystem(q => q("UPDATE mywildflower.schools SET fg_school_id=$1 WHERE id=8678", [otherId]));
-  process.env.FIELD_GUIDE_API_URL = "https://outside-development.invalid";
-  await denied(shared(), 503);
-  process.env.FIELD_GUIDE_API_URL = "https://field-guide.replit.dev";
-  assert.equal(calls.length, 0, "no remote requests for unverified school, role or project");
-  assert.equal((await getSchoolSearch(tl.id, school)).window, null);
-  assert.equal((await call("", { school_key: school })).window, null);
-  assert.equal((await shared()).window, null);
-  console.log("ok project access, same name and leadership elsewhere do not grant shared search access");
+  await asSystem(q => q(`INSERT INTO mywildflower.taggings (tag_id,taggable_type,taggable_id,context)
+    SELECT 1,'SchoolRelationship',id,'roles' FROM mywildflower.school_relationships WHERE school_id=8677 AND person_id=7004`));
+  const pairStart = calls.length;
+  const partner = await projects.startSchoolSearch(member.id, school);
+  assert.equal(partner.id, id, "two Teacher Leaders use one analysis without inviting each other");
+  assert.equal((await getSharedSearch(member.id, id)).canEdit, true);
+  const pairEnd = calls.length;
+  assert.ok(pairEnd > pairStart);
+  await asSystem(q => q(`DELETE FROM mywildflower.taggings WHERE taggable_type='SchoolRelationship' AND taggable_id IN
+    (SELECT id FROM mywildflower.school_relationships WHERE school_id=8677 AND person_id=7004)`));
+  await denied(projects.getProject(member.id, id));
+  await denied(projects.linkSchool(tl.id, id, school, first.version, "web"));
+  await denied(projects.updateProject(tl.id, id, [{ path: "spaces.0.address", value: "Private trial" }], first.version, "web"));
+  await assert.rejects(asUser(tl.id, q => q(`UPDATE facilities_projects SET state=jsonb_set(state,
+    '{spaces,0,address}',to_jsonb('Private trial'::text)) WHERE id=$1`, [id])), /address|location|Field Guide|permission denied/i);
+  assert.equal((await stored()).version, first.version);
+  console.log("ok one Field Guide window, one analysis, no local address creation or relinking");
 
-  const before = await current();
   const lead = { action: "add", name: "Oak Hall", street: "25 Oak Road", sqft: 1500, monthlyRent: 2250 };
-  const first = await preview(lead);
-  assert.match(first.description, /Pine/);
-  assert.match(first.description, /1,500 sq ft.*2,250 per month/);
-  assert.doesNotMatch(first.description, /Private comment/);
-  await denied(confirmSearch(tl.id, id, { token: first.token, confirmed: false }, "web"));
-  await denied(confirmSearch(member.id, id, { token: first.token, confirmed: true }, "claude"));
-  assert.equal((await current()).version, before.version);
-  await projects.updateProject(tl.id, id, [{ path: "spaces.0.address", value: "Private trial" },
-    { path: "spaces.0.visitNotes", value: "Private comment" }], before.version, "web");
-  await denied(confirm(first.token), 409);
-  assert.equal(posts.length, 0, "read, preview, wrong person, missing consent, and old version leave Field Guide untouched");
   const add = await preview(lead);
+  assert.match(add.description, /Pine/);
+  assert.match(add.description, /1,500 sq ft.*2,250 per month/);
+  await denied(confirmSearch(tl.id, id, { token: add.token, confirmed: false }, "web"));
+  await denied(confirmSearch(member.id, id, { token: add.token, confirmed: true }, "claude"));
+  assert.equal((await stored()).version, first.version);
+  assert.equal(posts.length, 1);
   const result = await confirm(add.token);
-  assert.deepEqual(posts.map(p => p.body.action), ["add"], "opening and adding are one atomic action");
+  assert.deepEqual(posts.map(p => p.body.action), ["open", "add"]);
   assert.equal(active.candidates.length, 1);
   const oak = active.candidates[0];
   const view = await shared();
@@ -144,40 +197,63 @@ try {
   assert.deepEqual(view.window?.geographies, ["North"]);
   assert.equal(view.links[result.propertyId!], oak.id);
   const saved = await current(), oakIndex = propertyIndex(saved.state, result.propertyId!);
+  assert.equal(saved.state.spaces[oakIndex].address, oak.name);
   assert.equal(saved.state.spaces[oakIndex].sqft, 1500);
   assert.equal(saved.state.spaces[oakIndex].askingRent, 18);
-  assert.equal(saved.state.spaces[0].visitNotes, "Private comment");
+  assert.equal((await stored()).fg_site_links[result.propertyId!], oak.id);
+  await onlyReferences();
   await denied(confirm(add.token), 409);
-  assert.equal(posts.length, 1, "replaying a confirmation cannot send a second write");
-  await denied(projects.updateProject(tl.id, id, [{ path: `spaces.${oakIndex}.address`, value: "" }], saved.version, "web"), 409);
+  assert.equal(posts.length, 2, "replaying a confirmation cannot send a second write");
+  await denied(projects.updateProject(tl.id, id, [{ path: `spaces.${oakIndex}.address`, value: "Private trial" }], saved.version, "web"));
   await assert.rejects(asUser(tl.id, q => q("UPDATE facilities_projects SET fg_site_links='{}' WHERE id=$1", [id])),
-    /cannot change|permission denied/i);
-  assert.equal((await current()).version, saved.version);
+    /cannot change|permission denied|Field Guide/i);
+  assert.equal((await stored()).version, saved.version);
   await denied(preview({ action: "add", name: "  Oak   Hall  " }), 409);
-  console.log("ok first lead opens one window, shares only basic data, and retains private costs");
+  await denied(preview({ ...lead, name: "Unlinked", propertyId: result.propertyId }), 400);
+  console.log("ok names and addresses come from Field Guide, private estimates stay in MyWildflower");
 
   const staffSite = candidate("Birch Hall");
-  active.candidates.push(staffSite);
+  active.candidates.unshift(staffSite);
   const ref = (c: SearchCandidate) => ({ candidateId: c.id, revision: c.revision });
-  assert.equal((await shared()).candidates.length, 2);
-  const attach = await preview({ action: "link", ...ref(staffSite), propertyId: propertyId(saved.state, 0) });
-  await confirm(attach.token);
-  const linked = await current();
-  assert.equal(linked.state.spaces[0].address, staffSite.name);
-  assert.equal(linked.state.spaces[0].visitNotes, "Private comment");
-  assert.equal((await shared()).links[propertyId(linked.state, 0)], staffSite.id);
+  const observed = await current();
+  assert.equal(observed.state.spaces[oakIndex].address, oak.name, "a reordered list keeps its comparison identities");
+  const staffIndex = observed.state.spaces.findIndex(s => s.address === staffSite.name);
+  assert.ok(staffIndex >= 0, "staff additions appear without import");
+  const staffKey = propertyId(observed.state, staffIndex);
+  assert.equal((await shared()).links[staffKey], staffSite.id);
+  assert.equal(observed.version, saved.version + 1, "reserve the ID once to reject stale edits from other tabs");
+  assert.equal((await current()).version, observed.version, "reading the same set of IDs leaves the analysis alone");
+  await denied(projects.updateProject(tl.id, id, [{ path: `spaces.${staffIndex}.visitNotes`, value: "Wrong space" }], saved.version, "web"), 409);
+  await denied(preview({ action: "link", ...ref(staffSite), propertyId: result.propertyId }), 400);
+  const pending = await preview({ ...lead, name: "Willow Hall", street: "8 Willow Way" });
+  await projects.updateProject(tl.id, id, [{ path: `spaces.${staffIndex}.visitNotes`, value: "Private comment" }], observed.version, "web");
+  await denied(confirm(pending.token), 409);
   staffSite.name = "Birch Hall Annex";
   staffSite.revision = "2031-03-01T10:00:00.000Z";
-  assert.equal((await shared()).candidates.find(c => c.id === staffSite.id)?.name, staffSite.name);
-  await confirm((await preview({ action: "link", ...ref(staffSite), propertyId: propertyId(linked.state, 0) })).token);
-  assert.equal((await current()).state.spaces[0].address, staffSite.name);
-  assert.equal((await current()).state.spaces[0].visitNotes, "Private comment");
   const another = candidate("Elm Street");
-  active.candidates.push(another);
-  const imported = await confirm((await preview({ action: "link", ...ref(another) })).token);
-  assert.equal((await shared()).links[imported.propertyId!], another.id);
-  assert.equal(posts.length, 1, "connecting and importing existing leads never creates another candidate");
-  console.log("ok staff-added leads can be connected to an existing comparison or imported");
+  active.candidates.unshift(another);
+  const revised = await current();
+  assert.equal(revised.state.spaces[staffIndex].address, staffSite.name);
+  assert.equal(revised.state.spaces[staffIndex].visitNotes, "Private comment");
+  assert.equal((await stored()).fg_site_links[staffKey], staffSite.id);
+  // Withdraw a listing and add a different candidate with the same name.
+  const replacement = candidate(staffSite.name);
+  active.candidates = [replacement, oak, another];
+  const changed = await current();
+  const replacementIndex = changed.state.spaces.findIndex(s => s.address === replacement.name);
+  assert.ok(replacementIndex >= 0 && replacementIndex !== staffIndex);
+  assert.ok(!changed.state.spaces[staffIndex].address, "a withdrawn lead is no longer a visible listing");
+  assert.ok(!changed.state.spaces[replacementIndex].visitNotes, "a matching name cannot inherit notes");
+  assert.equal((await stored()).fg_site_links[staffKey], staffSite.id);
+  await denied(projects.updateProject(tl.id, id, [{ path: `spaces.${staffIndex}.visitNotes`, value: "Wrong space" }], changed.version, "web"));
+  active.candidates = [oak, another, staffSite];
+  const restored = await current();
+  assert.equal(restored.state.spaces[staffIndex].address, staffSite.name);
+  assert.equal(restored.state.spaces[staffIndex].visitNotes, "Private comment");
+  assert.equal((await current()).version, restored.version);
+  assert.equal(posts.length, 2, "staff additions, corrections and private edits never create a second listing");
+  await onlyReferences();
+  console.log("ok staff updates appear on read and private notes follow the Field Guide candidate ID");
 
   const edit = { action: "edit", name: "Oak Hall East", status: "In talks", street: "25 Oak Road" };
   const stale = await preview({ ...edit, ...ref(oak) });
@@ -195,7 +271,7 @@ try {
   const select = await preview({ action: "select", ...ref(oak) });
   assert.equal(oak.selectedLocationId, null, "previewing selection never creates a planned location");
   await asSystem(q => q("UPDATE mywildflower.school_relationships SET end_date='2020-01-01' WHERE school_id=8677 AND person_id=7001"));
-  await denied(confirm(select.token), 403);
+  await denied(confirm(select.token), 403, 404);
   assert.equal(oak.selectedLocationId, null, "authority is rechecked when confirming");
   await asSystem(q => q("UPDATE mywildflower.school_relationships SET end_date=NULL WHERE school_id=8677 AND person_id=7001"));
   await confirm((await preview({ action: "select", ...ref(oak) })).token);
@@ -204,31 +280,35 @@ try {
   assert.equal((await current()).state.spaces[oakIndex].askingRent, 18);
   console.log("ok stale revisions are refused, and only explicit selection creates a planned site");
 
-  const local = await current();
+  await onlyReferences();
+  const local = await stored();
+  const privateEdit = () => projects.updateProject(tl.id, id, [
+    { path: `spaces.${oakIndex}.visitNotes`, value: "Offline change" },
+  ], local.version, "web");
   offline = true;
   await denied(shared(), 503);
-  assert.deepEqual((await current()).state, local.state);
+  await denied(privateEdit(), 503);
+  assert.deepEqual(await stored(), local, "outages cannot write or change a private comparison");
   offline = false;
   const count = posts.length;
   active.window = newWindow(2);
-  active.candidates = [];
+  active.candidates = [candidate("Oak Hall East")];
+  await denied(privateEdit());
   await denied(preview({ action: "add", name: "New search" }));
-  assert.equal(posts.length, count, "an old project cannot post its comparisons into a later search");
-  assert.equal((await shared()).canEdit, false);
-  const fresh = await projects.createProject(tl.id, { name, schoolKey: school }, "web");
-  active.window = null;
-  const opening = () => previewSearch(tl.id, fresh.id, { expectedVersion: fresh.version, windowId: null, action: "open" });
-  const reviews = await Promise.all([opening(), opening()]);
-  const attempts = await Promise.allSettled(reviews.map(review =>
-    confirmSearch(tl.id, fresh.id, { token: review.token, confirmed: true }, "web")));
-  assert.equal(attempts.filter(r => r.status === "fulfilled").length, 1);
-  assert.ok(attempts.some(r => r.status === "rejected" && r.reason.status === 409));
-  assert.equal(posts.length, count + 1, "two tabs opening a search make one request");
-  assert.equal(posts.at(-1)?.body.action, "open");
-  const opened = await getSharedSearch(tl.id, fresh.id);
-  assert.ok(opened.window && opened.window.id === opened.linkedWindowId);
-  assert.equal(opened.candidates.length, 0);
-  assert.ok(calls.every(call => call.actor === tl.email &&
+  assert.equal((await projects.schoolWorkspace(tl.id, school)).project, null);
+  const nextReview = await startTool({});
+  assert.ok(nextReview.confirmation_key);
+  const opened = await startTool({ confirmation_key: nextReview.confirmation_key });
+  assert.equal(opened.step, "sent");
+  const fresh = await start();
+  assert.notEqual(fresh.id, id);
+  assert.equal((await projects.schoolWorkspace(tl.id, school)).project?.id, fresh.id);
+  assert.equal((await getSharedSearch(tl.id, fresh.id)).linkedWindowId, active.window.id);
+  assert.equal((await records()).length, 2);
+  assert.equal(fresh.state.spaces.find(s => s.address === "Oak Hall East")?.askingRent, null,
+    "a later search cannot inherit private costs by matching names");
+  assert.equal(posts.length, count, "a new active window needs no remote write to start its analysis");
+  assert.ok(calls.every((call, i) => call.actor === (i >= pairStart && i < pairEnd ? member.email : tl.email) &&
     call.url === `https://field-guide.replit.dev/api/integrations/mywildflower/v1/schools/${fgId}/facilities`));
   assert.ok(posts.every(p => p.key && p.key.length <= 200));
   assert.doesNotMatch(JSON.stringify(posts), /Private trial|Private comment|Staff-only notes|sqft|Rent|:2250|:1500|expectedVersion|propertyId/);

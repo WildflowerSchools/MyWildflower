@@ -6,6 +6,9 @@ import { YEARS, type FacilitiesState } from "./model";
 export interface FacilityDraftMeta {
   projectId: string;
   propertyId: string;
+  // Older snapshots predate shared search identifiers.
+  candidateId?: string;
+  windowId?: string;
   projectVersion: number;
   appliedAt: string;
   startupOverlap?: number;
@@ -21,8 +24,9 @@ export type FacilityYear = Readonly<{
   baseMonthly: number;
 }>;
 
-export type FacilityDraft = Readonly<Required<FacilityDraftMeta> & {
-  address: string;
+export type FacilityDraft = Readonly<FacilityDraftMeta & {
+  startupOverlap: number;
+  address: string; // Historical snapshots have an address. New ones use a neutral space number.
   sqft: number;
   rentPerSqft: number;
   monthsBeforeOpening: number;
@@ -129,7 +133,8 @@ export function makeFacilityDraft(s: FacilitiesState, c: Computed, meta: Facilit
   if (meta.startupOverlap !== undefined && !valid(meta.startupOverlap)) throw new Error("Enter a nonnegative dollar amount already included in startup costs.");
   const draft: FacilityDraft = Object.freeze({
     projectId: meta.projectId, propertyId: meta.propertyId, projectVersion: meta.projectVersion, appliedAt: meta.appliedAt,
-    address: sp.address, sqft, rentPerSqft: rent, monthsBeforeOpening, leaseYears, annualIncrease: increase,
+    candidateId: meta.candidateId, windowId: meta.windowId,
+    address: `Space ${l.selectedIndex + 1}`, sqft, rentPerSqft: rent, monthsBeforeOpening, leaseYears, annualIncrease: increase,
     deposit, beforeOpening, requiredWork, requiredWorkNet, landlordCredit, temporaryFloat,
     upfront: money(beforeOpening + deposit + requiredWorkNet), startupOverlap: money(meta.startupOverlap ?? 0),
     years: Object.freeze(years), assumptions: Object.freeze(assumptions),

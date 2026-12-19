@@ -5,7 +5,7 @@
 //                                   and scenarios, gifts, enrollment, a board with members, meetings, a resolution
 //                                   and actions, and Support@ requests (one of them for Ask a bookkeeper).
 //   Sprout House (demo)             a school in its Startup Journey: the journey with its first steps done, a
-//                                   half-finished school profile, and a facilities project.
+//                                   half-finished school profile and access to the development search.
 //
 // The person named is a teacher leader at both. Everyone else is made up, with @example.org addresses. Making the demo
 // again first removes the one made before. Only in staging; no email is sent while it runs, and nothing goes to Field
@@ -30,7 +30,6 @@ import * as worksheets from "../worksheets/service";
 import * as roles from "../staff/roles";
 import * as board from "../board/service";
 import { fieldGuide, fieldGuideConfigured } from "../fieldguide";
-import * as facilities from "../facilities/service";
 
 export class DemoError extends Error {}
 export interface DemoResult { done: string[]; problems: string[]; schools: { id: string; name: string }[] }
@@ -61,6 +60,10 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
   const OPEN = "Cloudflower Montessori (demo)";
   const STARTUP = "Sprout House (demo)";
   const OLDER_DEMO = "Cloudflower Montessori";
+  // The two IDs are fixed fixtures from Field Guide scripts/dev-demo/mywildflower-demo-schools.sql.
+  // Set the link on the newly created school itself, even when the development
+  // workspace is asleep. Never derive a shared search from a board or a name.
+  const demoIds = { open: "d3e30000-0000-4000-8000-0000000000c1", startup: "d3e30000-0000-4000-8000-0000000000c2" };
   const BOARD_NAME = `${OPEN} board`;
   const STARTUP_BOARD_NAME = `${STARTUP} board`;
   const opts = { pool, frontendUrl: "", apiUrl: "", jwtSecret: "demo", sendMail: async () => {} } as any;
@@ -96,7 +99,9 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
       const boards = "SELECT id FROM board_boards WHERE name = ANY($1) OR (name = 'Cloudflower' AND school_name = 'Cloudflower' AND fg_school_id IS NULL)";
       await q(`UPDATE board_meetings SET minutes_status = 'draft' WHERE minutes_status = 'approved' AND board_id IN (${boards})`, [[BOARD_NAME, STARTUP_BOARD_NAME]]);
       await q(`DELETE FROM board_boards WHERE id IN (${boards})`, [[BOARD_NAME, STARTUP_BOARD_NAME]]);
-      await q("DELETE FROM facilities_projects WHERE name = $1", [`${STARTUP}: space search`]).catch(() => {});
+      // Only the analyses of the demo schools being reset. Their searches and
+      // properties stay in Field Guide, which the fixture never writes to.
+      await q("DELETE FROM facilities_projects WHERE school_key = ANY($1) AND fg_search_school_id = ANY($2::uuid[])", [keys, Object.values(demoIds)]);
     });
     const ids = old.map((s) => s.id);
     if (ids.length) {
@@ -121,10 +126,6 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     if (!r.rows[0]) throw new Error(`no published ${recurring ? "open school checklist" : "startup journey"} definition found`);
     return r.rows[0].id as number;
   }
-  // The two IDs are fixed fixtures from Field Guide scripts/dev-demo/mywildflower-demo-schools.sql.
-  // Set the link on the newly created school itself, even when the development
-  // workspace is asleep. Never derive a shared search from a board or a name.
-  const demoIds = { open: "d3e30000-0000-4000-8000-0000000000c1", startup: "d3e30000-0000-4000-8000-0000000000c2" };
   async function makeSchool(name: string, status: string, fgSchoolId: string) {
     const school = await rec.transaction(opts, async (db) => rec.insert(db, opts, "schools", {
       name, status, affiliated: true, governance_type: "Non-Profit", external_identifier: await rec.newExternalId(db, "schools"),
@@ -461,11 +462,6 @@ async function build(pool: import("pg").Pool, email: string, removeOnly: boolean
     await board.updateBoard(actor, row.id, { ...facts, kind: "independent", timeZone: "America/Chicago" });
     return "made, with you as manager";
   });
-  await part("facilities project", async () => {
-    const p: any = await facilities.createProject(who.userId, { name: `${STARTUP}: space search`, sample: true, schoolName: STARTUP }, "web");
-    return p?.id ? "made from the toolkit's sample" : "made";
-  });
-
   // ---------- Field Guide ----------
   // Staging's Field Guide is the Field Guide development workspace (docs/staging.md), which keeps two demo schools of
   // the same names; each demo board is that school's board (its id is the school's). Only reads are sent here.

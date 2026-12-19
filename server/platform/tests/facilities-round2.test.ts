@@ -1,8 +1,9 @@
 // The toolkit's second round: licensing guides by city, flagged answers and where schools get stuck, playbook
-// lessons, and what other Wildflower schools got. The model is a stand-in and Field Guide isn't set up, so nothing
+// lessons, and what other Wildflower schools got. The model and Field Guide use stand-ins, so nothing
 // here reaches the network. Runs after facilities-deal.test.ts, the same way.
 import assert from "node:assert/strict";
-import { migratePlatform } from "../db";
+import { facilityProject, cleanupFacilities, addFixtureLeader } from "./facilities-fixture";
+import { closePlatformPool, migratePlatform } from "../db";
 import * as svc from "../facilities/service";
 import * as deal from "../facilities/deal";
 import * as support from "../facilities/support";
@@ -10,7 +11,9 @@ import * as terms from "../facilities/terms";
 import * as ai from "../facilities/ai";
 import * as jobs from "../facilities/jobs";
 import { sampleState } from "@shared/facilities/model";
-import { pool } from "../../db";
+import pg from "pg";
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
 const rejects = async (p: Promise<unknown>, re: RegExp, status?: number) => { try { await p; } catch (e: any) { assert.match(e.message, re); if (status) assert.equal(e.status, status); return; } assert.fail("expected rejection " + re); };
@@ -28,7 +31,6 @@ await pool.query("UPDATE platform.feature_flags SET enabled_for_everyone = false
 await pool.query("DELETE FROM platform.facilities_city_guides");
 await pool.query("DELETE FROM platform.facilities_lessons");
 await pool.query("DELETE FROM platform.facilities_deal_terms");
-await pool.query("DELETE FROM platform.facilities_projects WHERE name LIKE 'R2 %'");
 delete process.env.FIELD_GUIDE_API_URL;
 process.env.OPENAI_API_KEY = "test-not-a-key";
 
@@ -152,8 +154,8 @@ await check("city guide: one left running for ten minutes is marked failed when 
 });
 
 // ----- lessons, flagged answers, where schools get stuck -----
-const a = await svc.createProject(tl1, { name: "R2 school A", sample: true }, "web");
-const b = await svc.createProject(tl2, { name: "R2 school B", sample: true }, "web");
+const a = await facilityProject(tl1, { name: "R2 school A", sample: true });
+const b = await facilityProject(tl2, { name: "R2 school B", sample: true });
 await check("a review's suggested lesson waits for facilities support; an empty one is dropped", async () => {
   const lease = "LEASE. ".repeat(60) + "Tenant shall pay for replacement of the roof.";
   const d = await deal.addDocument(tl1, a.id, "draft_lease", "lease.txt", lease, "web");
@@ -207,13 +209,13 @@ await check("where schools get stuck: counts from every project; a question show
 });
 
 // ----- what other Wildflower schools got -----
-await check("terms: owners only, once the letter is Agreed or Signed; what is kept names nobody", async () => {
+await check("only the first teacher leader can share anonymous terms after Agreed or Signed", async () => {
   const s0 = await terms.termsStatus(tl1, a.id);
   assert.equal(s0.shared, false); assert.equal(s0.canShare, false); assert.match(s0.why!, /Agreed or Signed/);
   await deal.saveLoi(tl1, a.id, { body: "Our letter." }, "web");
   await deal.setLoiStatus(tl1, a.id, "Agreed", "web");
-  await svc.addMember(tl1, a.id, "tl2@other.org", "editor", "web");
-  await rejects(terms.shareTerms(tl2, a.id, "web"), /Only an owner/, 403);
+  await addFixtureLeader(a.id, tl2);
+  await rejects(terms.shareTerms(tl2, a.id, "web"), /Only the Teacher Leader who first opened this analysis/, 403);
   const s1 = await terms.shareTerms(tl1, a.id, "web");
   assert.equal(s1.shared, true); assert.equal(s1.preview!.stage, "Agreed"); assert.equal(s1.preview!.state, "MN");
   const [row] = (await pool.query("SELECT * FROM platform.facilities_deal_terms WHERE project_id = $1", [a.id])).rows;
@@ -227,7 +229,7 @@ await check("terms: nothing shows until three schools shared; then ranges, in th
   assert.equal(o.enough, false); assert.deepEqual(o.stats, []); assert.equal(o.guarantee, null);
   assert.equal(await terms.otherSchoolsText(sampleState()), "");
   for (const [who, name, rent] of [[tl2, "R2 school C", 20], [tl2, "R2 school D", 24]] as const) {
-    const p = await svc.createProject(who, { name, sample: true }, "web");
+    const p = await facilityProject(who, { name, sample: true });
     const full = await svc.getProject(who, p.id);
     await svc.updateProject(who, p.id, [{ path: `spaces.${full.computed.lease.selectedIndex}.rentOffered`, value: rent }], full.version, "web");
     await deal.saveLoi(who, p.id, { body: "Letter." }, "web"); await deal.setLoiStatus(who, p.id, "Signed", "web");
@@ -244,14 +246,15 @@ await check("terms: nothing shows until three schools shared; then ranges, in th
   await deal.ask(tl1, a.id, "loi", "How much free rent did other schools get?", "web");
   assert.match(calls[0].user, /WHAT OTHER WILDFLOWER SCHOOLS GOT/);
 });
-await check("terms: an owner takes them back", async () => {
+await check("only the first teacher leader can withdraw the terms", async () => {
   const s = await terms.withdrawTerms(tl1, a.id, "web");
   assert.equal(s.shared, false);
   assert.equal((await terms.otherSchools("MN")).enough, false);
-  await rejects(terms.withdrawTerms(tl2, a.id, "web"), /Only an owner/, 403);
+  await rejects(terms.withdrawTerms(tl2, a.id, "web"), /Only the Teacher Leader who first opened this analysis/, 403);
 });
 
 await pool.query("UPDATE platform.feature_flags SET enabled_for_everyone = false WHERE key = 'facilities_ai'");
 console.log(`\n${n} checks passed`);
+await cleanupFacilities();
+await closePlatformPool();
 await pool.end();
-process.exit(0);

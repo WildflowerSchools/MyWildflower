@@ -1,14 +1,15 @@
 // MyWildflower's Claude connector tools that change things (server/mywildflower/host.ts, api/connector-actions.ts):
 // steps, next steps, the person's own profile and qualifications, the school's profile and team, app feedback and the
 // Library tools the connector exposes. Called through a real MCP client against the connector, as Claude would.
-// Needs a scratch database (never the app's): it applies the platform SQL, adds a minimal public.users table if there
-// is none, and seeds its own small copy of the MyWildflower tables in a throwaway schema "mwtools" (dropped at the end).
+// Use a scratch database with the support, calendar and menu fixtures for the linked Facilities search.
+// The other tools use a small copy of the MyWildflower tables in a throwaway schema "mwtools" (dropped at the end).
 // Field Guide is a stand-in; nothing reaches the network. Mail is captured, never sent.
 // Also: the administrator tools, the Library's staff tools, the two-step preview and send for anything that emails
 // people (board invitations, the letter of intent), the board decisions no tool can make, school facts, the staffing
 // check, state rules, providers, starting a board, and the stage requests a finished milestone sends to Field Guide.
 //   DATABASE_URL=... npx tsx server/platform/tests/mywildflower-tools.test.ts
 import assert from "node:assert/strict";
+import { facilityProject, cleanupFacilities } from "./facilities-fixture";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import pg from "pg";
@@ -28,7 +29,7 @@ import { setMailer, type Mail } from "../mail";
 import { boardConnectorModule } from "../board/tools";
 import * as boardSvc from "../board/service";
 import { sendInvite } from "../board/signin";
-import * as facilitiesSvc from "../facilities/service";
+import { propertyId } from "@shared/facilities/property";
 import * as deal from "../facilities/deal";
 import { previewThenSend } from "../confirm";
 import { resetProviders } from "../providers/service";
@@ -642,8 +643,8 @@ try {
   // ---------------------------------------------------------------- the letter of intent, previewed before it is shared
   await check("sharing the letter of intent: preview first, then the key; the web app shares without one", async () => {
     const me = uid("tla@a.org");
-    const project = await facilitiesSvc.createProject(me, { name: "Deal A", sample: true }, "web");
-    const property_id = "space-0-0";
+    const project = await facilityProject(me, { name: "Deal A", sample: true });
+    const property_id = propertyId(project.state, 0);
     await deal.saveLoi(me, project.id, { body: "Dear landlord, [Landlord legal name]" }, "web", property_id);
     await refused("tlb@b.org", "facilities_loi_share", { project_id: project.id, property_id }, /No facilities project/);
     const before = mail.length;
@@ -668,11 +669,10 @@ try {
 
   console.log(`\n${n} checks passed`);
 } finally {
-  setFieldGuideFetch(null);
+  await cleanupFacilities();
   // What this test made in the platform tables, so other tests start clean.
   await asSystem(async (q) => {
     await q("DELETE FROM board_boards WHERE fg_school_id = '11111111-1111-1111-1111-111111111111'");
-    await q("DELETE FROM facilities_projects WHERE name = 'Deal A'");
     await q("DELETE FROM journey_stage_outbox WHERE request_key LIKE 'mywildflower-milestone-pr-g%'");
   }).catch((e) => console.error("cleanup:", e.message));
   await setup.query("DROP SCHEMA IF EXISTS mwtools CASCADE").catch(() => {});

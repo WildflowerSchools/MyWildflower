@@ -13,7 +13,7 @@ import { computeAll, type Computed } from "@shared/facilities/calc";
 import { searchJurisdiction } from "@shared/facilities/jurisdiction";
 import { withPlanning } from "@shared/facilities/planning";
 import { propertyIndex, propertyView } from "@shared/facilities/property";
-import { normalizeState } from "@shared/facilities/changes";
+import type { SharedSearch } from "@shared/facilities/sharedSearch";
 import { CONTENT as RAW } from "@shared/facilities/content";
 import { tab } from "@shared/facilities/steps";
 const CONTENT: any = RAW;
@@ -22,7 +22,7 @@ import { blankState, type FacilitiesState } from "@shared/facilities/model";
 import * as ai from "./ai";
 import { createDoc, gdocConfigured, GdocError } from "./gdoc";
 import { fetchGoogleDocText } from "../../wisdom/api/lib/google-docs";
-import { FacilitiesError, type Source } from "./service";
+import { FacilitiesError, readAnalysis, type Source } from "./service";
 import { otherSchoolsText } from "./terms";
 import { DeadlineError, failStaleReviews, limits, minutes, withDeadline } from "./jobs";
 import { readListing } from "./listing";
@@ -44,22 +44,30 @@ export async function run<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<
   }
 }
 
-export interface Row { revision: number; id: string; name: string; state: FacilitiesState; role: string; share: boolean; archived: boolean }
+export interface Row { revision: number; id: string; name: string; state: FacilitiesState; role: string; share: boolean; archived: boolean; search: SharedSearch }
 export async function project(q: Q, id: string, site?: string): Promise<Row> {
   checkId(id);
-  const [r] = await q("SELECT id, name, state, school_key, version, share_with_wildflower, archived_at, wf_facilities_role(id) AS role FROM facilities_projects WHERE id = $1", [id]);
-  if (!r) throw new FacilitiesError("No facilities project with that id that you can see.", 404);
-  const raw = normalizeState(r.state);
-  const state = r.school_key ? withPlanning(raw, null) : raw;
+  const r = await readAnalysis(q, id);
+  // Deal reviews use the current Field Guide candidate and no private plan fields.
+  const state = withPlanning(r.state, null);
   const index = site === undefined ? -1 : propertyIndex(state, site);
-  if (site !== undefined && (index < 0 || !state.spaces[index].address.trim())) {
+  if (site !== undefined && (index < 0 || !r.fg_site_links[site] || !state.spaces[index].address.trim())) {
     throw new FacilitiesError("The property changed or is still saving. Reopen it before using these documents.", 409);
   }
-  return { revision: r.version, id: r.id, name: r.name, state: index < 0 ? state : propertyView(state, index), role: r.role, share: r.share_with_wildflower, archived: !!r.archived_at };
+  return { revision: r.version, id: r.id, name: r.name, state: index < 0 ? state : propertyView(state, index),
+    role: r.role, share: r.share_with_wildflower, archived: !!r.archived_at, search: r.search };
+}
+
+// A support reader only needs the explicitly shared documents or questions.
+// Never request Field Guide records on their behalf or return an analysis.
+async function checkMaterialAccess(q: Q, id: string, site?: string) {
+  checkId(id);
+  const [shared] = await q("SELECT 1 FROM facilities_projects WHERE id = $1 AND share_with_wildflower AND wf_is_staff()", [id]);
+  if (!shared) await project(q, id, site);
 }
 export function mustEdit(p: Row, what: string) {
   if (p.archived) throw new FacilitiesError("This project is archived. Restore it to make changes.", 403);
-  if (p.role !== "owner" && p.role !== "editor") throw new FacilitiesError(`Only owners and editors can ${what}.`, 403);
+  if (p.role !== "owner" && p.role !== "editor") throw new FacilitiesError(`Only current Teacher Leaders can ${what}.`, 403);
 }
 export const log = (q: Q, userId: string, projectId: string, source: Source, action: string, detail: Record<string, unknown> = {}) =>
   q("INSERT INTO facilities_events(project_id, user_id, source, action, detail) VALUES ($1, $2, $3, $4, $5)", [projectId, userId, source, action, JSON.stringify(detail)]);
@@ -141,7 +149,7 @@ const LOI_SELECT = "SELECT l.*, wf_facilities_person(l.project_id, l.created_by)
 
 /** Every saved version, newest first. The newest one carries the letter's status. */
 export async function listLois(userId: string, projectId: string, site?: string): Promise<Loi[]> {
-  return run(userId, async (q) => { await project(q, projectId, site); return (await q(`${LOI_SELECT} WHERE l.project_id = $1 AND l.property_key IS NOT DISTINCT FROM $2 ORDER BY l.n DESC`, [projectId, site ?? null])).map(loiOf); });
+  return run(userId, async (q) => { await checkMaterialAccess(q, projectId, site); return (await q(`${LOI_SELECT} WHERE l.project_id = $1 AND l.property_key IS NOT DISTINCT FROM $2 ORDER BY l.n DESC`, [projectId, site ?? null])).map(loiOf); });
 }
 
 /** Save the letter as a new version. Earlier versions are kept as they were. */
@@ -176,10 +184,11 @@ export async function setLoiStatus(userId: string, projectId: string, status: st
 }
 
 export const supportEmail = () => process.env.FACILITIES_SUPPORT_EMAIL?.trim().toLowerCase() || (/[^\s<]+@[^\s>]+/.exec(blankState().prework1.facilitiesContact)?.[0] ?? "").toLowerCase();
+const supportGrantMessage = "Only the Teacher Leader who first opened this analysis can turn on sharing with Wildflower staff.";
 const baseUrl = () => (process.env.APP_BASE_URL || "").replace(/\/$/, "");
 
 /**
- * "Share with facilities support": the project is shared with Wildflower (if it wasn't), the letter moves to
+ * "Share with facilities support": saved materials are shared with Wildflower (if they weren't), the letter moves to
  * Sent to Wildflower, and facilities support gets an email with the link, so they see it before the landlord.
  */
 export async function shareLoiWithSupport(userId: string, projectId: string, source: Source, site?: string): Promise<{ lois: Loi[]; shareWithWildflower: true; emailed: boolean }> {
@@ -189,7 +198,7 @@ export async function shareLoiWithSupport(userId: string, projectId: string, sou
     const [last] = await q("SELECT id, n, status, google_doc_url FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]);
     if (!last) throw new FacilitiesError("Save a letter of intent first.", 409);
     if (!p.share) {
-      if (p.role !== "owner") throw new FacilitiesError("This project isn't shared with Wildflower yet, and only an owner can turn that on. Ask an owner to press this button.", 403);
+      if (p.role !== "owner") throw new FacilitiesError(supportGrantMessage, 403);
       await q("UPDATE facilities_projects SET share_with_wildflower = true WHERE id = $1", [projectId]);
       await log(q, userId, projectId, source, "shared with Wildflower");
     }
@@ -213,7 +222,7 @@ export async function shareLoiWithSupport(userId: string, projectId: string, sou
 function supportMail(projectId: string, done: { name: string; school: string; version: number; doc: string | null; from: string }, site?: string) {
   const to = supportEmail();
   if (!to) return null;
-  const link = `${baseUrl()}/facilities/${projectId}?step=loi${site ? "&property=" + encodeURIComponent(site) : ""}`;
+  const link = `${baseUrl()}/facilities/${projectId}?step=loi${site ? "&property=" + encodeURIComponent(site) : ""}&view=support`;
   const what = `${done.school || done.name}: letter of intent, version ${done.version}`;
   return {
     to, subject: `Letter of intent to review: ${done.school || done.name}`,
@@ -224,7 +233,7 @@ function supportMail(projectId: string, done: { name: string; school: string; ve
 
 /**
  * What "Share with facilities support" would do, without doing it: the email facilities support would get, whether
- * the project would also be shared with Wildflower, and the letter's status change. For the connector's preview.
+ * staff access to materials would turn on, and the letter's status change. For the connector's preview.
  */
 export async function loiSharePreview(userId: string, projectId: string, site?: string) {
   const r = await run(userId, async (q) => {
@@ -232,7 +241,7 @@ export async function loiSharePreview(userId: string, projectId: string, site?: 
     mustEdit(p, "share the letter");
     const [last] = await q("SELECT id, n, status, google_doc_url, updated_at FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]);
     if (!last) throw new FacilitiesError("Save a letter of intent first.", 409);
-    if (!p.share && p.role !== "owner") throw new FacilitiesError("This project isn't shared with Wildflower yet, and only an owner can turn that on. Ask an owner to press this button.", 403);
+    if (!p.share && p.role !== "owner") throw new FacilitiesError(supportGrantMessage, 403);
     const [me] = await q<{ email: string }>("SELECT wf_facilities_person($1, wf_me()) AS email", [projectId]);
     return { p, last, from: me?.email ?? "" };
   });
@@ -242,7 +251,7 @@ export async function loiSharePreview(userId: string, projectId: string, site?: 
     preview: {
       emails: mail ? [{ to: mail.to, subject: mail.subject, text: mail.text }] : [],
       alsoSharesProjectWithWildflower: !r.p.share || undefined,
-      projectVisibility: r.p.share ? undefined : "All spaces and notes in this search will be visible to Wildflower staff. School-only Planning data stays restricted.",
+      projectVisibility: r.p.share ? undefined : "Wildflower staff can read the saved letters, uploaded documents, reviews and questions in this analysis. The school’s search, private comparison notes and Planning stay restricted. Any details in the shared material will be visible.",
       letterStatusBecomes: r.last.status === "Draft" ? "Sent to Wildflower" : undefined,
       note: mail ? undefined : "No facilities support address is set, so nobody would be emailed.",
     },
@@ -258,6 +267,7 @@ export async function shareUploadedLoi(userId: string, projectId: string, docId:
   await run(userId, async (q) => {
     const p = await project(q, projectId, site);
     mustEdit(p, "share the letter");
+    if (!p.share && p.role !== "owner") throw new FacilitiesError(supportGrantMessage, 403);
     const [d] = await q("SELECT filename, body FROM facilities_documents WHERE id = $1 AND project_id = $2 AND kind = 'school_loi' AND property_key IS NOT DISTINCT FROM $3", [docId, projectId, site ?? null]);
     if (!d) throw new FacilitiesError("No uploaded letter of intent with that id on this project.", 404);
     const body = String(d.body).replace(/\r\n/g, "\n").trim();
@@ -370,7 +380,7 @@ export async function listDocuments(userId: string, projectId: string, site?: st
   checkId(projectId);
   await failStaleReviews(projectId);
   const d = await disclaimer();
-  return run(userId, async (q) => { await project(q, projectId, site); return (await q(`${DOC_SELECT} WHERE d.project_id = $1 AND d.property_key IS NOT DISTINCT FROM $2 ORDER BY d.uploaded_at DESC`, [projectId, site ?? null])).map((r) => ({ ...docOf(r), disclaimer: d })); });
+  return run(userId, async (q) => { await checkMaterialAccess(q, projectId, site); return (await q(`${DOC_SELECT} WHERE d.project_id = $1 AND d.property_key IS NOT DISTINCT FROM $2 ORDER BY d.uploaded_at DESC`, [projectId, site ?? null])).map((r) => ({ ...docOf(r), disclaimer: d })); });
 }
 
 /** The words in a PDF, Word file or text file. */
@@ -426,7 +436,7 @@ export function toolkitText(s: FacilitiesState, c: Computed): { toolkit: string;
     `School: ${s.prework1.schoolName || "(not named yet)"}, ${searchJurisdiction(s) || "(search location not entered)"}. Program: ${s.prework1.program || "?"}. Type: ${s.prework1.schoolType || "?"}. Planned opening: ${s.prework1.openingDate || "?"}.`,
     `Children by year (1 to 5): ${s.school.children.map((x) => x ?? "?").join(", ")}. Year 1 tuition per child: ${s.school.tuition ?? "?"}.`,
     `Check annual base rent as a share of Year 5 operating expenses at full enrollment. Flag above 13% and more strongly toward 20%. Projected expenses are private to Planning. Do not infer affordability from revenue. Direct the team to the property comparison for their calculated share.`,
-    sp?.address ? `Space picked on ${tab("afford")}: ${sp.address}. ${sp.sqft ?? "?"} sq ft. Lease type: ${sp.leaseType || "?"}. Asking rent: ${sp.askingRent ?? "?"} per sq ft per year. Zoning: ${sp.zoning || "?"}. Work the city requires: ${sp.cityWork || "?"}.` : `No space is picked on ${tab("afford")} yet.`,
+    sp?.address ? `Space ${L.selectedIndex + 1} on ${tab("afford")}. ${sp.sqft ?? "?"} sq ft. Lease type: ${sp.leaseType || "?"}. Asking rent: ${sp.askingRent ?? "?"} per sq ft per year. Zoning: ${sp.zoning || "?"}. Work the city requires: ${sp.cityWork || "?"}.` : `No space is picked on ${tab("afford")} yet.`,
     sp?.address ? `Numbers ${tab("afford")} is using: ${u.sqft} sq ft; rent ${u.rent} per sq ft per year; yearly increase ${(u.increase * 100).toFixed(1)}%; free rent ${u.freeMonths} months; lease ${u.leaseYears} years. Result: ${L.status || "?"}. ${L.message || ""}` : "",
     c.loi.push ? `The one thing to push on, by the toolkit's numbers: ${c.loi.push}` : "",
   ].filter(Boolean).join("\n");
@@ -512,7 +522,7 @@ export async function startReview(userId: string, projectId: string, docId: stri
 }
 /**
  * "Share with Wildflower facilities support" for a draft lease check: the same as sharing a letter of intent. The
- * project is shared with Wildflower (if it wasn't; only an owner can turn that on), facilities support gets an email
+ * materials are shared with Wildflower, facilities support gets an email
  * with the link and the review's short summary, and the review records when it was shared.
  */
 export async function shareDocumentWithSupport(userId: string, projectId: string, docId: string, source: Source, site?: string): Promise<{ doc: Doc; shareWithWildflower: true; emailed: boolean }> {
@@ -524,7 +534,7 @@ export async function shareDocumentWithSupport(userId: string, projectId: string
     if (!d) throw new FacilitiesError("No document with that id on this project.", 404);
     if (d.review_status !== "done" || !d.review) throw new FacilitiesError("Wait for the check to finish first.", 409);
     if (!p.share) {
-      if (p.role !== "owner") throw new FacilitiesError("This project isn't shared with Wildflower yet, and only an owner can turn that on. Ask an owner to press this button.", 403);
+      if (p.role !== "owner") throw new FacilitiesError(supportGrantMessage, 403);
       await q("UPDATE facilities_projects SET share_with_wildflower = true WHERE id = $1", [projectId]);
       await log(q, userId, projectId, source, "shared with Wildflower");
     }
@@ -536,8 +546,8 @@ export async function shareDocumentWithSupport(userId: string, projectId: string
   let emailed = false;
   const to = supportEmail();
   if (to) {
-    const step = done.kind === "landlord_loi" ? "loi" : done.kind === "signed_lease" ? "after" : "lease";
-    const link = `${baseUrl()}/facilities/${projectId}?step=${step}${site ? "&property=" + encodeURIComponent(site) : ""}`;
+    const step = done.kind === "landlord_loi" || done.kind === "school_loi" ? "loi" : "lease";
+    const link = `${baseUrl()}/facilities/${projectId}?step=${step}${site ? "&property=" + encodeURIComponent(site) : ""}&view=support`;
     const what = `${done.school || done.name}: ${KIND_NAME[done.kind].toLowerCase()} (${done.filename})`;
     try {
       await sendMail({
@@ -602,7 +612,7 @@ export async function ask(userId: string, projectId: string, step: string, quest
 export async function listQuestions(userId: string, projectId: string, step?: string, site?: string): Promise<Asked[]> {
   const d = await disclaimer();
   return run(userId, async (q) => {
-    await project(q, projectId, site);
+    await checkMaterialAccess(q, projectId, site);
     return (await q(`${Q_SELECT} WHERE x.project_id = $1 AND x.property_key IS NOT DISTINCT FROM $3 ${step === "loi" || step === "lease" ? "AND x.step = $2" : "AND $2::text IS NULL"} ORDER BY x.asked_at DESC LIMIT 50`, [projectId, step === "loi" || step === "lease" ? step : null, site ?? null])).map((r) => askedOf(r, d));
   });
 }
@@ -611,7 +621,7 @@ export async function listQuestions(userId: string, projectId: string, step?: st
 export async function flagAnswer(userId: string, projectId: string, questionId: string, flagged: boolean, note: string, site?: string): Promise<{ flagged: boolean }> {
   checkId(questionId, "question");
   return run(userId, async (q) => {
-    await project(q, projectId, site);
+    await checkMaterialAccess(q, projectId, site);
     const [r] = await q("UPDATE facilities_questions SET flagged = $3, flag_note = $4, flagged_by = CASE WHEN $3 THEN wf_me() END, flagged_at = CASE WHEN $3 THEN now() END WHERE id = $1 AND project_id = $2 AND property_key IS NOT DISTINCT FROM $5 RETURNING id, question, answer, (SELECT flagged FROM facilities_questions o WHERE o.id = $1) AS was", [questionId, projectId, flagged, flagged ? note.trim().slice(0, 1000) : "", site ?? null]);
     if (!r) throw new FacilitiesError("No question with that id on this project.", 404);
     // A new flag may hold a lesson for the playbook; facilities support decides. Runs after this returns.
@@ -630,5 +640,5 @@ export async function staffQuestions(userId: string): Promise<Asked[]> {
   await getGuidance(userId); // staff only
   const d = await disclaimer();
   return run(userId, async (q) => (await q(`SELECT x.*, wf_facilities_person(x.project_id, x.asked_by) AS email, p.name AS project_name FROM facilities_questions x JOIN facilities_projects p ON p.id = x.project_id
-                                            ORDER BY x.flagged DESC, x.asked_at DESC LIMIT 200`)).map((r) => askedOf(r, d)));
+                                            WHERE p.share_with_wildflower ORDER BY x.flagged DESC, x.asked_at DESC LIMIT 200`)).map((r) => askedOf(r, d)));
 }

@@ -174,28 +174,10 @@ const ASSUMPTIONS: [keyof FacilitiesState["school"], string, "num" | "pct" | "mo
   ["wallsPct", "45", "pct"], ["rangeLowPct", "46", "pct"], ["rangeHighPct", "47", "pct"], ["monthsLicensing", "50", "num"], ["monthsConstruction", "51", "num"], ["monthsDesign", "52", "num"],
   ["monthsLoiToLease", "53", "num"], ["monthsSearch", "54", "num"], ["nnnPct", "64", "pct"], ["modGrossPct", "65", "pct"], ["grossPct", "66", "pct"], ["utilitiesPerSqft", "67", "money"],
 ];
-export function OurSchool({ s, c, linked }: StepProps) {
+export function OurSchool({ s, c }: StepProps) {
   const t = s.school, o = c.school, N = C.ourSchool.notes;
   return (
     <div className="space-y-5">
-      {!linked && <Card title="Standalone project" intro="These estimates belong to this project. Link a school to use its Planning information.">
-        <Grid>
-          <TextField path="prework1.schoolName" value={s.prework1.schoolName} label="School name" />
-          <TextField path="prework1.cityState" value={s.prework1.cityState} label="City and state" />
-          <SelectField path="prework1.program" value={s.prework1.program} options={C.prework1.options.program} label="Program" />
-          <SelectField path="prework1.schoolType" value={s.prework1.schoolType} options={C.prework1.options.schoolType} label="School type" />
-          <SelectField path="prework1.licensed" value={s.prework1.licensed} options={C.prework1.options.licensed} label="Licensed program?" />
-          <TextField path="prework1.openingDate" value={s.prework1.openingDate} type="date" label="Opening date" />
-        </Grid>
-        <Label label="Children enrolled, years 1 to 5" help={N.children}>
-          <div className="grid grid-cols-5 gap-2">{t.children.map((k, i) => <NumField key={i} path={`school.children.${i}`} value={k} placeholder={`Year ${i + 1}`} />)}</div>
-        </Label>
-        <div className="mt-4"><Grid>
-          <NumField path="school.tuition" value={t.tuition} kind="money" label="Average tuition per child, year 1" help={N.tuition} />
-          <NumField path="school.otherRevenue" value={t.otherRevenue} kind="money" label="Other reliable revenue per year" help={N.otherRevenue} />
-          <NumField path="school.classrooms" value={t.classrooms} label="Classrooms" />
-        </Grid></div>
-      </Card>}
       <Card title="What you need">
         <Grid cols={4}>
           <Stat big label="Space needed, sq ft" value={num(o.spaceNeeded)} help={N.spaceNeeded} />
@@ -206,16 +188,9 @@ export function OurSchool({ s, c, linked }: StepProps) {
           <Stat big label="Base rent target per month" value={o.rentTargetMonthly === null ? "Needs Planning" : money(o.rentTargetMonthly)} help="13% of Year 5 operating expenses at full enrollment." />
         </Grid>
       </Card>
-      {!linked && <Card title="Revenue by year">
-        <Table head={["", ...o.children.map((_, i) => `Yr ${i + 1}`)]}>
-          <tr><td className={`${td} font-medium`}>Children</td>{o.children.map((k, i) => <td key={i} className={td}>{k}</td>)}</tr>
-          <tr><td className={`${td} font-medium`}>Tuition revenue</td>{o.tuitionRevenue.map((k, i) => <td key={i} className={td}>{money(k)}</td>)}</tr>
-          <tr><td className={`${td} font-medium`}>Total revenue</td>{o.totalRevenue.map((k, i) => <td key={i} className={`${td} font-semibold`}>{money(k)}</td>)}</tr>
-        </Table>
-      </Card>}
       <Card title="Assumptions">
         <details><summary className="cursor-pointer text-sm font-semibold text-[#007E77]">Wildflower's defaults (change only if you have better numbers)</summary>
-          <div className="mt-4"><Grid cols={3}>{ASSUMPTIONS.filter(([k]) => !k.startsWith("months") && (!linked || k!=="yearlyIncrease")).map(([k, row, kind]) => <NumField key={k} path={`school.${k}`} value={t[k] as number} kind={kind} label={C.ourSchool.assumptionLabels[row]} help={C.ourSchool.assumptionNotes?.[row]} />)}</Grid></div>
+          <div className="mt-4"><Grid cols={3}>{ASSUMPTIONS.filter(([k]) => !k.startsWith("months") && k!=="yearlyIncrease").map(([k, row, kind]) => <NumField key={k} path={`school.${k}`} value={t[k] as number} kind={kind} label={C.ourSchool.assumptionLabels[row]} help={C.ourSchool.assumptionNotes?.[row]} />)}</Grid></div>
         </details>
       </Card>
     </div>
@@ -244,7 +219,7 @@ export function Search({ s, c, index }: StepProps) {
         return (
           <Card key={i} title={`Space ${i + 1}`} right={<Badge>{r.result}</Badge>}>
             <Grid cols={4}>
-              <PropertyAddress index={i} address={sp.address} />
+              <PropertyAddress address={sp.address} />
               <TextField path={`spaces.${i}.link`} value={sp.link} type="url" label="Listing link" help={H["Listing link"]} />
               <SelectField path={`spaces.${i}.cdfi`} value={sp.cdfi} options={O.cdfi} label="In a CDFI investment area?" help={H["In a CDFI investment area?"]} />
               <TextField path={`spaces.${i}.priorUse`} value={sp.priorUse} label="What it was used for before" />

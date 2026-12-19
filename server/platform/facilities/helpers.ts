@@ -16,7 +16,7 @@
 import { jurisdictionParts, zoningSubject } from "@shared/facilities/jurisdiction";
 import { readPlanning } from "@shared/facilities/planning";
 import { asSystem, type Q } from "../db";
-import { propertyView } from "@shared/facilities/property";
+import { propertyId, propertyView } from "@shared/facilities/property";
 import { computeAll } from "@shared/facilities/calc";
 import { CONTENT as RAW } from "@shared/facilities/content";
 import { licensingKind, LICENSING_UNITS, type LicensingRead, type QuoteSplit } from "@shared/facilities/helpers";
@@ -117,7 +117,7 @@ export async function splitQuote(userId: string, projectId: string, space: numbe
   try {
     out = await ai.callModel<QuoteSplit>({
       system: EXTRACT_SYSTEM,
-      user: `This is a contractor's quote for work on a space a school may rent (${sp.address}${sp.priorUse ? `, used before as ${sp.priorUse}` : ""}). Split it into what is required to open and what is nice to have.\n- Required to open: what licensing, the building code, the fire marshal, the health department or zoning requires, or what the school can't use the space without (for example exits, fire alarms, child-size toilets, sinks, fencing for required outdoor space, accessibility).\n- Nice to have: everything else (finishes, extra storage, upgrades that can wait).\n- Not sure: a line you can't place; it counts toward neither total.\n- lines: each priced line or group in the quote, with its amount in dollars (null when the quote gives none), its kind, and why in a few words.\n- required and nice: the totals in dollars of the lines of each kind. Spread the quote's general costs (overhead, permits, profit, contingency) over the two in proportion, and say so in note. null when the quote has no prices.\n- total: the quote's own total, or null.\n- contractor: the contractor's name as the quote gives it, or "".\n- note: one or two sentences, as facts, on what the quote leaves unclear (lines without a price, work it doesn't describe) and how you spread the general costs. No advice.\n\nTHE SCHOOL'S MUST-HAVES AND NICE-TO-HAVES\n${musts || "(none listed)"}\n\nHOW THE TOOLKIT'S RENOVATION ESTIMATE SORTS ITEMS\n${items || "(none)"}\n\nTHE QUOTE\n${text.slice(0, 60_000)}`,
+      user: `This is a contractor's quote for work on a space a school may rent (Space ${space + 1}${sp.priorUse ? `, used before as ${sp.priorUse}` : ""}). Split it into what is required to open and what is nice to have.\n- Required to open: what licensing, the building code, the fire marshal, the health department or zoning requires, or what the school can't use the space without (for example exits, fire alarms, child-size toilets, sinks, fencing for required outdoor space, accessibility).\n- Nice to have: everything else (finishes, extra storage, upgrades that can wait).\n- Not sure: a line you can't place; it counts toward neither total.\n- lines: each priced line or group in the quote, with its amount in dollars (null when the quote gives none), its kind, and why in a few words.\n- required and nice: the totals in dollars of the lines of each kind. Spread the quote's general costs (overhead, permits, profit, contingency) over the two in proportion, and say so in note. null when the quote has no prices.\n- total: the quote's own total, or null.\n- contractor: the contractor's name as the quote gives it, or "".\n- note: one or two sentences, as facts, on what the quote leaves unclear (lines without a price, work it doesn't describe) and how you spread the general costs. No advice.\n\nTHE SCHOOL'S MUST-HAVES AND NICE-TO-HAVES\n${musts || "(none listed)"}\n\nHOW THE TOOLKIT'S RENOVATION ESTIMATE SORTS ITEMS\n${items || "(none)"}\n\nTHE QUOTE\n${text.slice(0, 60_000)}`,
       schema: { name: "quote_split", schema: S({ contractor: str, total: numOrNull, required: numOrNull, nice: numOrNull, lines: { type: "array", items: S({ text: str, amount: numOrNull, kind: { type: "string", enum: ["Required to open", "Nice to have", "Not sure"] }, why: str }) }, note: str }) },
       maxOutput: 5000, timeoutMs: 90_000,
     });
@@ -147,21 +147,23 @@ const helperOf = (r: any, disclaimer: string): Helper => ({
 export async function listHelpers(userId: string, projectId: string): Promise<Helper[]> {
   const d = await disclaimer();
   return run(userId, async (q) => {
-    await project(q, projectId);
-    return (await q(`SELECT DISTINCT ON (kind, subject) * FROM facilities_ai_helpers WHERE project_id = $1 ORDER BY kind, subject, started_at DESC`, [projectId])).map((r) => helperOf(r, d));
+    const p = await project(q, projectId);
+    const refs = p.state.spaces.map((_, i) => zoningSubject(p.state, i)).filter(Boolean);
+    return (await q(`SELECT DISTINCT ON (kind, subject) * FROM facilities_ai_helpers
+      WHERE project_id = $1 AND (kind = 'local_funding' OR subject = ANY($2::text[]))
+      ORDER BY kind, subject, started_at DESC`, [projectId, refs])).map((r) => helperOf(r, d));
   });
 }
 
-function zoningPrompt(s: FacilitiesState, i: number, guide: string) {
+function zoningPrompt(s: FacilitiesState, i: number, guide: string, location: string) {
   const sp = s.spaces[i], c = computeAll(s);
-  const { city, state } = jurisdictionParts(s);
   return `Give a teacher leader a first read of the zoning for a space they might rent for a small Montessori school, so they know what to ask the city's zoning office. This is a first read, not a zoning determination: the school still needs the zoning office to confirm in writing.
-THE SPACE: ${sp.address}${city ? `, ${city}${state ? `, ${state}` : ""}` : ""}. ${sp.priorUse ? `Used before as: ${sp.priorUse}.` : ""} ${sp.sqft ? `${sp.sqft} sq ft.` : ""}
+THE SPACE: ${location}. ${sp.priorUse ? `Used before as: ${sp.priorUse}.` : ""} ${sp.sqft ? `${sp.sqft} sq ft.` : ""}
 THE SCHOOL: ${s.prework1.program || "Montessori"}, about ${c.school.maxKids || "?"} children. ${s.prework1.licensed === "Yes" ? "It will be a licensed child care program." : s.prework1.licensed === "No" ? "It will not be licensed as child care." : ""} Type: ${s.prework1.schoolType || "?"}.
 Search the web for the city's official zoning map and zoning code (prefer the city's own site or its published code).
 - district: the zoning district the address is in, as the official map or code names it, or "" if you can't find it for this address.
 - allowed: whether a school or child care center is allowed in that district without a hearing (Allowed), needs a conditional or special use permit, a hearing or a variance (Needs a permit or hearing), is not allowed (Not allowed), or you can't tell (Unclear). Use Unclear unless an official source says so for this district.
-- summary: two or three plain sentences.
+- summary: two or three plain sentences. Refer to the property as this space throughout the response. Omit its name and street address.
 - points: what the code says that matters here (use, parking, drop-off, signs, the prior use), each with the numbers of its sources.
 - askTheZoningOffice: the questions to ask the zoning office, starting with asking them to confirm in writing.
 - sources: title, url and whether it is official (a government site).
@@ -201,18 +203,27 @@ export async function startHelper(userId: string, projectId: string, input: { ki
     mustEdit(p, kind === "zoning_read" ? "ask for a zoning read" : "look for local funding");
     await mustHaveAi(q);
     if (input.expectedVersion != null && p.revision !== input.expectedVersion) throw new FacilitiesError("This search changed. Reload before looking up local rules.", 409);
-    const { city, state } = jurisdictionParts(p.state);
-    if (!city || !state) throw new FacilitiesError("Add the city and state under local rules first, for example Minneapolis, MN.");
-    let subject: string;
+    const place = jurisdictionParts(p.state);
+    let subject: string, location = "";
     if (kind === "zoning_read") {
       const sp = Number.isInteger(space) ? p.state.spaces[space!] : undefined;
       if (!sp?.address.trim()) throw new FacilitiesError("Add the space's address first.");
+      const id = p.search.links[propertyId(p.state, space!)];
+      const site = p.search.candidates.find(c => c.id === id);
       subject = zoningSubject(p.state, space!);
-    } else subject = `${city}, ${state}`.slice(0, 300);
+      if (!site || !subject) throw new FacilitiesError("Refresh the current search before looking up this property.", 409);
+      if (!site.street) throw new FacilitiesError("Add the street to this listing before checking zoning.");
+      // Resolve the address just for the lookup. Only the opaque revision key
+      // goes to the audit log and helper table.
+      place.city = site.city || place.city;
+      place.state = site.state || place.state;
+      location = [site.street, place.city, place.state, site.postalCode].filter(Boolean).join(", ");
+    } else subject = `${place.city}, ${place.state}`.slice(0, 300);
+    if (!place.city || !place.state) throw new FacilitiesError("Add the city and state under local rules first, for example Minneapolis, MN.");
     const [{ n }] = await q<{ n: string }>("SELECT count(*) AS n FROM facilities_ai_helpers WHERE project_id = $1 AND started_at > now() - interval '1 day'", [projectId]);
     if (Number(n) >= 30) throw new FacilitiesError("That's a lot of lookups for one day. Try again tomorrow.", 409);
     await log(q, userId, projectId, source, kind === "zoning_read" ? "asked for a zoning read" : "asked for local funding sources", { subject });
-    return { p, subject };
+    return { p, subject, location, place };
   });
   const [last] = await asSystem((q: Q) => q("SELECT * FROM facilities_ai_helpers WHERE project_id = $1 AND kind = $2 AND subject = $3 ORDER BY started_at DESC LIMIT 1", [projectId, kind, ctx.subject]));
   const d = await disclaimer();
@@ -224,13 +235,13 @@ export async function startHelper(userId: string, projectId: string, input: { ki
     try {
       let guide = "";
       if (kind === "zoning_read") {
-        const g = await getCityGuide(userId, jurisdictionParts(ctx.p.state)).catch(() => null);
+        const g = await getCityGuide(userId, ctx.place).catch(() => null);
         if (g?.guide) guide = guideText(g, /zoning/i).slice(0, 20_000);
       }
       const g = await guidanceForModel();
       const system = ai.systemPrompt(g.playbook, g.lessons, INTRO);
       const call = kind === "zoning_read"
-        ? ai.callModel<ZoningRead>({ system, user: zoningPrompt(ctx.p.state, space!, guide), webSearch: true, maxOutput: 6000, timeoutMs: 240_000,
+        ? ai.callModel<ZoningRead>({ system, user: zoningPrompt(ctx.p.state, space!, guide, ctx.location), webSearch: true, maxOutput: 6000, timeoutMs: 240_000,
           schema: { name: "zoning_read", schema: S({ escalate: ai.ESCALATE, district: str, allowed: { type: "string", enum: ["Allowed", "Needs a permit or hearing", "Not allowed", "Unclear"] }, summary: str, points: { type: "array", items: S({ text: str, sources: ints }) }, askTheZoningOffice: strs, sources: SOURCES }) } })
         : ai.callModel<LocalFunding>({ system, user: fundingPrompt(ctx.p.state), webSearch: true, maxOutput: 6000, timeoutMs: 240_000,
           schema: { name: "local_funding", schema: S({ escalate: ai.ESCALATE, summary: str, programs: { type: "array", items: S({ name: str, who: str, what: str, amount: str, howToApply: str, sources: ints }) }, sources: SOURCES }) } });

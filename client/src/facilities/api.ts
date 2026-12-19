@@ -12,7 +12,7 @@ export type Role = "owner" | "editor" | "viewer" | "staff";
 export interface FacilitySchool { schoolKey: string; schoolName: string }
 export interface SchoolWorkspace { school: FacilitySchool; project: ProjectSummary | null; planning: PlanningSummary | null }
 export interface ProjectSummary { linked: boolean; schoolKey: string | null; sample: boolean; id: string; name: string; role: Role; version: number; shareWithWildflower: boolean; schoolName: string; updatedAt: string; archived: boolean }
-export interface Project extends ProjectSummary { linkedPropertyIds?: string[]; planning: PlanningSummary | null; state: FacilitiesState; computed: Computed; members: { email: string; role: Exclude<Role, "staff"> }[] }
+export interface Project extends ProjectSummary { search: SharedSearch; linkedPropertyIds?: string[]; planning: PlanningSummary | null; state: FacilitiesState; computed: Computed; members: { email: string; role: Exclude<Role, "staff"> }[] }
 export interface HistoryEntry { at: string; who: string; source: "web" | "claude"; action: string; detail: any }
 
 export type LoiStatus = "Draft" | "Sent to Wildflower" | "Sent to landlord" | "Landlord countered" | "Agreed" | "Signed";
@@ -51,7 +51,7 @@ export interface Helper { id: string; kind: "zoning_read" | "local_funding"; sub
 export class ApiError extends Error { constructor(message: string, public status: number, public body: any) { super(message); } }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const r = await fetch(`/api/facilities${path}`, { method, credentials: "include", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(`/api/facilities${path}`, { method, cache: "no-store", credentials: "include", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiError(data.message ?? data.error ?? `Request failed (${r.status})`, r.status, data);
   return data as T;
@@ -61,13 +61,10 @@ const siteQuery = (key?: string, afterStep = false) => key ? (afterStep ? "&" : 
 
 export const api = {
   me: () => call<{ email: string; firstName: string | null; isStaff: boolean }>("GET", "/me"),
-  list: (archived = false) => call<ProjectSummary[]>("GET", `/projects${archived ? "?archived=1" : ""}`),
   workspace: (schoolKey: string) => call<SchoolWorkspace>("GET", `/workspace?schoolKey=${encodeURIComponent(schoolKey)}`),
-  startSearch: (schoolKey: string) => call<Project>("POST", "/workspace/start", { schoolKey }),
+  startSearch: (schoolKey: string, windowId: string | null, schoolRef: string) => call<Project>("POST", "/workspace/start", { schoolKey, windowId, schoolRef, confirmed: true }),
   schools: () => call<FacilitySchool[]>("GET", "/schools"),
-  sharedSearch: (schoolKey: string, id?: string) => call<SharedSearch>("GET", id
-    ? `/projects/${id}/shared-search`
-    : `/workspace/shared-search?schoolKey=${encodeURIComponent(schoolKey)}`),
+  sharedSearch: (schoolKey: string) => call<SharedSearch>("GET", `/workspace/shared-search?schoolKey=${encodeURIComponent(schoolKey)}`),
   previewSearch: (id: string, change: SearchChange) => call<SearchPreview>("POST", `/projects/${id}/shared-search/preview`, change),
   confirmSearch: (id: string, token: string) => call<SearchResult>("POST", `/projects/${id}/shared-search/confirm`, { token, confirmed: true }),
   previewSpace: (id: string, propertyId: string, startupOverlap: number) =>
@@ -77,16 +74,11 @@ export const api = {
       propertyId, expectedVersion: preview.projectVersion, startupOverlap: preview.proposed?.startupOverlap,
       planRevision: preview.planRevision, confirmed: true,
     }),
-  linkSchool: (id: string, schoolKey: string, expectedVersion: number) => call<Project>("POST", `/projects/${id}/school`, { schoolKey, expectedVersion }),
-  create: (p: { name: string; schoolKey?: string; sample?: boolean; schoolName?: string }) => call<Project>("POST", "/projects", p),
   get: (id: string) => call<Project>("GET", `/projects/${id}`),
   update: (id: string, changes: Change[], expectedVersion: number) => call<Project>("PATCH", `/projects/${id}`, { changes, expectedVersion }),
   removeRow: (id: string, list: string, index: number, expectedVersion: number) => call<{ version: number }>("POST", `/projects/${id}/remove-row`, { list, index, expectedVersion }),
-  rename: (id: string, name: string) => call<{ version: number }>("POST", `/projects/${id}/rename`, { name }),
-  archive: (id: string, archived: boolean) => call<{ archived: boolean }>("POST", `/projects/${id}/archive`, { archived }),
-  setWildflowerSharing: (id: string, share: boolean) => call<{ shareWithWildflower: boolean }>("POST", `/projects/${id}/wildflower-sharing`, { share }),
+  revokeSupport: (id: string) => call<{ shareWithWildflower: false }>("POST", `/projects/${id}/wildflower-sharing`, { share: false }),
   history: (id: string) => call<HistoryEntry[]>("GET", `/projects/${id}/history`),
-  addMember: (id: string, email: string, role: string) => call<{ email: string; role: string }[]>("POST", `/projects/${id}/members`, { email, role }),
   deal: (id: string, site?: string) => call<DealInfo>("GET", `/projects/${id}/deal${siteQuery(site)}`),
   saveLoi: (id: string, body: string, note = "", site?: string) => call<Loi[]>("POST", `/projects/${id}/lois${siteQuery(site)}`, { body, note }),
   setLoiStatus: (id: string, status: string, site?: string) => call<Loi[]>("POST", `/projects/${id}/lois/status${siteQuery(site)}`, { status }),
@@ -136,5 +128,4 @@ export const api = {
   stuck: (days = 90) => call<StuckReport>("GET", `/guidance/stuck?days=${days}`),
   lessons: () => call<LessonRow[]>("GET", "/guidance/lessons"),
   decideLesson: (id: string, status: "approved" | "declined" | "suggested", lesson?: string) => call<LessonRow>("POST", `/guidance/lessons/${id}`, { status, lesson }),
-  removeMember: (id: string, email: string) => call<{ email: string; role: string }[]>("DELETE", `/projects/${id}/members/${encodeURIComponent(email)}`),
 };

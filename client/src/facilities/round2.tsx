@@ -193,7 +193,7 @@ export function ShareTermsCard() {
   ] : [];
   return (
     <Card title="Help the next school: share your terms" right={t.shared ? <Badge tone="good">Shared {when(t.sharedAt)}</Badge> : null}
-      intro="Other Wildflower schools can see ranges of what schools got (rent, free rent, landlord money for renovations and so on), never one school's terms, and never a name or an address. Only an owner can share, and can take it back at any time.">
+      intro="Other Wildflower schools can see ranges of what schools got (rent, free rent, landlord money for renovations and so on), never one school's terms, and never a name or an address. Only the Teacher Leader who first opened this search in MyWildflower can share or withdraw your anonymous terms.">
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
       {t.why ? <p className="text-sm text-[#6B6B6B]">{t.why}</p> : null}
       {p ? <><p className="text-sm font-semibold">Exactly what would be shared</p>
@@ -213,10 +213,10 @@ export function StuckCard() {
   useEffect(() => { api.stuck(days).then(setR).catch(() => setR(null)); }, [days]);
   if (!r) return null;
   return (
-    <Card title="Where schools get stuck" intro="From every project's question box, shared with Wildflower or not. Counts only; a question is listed only when at least two different schools asked it."
+    <Card title="Where schools get stuck" intro="Counts cover questions from all school searches. Only questions asked at two or more schools appear here."
       right={<select className="rounded-md border border-[#EAEAEA] px-2 py-1 text-xs" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last year</option></select>}>
       <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-        <div><div className="text-2xl font-semibold">{r.asked}</div><div className="text-xs text-[#6B6B6B]">questions from {r.projects} projects</div></div>
+        <div><div className="text-2xl font-semibold">{r.asked}</div><div className="text-xs text-[#6B6B6B]">questions from {r.projects} searches</div></div>
         <div><div className="text-2xl font-semibold">{r.byStep.loi} / {r.byStep.lease}</div><div className="text-xs text-[#6B6B6B]">on the letter / on the lease</div></div>
         <div><div className="text-2xl font-semibold">{r.escalated}</div><div className="text-xs text-[#6B6B6B]">sent to you and their lawyer</div></div>
         <div><div className="text-2xl font-semibold">{r.flagged}</div><div className="text-xs text-[#6B6B6B]">answers flagged ({r.openFlags} open)</div></div>
@@ -235,7 +235,7 @@ export function FlaggedCard() {
   useEffect(() => { void load(); }, []);
   const mark = async (f: Flagged, handled: boolean) => { try { await api.handleFlag(f.id, handled, notes[f.id] ?? f.staffNote); await load(); } catch (e: any) { setErr(e.message); } };
   return (
-    <Card title="Flagged answers" intro="Answers a school said weren't right, from every project (flagging sends the question and answer to you). Open ones first. A flag may also suggest a playbook lesson (above).">
+    <Card title="Flagged answers" intro="Schools send the question and answer when they flag an issue. Open flags appear first. A flag may also suggest a playbook lesson.">
       {err ? <div className="mb-3"><Note tone="bad">{err}</Note></div> : null}
       {list === null ? <p className="text-sm text-[#6B6B6B]">Loading…</p> : list.length === 0 ? <p className="text-sm text-[#6B6B6B]">No flagged answers.</p> : (
         <ul className="space-y-3">{list.map((f) => (

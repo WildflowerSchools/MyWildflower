@@ -6,6 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { asSystem, asUser, migratePlatform } from "../db";
 import { buildServer } from "../mcp/tools";
 import * as search from "../facilities/service";
+import { fixtureSchool, cleanupFacilities } from "./facilities-fixture";
 import { applyFacilityDraft, previewFacilityDraft, previewRemoval, removeFacilityDraft } from "../facilities/workingPlan";
 import * as plan from "../plan/service";
 import { propertyId } from "@shared/facilities/property";
@@ -28,24 +29,14 @@ const answers = {
   salaryAssistant: 27000, payrollTaxPct: 20, otherCostPerStudent: 800, startupCosts: 5000,
   sqftRent: 1400, rentPerSqft: 12, rentMonthsBefore: 1,
 };
-const cleanup = () => asSystem(async q => {
-  await q("DELETE FROM plan_versions WHERE school_key IN ($1,$2)", [school, secondSchool]);
-  await q("DELETE FROM plan_exercises WHERE school_key IN ($1,$2)", [school, secondSchool]);
-  await q("DELETE FROM facilities_projects WHERE name = $1", [name]);
-  await q(`DELETE FROM mywildflower.taggings WHERE taggable_type='SchoolRelationship' AND taggable_id IN
-    (SELECT id FROM mywildflower.school_relationships WHERE school_id IN (8651,8652))`);
-  await q("DELETE FROM mywildflower.school_relationships WHERE school_id IN (8651,8652)");
-  await q("DELETE FROM mywildflower.schools WHERE id IN (8651,8652) AND external_identifier IN ($1,$2)", [school, secondSchool]);
-});
-
 const record = (key = school) => asSystem(async q => (await q(
   "SELECT answers, facility_draft, updated_at::text AS revision, updated_by FROM plan_exercises WHERE school_key=$1", [key]))[0]);
 const versions = () => asSystem(q => q("SELECT * FROM plan_versions WHERE school_key=$1 ORDER BY id", [school]));
 const denied = (promise: Promise<unknown>, ...codes: number[]) =>
   assert.rejects(promise, (e: any) => codes.includes(e.status), "Expected a controlled refusal");
-const listing = (index: number, address: string, sqft: number, price: number, work: number): Change[] =>
+const listing = (index: number, sqft: number, price: number, work: number): Change[] =>
   Object.entries({
-    address, sqft, askingRent: price, rentOffered: price, rentIncrease: 0, leaseYears: 5, leaseType: "Gross",
+    sqft, askingRent: price, rentOffered: price, rentIncrease: 0, leaseYears: 5, leaseType: "Gross",
     monthsBeforeOpening: 2, freeMonths: 0, deposit: 1000, utilities: 1200, nnn: 0, cam: 0,
     "quotes.0.required": work, "quotes.0.nice": 9000, ti: Math.min(1500, work),
   }).map(([key, value]) => ({ path: `spaces.${index}.${key}`, value }));
@@ -64,22 +55,14 @@ async function connector(user: typeof leader) {
   };
 }
 
-await cleanup();
 try {
-  await asSystem(async q => {
-    await q("INSERT INTO mywildflower.schools(id,external_identifier,name) VALUES (8651,$1,'Seedling'),(8652,$2,'Seedling')", [school, secondSchool]);
-    await q("INSERT INTO mywildflower.school_relationships(person_id,school_id) VALUES (7001,8651),(7004,8651),(7004,8652)");
-    await q(`INSERT INTO mywildflower.taggings(tag_id,taggable_type,taggable_id,context)
-      SELECT 1,'SchoolRelationship',id,'roles' FROM mywildflower.school_relationships
-      WHERE (person_id=7001 AND school_id=8651) OR (person_id=7004 AND school_id=8652)`);
-    await q("INSERT INTO plan_exercises(school_key,answers) VALUES ($1,$2)", [secondSchool, JSON.stringify(answers)]);
-  });
+  const main = await fixtureSchool(leader.id, { name, schoolKey: school, addresses: ["10 Pine Lane", "20 Elm Road"] });
+  await fixtureSchool(member.id, { name, schoolKey: secondSchool, answers });
+  await asSystem(q => q("INSERT INTO mywildflower.school_relationships(person_id,school_id) VALUES (7004,$1)", [main.id]));
   const sibling = await record(secondSchool);
-  const project = await search.createProject(leader.id, { name, schoolKey: school }, "web");
-  await search.addMember(leader.id, project.id, member.email, "editor", "web");
-  await search.addMember(leader.id, project.id, support.email, "editor", "web");
+  const project = await search.startSchoolSearch(leader.id, school);
   const saved = await search.updateProject(leader.id, project.id, [
-    ...listing(0, "10 Pine Lane", 1200, 18, 3000), ...listing(1, "20 Elm Road", 1800, 16, 0),
+    ...listing(0, 1200, 18, 3000), ...listing(1, 1800, 16, 0),
   ], null, "web");
   const a = propertyId(saved.state, 0), b = propertyId(saved.state, 1);
   const preview = (propertyId: string, startupOverlap = 0) =>
@@ -90,10 +73,6 @@ try {
   });
   const apply = (p: Awaited<ReturnType<typeof preview>>) => applyFacilityDraft(leader.id, project.id, request(p), "web");
 
-  for (const sample of [true, false]) {
-    const unlinked = await search.createProject(leader.id, { name, sample }, "web");
-    await denied(previewFacilityDraft(leader.id, unlinked.id, { propertyId: a }), 400, 403, 409);
-  }
   await denied(preview(a), 409);
   await plan.saveExercises(who, school, { schoolName: "Seedling", answers });
   const baseline = await record();
@@ -110,7 +89,9 @@ try {
   assert.equal(estimate.canApplySpace, true);
   assert.deepEqual(estimate.estimatedYearCosts, initial.before.years.map(y => y.facility),
     "a quick trial uses the saved plan before any space is applied");
-  assert.equal(initial.proposed?.address, "10 Pine Lane");
+  assert.equal(initial.proposed?.address, "Space 1");
+  assert.equal(initial.proposed?.candidateId, main.candidates[0].id);
+  assert.equal(initial.proposed?.windowId, main.window?.id);
   assert.equal(initial.proposed?.requiredWorkNet, 1500);
   assert.equal(initial.proposed?.temporaryFloat, 1500);
   assert.equal(initial.proposed?.years[0].rent, 21600);
@@ -125,14 +106,19 @@ try {
 
   const pending = request(initial);
   for (const user of [member, support]) {
-    assert.equal((await search.getProject(user.id, project.id)).role, "editor");
-    await denied(applyFacilityDraft(user.id, project.id, pending, "web"), 403);
-    await assert.rejects(asUser(user.id, q => q("UPDATE plan_exercises SET facility_draft=$2 WHERE school_key=$1",
-      [school, JSON.stringify(initial.proposed)])), (e: any) => e.code === "42501");
+    await denied(search.getProject(user.id, project.id), 403, 404);
+    await denied(applyFacilityDraft(user.id, project.id, pending, "web"), 403, 404);
+    try {
+      const rows = await asUser(user.id, q => q("UPDATE plan_exercises SET facility_draft=$2 WHERE school_key=$1 RETURNING school_key",
+        [school, JSON.stringify(initial.proposed)]));
+      assert.deepEqual(rows, []);
+    } catch (e: any) {
+      assert.equal(e.code, "42501");
+    }
   }
-  const viewer = await search.createProject(member.id, { name, schoolKey: school }, "web");
-  await search.addMember(member.id, viewer.id, leader.email, "viewer", "web");
-  await denied(applyFacilityDraft(leader.id, viewer.id, pending, "web"), 403);
+  await denied(search.startSchoolSearch(member.id, school), 403, 404);
+  const other = await search.startSchoolSearch(member.id, secondSchool);
+  await denied(applyFacilityDraft(leader.id, other.id, pending, "web"), 403, 404);
   await denied(applyFacilityDraft(leader.id, project.id, { ...pending, confirmed: false }, "web"), 400);
   await assert.rejects(asUser(leader.id, q => q("UPDATE plan_exercises SET facility_draft=$2 WHERE school_key=$1",
     [school, JSON.stringify({ ...initial.proposed, address: "Wrong address" })])), (e: any) => e.code === "42501");
@@ -150,6 +136,9 @@ try {
   await search.updateProject(leader.id, project.id, [{ path: "spaces.0.rentOffered", value: 20 }], preEdit.projectVersion, "web");
   await denied(apply(preEdit), 409);
   assert.equal((await record()).facility_draft, null);
+  const preRename = await preview(a, 1000);
+  main.candidates[0].revision = "changed-by-staff";
+  await denied(apply(preRename), 409);
   const candidate = await preview(a, 1000);
   const accepted = await apply(candidate);
   const selected = await record();
@@ -160,6 +149,8 @@ try {
   assert.equal(accepted.current?.startupOverlap, 1000);
   assert.equal(selected.facility_draft.projectId, project.id);
   assert.equal(selected.facility_draft.propertyId, a);
+  assert.equal(selected.facility_draft.candidateId, main.candidates[0].id);
+  assert.doesNotMatch(JSON.stringify(selected.facility_draft), /Pine Lane|Elm Road/);
   assert.equal(selected.facility_draft.years[0].rent, 24000);
   assert.deepEqual(selected.answers, baseline.answers);
   assert.deepEqual(await versions(), originals);
@@ -169,8 +160,8 @@ try {
   const schoolPlan = await plan.getExercises(leader.id, school);
   const projected = (await search.getProject(leader.id, project.id)).planning!;
   assert.equal(projected.canApplySpace, true);
-  assert.equal((await search.getProject(member.id, project.id)).planning?.canApplySpace, false);
-  assert.equal((await search.getProject(support.id, project.id)).planning, null);
+  await denied(search.getProject(member.id, project.id), 403, 404);
+  await denied(search.getProject(support.id, project.id), 403, 404);
   assert.equal(projected.plannedArea, 1200);
   assert.equal(projected.rentMonthly, 2000);
   assert.equal(projected.rentBeforeOpening, accepted.current!.upfront);
@@ -197,7 +188,8 @@ try {
   assert.deepEqual(await record(), selected, "changing a negotiation cannot rewrite the saved cost snapshot");
   const second = await preview(b);
   assert.equal(second.current?.rentPerSqft, 20);
-  assert.equal(second.proposed?.address, "20 Elm Road");
+  assert.equal(second.proposed?.address, "Space 2");
+  assert.equal(second.proposed?.candidateId, main.candidates[1].id);
   assert.equal(second.proposed?.requiredWork, 0);
   assert.equal(second.proposed?.years[0].rent, 28800);
   const tool = await connector(leader), unauthorized = await connector(member);
@@ -224,17 +216,19 @@ try {
   assert.deepEqual(await record(), replaced);
   console.log("ok new address replaces prior costs, stale removal cannot undo another person's choice");
 
-  await search.setArchived(leader.id, project.id, true, "web");
-  await denied(apply(second), 400, 403, 409);
+  main.window = null;
+  main.candidates = [];
+  await denied(search.getProject(leader.id, project.id), 403, 404, 409, 410);
+  await denied(apply(second), 403, 404, 409, 410);
   const undo = await tool("restore", { school_key: school });
   assert.equal(undo.planRevision, (await previewRemoval(leader.id, school)).planRevision);
   assert.equal(undo.after.years[0].facility, initial.before.years[0].facility);
   await unauthorized("restore", { school_key: school }, true);
   const remove = { confirmed: true as const, planRevision: undo.planRevision };
   await denied(removeFacilityDraft(member.id, school, remove, "web"), 403);
-  await asSystem(q => q("UPDATE mywildflower.school_relationships SET end_date=current_date-1 WHERE school_id=8651 AND person_id=7001"));
+  await asSystem(q => q("UPDATE mywildflower.school_relationships SET end_date=current_date-1 WHERE school_id=$1 AND person_id=7001", [main.id]));
   await denied(removeFacilityDraft(leader.id, school, remove, "web"), 403);
-  await asSystem(q => q("UPDATE mywildflower.school_relationships SET end_date=NULL WHERE school_id=8651 AND person_id=7001"));
+  await asSystem(q => q("UPDATE mywildflower.school_relationships SET end_date=NULL WHERE school_id=$1 AND person_id=7001", [main.id]));
   assert.deepEqual(await record(), replaced);
   const undone = await tool("restore", { school_key: school, plan_revision: undo.planRevision, confirmed: true });
   assert.equal(undone.current, null);
@@ -247,7 +241,7 @@ try {
   assert.equal((await record()).facility_draft, null);
   assert.deepEqual((await record()).answers, baseline.answers);
   assert.deepEqual(await versions(), withNewAnnual, "neither ratified nor draft annual plans have changed");
-  const restored = (await search.getProject(leader.id, project.id)).planning!;
+  const restored = (await search.schoolWorkspace(leader.id, school)).planning!;
   assert.ok(!restored.activeSpace);
   assert.equal(restored.plannedArea, answers.sqftRent);
   assert.equal(restored.rentMonthly, 1400);
@@ -256,9 +250,9 @@ try {
   assert.equal(estimates.peakStartupFundingNeed, initial.before.peakStartupFundingNeed);
   assert.deepEqual(estimates.years.map(year => year.cumulativeCash), initial.before.years.map(year => year.cumulativeCash));
   assert.deepEqual(await record(secondSchool), sibling);
-  console.log("ok only current school leaders restore estimates, even after the project is archived");
+  console.log("ok only current school leaders restore estimates, even after Field Guide closes the search");
 } finally {
   await Promise.all(clients.map(client => client.close()));
-  await cleanup();
+  await cleanupFacilities();
 }
 process.exit(0);

@@ -2,22 +2,27 @@
 // (./routes.ts) both call these, so a school sees and changes the same thing on either surface.
 //
 // Every function takes the signed-in person's user id and runs through asUser(): Postgres decides
-// what they can see and change (row-level security in ../sql/001_platform.sql). Project access is
-// separate from school access. Only current school members also see Planning.
+// what they can see and change (row-level security in ../sql/001_platform.sql). Only current Teacher Leaders can
+// read search data. Field Guide verifies their school again before returning it.
 
+import { randomUUID } from "node:crypto";
 import { asUser, type Q } from "../db";
 import { isPlanningField, withPlanning, type PlanningSummary } from "@shared/facilities/planning";
 import { schoolFacts } from "./planning";
 import { computeAll, type Computed } from "@shared/facilities/calc";
 import { applyChanges, ChangeError, normalizeState, removeRow, type Change } from "@shared/facilities/changes";
-import { blankState, sampleState, type FacilitiesState } from "@shared/facilities/model";
+import { blankState, type FacilitiesState } from "@shared/facilities/model";
+import type { SharedSearch } from "@shared/facilities/sharedSearch";
+import { propertyId } from "@shared/facilities/property";
+import { withZoningRefs } from "@shared/facilities/jurisdiction";
+import { fingerprint } from "../confirm";
+import { allocateSlots, enterWindow, exchange, snapshot, stale, targetFor, type Target, type Remote } from "./fieldGuideSearch";
 
+import { FacilitiesError } from "./error";
+export { FacilitiesError };
 export type Source = "web" | "claude";
 export type Role = "owner" | "editor" | "viewer" | "staff";
 
-export class FacilitiesError extends Error {
-  constructor(message: string, public status: 400 | 403 | 404 | 409 | 410 | 503 = 400, public extra: Record<string, unknown> = {}) { super(message); }
-}
 
 export interface FacilitySchool { schoolKey: string; schoolName: string }
 export interface ProjectSummary {
@@ -27,6 +32,7 @@ export interface ProjectSummary {
 }
 export interface Project extends ProjectSummary {
   linkedPropertyIds: string[];
+  search: SharedSearch;
   state: FacilitiesState;
   computed: Computed;
   planning: PlanningSummary | null;
@@ -34,7 +40,6 @@ export interface Project extends ProjectSummary {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const today = () => new Date().toISOString().slice(0, 10);
 
 function checkId(id: string) {
@@ -45,11 +50,9 @@ function checkId(id: string) {
 function dbMessage(e: any): never {
   const m = String(e?.message ?? e);
   if (e instanceof FacilitiesError || e instanceof ChangeError) throw e;
-  if (/Review the shared address/.test(m)) throw new FacilitiesError("Review the shared address in Our search before changing it.", 409);
+  if (/Locations and addresses/.test(m)) throw new FacilitiesError("Edit the listing in Our search.", 409);
   if (/row-level security|permission denied/i.test(m)) throw new FacilitiesError("You don't have permission to do that on this project.", 403);
   if (/only an owner|at least one owner|cannot change/i.test(m)) throw new FacilitiesError(m.replace(/^error:\s*/i, ""), 403);
-  if (/facilities_projects_name_check/.test(m)) throw new FacilitiesError("A project name needs 1 to 200 characters.");
-  if (/facilities_members_email_check/.test(m)) throw new FacilitiesError("That isn't an email address.");
   throw e;
 }
 
@@ -62,7 +65,7 @@ async function wrap<T>(userId: string, fn: (q: Q) => Promise<T>): Promise<T> {
 function schoolsFor(q: Q) {
   return q<FacilitySchool>(`SELECT school_key AS "schoolKey", max(school_name) AS "schoolName"
     FROM wf_my_menu_schools()
-    WHERE school_key IN (SELECT wf_my_school_keys()) AND wf_plan_school_ok(school_key)
+    WHERE school_key IN (SELECT wf_my_school_keys()) AND wf_plan_school_ok(school_key) AND wf_facility_plan_tl(school_key)
     GROUP BY school_key ORDER BY max(school_name), school_key`);
 }
 export function listSchools(userId: string) {
@@ -72,108 +75,159 @@ export function listSchools(userId: string) {
 async function verifiedSchool(q: Q, key: unknown) {
   if (typeof key !== "string" || !key.trim() || key.length > 100) throw new FacilitiesError("Choose a school from your current schools.");
   const school = (await schoolsFor(q)).find(s => s.schoolKey === key);
-  if (!school) throw new FacilitiesError("You must be a current member of this school to link a project.", 403);
+  if (!school) throw new FacilitiesError("Choose a school where you are a current Teacher Leader.", 403);
   return school;
 }
 
-const summaryOf = (r: any, school?: FacilitySchool): ProjectSummary => ({
-  linked: !!r.school_key, schoolKey: school?.schoolKey ?? null, sample: r.sample,
+interface AnalysisRow {
+  id: string; name: string; state: FacilitiesState; role: Role; school_key: string;
+  fg_search_school_id: string; fg_window_id: string; fg_site_links: Record<string, string>;
+  version: number; share_with_wildflower: boolean; updated_at: Date; archived_at: Date | null;
+}
+type HydratedAnalysis = AnalysisRow & { search: SharedSearch };
+
+const summaryOf = (r: AnalysisRow, school: FacilitySchool): ProjectSummary => ({
+  linked: true, schoolKey: school.schoolKey, sample: false,
   id: r.id, name: r.name, role: r.role, version: r.version, shareWithWildflower: r.share_with_wildflower,
-  schoolName: r.school_key ? school?.schoolName ?? "" : r.state?.prework1?.schoolName ?? "", updatedAt: new Date(r.updated_at).toISOString(), archived: !!r.archived_at,
+  schoolName: school.schoolName, updatedAt: new Date(r.updated_at).toISOString(), archived: !!r.archived_at,
 });
 
 export async function logEvent(q: Q, userId: string, projectId: string, source: Source, action: string, detail: Record<string, unknown> = {}) {
   await q("INSERT INTO facilities_events(project_id, user_id, source, action, detail) VALUES ($1, $2, $3, $4, $5)", [projectId, userId, source, action, JSON.stringify(detail)]);
 }
 
-// Practice projects have always been identified by their creation event.
-// An editable name or altered sample answers cannot change that identity.
-const PROJECT_QUERY = `SELECT id, name, state, school_key, fg_search_school_id, fg_window_id, fg_site_links, version, share_with_wildflower, updated_at, archived_at,
-     wf_facilities_role(id) AS role,
-     EXISTS (SELECT FROM facilities_events e WHERE e.project_id = p.id
-             AND e.action = 'created' AND e.detail->>'sample' = 'true') AS sample
-   FROM facilities_projects p`;
+// Older workbooks remain intact. Never resolve one by its display name.
+const PROJECT_QUERY = `SELECT id, name, state, school_key, fg_search_school_id, fg_window_id, fg_site_links, version,
+    share_with_wildflower, updated_at, archived_at, wf_facilities_role(id) AS role
+  FROM facilities_projects WHERE fg_window_id IS NOT NULL AND archived_at IS NULL`;
 
 export async function loadRow(q: Q, id: string, forUpdate = false) {
   checkId(id);
-  const sql = PROJECT_QUERY + " WHERE id = $1";
-  const [r] = await q(sql, [id]);
+  const sql = PROJECT_QUERY + " AND id = $1";
+  const [r] = await q<AnalysisRow>(sql, [id]);
   if (!r?.role) throw new FacilitiesError("No facilities project with that id that you can see.", 404);
   // FOR UPDATE is subject to the update policy, so lock only when this person may edit; others get a clear message later.
   if (forUpdate && (r.role === "owner" || r.role === "editor")) {
-    const [locked] = await q(sql + " FOR UPDATE", [id]);
+    const [locked] = await q<AnalysisRow>(sql + " FOR UPDATE", [id]);
     if (!locked) throw new FacilitiesError("You no longer have permission to edit this project.", 403);
     return locked;
   }
   return r;
 }
 
-// ---------- reading ----------
-
-export function listProjects(userId: string, opts: { includeArchived?: boolean } = {}): Promise<ProjectSummary[]> {
-  return wrap(userId, async (q) => {
-    const rows = await q(`${PROJECT_QUERY} WHERE wf_facilities_role(id) IS NOT NULL ${opts.includeArchived ? "" : "AND archived_at IS NULL"} ORDER BY updated_at DESC LIMIT 200`);
-    const schools = rows.some(r => r.school_key) ? await schoolsFor(q) : [];
-    return rows.map(r => summaryOf(r, schools.find(s => s.schoolKey === r.school_key)));
-  });
+// Read only the window Field Guide currently returns for the exact school.
+async function activeSearch(q: Q, key: string, schoolId: string, windowId: string) {
+  const [r] = await q<AnalysisRow>(PROJECT_QUERY + " AND school_key=$1 AND fg_search_school_id=$2 AND fg_window_id=$3", [key, schoolId, windowId]);
+  return r?.role ? r : null;
 }
 
-// A school link must never resolve through a project name or the first row
-// of the global project list. Filter before limiting, with the same RLS and
-// creation-event check as the directory. Prefer work the teacher can edit.
-async function activeSearch(q: Q, schoolKey: string) {
-  const [row] = await q(`SELECT * FROM (${PROJECT_QUERY}
-      WHERE school_key = $1 AND archived_at IS NULL) visible
-    WHERE role IS NOT NULL AND NOT sample
-    ORDER BY CASE WHEN role IN ('owner','editor') THEN 0 WHEN role = 'viewer' THEN 1 ELSE 2 END,
-      updated_at DESC, id
-    LIMIT 1`, [schoolKey]);
-  return row;
+export function listProjects(userId: string, _opts: { includeArchived?: boolean } = {}): Promise<ProjectSummary[]> {
+  return wrap(userId, async q => {
+    const rows = await q<AnalysisRow>(PROJECT_QUERY + " AND wf_facilities_role(id) IN ('owner','editor') ORDER BY updated_at DESC");
+    const result: ProjectSummary[] = [];
+    const checked = new Set<string>();
+    for (const row of rows) {
+      if (checked.has(row.school_key)) continue;
+      checked.add(row.school_key);
+      const target = await targetFor(q, row.school_key);
+      const remote = await exchange(target);
+      const current = rows.find(r => r.school_key === row.school_key && r.fg_search_school_id === target.school_id && r.fg_window_id === remote.window?.id);
+      if (current) result.push(summaryOf(current, {schoolKey: row.school_key, schoolName: target.school_name ?? ""}));
+    }
+    return result;
+  });
 }
 
 export function schoolWorkspace(userId: string, schoolKey: string) {
   return wrap(userId, async q => {
     const school = await verifiedSchool(q, schoolKey);
-    const row = await activeSearch(q, schoolKey);
-    return {
-      school,
-      project: row ? summaryOf(row, school) : null,
-      planning: row ? null : await schoolFacts(q, schoolKey, userId),
-    };
+    let row;
+    try {
+      const target = await targetFor(q, schoolKey);
+      const remote = await exchange(target);
+      if (remote.window) row = await activeSearch(q, schoolKey, target.school_id, remote.window.id);
+    } catch (e) {
+      // The school can still see Getting started. Its search panel reports the
+      // connection error and offers retry, with no local creation path.
+      if (!(e instanceof FacilitiesError) || ![403,409,503].includes(e.status)) throw e;
+    }
+    return { school, project: row ? summaryOf(row, school) : null, planning: row ? null : await schoolFacts(q, schoolKey, userId) };
   });
 }
 
-// Reading Getting started never creates a search. When someone chooses to
-// start, recheck inside the lock so a retry or second tab reopens that search.
-export function startSchoolSearch(userId: string, schoolKey: string) {
+// Open in Field Guide first. If its response is lost, re-entering discovers
+// the existing window before attempting another open. One local analysis per
+// window, even when both teachers start it at the same time.
+export function startSchoolSearch(userId: string, schoolKey: string, source: Source = "web",
+  expectedWindowId?: string | null, expectedSchoolRef?: string) {
   return wrap(userId, async q => {
     const school = await verifiedSchool(q, schoolKey);
     await q("SELECT pg_advisory_xact_lock(hashtext('facilities:entry'), hashtext($1))", [schoolKey]);
-    const row = await activeSearch(q, schoolKey);
-    if (row) return projectFor(q, userId, row);
-    return insertProject(q, userId, school.schoolName, school.schoolKey, blankState(), false, "web");
+    const target = await targetFor(q, schoolKey);
+    const remote = await enterWindow(target, expectedWindowId, expectedSchoolRef);
+    const windowId = remote.window!.id;
+    let row = await activeSearch(q, schoolKey, target.school_id, windowId);
+    if (!row) {
+      const id = randomUUID(), state = blankState();
+      const links = allocateSlots(state, {}, remote);
+      await q("SELECT set_config('app.reviewed_facilities_project', $1, true)", [id]);
+      await q(`INSERT INTO facilities_projects(id,name,state,created_by,school_key,fg_search_school_id,fg_window_id,fg_site_links)
+        VALUES ($1,$2,$3,wf_me(),$4,$5,$6,$7)`,
+        [id, school.schoolName, JSON.stringify(state), schoolKey, target.school_id, windowId, JSON.stringify(links)]);
+      await logEvent(q, userId, id, source, "created", { windowId });
+      row = await loadRow(q, id);
+    }
+    return projectFor(q, userId, await hydrate(q, row, target, remote));
   });
 }
 
-// This is a response projection only. Writes below always start from the stored
-// state, so no private Planning values are copied to project JSON or history.
-async function projectFor(q: Q, userId: string, r: any): Promise<Project> {
-  const school = r.school_key ? (await schoolsFor(q)).find(s => s.schoolKey === r.school_key) : undefined;
-  const planning = school ? await schoolFacts(q, school.schoolKey, userId) : null;
-  const members = await q<Project["members"][number]>("SELECT email, role FROM facilities_members WHERE project_id = $1 ORDER BY role, email", [r.id]);
-  const raw = normalizeState(r.state);
-  const state = r.school_key ? withPlanning(raw, planning) : raw;
-  if (r.school_key && !school) {
-    state.prework1.roles = [];
-    for (const marks of [state.ai.filled, state.ai.confirmed]) {
-      for (const path of Object.keys(marks)) if (assignment(path)) delete marks[path];
-    }
+// Reserve a stable foreign ID before a new staff-added space can receive a
+// note, document or calculation. This is the only read-time bookkeeping.
+// Never copy a name, address, status or staff notes into the analysis.
+async function hydrate(q: Q, row: AnalysisRow, target: Target, remote: Remote): Promise<HydratedAnalysis> {
+  if (target.school_id !== row.fg_search_school_id || remote.window?.id !== row.fg_window_id) {
+    stale("This search is no longer current. Open Facilities from the school menu.");
   }
-  return { ...summaryOf(r, school), linkedPropertyIds: Object.keys(r.fg_site_links ?? {}), planning, state, computed: computeAll(state, today()), members };
+  const state = normalizeState(row.state);
+  const links = allocateSlots(state, row.fg_site_links, remote);
+  if (Object.keys(links).length !== Object.keys(row.fg_site_links).length) {
+    await q("SELECT set_config('app.reviewed_facilities_project', $1, true)", [row.id]);
+    const [saved] = await q(`UPDATE facilities_projects SET fg_site_links=$2
+      WHERE id=$1 AND version=$3 RETURNING version, updated_at`, [row.id, JSON.stringify(links), row.version]);
+    if (!saved) stale();
+    row = { ...row, ...saved, fg_site_links: links };
+  }
+  const search = snapshot(target, remote, links, true);
+  const byId = new Map(remote.candidates.map(c => [c.id, c]));
+  state.spaces.forEach((sp, i) => { sp.address = byId.get(links[propertyId(state, i)])?.name ?? ""; });
+  return { ...row, state: withZoningRefs(state, search, fingerprint), search };
+}
+
+export async function readAnalysis(q: Q, projectId: string, forUpdate = false) {
+  const row = await loadRow(q, projectId, forUpdate);
+  const target = await targetFor(q, row.school_key);
+  if (row.fg_search_school_id !== target.school_id) stale();
+  return hydrate(q, row, target, await exchange(target));
+}
+
+// Strip the read projection before storing private fields, including on
+// autosave, row removal and bulk changes made through the connector.
+export function privateState(state: FacilitiesState): FacilitiesState {
+  const raw = normalizeState(state);
+  raw.spaces.forEach(sp => { sp.address = ""; });
+  return raw;
+}
+
+async function projectFor(q: Q, userId: string, r: HydratedAnalysis): Promise<Project> {
+  const school = await verifiedSchool(q, r.school_key);
+  const planning = await schoolFacts(q, school.schoolKey, userId);
+  const state = withPlanning(r.state, planning);
+  return { ...summaryOf(r, school), search: r.search, linkedPropertyIds: Object.keys(r.search.links),
+    planning, state, computed: computeAll(state, today()), members: [] };
 }
 
 export function getProject(userId: string, id: string): Promise<Project> {
-  return wrap(userId, async (q) => projectFor(q, userId, await loadRow(q, id)));
+  return wrap(userId, async q => projectFor(q, userId, await readAnalysis(q, id)));
 }
 
 const assignment = (path: string) => /^prework1[./]roles([./]|$)/.test(path);
@@ -193,52 +247,37 @@ export function checkProjectChanges(linked: boolean, changes: Change[]) {
 
 export function history(userId: string, id: string, limit = 50) {
   return wrap(userId, async (q) => {
-    const project = await loadRow(q, id);
+    await readAnalysis(q, id);
     const rows = await q("SELECT id, at, who, source, action, detail FROM wf_facilities_history($1, $2)", [id, limit]);
-    if (project.school_key && !(await schoolsFor(q)).some(s => s.schoolKey === project.school_key)) {
-      // Keep the audit trail, but omit prior manual school answers and names.
-      for (const { detail } of rows) {
-        if (Array.isArray(detail?.changes)) detail.changes = detail.changes.filter((c: Change) => typeof c?.path === "string" && !schoolManaged(c.path));
-      }
-    }
     return rows.map((r: any) => ({ at: new Date(r.at).toISOString(), who: r.who, source: r.source, action: r.action, detail: r.detail }));
   });
 }
 
 // ---------- changing ----------
 
-export function createProject(userId: string, p: { name: string; sample?: boolean; schoolName?: string; schoolKey?: string }, source: Source): Promise<Project> {
-  return wrap(userId, async (q) => {
-    if (p.sample && p.schoolKey != null) throw new FacilitiesError("Practice projects stay separate from schools.");
-    const school = p.schoolKey != null ? await verifiedSchool(q, p.schoolKey) : null;
-    const state = p.sample ? sampleState() : blankState();
-    if (!school && p.schoolName) state.prework1.schoolName = p.schoolName.slice(0, 200);
-    const name = (p.name || (!school && p.schoolName) || (p.sample ? "Sample Montessori (practice)" : "")).trim();
-    if (!name) throw new FacilitiesError("Give the project a name, such as your school's name.");
-    return insertProject(q, userId, name, school?.schoolKey ?? null, state, !!p.sample, source);
-  });
+// Keep explicit refusals for old clients and bookmarked practice links.
+export async function createProject(_userId: string, _args: { name: string; sample?: boolean; schoolName?: string; schoolKey?: string }, _source: Source): Promise<Project> {
+  throw new FacilitiesError("Open Facilities from your school to start or resume its Field Guide search.", 410);
+}
+export async function linkSchool(_userId: string, _id: string, _schoolKey: string, _version: number | null, _source: Source): Promise<Project> {
+  throw new FacilitiesError("A search stays with its school in Field Guide.", 410);
 }
 
-async function insertProject(q: Q, userId: string, name: string, schoolKey: string | null, state: FacilitiesState, sample: boolean, source: Source) {
-  const [r] = await q("INSERT INTO facilities_projects(name, state, created_by, school_key) VALUES ($1, $2, wf_me(), $3) RETURNING id", [name, JSON.stringify(state), schoolKey]);
-  await logEvent(q, userId, r.id, source, "created", { sample });
-  return projectFor(q, userId, await loadRow(q, r.id));
-}
-
-export function linkSchool(userId: string, id: string, schoolKey: string, expectedVersion: number | null, source: Source): Promise<Project> {
-  return wrap(userId, async (q) => {
-    const r = await loadRow(q, id, true);
-    if (r.role !== "owner") throw new FacilitiesError("Only an owner can link a project to a school.", 403);
-    if (r.archived_at) throw new FacilitiesError("Restore this project before linking it.", 409);
-    if (r.sample) throw new FacilitiesError("Practice projects stay separate from schools.");
-    const school = await verifiedSchool(q, schoolKey);
-    if (r.school_key === school.schoolKey) return projectFor(q, userId, r);
-    if (r.school_key) throw new FacilitiesError("This project already belongs to a different school.", 409);
-    if (expectedVersion !== r.version) throw new FacilitiesError("Reload the project before linking it to a school.", 409, { currentVersion: r.version });
-    await q("UPDATE facilities_projects SET school_key = $2 WHERE id = $1", [id, school.schoolKey]);
-    await logEvent(q, userId, id, source, "linked school");
-    return projectFor(q, userId, await loadRow(q, id));
-  });
+// Reject an address in any form, including a whole row or an AI marker.
+// Also refuse writes to empty or withdrawn rows, even from stale tabs.
+export function verifyAnalysisChanges(state: FacilitiesState, changes: Change[]) {
+  let selected = state.afford.selected - 1;
+  for (const change of changes) {
+    if (typeof change?.path !== "string") continue;
+    const match = /^property\.(space-\d+-\d+)\.(.+)$/.exec(change.path);
+    const field = (match?.[2] ?? change.path).replace(/^ai\.(filled|confirmed)\./, "").replaceAll("/", ".");
+    const slot = /^spaces\.(\d+)(?:\.(.*))?$/.exec(field);
+    if (slot && (!slot[2] || slot[2] === "address")) throw new FacilitiesError("Edit a space’s name or address in Our search. Field Guide stores the listing.");
+    if (field === "afford.selected") selected = Number(change.value) - 1;
+    const index = slot ? Number(slot[1]) : match ? state.spaces.findIndex((_,i) => propertyId(state,i) === match[1])
+      : /^(afford|reno|loi|lease|after)\./.test(field) ? selected : null;
+    if (index !== null && !state.spaces[index]?.address.trim()) stale("Choose an existing space in the school’s current Field Guide search.");
+  }
 }
 
 /**
@@ -247,95 +286,47 @@ export function linkSchool(userId: string, id: string, schoolKey: string, expect
  */
 export function updateProject(userId: string, id: string, changes: Change[], expectedVersion: number | null, source: Source): Promise<Project> {
   return wrap(userId, async (q) => {
-    const r = await loadRow(q, id, true);
-    if (r.role !== "owner" && r.role !== "editor") throw new FacilitiesError(r.role === "staff" ? "Wildflower staff can see this project but not change it." : "You can view this project but not change it. Ask an owner to make you an editor.", 403);
-    if (r.archived_at) throw new FacilitiesError("This project is archived. Restore it before changing it.", 409);
+    const r = await readAnalysis(q, id, true);
+    if (r.role !== "owner" && r.role !== "editor") throw new FacilitiesError("A current Teacher Leader can change the analysis.", 403);
     if (expectedVersion !== null && expectedVersion !== r.version) {
       throw new FacilitiesError(`Someone else saved this project since you last read it (you had version ${expectedVersion}, it is now ${r.version}). Read it again and reapply your change.`, 409, { currentVersion: r.version });
     }
     checkProjectChanges(!!r.school_key, changes);
-    const state = applyChanges(normalizeState(r.state), changes);
-    const [u] = await q("UPDATE facilities_projects SET state = $2 WHERE id = $1 RETURNING version, updated_at", [id, JSON.stringify(state)]);
+    if (Array.isArray(changes)) verifyAnalysisChanges(r.state, changes);
+    const state = applyChanges(r.state, changes);
+    const [u] = await q("UPDATE facilities_projects SET state = $2 WHERE id = $1 RETURNING version, updated_at", [id, JSON.stringify(privateState(state))]);
     await logEvent(q, userId, id, source, "edited", {
       changes: changes.slice(0, 100).map((c) => ({ path: c.path, value: typeof c.value === "string" && c.value.length > 200 ? c.value.slice(0, 200) + "…" : c.value })),
       ...(changes.length > 100 ? { more: changes.length - 100 } : {}),
     });
-    return projectFor(q, userId, { ...r, state, version: u.version, updated_at: u.updated_at });
+    return projectFor(q, userId, { ...r, state: withZoningRefs(state, r.search, fingerprint), version: u.version, updated_at: u.updated_at });
   });
 }
 
 export function removeProjectRow(userId: string, id: string, list: string, index: number, expectedVersion: number | null, source: Source) {
   return wrap(userId, async (q) => {
-    const r = await loadRow(q, id, true);
-    if (r.role !== "owner" && r.role !== "editor") throw new FacilitiesError("You can view this project but not change it.", 403);
+    const r = await readAnalysis(q, id, true);
+    if (r.role !== "owner" && r.role !== "editor") throw new FacilitiesError("A current Teacher Leader can change the analysis.", 403);
     if (expectedVersion !== null && expectedVersion !== r.version) throw new FacilitiesError(`Someone else saved this project since you last read it (now version ${r.version}).`, 409, { currentVersion: r.version });
-    if (r.archived_at) throw new FacilitiesError("This project is archived. Restore it before changing it.", 409);
     checkProjectChanges(!!r.school_key, [{ path: list, value: null }]);
-    const state = removeRow(normalizeState(r.state), list, index);
-    const [u] = await q("UPDATE facilities_projects SET state = $2 WHERE id = $1 RETURNING version", [id, JSON.stringify(state)]);
-    if (!u) throw new FacilitiesError("You can view this project but not change it.", 403);
+    verifyAnalysisChanges(r.state, [{ path: list, value: null }]);
+    const state = removeRow(r.state, list, index);
+    const [u] = await q("UPDATE facilities_projects SET state = $2 WHERE id = $1 RETURNING version", [id, JSON.stringify(privateState(state))]);
+    if (!u) throw new FacilitiesError("A current Teacher Leader can change the analysis.", 403);
     await logEvent(q, userId, id, source, "removed row", { list, index });
     return { version: u.version as number };
   });
 }
 
-export function renameProject(userId: string, id: string, name: string, source: Source) {
-  return wrap(userId, async (q) => {
-    await loadRow(q, id);
-    const [u] = await q("UPDATE facilities_projects SET name = $2 WHERE id = $1 RETURNING version", [id, name.trim()]);
-    if (!u) throw new FacilitiesError("Only owners and editors can rename a project.", 403);
-    await logEvent(q, userId, id, source, "renamed", { name: name.trim() });
-    return { version: u.version as number };
-  });
-}
-
-export function setArchived(userId: string, id: string, archived: boolean, source: Source) {
-  return wrap(userId, async (q) => {
-    const r = await loadRow(q, id);
-    if (r.role !== "owner") throw new FacilitiesError("Only an owner can archive or restore a project.", 403);
-    await q(`UPDATE facilities_projects SET archived_at = ${archived ? "now()" : "NULL"} WHERE id = $1`, [id]);
-    await logEvent(q, userId, id, source, archived ? "archived" : "restored");
-    return { archived };
-  });
-}
-
-export function setWildflowerSharing(userId: string, id: string, share: boolean, source: Source) {
-  return wrap(userId, async (q) => {
-    await loadRow(q, id);
-    const [u] = await q("UPDATE facilities_projects SET share_with_wildflower = $2 WHERE id = $1 RETURNING version", [id, share]);
-    if (!u) throw new FacilitiesError("Only an owner can change sharing with Wildflower.", 403);
-    await logEvent(q, userId, id, source, share ? "shared with Wildflower" : "stopped sharing with Wildflower");
-    return { shareWithWildflower: share };
-  });
-}
-
-export function addMember(userId: string, id: string, email: string, role: "owner" | "editor" | "viewer", source: Source) {
-  return wrap(userId, async (q) => {
-    const e = email.trim().toLowerCase();
-    if (!EMAIL.test(e)) throw new FacilitiesError("That isn't an email address.");
-    if (!["owner", "editor", "viewer"].includes(role)) throw new FacilitiesError("Role is owner, editor or viewer.");
-    const r = await loadRow(q, id);
-    if (r.role !== "owner") throw new FacilitiesError("Only an owner can share the project with other people.", 403);
-    await q(`INSERT INTO facilities_members(project_id, email, role, added_by) VALUES ($1, $2, $3, wf_me())
-             ON CONFLICT (project_id, email) DO UPDATE SET role = EXCLUDED.role`, [id, e, role]);
-    await logEvent(q, userId, id, source, "shared", { email: e, role });
-    return q<{ email: string; role: string }>("SELECT email, role FROM facilities_members WHERE project_id = $1 ORDER BY role, email", [id]);
-  });
-}
-
-export function removeMember(userId: string, id: string, email: string, source: Source) {
-  return wrap(userId, async (q) => {
-    const e = email.trim().toLowerCase();
-    const r = await loadRow(q, id);
-    if (r.role !== "owner") throw new FacilitiesError("Only an owner can remove people from the project.", 403);
-    const members = await q<{ email: string; role: string }>("SELECT email, role FROM facilities_members WHERE project_id = $1", [id]);
-    const target = members.find((m) => m.email === e);
-    if (!target) throw new FacilitiesError(`${e} isn't on this project.`, 404);
-    if (target.role === "owner" && members.filter((m) => m.role === "owner").length === 1) throw new FacilitiesError("A project must keep at least one owner. Make someone else an owner first.", 409);
-    // Log first: someone removing themselves can no longer write to the project's history afterwards.
-    await logEvent(q, userId, id, source, "unshared", { email: e });
-    await q("DELETE FROM facilities_members WHERE project_id = $1 AND email = $2", [id, e]);
-    if (!(await q("SELECT wf_facilities_role($1) AS r", [id]))[0]?.r) return [];
-    return q<{ email: string; role: string }>("SELECT email, role FROM facilities_members WHERE project_id = $1 ORDER BY role, email", [id]);
+// Sending a letter or lease is the only way to grant support access. Either
+// current Teacher Leader can stop it. This never edits the Field Guide search.
+export function revokeSupport(userId: string, id: string, source: Source) {
+  return wrap(userId, async q => {
+    const row = await readAnalysis(q, id, true);
+    if (row.share_with_wildflower) {
+      await q("UPDATE facilities_projects SET share_with_wildflower=false WHERE id=$1", [id]);
+      await logEvent(q, userId, id, source, "stopped sharing with Wildflower");
+    }
+    return { shareWithWildflower: false };
   });
 }

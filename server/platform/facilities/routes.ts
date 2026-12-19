@@ -53,6 +53,7 @@ facilitiesRouter.post("/upload/:token", (req, res, next) => linkUpload.single("f
 });
 
 facilitiesRouter.use((req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
   if (!currentUser(req)) { res.status(401).json({ message: "Sign in first." }); return; }
   next();
 });
@@ -81,7 +82,13 @@ facilitiesRouter.get("/projects/:id/shared-search", handle(req => sharedSearch.g
 facilitiesRouter.post("/projects/:id/shared-search/preview", handle(req => sharedSearch.previewSearch(uid(req), req.params.id, req.body)));
 facilitiesRouter.post("/projects/:id/shared-search/confirm", handle(req => sharedSearch.confirmSearch(uid(req), req.params.id, req.body, "web")));
 facilitiesRouter.get("/workspace", handle(req => svc.schoolWorkspace(uid(req), String(req.query.schoolKey ?? ""))));
-facilitiesRouter.post("/workspace/start", handle(req => svc.startSchoolSearch(uid(req), req.body?.schoolKey)));
+facilitiesRouter.post("/workspace/start", handle(req => {
+  const { confirmed, schoolKey, schoolRef, windowId } = req.body ?? {};
+  if (confirmed !== true || !schoolRef || typeof schoolRef !== "string" || (windowId !== null && typeof windowId !== "string")) {
+    throw new svc.FacilitiesError("Review the school’s current search before starting.");
+  }
+  return svc.startSchoolSearch(uid(req), schoolKey, "web", windowId, schoolRef);
+}));
 facilitiesRouter.get("/schools", handle((req) => svc.listSchools(uid(req))));
 facilitiesRouter.post("/projects/:id/working-plan/preview", handle((req) => workingPlan.previewFacilityDraft(uid(req), req.params.id, req.body ?? {})));
 facilitiesRouter.post("/projects/:id/working-plan/apply", handle((req) => workingPlan.applyFacilityDraft(uid(req), req.params.id, req.body ?? {}, "web")));
@@ -93,12 +100,11 @@ facilitiesRouter.post("/projects", handle((req) => svc.createProject(uid(req), {
 facilitiesRouter.get("/projects/:id", handle((req) => svc.getProject(uid(req), req.params.id)));
 facilitiesRouter.patch("/projects/:id", handle((req) => svc.updateProject(uid(req), req.params.id, req.body?.changes, versionOf(req.body?.expectedVersion), "web")));
 facilitiesRouter.post("/projects/:id/remove-row", handle((req) => svc.removeProjectRow(uid(req), req.params.id, String(req.body?.list ?? ""), Number(req.body?.index), versionOf(req.body?.expectedVersion), "web")));
-facilitiesRouter.post("/projects/:id/rename", handle((req) => svc.renameProject(uid(req), req.params.id, String(req.body?.name ?? ""), "web")));
-facilitiesRouter.post("/projects/:id/archive", handle((req) => svc.setArchived(uid(req), req.params.id, req.body?.archived !== false, "web")));
-facilitiesRouter.post("/projects/:id/wildflower-sharing", handle((req) => svc.setWildflowerSharing(uid(req), req.params.id, !!req.body?.share, "web")));
+facilitiesRouter.post("/projects/:id/wildflower-sharing", handle(req => {
+  if (req.body?.share !== false) throw new svc.FacilitiesError("Use a letter or lease review to request support.");
+  return svc.revokeSupport(uid(req), req.params.id, "web");
+}));
 facilitiesRouter.get("/projects/:id/history", handle((req) => svc.history(uid(req), req.params.id, Math.min(Number(req.query.limit) || 50, 500))));
-facilitiesRouter.post("/projects/:id/members", handle((req) => svc.addMember(uid(req), req.params.id, String(req.body?.email ?? ""), req.body?.role ?? "editor", "web")));
-facilitiesRouter.delete("/projects/:id/members/:email", handle((req) => svc.removeMember(uid(req), req.params.id, req.params.email, "web")));
 
 // ---------- the deal itself: letters of intent, uploaded documents, questions, guidance ----------
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 } });

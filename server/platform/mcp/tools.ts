@@ -28,17 +28,15 @@ import { ConfirmationError, fingerprint, previewThenSend } from "../confirm";
 import { connectorContext, connectorModules, type ConnectorUser } from "./modules";
 export type { ConnectorUser } from "./modules";
 
-export const SERVER_INSTRUCTIONS = `The Facilities Toolkit in MyWildflower helps a school plan, find and lease a space. Field Guide holds the school's shared search. MyWildflower holds the team's detailed project work.
+export const SERVER_INSTRUCTIONS = `The Facilities Toolkit helps teacher leaders find and lease a school space. Field Guide is the only place that stores searches, listings, addresses and site decisions. MyWildflower holds the school's analysis for that search.
 
-How to work with it:
-- Start with facilities_list_projects, then facilities_get_overview for the project in question. Use facilities_get_section for details. Choose a property_id by address before working on a letter, document or question. Switching calculator views never selects a site for the school.
-- School links require the owner to confirm a current school from facilities_list_projects. Do not infer the school from its name. On linked projects, change school facts in Planning and assignments in Staff. Keep private Planning data out of shared project notes and documents.
-- All numbers (space needed, base rent as a share of Year 5 operating expenses at full enrollment, rent that fits the 13% target, LOI terms, results such as "Go" or "Stop") come from the toolkit's own formulas. Quote them; never recompute or overrule them. If a number looks wrong, check the inputs it came from and say which input to change.
-- For a teacher leader's school search, read facilities_shared_search before adding an address. Match an existing Field Guide listing by its ID. Keep visit notes and financial details in the project. Use facilities_shared_search_preview, show the exact change and who can see it, and wait for a clear yes before facilities_shared_search_confirm. Selecting a planned site needs its own explicit approval. A comparison or a planning choice never counts as approval.
-- Use facilities_update for local project fields with the version you last read. If anything changes, read again, explain the difference and get fresh confirmation. Never silently retry a shared change.
-- The toolkit supports decisions; the school's budget and team decide. Repeat its ground rules when they apply: never sign a personal guarantee, get zoning confirmed in writing before signing, run the numbers through the school budget, and check in with Wildflower's facilities support (Amy Gips) at the four check-ins.
-- facilities_get_guidance returns the toolkit's own wording (ground rules, scripts for calls to the zoning, building and licensing offices, the lease checklist, the glossary). Use it rather than general knowledge when it covers the question.
-- Projects are private to the people on them. Sharing with Wildflower lets Foundation staff see a project (not change it); only an owner can turn it on.`;
+- Start with facilities_list_projects. Use the school's exact schoolKey. Read facilities_shared_search with school_key for its current search. Use facilities_start_search to enter that search or open a lease search if none exists. Preview first and wait for confirmation. Never infer a school from a name or a board seat.
+- Use facilities_get_overview and facilities_get_section for calculations. The school's current teacher leaders work on the same analysis. Get school facts from Planning and assignments from Staff. Keep visit notes, costs and negotiations out of shared names and address fields.
+- Staff listings appear automatically. To add or edit a listing or record a site decision, use facilities_shared_search_preview. Show the change and who can see it. Wait for a clear yes before facilities_shared_search_confirm. Selecting a planned site needs its own approval. A comparison or a planning choice never counts as approval.
+- Use facilities_update for analysis only. Use the last version you read and the property_id for the space you are working on. Never create a lead or change an address through notes or a calculator. If a save is uncertain, read again and get fresh confirmation before retrying.
+- Ask before sharing any materials with facilities support. Only use facilities_revoke_support when the teacher asks to end in-app support access. This cannot recall an email or revoke document permissions in Drive.
+- Quote the toolkit's calculations. Base rent is checked against Year 5 operating expenses at full enrollment. Check any concerning inputs with the team.
+- Use facilities_get_guidance for the toolkit's ground rules, scripts, lease checklist and glossary. Remind the team to avoid personal guarantees, get written zoning confirmation, test the budget and check in with facilities support at the four decision points.`;
 
 const SECTIONS = ["start_here", "prework1", "prework2", "our_school", "search", "visit", "afford", "renovations", "loi", "lease_checklist", "after_sign"] as const;
 type Section = typeof SECTIONS[number];
@@ -73,30 +71,30 @@ export function overview(p: svc.Project, base: string) {
   const s = p.state, c = p.computed;
   const t = c.timeline.milestones.map((m, i) => ({ name: CONTENT.prework1.milestones[i].name, date: m.date, status: s.prework1.milestones[i].status, overdue: m.overdue }));
   const open = t.filter((m) => m.status !== "Done" && m.status !== "N/A" && m.date);
+  const hasSpace = !!s.spaces[c.lease.selectedIndex]?.address;
   const spaces = s.spaces.map((sp, i) => ({ sp, i, r: c.spaces[i] })).filter((x) => x.sp.address).map(({ sp, i, r }) => ({
-    space: i + 1, property_id: propertyId(s, i), link: webLink(base, p.id, "property", propertyId(s, i)), address: sp.address, sqft: sp.sqft,
+    space: i + 1, property_id: propertyId(s, i), candidate_id: p.search.links[propertyId(s, i)], link: webLink(base, p.id, "property", propertyId(s, i)), address: sp.address, sqft: sp.sqft,
     screen: r.screen && { result: r.screen.result, why: r.screen.why, size: r.screen.size, monthly_cost: r0(r.screen.monthly), rent_share: pct(r.screen.rentShare) },
     visit: r.visit && { result: r.visit.result, next: r.visit.next, priority_fit: priorityFit(s, i), unmet_must_haves: priorityConcerns(s, i) },
     offer: r.offer && { result: r.offer.result, next: r.offer.next, monthly_cost: r0(r.offer.monthlyTotal), cash_before_opening: r0(r.offer.upfront), rent_share: pct(r.offer.rentShare), rent_that_fits: r2(r.offer.fitRent) },
   }));
   return {
-    project: { id: p.id, name: p.name, version: p.version, your_role: p.role, shared_with_wildflower: p.shareWithWildflower, archived: p.archived,
-      linked: p.linked, school_key: p.schoolKey, sample: p.sample, link: webLink(base, p.id) },
+    project: { id: p.id, name: p.name, version: p.version, your_role: p.role, school_key: p.schoolKey, support_access: p.shareWithWildflower, link: webLink(base, p.id) },
     planning: p.planning, search_jurisdiction: searchJurisdiction(s) || null,
     school: {
       name: s.prework1.schoolName, city_state: s.prework1.cityState, program: s.prework1.program, type: s.prework1.schoolType, licensed: s.prework1.licensed, opening_date: s.prework1.openingDate || null,
-      children_by_year: s.school.children.slice(0, 5), ...(p.linked ? {} : { year1_tuition: s.school.tuition }),
+      children_by_year: s.school.children.slice(0, 5),
     },
     space_needed: c.school.missing.capacity ? null : { sqft: r0(c.school.spaceNeeded), range: [r0(c.school.rangeLow), r0(c.school.rangeHigh)], with_nice_to_haves: r0(c.school.withNice), toilets: c.school.missing.toilets ? LICENSING_BLANK : c.school.toilets, outdoor_sqft: c.school.missing.outdoor ? LICENSING_BLANK : r0(c.school.outdoorNeeded) },
     base_rent: { measure: "Year 5 base rent / Year 5 operating expenses at full enrollment", target: "13%", high_pressure: "20%",
       planned_opening_monthly: r0(p.planning?.rentMonthly), opening_monthly_at_target: r0(c.school.rentTargetMonthly), rent_share: pct(c.school.rentShare) },
     timeline: { overdue: open.filter((m) => m.overdue).map(({ name, date }) => ({ name, date })), next: open.filter((m) => !m.overdue).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3).map(({ name, date }) => ({ name, date })) },
     spaces,
-    selected_space_affordability: c.lease.used.sqft ? { space: c.lease.selectedIndex + 1, address: c.lease.selectedName, property_id: propertyId(s, c.lease.selectedIndex),
+    selected_space_affordability: hasSpace && c.lease.used.sqft ? { space: c.lease.selectedIndex + 1, address: c.lease.selectedName, property_id: propertyId(s, c.lease.selectedIndex),
       monthly_cost: r0(c.lease.monthlyTotal), cash_before_opening: r0(c.lease.upfront), rent_share: pct(c.lease.rentShare), status: c.lease.status, message: c.lease.message, before_opening: { required_renovations: r0(c.lease.summary.requiredReno), rent_before_opening: r0(c.lease.summary.rentBeforeOpening) } } : null,
-    offer_to_push_on: c.loi.space ? c.loi.push : null,
-    lease_checklist: c.leaseChecklist,
-    after_signing: c.after.leaseEnd ? { lease_end: c.after.leaseEnd, renewal_notice_deadline: c.after.renewalDeadline, days_to_renewal_deadline: c.after.daysToRenewal, checklist_done: c.after.checklistDone } : null,
+    offer_to_push_on: hasSpace && c.loi.space ? c.loi.push : null,
+    lease_checklist: hasSpace ? c.leaseChecklist : null,
+    after_signing: hasSpace && c.after.leaseEnd ? { lease_end: c.after.leaseEnd, renewal_notice_deadline: c.after.renewalDeadline, days_to_renewal_deadline: c.after.daysToRenewal, checklist_done: c.after.checklistDone } : null,
   };
 }
 
@@ -108,8 +106,8 @@ export function section(p: svc.Project, which: Section, space: number | null) {
     case "start_here": return { guidance: CONTENT.startHere };
     case "prework1": return {
       guidance: { whatFor: CONTENT.prework1.whatFor, whatToDo: CONTENT.prework1.whatToDo, rolesIntro: CONTENT.prework1.rolesIntro, timelineIntro: CONTENT.prework1.timelineIntro },
-      ...(p.linked ? { assignments: "See Staff. Previous manual assignments are for reference only.", previous_assignments: s.prework1.roles } : {}),
-      inputs: pathed("prework1", { ...s.prework1, ...(p.linked ? { roles: undefined } : {}), milestones: s.prework1.milestones.map((m, i) => ({ name: CONTENT.prework1.milestones[i].name, ...m })) }),
+      assignments: "Use Staff for the Facility role and its responsibilities.",
+      inputs: pathed("prework1", { ...s.prework1, roles: undefined, milestones: s.prework1.milestones.map((m, i) => ({ name: CONTENT.prework1.milestones[i].name, ...m })) }),
       results: { milestones: c.timeline.milestones.map((m, i) => ({ name: CONTENT.prework1.milestones[i].name, ...m })), charter: c.timeline.charter },
     };
     case "prework2": return {
@@ -121,10 +119,10 @@ export function section(p: svc.Project, which: Section, space: number | null) {
     case "our_school": return {
       guidance: { whatFor: CONTENT.ourSchool.whatFor, whatToDo: CONTENT.ourSchool.whatToDo, assumptions: CONTENT.ourSchool.assumptionLabels },
       inputs: pathed("school", Object.fromEntries(Object.entries(s.school).filter(([key]) => !["guidelinePct", "closePts"].includes(key)))),
-      results: { ...c.school, tuitionRevenue: p.linked ? undefined : c.school.tuitionRevenue.map(r0), totalRevenue: p.linked ? undefined : c.school.totalRevenue.map(r0) },
+      results: { ...c.school, tuitionRevenue: undefined, totalRevenue: undefined },
     };
     case "search": case "visit": case "renovations": {
-      const list = space ? [space - 1] : s.spaces.map((_, i) => i).filter((i) => s.spaces[i].address || i === s.spaces.findIndex((x) => !x.address));
+      const list = space ? [space - 1] : s.spaces.map((_, i) => i).filter((i) => s.spaces[i].address);
       const g = which === "search" ? CONTENT.search : which === "visit" ? CONTENT.visit : CONTENT.reno;
       return {
         guidance: { whatFor: g.whatFor, whatToDo: g.whatToDo, ...(which === "search" ? { cdfiUrl: CONTENT.search.cdfiUrl, zoningCall: CONTENT.search.zoningCall } : {}), ...(which === "visit" ? { checks: CONTENT.visit.checks.map((x) => x.label), buildingCall: CONTENT.visit.buildingCall, licensingCall: CONTENT.visit.licensingCall } : {}) },
@@ -144,7 +142,6 @@ export function section(p: svc.Project, which: Section, space: number | null) {
           } : {}),
           results: which === "search" ? c.spaces[i].screen : which === "visit" ? c.spaces[i].visit : c.spaces[i].reno,
         })),
-        empty_space_slot: s.spaces.findIndex((x) => !x.address) + 1 || null,
       };
     }
     case "afford": return {
@@ -187,11 +184,11 @@ export function quickScreen(input: { children: number[]; tuition?: number; other
   return {
     result: r.result, why: r.why, size: r.size, space_needed: r0(c.school.spaceNeeded), range: [r0(c.school.rangeLow), r0(c.school.rangeHigh)],
     rough_monthly_cost: r0(r.monthly), rent_share: pct(r.rentShare), asking_rent_that_fits: r2(r.fitRent),
-    note: "This first look estimates the monthly cost. To check base rent against Year 5 operating expenses, open a project linked to Planning.",
+    note: "This first look estimates the monthly cost. To check base rent against Year 5 operating expenses, open the school's Facilities analysis.",
   };
 }
 
-const projectId = z.string().describe("The project's id, from facilities_list_projects.");
+const projectId = z.string().describe("The analysis ID from facilities_list_projects or facilities_start_search.");
 const schoolKey = z.string().min(1).max(100).describe("Exact schoolKey from facilities_list_projects. Confirm the school with the person first.");
 const siteKey = z.string().regex(/^space-\d+-\d+$/).optional().describe("The property_id of this address from facilities_get_overview. Omit on a history read to see older, unassigned records.");
 
@@ -205,7 +202,7 @@ async function siteForWrite(uid: string, a: { project_id: string; property_id?: 
   return sites[0];
 }
 
-const changeSchema = z.object({ path: z.string().describe('Dot path from facilities_get_section, e.g. "school.tuition", "spaces.0.sqft", "prework1.team.1.name"'), value: z.union([
+const changeSchema = z.object({ path: z.string().describe('Dot path from facilities_get_section, e.g. "spaces.0.sqft", "spaces.0.askingRent"'), value: z.union([
   z.string(), z.number(), z.null(), z.object({ must: z.string(), wish: z.string() }).strict(),
 ]) });
 
@@ -213,40 +210,57 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
   const extra = connectorModules().map((m) => m.instructions).filter(Boolean).join("\n\n");
   const server = new McpServer({ name: "MyWildflower", version: "0.1.0" }, { instructions: extra ? `${SERVER_INSTRUCTIONS}\n\n${extra}` : SERVER_INSTRUCTIONS });
   const uid = user.id;
+  const materialLink = (id: string, step: "loi" | "lease_checklist", site?: string) => {
+    const url = webLink(base, id, step, site);
+    if (!user.isStaff) return url;
+    return site ? url + "&view=support" : undefined;
+  };
 
   server.registerTool("facilities_list_projects", {
-    title: "List facilities projects",
-    description: "The facilities projects this person can see: their own, ones shared with them, and (for Wildflower staff) ones schools shared with Wildflower.",
-    inputSchema: { include_archived: z.boolean().optional() },
+    title: "List schools and space searches",
+    description: "Find the school key and any existing analysis for a Field Guide search. Only this school's current teacher leaders can enter its search.",
+    inputSchema: {},
     annotations: { readOnlyHint: true },
-  }, ({ include_archived }) => run(async () => {
-    const list = await svc.listProjects(uid, { includeArchived: !!include_archived });
-    return ok({ you: { email: user.email, wildflower_staff: user.isStaff }, schools: await svc.listSchools(uid), projects: list.map((p) => ({ ...p, link: webLink(base, p.id) })), ...(list.length ? {} : { hint: "No projects yet. Offer to create one with facilities_create_project (sample: true makes a practice copy with Amy's sample numbers)." }) });
+  }, () => run(async () => {
+    const list = await svc.listProjects(uid);
+    return ok({
+      schools: await svc.listSchools(uid),
+      projects: list.map(p => ({ id: p.id, schoolKey: p.schoolKey, schoolName: p.schoolName,
+        name: p.name, role: p.role, version: p.version, link: webLink(base, p.id) })),
+      ...(!list.length && { hint: "Use facilities_shared_search with school_key to check Field Guide before starting a search." }),
+    });
   }));
 
-  server.registerTool("facilities_create_project", {
-    title: "Create a facilities project",
-    description: "Start a new facilities toolkit project for a school. This saves a project without opening a Field Guide search. The creator becomes its owner. Use school_key to link an explicitly chosen current school. A school_name alone is only a label. Practice projects stay unlinked.",
-    inputSchema: { name: z.string().min(1).max(200), school_name: z.string().max(200).optional(), school_key: schoolKey.optional(), sample: z.boolean().optional() },
-  }, (a) => run(async () => ok(overview(await svc.createProject(uid, { name: a.name, schoolName: a.school_name, schoolKey: a.school_key, sample: a.sample }, "claude"), base))));
-
-  server.registerTool("facilities_link_school", {
-    title: "Link a facilities project to its school",
-    description: "Owners only. Permanently connect an existing project to the explicitly confirmed school. This does not publish the project's listings. Planning, Staff and the shared Field Guide search each check school access separately.",
-    inputSchema: { project_id: projectId, expected_version: z.number().int(), school_key: schoolKey },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-  }, (a) => run(async () => ok(overview(await svc.linkSchool(uid, a.project_id, a.school_key, a.expected_version, "claude"), base))));
+  server.registerTool("facilities_start_search", {
+    title: "Enter the school's search or start one in Field Guide",
+    description: "Teacher leaders only. Call with school_key to preview. If no search is open, confirming opens a lease search in Field Guide today. Otherwise it uses the current search. Show the school and action, then repeat with the returned confirmation_key only after explicit approval.",
+    inputSchema: { school_key: schoolKey, confirmation_key: z.string().min(1).max(200).optional() },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  }, ({ school_key, confirmation_key }) => run(async () => {
+    const school = (await svc.listSchools(uid)).find(s => s.schoolKey === school_key);
+    if (!school) return fail("Choose a school from your current schools.");
+    const { window, schoolRef } = await sharedSearch.getSchoolSearch(uid, school_key);
+    const preview = {
+      school: school.schoolName,
+      change: window ? "Open the current Field Guide search and use one analysis for your school."
+        : "Start a lease search in Field Guide today. Wildflower staff can see the search and its listings.",
+      window,
+    };
+    return ok(await previewThenSend(uid, confirmation_key, {
+      action: "facilities_start_search", record: school_key, version: fingerprint({ schoolRef, window }), preview,
+    }, async () => overview(await svc.startSchoolSearch(uid, school_key, "claude", window?.id ?? null, schoolRef), base)));
+  }));
 
   server.registerTool("facilities_get_overview", {
-    title: "Facilities project overview",
-    description: "Project milestones, space needs, costs, next steps, the space in the calculator and the lease checklist. Includes project.version for edits. For the school's current candidates and planned site use facilities_shared_search.",
+    title: "Overview of the school’s space search",
+    description: `Milestones, space needs, costs and next steps. Includes project.version for edits. Up to ${MAX_SPACES} spaces fit in the calculator. For all current listings and the planned site use facilities_shared_search.`,
     inputSchema: { project_id: projectId },
     annotations: { readOnlyHint: true },
   }, ({ project_id }) => run(async () => ok(overview(await svc.getProject(uid, project_id), base))));
 
   server.registerTool("facilities_shared_search", {
     title: "Read the school's shared space search",
-    description: "For this school's teacher leader. Give project_id to see the current Field Guide search, listings and links from local property IDs to candidate IDs. Before starting a project, give only school_key. Reading never opens a search.",
+    description: "For this school's teacher leader. Give only school_key to check Field Guide before opening a search, or only project_id to see the listings and their corresponding analysis IDs. Reading never opens a search.",
     inputSchema: { project_id: projectId.optional(), school_key: schoolKey.optional() },
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, ({ project_id, school_key }) => run(async () => {
@@ -257,7 +271,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_shared_search_preview", {
     title: "Review a change to the school's space search",
-    description: "Teacher leaders who can edit the project. Use expectedVersion from the project and windowId from the shared search. With no window, open or add starts a lease search on confirmation. Use link to bring an existing candidate into the project, add for a new listing. For either, include propertyId to use an existing local space. For link, edit or select, pass the candidateId and revision just read. Edit includes all address parts to keep. Use select only to create a planned school location. Use null for windowId if none. Show the preview and wait for explicit approval.",
+    description: "Teacher leaders only. Use expectedVersion from the analysis and windowId from the current Field Guide search. Use add for a new listing. Enter sqft with monthlyRent. If the comparison is full, add the listing without estimates. For edit or select pass the candidateId and revision just read. Edit includes all address parts to keep. Use select only to create a planned school location. Show the preview and wait for explicit approval.",
     inputSchema: { project_id: projectId, change: sharedSearch.searchChangeSchema },
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, ({ project_id, change }) => run(async () => ok(await sharedSearch.previewSearch(uid, project_id, change))));
@@ -272,21 +286,27 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_get_section", {
     title: "One step of the facilities toolkit",
-    description: `The toolkit's guidance, the team's inputs (with the paths facilities_update takes) and the computed results for one step: ${SECTIONS.join(", ")}. Pass space (1-${MAX_SPACES}) to inspect a particular address and its own lease details without changing the calculator. Linked projects use Planning and Staff for school facts and responsibilities.`,
+    description: `The toolkit's guidance, the team's inputs (with the paths facilities_update takes) and the computed results for one step: ${SECTIONS.join(", ")}. Pass space (1-${MAX_SPACES}) to inspect a particular address and its own lease details without changing the calculator. Use Planning and Staff for school facts and responsibilities.`,
     inputSchema: { project_id: projectId, section: z.enum(SECTIONS), space: z.number().int().min(1).max(MAX_SPACES).optional() },
     annotations: { readOnlyHint: true },
   }, ({ project_id, section: which, space }) => run(async () => {
     const p = await svc.getProject(uid, project_id);
+    if (space && !p.state.spaces[space - 1]?.address.trim()) return fail("Choose a current listing from facilities_get_overview.");
     const state = space ? propertyView(p.state, space - 1) : p.state;
+    const hasSpace = !!state.spaces[state.afford.selected - 1]?.address;
+    if (!hasSpace && ["afford", "loi", "lease_checklist", "after_sign"].includes(which)) {
+      return fail("Choose a current space from facilities_get_overview or use facilities_get_guidance for general advice.");
+    }
     const view = state === p.state ? p : { ...p, state, computed: computeAll(state) };
     return ok({ project: { id: p.id, name: p.name, version: p.version, your_role: p.role, linked: p.linked,
-      calculator_space: state.afford.selected, property_id: propertyId(state, state.afford.selected - 1), link: webLink(base, p.id, which, space ? propertyId(state, space - 1) : undefined) },
+      calculator_space: hasSpace ? state.afford.selected : null,
+      property_id: hasSpace ? propertyId(state, state.afford.selected - 1) : null, link: webLink(base, p.id, which, space ? propertyId(state, space - 1) : undefined) },
       planning: p.planning, ...section(view, which, space ?? null) });
   }));
 
   server.registerTool("facilities_update", {
-    title: "Change facilities project fields",
-    description: "Change local project details. Use facilities_shared_search_preview for a shared listing or status. Use Planning and Staff for school facts and assignments. For a particular offer, prefix deal fields with property.<property_id>. using the property ID from the overview. Paths come from facilities_get_section (path_prefix + field), e.g. school.children.0, spaces.1.askingRent, spaces.1.checks.3, afford.selected, loi.overrides.Rent starts. Number fields take numbers (or null to clear); text fields take text. Use prework2.priority_edit to replace both priority lists together, one item per line in must and wish. Use visit priority_answers paths for individual observations. The original mustHaves field is historical. Pass expected_version from your last read; if someone saved since, nothing changes and you get the current version.",
+    title: "Change the school’s analysis",
+    description: "Edit analysis only. To add or edit a listing, address or status use facilities_shared_search_preview. Use Planning and Staff for school facts and assignments. For a particular offer, prefix deal fields with property.<property_id>. using the property ID from the overview. Paths come from facilities_get_section (path_prefix + field), e.g. spaces.1.askingRent, spaces.1.checks.3, afford.selected, loi.overrides.Rent starts. Number fields take numbers (or null to clear). Text fields take text. Use prework2.priority_edit to replace both priority lists together, one item per line in must and wish. Use visit priority_answers paths for individual observations. The original mustHaves field is historical. Pass expected_version from your last read; if someone saved since, nothing changes and you get the current version.",
     inputSchema: { project_id: projectId, expected_version: z.number().int(), changes: z.array(changeSchema).min(1).max(200) },
   }, ({ project_id, expected_version, changes }) => run(async () => {
     const p = await svc.updateProject(uid, project_id, changes, expected_version, "claude");
@@ -297,7 +317,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
   const overlap = z.number().nonnegative().describe("Dollars already in other one-time startup costs for this space. Use zero if none.");
   server.registerTool("facilities_plan_preview", {
     title: "Try a space in the school’s working plan",
-    description: "Compare the saved terms with the school’s current working plan. Show the teacher the address, assumptions, cash changes and any costs already budgeted. Ask for explicit confirmation before applying.",
+    description: "Compare the saved terms with the school’s current working plan. Verify the space in facilities_get_overview. Show the space number, assumptions, cash changes and any costs already budgeted. Ask for explicit confirmation before applying.",
     inputSchema: { ...space, startup_overlap: overlap.optional() },
     annotations: { readOnlyHint: true },
   }, (a) => run(async () => ok(await workingPlan.previewFacilityDraft(uid, a.project_id, {
@@ -323,8 +343,8 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_remove_row", {
     title: "Remove a row the team added",
-    description: "Remove a row from prework1.roles, prework1.team, prework1.charterMilestones or prework2.requirements.",
-    inputSchema: { project_id: projectId, expected_version: z.number().int(), list: z.enum(["prework1.roles", "prework1.team", "prework1.charterMilestones", "prework2.requirements"]), index: z.number().int().min(0) },
+    description: "Remove a row from prework1.team, prework1.charterMilestones or prework2.requirements.",
+    inputSchema: { project_id: projectId, expected_version: z.number().int(), list: z.enum(["prework1.team", "prework1.charterMilestones", "prework2.requirements"]), index: z.number().int().min(0) },
   }, (a) => run(async () => ok(await svc.removeProjectRow(uid, a.project_id, a.list, a.index, a.expected_version, "claude"))));
 
   server.registerTool("facilities_preview_changes", {
@@ -335,6 +355,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
   }, ({ project_id, changes }) => run(async () => {
     const p = await svc.getProject(uid, project_id);
     svc.checkProjectChanges(p.linked, changes);
+    svc.verifyAnalysisChanges(p.state, changes);
     const state = applyChanges(p.state, changes);
     return ok({ saved: false, preview: overview({ ...p, state, computed: computeAll(state) }, base) });
   }));
@@ -352,7 +373,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_quick_screen", {
     title: "Quick screen of a space",
-    description: "A first look at one space from a few numbers, without a project and without saving: does it fit the space needed, and what might it cost each month? The rent share needs a linked plan.",
+    description: "Estimate space needs and monthly costs without saving a listing. Open the school’s Facilities analysis to check rent against expenses.",
     inputSchema: {
       children: z.array(z.number().min(0)).min(1).max(5).describe("Children enrolled in years 1-5"), tuition: z.number().min(0).optional().describe("Optional legacy tuition input. Does not determine affordability."),
       other_revenue: z.number().optional(), classrooms: z.number().int().min(1).optional(), sqft: z.number().min(1), asking_rent: z.number().min(0).describe("Asking base rent, $ per sq ft per year"),
@@ -379,35 +400,17 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
     annotations: { readOnlyHint: true },
   }, ({ project_id, limit }) => run(async () => ok(await svc.history(uid, project_id, limit ?? 30))));
 
-  server.registerTool("facilities_share", {
-    title: "Share a project with a person",
-    description: "Owners only. Give someone (by email) access as owner, editor or viewer, or change their role. They see all spaces and notes in this project. School access is checked separately. Confirm with the person first.",
-    inputSchema: { project_id: projectId, email: z.string().email(), role: z.enum(["owner", "editor", "viewer"]) },
-  }, (a) => run(async () => ok({ members: await svc.addMember(uid, a.project_id, a.email, a.role, "claude") })));
-
-  server.registerTool("facilities_unshare", {
-    title: "Remove a person from a project",
-    description: "Owners only. A project always keeps at least one owner. Confirm with the person first.",
-    inputSchema: { project_id: projectId, email: z.string().email() },
-  }, (a) => run(async () => ok({ members: await svc.removeMember(uid, a.project_id, a.email, "claude") })));
-
-  server.registerTool("facilities_set_wildflower_sharing", {
-    title: "Share a project with Wildflower",
-    description: "Owners only. Turn on to let Wildflower Foundation facilities support staff read the entire search, including all spaces and project notes. This does not grant access to Planning or Staff. Confirm with the person first.",
-    inputSchema: { project_id: projectId, share: z.boolean() },
-  }, (a) => run(async () => ok(await svc.setWildflowerSharing(uid, a.project_id, a.share, "claude"))));
-
   // ---------- the deal: letters of intent, lease documents and the question box (same functions as /api/facilities) ----------
 
   server.registerTool("facilities_loi_list", {
     title: "Letters of intent",
     description: "Every saved version of the project's letter of intent to the landlord, newest first (the newest carries its status: " + LOI_STATUSES.join(", ") + "), with its Google Doc if one was made.",
     inputSchema: { project_id: projectId, property_id: siteKey }, annotations: { readOnlyHint: true },
-  }, ({ project_id, property_id }) => run(async () => ok({ lois: await deal.listLois(uid, project_id, property_id), link: webLink(base, project_id, "loi", property_id) })));
+  }, ({ project_id, property_id }) => run(async () => ok({ lois: await deal.listLois(uid, project_id, property_id), link: materialLink(project_id, "loi", property_id) })));
 
   server.registerTool("facilities_loi_save", {
     title: "Save a letter of intent",
-    description: "Owners and editors. Save the letter of intent as a new version (earlier versions are kept). Start from the toolkit's own letter (facilities_get_section loi) and keep its blanks for what the person hasn't decided. Read the letter back and get a yes first.",
+    description: "Teacher leaders. Save the letter of intent as a new version (earlier versions are kept). Start from the toolkit's own letter (facilities_get_section loi) and keep its blanks for what the person hasn't decided. Read the letter back and get a yes first.",
     inputSchema: { project_id: projectId, property_id: siteKey, body: z.string().min(1).max(100_000).describe("The whole letter, plain text"), note: z.string().max(500).optional().describe("What changed in this version") },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   }, (a) => run(async () => {
@@ -417,7 +420,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_loi_status", {
     title: "Where the letter of intent stands",
-    description: "Owners and editors. Set the newest letter's status: " + LOI_STATUSES.join(", ") + ". Only what the person tells you happened.",
+    description: "Teacher leaders. Set the newest letter's status: " + LOI_STATUSES.join(", ") + ". Only what the person tells you happened.",
     inputSchema: { project_id: projectId, property_id: siteKey, status: z.enum(LOI_STATUSES) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   }, (a) => run(async () => {
@@ -427,7 +430,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_loi_google_doc", {
     title: "Letter of intent as a Google Doc",
-    description: "Owners and editors. Make the newest letter an editable Google Doc, shared with the person (and with facilities support if the project is already shared with Wildflower). Confirm those editors before creating it. Google sends no notification. If it already has one, that one is answered.",
+    description: "Teacher leaders. Make the newest letter an editable Google Doc for the person. Confirm access before creating it. Google sends no notification. If it already has one, that one is answered.",
     inputSchema: { project_id: projectId, property_id: siteKey },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, (a) => run(async () => {
@@ -437,7 +440,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_loi_share", {
     title: "Send the letter of intent to facilities support (preview, then send)",
-    description: "Owners and editors. As \"Share with facilities support\": facilities support gets an email with the link so they see the letter before the landlord does, the letter moves from Draft to Sent to Wildflower, and the whole search including every address and its notes is shared with Wildflower if it wasn't (only an owner can do that). Emails someone, so it takes two calls: first without confirmation_key (nothing is sent; it answers exactly who gets what and a confirmation_key that lasts 10 minutes), then, after the person says yes, again with that key. Refused if the key is missing, expired, used or someone else's, or the letter changed since the preview.",
+    description: "Preview first by omitting confirmation_key. Explain the recipients, the email, any support access the change grants and the updated letter status. Only after the teacher leader confirms this exact preview, repeat with the returned confirmation_key to send the letter to facilities support.",
     inputSchema: { project_id: projectId, property_id: siteKey, confirmation_key: z.string().max(200).optional().describe("Leave out to preview; the key from the preview to send") },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, (a) => run(async () => {
@@ -447,22 +450,29 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
       async () => ({ ...(await deal.shareLoiWithSupport(uid, a.project_id, "claude", site)), link: webLink(base, a.project_id, "loi", site) })));
   }));
 
+  server.registerTool("facilities_revoke_support", {
+    title: "End facilities support access",
+    description: "Only after the teacher confirms. End Wildflower staff access to all letters, documents, reviews and questions for every space in this search in MyWildflower. The school’s teacher leaders keep access. Field Guide listings, emails already sent and permissions in Drive stay unchanged.",
+    inputSchema: { project_id: projectId, confirmed: z.literal(true) },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  }, ({ project_id }) => run(async () => ok(await svc.revokeSupport(uid, project_id, "claude"))));
+
   server.registerTool("facilities_documents", {
     title: "The project's lease documents",
     description: "Documents uploaded to the project (the landlord's letter or counter, the draft lease, the signed lease), each with its review: what changed from the school's offer, gaps against the lease checklist, the signed lease's key dates, and what to take to facilities support. Reviews support the person's decisions; they are not legal advice.",
     inputSchema: { project_id: projectId, property_id: siteKey }, annotations: { readOnlyHint: true },
-  }, ({ project_id, property_id }) => run(async () => ok({ documents: await deal.listDocuments(uid, project_id, property_id), link: webLink(base, project_id, "lease_checklist", property_id) })));
+  }, ({ project_id, property_id }) => run(async () => ok({ documents: await deal.listDocuments(uid, project_id, property_id), link: materialLink(project_id, "lease_checklist", property_id) })));
 
   server.registerTool("facilities_upload_link", {
     title: "A link to upload a lease document",
-    description: "Owners and editors, with reviews switched on. A tool call can't carry a file, so this gives a one-time link (one file, half an hour) for the person to open and pick the document from their device: the landlord's letter or counter (landlord_loi), the school's own letter of intent for feedback before it is sent (school_loi, often drafted by a broker), the draft lease or the signed lease. It is added to the project as if uploaded there, and its review starts. Give the person the link; read the review afterwards with facilities_documents.",
+    description: "Teacher leaders, with reviews switched on. A tool call can't carry a file, so this gives a one-time link (one file, half an hour) for the person to open and pick the document from their device: the landlord's letter or counter (landlord_loi), the school's own letter of intent for feedback before it is sent (school_loi, often drafted by a broker), the draft lease or the signed lease. It is added to the project as if uploaded there, and its review starts. Give the person the link; read the review afterwards with facilities_documents.",
     inputSchema: { project_id: projectId, property_id: siteKey, kind: z.enum(["landlord_loi", "school_loi", "draft_lease", "signed_lease"]) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   }, (a) => run(async () => ok(await deal.createUploadLink(uid, a.project_id, a.kind, base, await siteForWrite(uid, a)))));
 
   server.registerTool("facilities_ask", {
     title: "Ask about the letter of intent or the lease",
-    description: `Ask the project's question box on ${tab("loi")} (step: loi) or ${tab("lease")} (step: lease): it answers from facilities support's guidance, the toolkit and the project's own letter and uploaded documents, quoting them. High-stakes questions (personal guarantees, zoning, signing) are marked for facilities support, who read the questions on projects shared with Wildflower. Not legal advice. Ask only what the person asked.`,
+    description: `Ask the project's question box on ${tab("loi")} (step: loi) or ${tab("lease")} (step: lease): it answers from facilities support's guidance, the toolkit and the project's own letter and uploaded documents, quoting them. For high-stakes questions about personal guarantees, zoning or signing, check with facilities support. Not legal advice. Ask only what the person asked.`,
     inputSchema: { project_id: projectId, property_id: siteKey, step: z.enum(["loi", "lease"]), question: z.string().min(1).max(2000) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, (a) => run(async () => ok(await deal.ask(uid, a.project_id, a.step, a.question, "claude", await siteForWrite(uid, a)))));
@@ -501,7 +511,7 @@ export function buildServer(user: ConnectorUser, base: string): McpServer {
 
   server.registerTool("facilities_share_terms", {
     title: "Share this school's terms with other schools (no names)",
-    description: "For a named property, omit share to preview the anonymous terms. Once the owner confirms, pass the returned previewKey as preview_key with share true to share these terms or false to withdraw the prior contribution for this search. One contribution per search.",
+    description: "For a named property, omit share to preview the anonymous terms. Once the teacher leader confirms, pass the returned previewKey as preview_key with share true to share these terms or false to withdraw the prior contribution for this search. One contribution per search.",
     inputSchema: { project_id: projectId, property_id: siteKey, share: z.boolean().optional(), preview_key: z.string().max(100).optional() },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   }, (a) => run(async () => {

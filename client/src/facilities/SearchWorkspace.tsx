@@ -5,10 +5,9 @@ import { computeAll, lease } from "@shared/facilities/calc";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { propertyId, propertyView } from "@shared/facilities/property";
 import type { StepKey } from "@shared/facilities/steps";
-import { SharedListings, SharedStatus, SharedProperty } from "./SharedSearch";
+import { AdditionalListings, SharedListings, SharedStatus, SharedProperty } from "./SharedSearch";
 import { After, Afford, Contacts, Lease, LocalRules, Loi, OurSchool, Reno, Search, Timeline, Visit, type StepProps } from "./steps";
 import { Card, Grid, money, Note, num, NumField, pct, SelectField, Stat } from "./ui";
-import { ListingFill } from "./dealFlow";
 import { CheckIn, GettingStartedAdvice } from "./FacilitiesGuide";
 import { BrokerBrief, ComparePriorities, PriorityEditor, priorityConcerns, priorityFit, prioritySummary } from "./Priorities";
 import { PlanTrial } from "./PlanTrial";
@@ -50,15 +49,10 @@ export function StartSearch(p: Props) {
   const school = project.schoolKey;
   return <div className={split}>
     <div className={stack}>
-      {project.linked ? <PlanSummary school={c.school} planning={project.planning} schoolKey={school ?? undefined} /> :
-        <Card title="What kind of space will work?" intro={project.sample ? "Practice project. These numbers only affect this example." : "These estimates stay in this project. Connect your school to use the numbers from Planning."}>
-          <Grid><Stat label="Indoor space" value={sqft(c.school.spaceNeeded)} /><Stat label="Outdoor space" value={sqft(c.school.outdoorNeeded)} /><Stat label="Opening" value={s.prework1.openingDate || "To plan"} /></Grid>
-          <Reveal title="Standalone estimates" initial={step === "school"}><OurSchool {...p} /></Reveal>
-        </Card>}
+      <PlanSummary school={c.school} planning={project.planning} schoolKey={school ?? undefined} />
       <section className="space-y-3" aria-label="Before you visit">
         <h2 className="text-xl font-semibold">Before you visit</h2>
-        {school ? <StaffResponsibilities schoolKey={school} canEdit={p.canEdit} state={s} /> :
-          !project.sample && <Note>{project.linked ? "The school team manages the Facility role in Staff." : "Connect your school to see the Facility holder and assign responsibilities in Staff."}</Note>}
+        {school && <StaffResponsibilities schoolKey={school} canEdit={p.canEdit} state={s} />}
         <div className="rounded-xl border border-[#e5e9e8] bg-white px-4 sm:px-5">
           <Reveal title="Must-haves and wish list" hint={prioritySummary(s)} initial={step === "prework2"}>
             <PriorityEditor s={s} />
@@ -102,26 +96,26 @@ function risk(s: FacilitiesState, i: number) {
 export function SearchList(p: Props & { requested?: StepKey }) {
   const {s,c,go,requested} = p;
   const indices = named(s);
-  const next = s.spaces.findIndex(sp => !sp.address);
+
   return <div className={split}>
     <div className={stack}>
       <Card title="Spaces we’re considering">
         <SharedListings />
         {requested && <p className="pb-3 text-sm">Choose the address for this step.</p>}
-        {!indices.length && <p className="py-2 text-sm">Save an address to check the space against your plan. You can start before your research is complete.</p>}
+        {!p.project.search.candidates.length && <p className="py-2 text-sm">Save an address to check the space against your plan. You can start before your research is complete.</p>}
         <div className="divide-y">{indices.map(i => {
           const sp=s.spaces[i], view=propertyView(s,i), offer=lease(view,c.school);
           const flags=[...risk(s,i), ...priorityConcerns(s,i)];
           return <button key={propertyId(s,i)} type="button" className="flex w-full items-center gap-3 py-4 text-left hover:bg-[#f7faf9]" onClick={()=>go(requested ?? "property",i)}>
             <span className="hidden rounded-lg bg-[#e7f4f1] p-3 sm:block"><Building2 className="h-6 w-6 text-[#007e77]" aria-hidden /></span>
-            <span className="min-w-0 flex-1"><b className="break-words font-semibold">{sp.address}</b> <SharedStatus site={propertyId(s,i)} name={sp.address} />
+            <span className="min-w-0 flex-1"><b className="break-words font-semibold">{sp.address}</b> <SharedStatus site={propertyId(s,i)} />
               <span className="mt-1 block text-xs text-[#666]">{[sp.priorUse, sqft(sp.sqft), priorityFit(s,i)].filter(Boolean).join(" · ")}</span>
               {flags.length > 0 && <span className="block text-sm font-semibold text-amber-900">{flags.join(" · ")}</span>}</span>
             <span className="text-right text-sm font-semibold">{monthly(offer?.monthlyTotal ?? null)}<span className="block text-xs font-normal text-[#666]">{offer.monthlyTotal != null ? trial(view) ? "Proposed terms" : "With charges" : "Check costs"}</span></span>
             <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
           </button>;
         })}</div>
-        {p.canEdit && next >= 0 && <ListingFill key={next} s={s} i={next} on="search" creating />}
+        <AdditionalListings />
       </Card>
       {indices.length >= 2 && <><CheckIn s={s} moment="shortlist" indices={indices} /><button className={link} onClick={()=>go("compare")}>Compare spaces side by side</button></>}
       <div className="rounded-xl border border-[#e5e9e8] bg-white px-5"><Brief {...p} /></div>

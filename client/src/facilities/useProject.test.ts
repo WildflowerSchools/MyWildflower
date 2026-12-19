@@ -216,16 +216,12 @@ function server(id = "first") {
   assert.equal(requests.length, 1);
 }
 {
-  const { session, change, value, requests } = server();
-  change(patch(address, "Garden"));
+  const { session, requests } = server();
   await session.reload();
   session.set(patch(address, "Hill"));
-  // Another tab links the existing space as-is before this rename autosaves.
-  value().linkedPropertyIds = ["space-0-0"];
-  change(patch(listing, 24));
-  assert.equal(await session.flush(), false);
-  assert.equal(session.get().conflicts[0]?.canKeepMine, false);
-  assert.equal(value().state.spaces[0].address, "Garden");
-  assert.equal(requests.length, 1);
+  assert.match(session.get().message ?? "", /Add a space/);
+  assert.equal(session.get().state?.spaces[0].address, "");
+  assert.ok(await session.flush());
+  assert.equal(requests.length, 0, "a new lead must go through the Field Guide confirmation");
 }
 console.log("Facilities project saves: 13 checks passed");

@@ -87,6 +87,13 @@ board service, school facts (filings, licensing, enrollment plans), state rules 
 - MyWildflower keeps Field Guide's ids beside its own rows. The network directory and school records are read from Field
   Guide and synced (`server/platform/directory/`); changes that must reach Field Guide go through outbox tables and
   background jobs, so a Field Guide outage delays a write instead of losing it.
+- Facilities reads the school's current search directly. Only Field Guide stores the search, listing, status and
+  selected location. If Field Guide is unavailable, there is no local fallback or queued creation. The existing
+  `facilities_projects` table holds one analysis per Field Guide window. It stores the school and window IDs
+  and maps comparison slots to candidate IDs. A new candidate reserves a slot on first access. Slots stay
+  bound across withdrawal and restoration so a reused name cannot move a negotiation or visit note.
+  The API projects current names at read time and strips them before saving. Historical documents can
+  contain addresses as text. They never populate the search.
 - Field Guide never calls MyWildflower. When a feature needs a new Field Guide endpoint or collection, that is a PR in
   the Field Guide repository first, merged and published before the MyWildflower PR that uses it.
 - Staging talks to Field Guide's development workspace, never to the live Field Guide (`docs/staging.md`).

@@ -65,7 +65,8 @@ export interface TermsStatus { previewKey: string; sharedElsewhere: boolean; sha
 export async function termsStatus(userId: string, projectId: string, site?: string): Promise<TermsStatus> {
   const p = await getProject(userId, projectId);
   const index = site === undefined ? -1 : propertyIndex(p.state, site);
-  if (site !== undefined && (index < 0 || !p.state.spaces[index].address.trim())) throw new FacilitiesError("Reopen the property to check its terms.", 409);
+  const candidate = site === undefined ? undefined : p.search.candidates.find(c => c.id === p.search.links[site]);
+  if (site !== undefined && (index < 0 || !candidate || !p.state.spaces[index].address.trim())) throw new FacilitiesError("Reopen the property to check its terms.", 409);
   const state = index < 0 ? p.state : propertyView(p.state, index);
   const [loi] = await asUser(userId, q => q<{ id: string; status: string }>(
     "SELECT id, status FROM facilities_lois WHERE project_id = $1 AND property_key IS NOT DISTINCT FROM $2 ORDER BY n DESC LIMIT 1", [projectId, site ?? null]));
@@ -73,11 +74,14 @@ export async function termsStatus(userId: string, projectId: string, site?: stri
   const sharedElsewhere = !!row && row.property_key !== (site ?? null);
   const stage = loi?.status === "Agreed" || loi?.status === "Signed" ? loi.status : null;
   let preview: TermsRow | null = null, why: string | null = null;
-  if (p.role !== "owner") why = "Only an owner of this project can share its terms.";
+  if (p.role !== "owner") why = "Only the Teacher Leader who first opened this analysis can share its terms.";
   else if (sharedElsewhere) why = "This search already shares a different set of terms. Withdraw those before sharing these.";
   else if (!stage) why = "You can share terms after the letter for this space is Agreed or Signed.";
   else { try { preview = termsOf(state, stage); } catch (e: any) { why = e.message; } }
-  const previewKey = fingerprint({ projectId, site, version: p.version, loi, preview, previous: row?.updated_at });
+  // A correction in Field Guide invalidates a pending sharing decision even
+  // if the private rent figures have not changed.
+  const previewKey = fingerprint({ projectId, site, candidate: candidate && [candidate.id, candidate.revision],
+    version: p.version, loi, preview, previous: row?.updated_at });
   return { previewKey, sharedElsewhere, shared: !!row && !sharedElsewhere, sharedAt: row ? new Date(row.consented_at).toISOString() : null,
     canShare: !why && !p.archived, why, preview };
 }
@@ -105,7 +109,7 @@ export async function withdrawTerms(userId: string, projectId: string, source: S
   const st = await termsStatus(userId, projectId, site);
   if (site && previewKey !== st.previewKey) throw new FacilitiesError("The terms changed. Review them again.", 409);
   const role = (await getProject(userId, projectId)).role;
-  if (role !== "owner") throw new FacilitiesError("Only an owner of this project can take its terms back.", 403);
+  if (role !== "owner") throw new FacilitiesError("Only the Teacher Leader who first opened this analysis can take its terms back.", 403);
   if (st.shared || st.sharedElsewhere) {
     await asSystem((q) => q("DELETE FROM facilities_deal_terms WHERE project_id = $1", [projectId]));
     await asUser(userId, (q) => log(q, userId, projectId, source, "took its terms back from other schools"));
