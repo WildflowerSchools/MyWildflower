@@ -75,6 +75,8 @@ const versionOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) 
 facilitiesRouter.get("/content", (_req, res) => { res.setHeader("cache-control", "public, max-age=300"); res.json(CONTENT); });
 facilitiesRouter.get("/me", handle(async (req) => { const u = currentUser(req)!; return { email: u.claims.email, firstName: u.claims.first_name ?? null, isStaff: u.isStaff }; }));
 
+facilitiesRouter.get("/workspace", handle(req => svc.schoolWorkspace(uid(req), String(req.query.schoolKey ?? ""))));
+facilitiesRouter.post("/workspace/start", handle(req => svc.startSchoolSearch(uid(req), req.body?.schoolKey)));
 facilitiesRouter.get("/schools", handle((req) => svc.listSchools(uid(req))));
 facilitiesRouter.post("/projects/:id/working-plan/preview", handle((req) => workingPlan.previewFacilityDraft(uid(req), req.params.id, req.body ?? {})));
 facilitiesRouter.post("/projects/:id/working-plan/apply", handle((req) => workingPlan.applyFacilityDraft(uid(req), req.params.id, req.body ?? {}, "web")));

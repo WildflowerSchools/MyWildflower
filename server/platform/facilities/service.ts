@@ -116,6 +116,43 @@ export function listProjects(userId: string, opts: { includeArchived?: boolean }
   });
 }
 
+// A school link must never resolve through a project name or the first row
+// of the global project list. Filter before limiting, with the same RLS and
+// creation-event check as the directory. Prefer work the teacher can edit.
+async function activeSearch(q: Q, schoolKey: string) {
+  const [row] = await q(`SELECT * FROM (${PROJECT_QUERY}
+      WHERE school_key = $1 AND archived_at IS NULL) visible
+    WHERE role IS NOT NULL AND NOT sample
+    ORDER BY CASE WHEN role IN ('owner','editor') THEN 0 WHEN role = 'viewer' THEN 1 ELSE 2 END,
+      updated_at DESC, id
+    LIMIT 1`, [schoolKey]);
+  return row;
+}
+
+export function schoolWorkspace(userId: string, schoolKey: string) {
+  return wrap(userId, async q => {
+    const school = await verifiedSchool(q, schoolKey);
+    const row = await activeSearch(q, schoolKey);
+    return {
+      school,
+      project: row ? summaryOf(row, school) : null,
+      planning: row ? null : await schoolFacts(q, schoolKey, userId),
+    };
+  });
+}
+
+// Reading Getting started never creates a search. When someone chooses to
+// start, recheck inside the lock so a retry or second tab reopens that search.
+export function startSchoolSearch(userId: string, schoolKey: string) {
+  return wrap(userId, async q => {
+    const school = await verifiedSchool(q, schoolKey);
+    await q("SELECT pg_advisory_xact_lock(hashtext('facilities:entry'), hashtext($1))", [schoolKey]);
+    const row = await activeSearch(q, schoolKey);
+    if (row) return projectFor(q, userId, row);
+    return insertProject(q, userId, school.schoolName, school.schoolKey, blankState(), false, "web");
+  });
+}
+
 // This is a response projection only. Writes below always start from the stored
 // state, so no private Planning values are copied to project JSON or history.
 async function projectFor(q: Q, userId: string, r: any): Promise<Project> {
@@ -176,10 +213,14 @@ export function createProject(userId: string, p: { name: string; sample?: boolea
     if (!school && p.schoolName) state.prework1.schoolName = p.schoolName.slice(0, 200);
     const name = (p.name || (!school && p.schoolName) || (p.sample ? "Sample Montessori (practice)" : "")).trim();
     if (!name) throw new FacilitiesError("Give the project a name, such as your school's name.");
-    const [r] = await q("INSERT INTO facilities_projects(name, state, created_by, school_key) VALUES ($1, $2, wf_me(), $3) RETURNING id", [name, JSON.stringify(state), school?.schoolKey ?? null]);
-    await logEvent(q, userId, r.id, source, "created", { sample: !!p.sample });
-    return projectFor(q, userId, await loadRow(q, r.id));
+    return insertProject(q, userId, name, school?.schoolKey ?? null, state, !!p.sample, source);
   });
+}
+
+async function insertProject(q: Q, userId: string, name: string, schoolKey: string | null, state: FacilitiesState, sample: boolean, source: Source) {
+  const [r] = await q("INSERT INTO facilities_projects(name, state, created_by, school_key) VALUES ($1, $2, wf_me(), $3) RETURNING id", [name, JSON.stringify(state), schoolKey]);
+  await logEvent(q, userId, r.id, source, "created", { sample });
+  return projectFor(q, userId, await loadRow(q, r.id));
 }
 
 export function linkSchool(userId: string, id: string, schoolKey: string, expectedVersion: number | null, source: Source): Promise<Project> {
