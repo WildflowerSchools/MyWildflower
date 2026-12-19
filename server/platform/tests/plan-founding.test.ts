@@ -4,6 +4,7 @@
 // Run: DATABASE_URL=... npx tsx server/platform/tests/plan-founding.test.ts
 
 import assert from "node:assert/strict";
+import { facilityProject, cleanupFacilities } from "./facilities-fixture";
 import { generateKeyPairSync } from "node:crypto";
 import { asSystem, asUser, migratePlatform } from "../db";
 
@@ -223,30 +224,26 @@ await check("pressing it again redoes the same sheet without sharing again; a de
 });
 
 await check("a working space blocks the sheet API before any Google request, including an existing sheet", async () => {
-  const { sampleState } = await import("@shared/facilities/model");
-  const { computeAll } = await import("@shared/facilities/calc");
+  const { propertyId } = await import("@shared/facilities/property");
   const { makeFacilityDraft } = await import("@shared/facilities/workingPlan");
-  const facilities = await import("../facilities/service");
-  const project = await facilities.createProject(tl.userId, { name: "Acorn export test", schoolKey: "sup-a" }, "web");
+  const project = await facilityProject(tl.userId, { name: "Acorn", schoolKey: "sup-a", sample: true });
   try {
-    const s = sampleState();
-    s.spaces[0].address = "Test property";
-    const saved = await facilities.updateProject(tl.userId, project.id, [
-      { path: "spaces.0.address", value: s.spaces[0].address },
-    ], project.version, "web");
-    const draft = makeFacilityDraft(s, computeAll(s), {
-      projectId: saved.id, propertyId: "space-0-0", projectVersion: saved.version, appliedAt: "2027-03-02T00:00:00Z",
+    const site = propertyId(project.state, 0);
+    const draft = makeFacilityDraft(project.state, project.computed, {
+      projectId: project.id, propertyId: site, projectVersion: project.version,
+      windowId: project.search.window!.id, candidateId: project.search.links[site],
+      appliedAt: "2027-03-02T00:00:00Z",
     });
     const before = (await svc.getExercises(tl.userId, "sup-a")).sheet;
     calls.length = 0;
-    await asUser(tl.userId, q => q("UPDATE plan_exercises SET facility_draft = $1 WHERE school_key = 'sup-a'", [JSON.stringify(draft)]));
+    await asUser(tl.userId, q => q("UPDATE plan_exercises SET facility_draft = $1 WHERE school_key = 'sup-a'", [JSON.stringify({ ...draft, address: undefined })]));
     await assert.rejects(sheet.updateFoundingSheet(tl, "sup-a", "Acorn"),
       (e: any) => e.status === 409 && e.message.includes("MyWildflower Planning") && !e.message.includes(draft.address));
     assert.deepEqual(calls, []);
     assert.deepEqual((await svc.getExercises(tl.userId, "sup-a")).sheet, before);
   } finally {
     await asUser(tl.userId, q => q("UPDATE plan_exercises SET facility_draft = NULL WHERE school_key = 'sup-a'"));
-    await asSystem(q => q("DELETE FROM facilities_projects WHERE id = $1", [project.id]));
+    await cleanupFacilities();
   }
   const restored = await sheet.updateFoundingSheet(tl, "sup-a", "Acorn");
   assert.equal(restored.made, false);

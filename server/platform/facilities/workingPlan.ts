@@ -1,16 +1,16 @@
 // Only the school working plan changes here. Keep the original estimates intact,
 // including the one-time costs, so replacement and restoration never stack costs.
 import { computeAll } from "@shared/facilities/calc";
-import { normalizeState } from "@shared/facilities/changes";
 import { withPlanning } from "@shared/facilities/planning";
 import { propertyIndex, propertyView } from "@shared/facilities/property";
-import { makeFacilityDraft, validateStartupOverlap, type FacilityDraft } from "@shared/facilities/workingPlan";
+import type { SharedSearch } from "@shared/facilities/sharedSearch";
+import { makeFacilityDraft, readFacilityDraft, validateStartupOverlap, type FacilityDraft, type StoredFacilityDraft } from "@shared/facilities/workingPlan";
 import type { FacilityImpact, FacilityPreview } from "@shared/facilities/workingPreview";
 import { fingerprint } from "../confirm";
 import { asUser, type Q } from "../db";
 import { foundingPlan } from "../plan/founding";
 import { schoolFacts } from "./planning";
-import { FacilitiesError, type Source } from "./service";
+import { FacilitiesError, readAnalysis, type Source } from "./service";
 
 export type { FacilityPreview } from "@shared/facilities/workingPreview";
 
@@ -20,7 +20,7 @@ interface Apply extends Choice, Confirmation { expectedVersion: number; action?:
 interface PlanRow {
   school_key: string;
   answers: Record<string, unknown>;
-  facility_draft: FacilityDraft | null;
+  facility_draft: StoredFacilityDraft | null;
   stamp: string;
 }
 
@@ -55,10 +55,12 @@ function impact(row: PlanRow, draft: FacilityDraft | null): FacilityImpact {
 // The preview and save happen at different times. Bind the confirmation to the
 // person, both revisions, the exact property and overlap, and the visible impact.
 const costs = (draft: FacilityDraft | null) => draft && { ...draft, appliedAt: undefined };
-function compare(userId: string, row: PlanRow, proposed: FacilityDraft | null): FacilityPreview {
-  const current = row.facility_draft;
+function compare(userId: string, row: PlanRow, proposed: FacilityDraft | null, candidateRevision?: string): FacilityPreview {
+  const current = readFacilityDraft(row.facility_draft);
   const before = impact(row, current), after = impact(row, proposed);
-  const intent = fingerprint({ userId, school: row.school_key, answers: row.answers, proposed: costs(proposed), after });
+  // A staff-side correction can change the site without changing the local
+  // comparison version. Bind that revision to the preview only.
+  const intent = fingerprint({ userId, school: row.school_key, answers: row.answers, proposed: costs(proposed), candidateRevision, after });
   const planRevision = intent + "." + fingerprint({ intent, current, stamp: row.stamp, before });
   const other = row.answers.startupCosts;
   const startupCosts = typeof other === "string" ? Number(other.replace(/[$,\s]/g, "")) : Number(other);
@@ -75,7 +77,7 @@ function confirm(input: Confirmation) {
   }
 }
 
-async function save(q: Q, userId: string, row: PlanRow, preview: FacilityPreview, revision: string, source: Source): Promise<FacilityPreview> {
+async function save(q: Q, userId: string, row: PlanRow, preview: FacilityPreview, revision: string, source: Source, candidateRevision?: string): Promise<FacilityPreview> {
   const { proposed, current } = preview;
   // A retry after a successful save leaves the first timestamp and audit entry
   // alone. A changed choice must always match a fresh preview.
@@ -84,11 +86,13 @@ async function save(q: Q, userId: string, row: PlanRow, preview: FacilityPreview
     && revision.split(".")[0] === preview.planRevision.split(".")[0];
   if (revision !== preview.planRevision && !retry) throw new FacilitiesError("The plan or the terms changed. Preview the change again.", 409);
   if (unchanged) return { ...preview, proposed: current };
+  // Persist costs and identifiers only. The display label never belongs in the snapshot.
+  const { address: _label, ...snapshot } = proposed ?? {};
   const [saved] = await q<PlanRow>(`UPDATE plan_exercises
     SET facility_draft = $2::jsonb, updated_by = wf_me(), updated_at = clock_timestamp()
     WHERE school_key = $1 AND updated_at = $3::timestamptz
     RETURNING school_key, answers, facility_draft, updated_at::text AS stamp`,
-  [row.school_key, proposed ? JSON.stringify(proposed) : null, row.stamp]);
+  [row.school_key, proposed ? JSON.stringify(snapshot) : null, row.stamp]);
   if (!saved) throw new FacilitiesError("Planning changed. Preview the change again.", 409);
 
   // A school can undo the choice after losing access to the original search.
@@ -101,7 +105,7 @@ async function save(q: Q, userId: string, row: PlanRow, preview: FacilityPreview
     [related.projectId, source, proposed ? "used space in working plan" : "restored planning estimates",
       JSON.stringify({ propertyId: related.propertyId, projectVersion: related.projectVersion }), row.school_key]);
   }
-  const latest = compare(userId, saved, proposed);
+  const latest = compare(userId, saved, proposed, candidateRevision);
   return { ...latest, before: preview.before, projectVersion: preview.projectVersion, changed: true };
 }
 
@@ -119,19 +123,19 @@ async function reviewChoice(q: Q, userId: string, projectId: string, choice: Cho
 
   // Lock in project-then-plan order. Every submission re-reads both, including
   // the generation of a reused space. No client-provided costs are accepted.
-  const [p] = await q(`SELECT id, school_key, version, state, archived_at,
-    EXISTS (SELECT FROM facilities_events e WHERE e.project_id = p.id
-      AND e.action = 'created' AND e.detail->>'sample' = 'true') AS practice
-    FROM facilities_projects p WHERE id = $1 ${expected === undefined ? "" : "FOR UPDATE"}`, [projectId]);
-  if (!p) throw new FacilitiesError("You no longer have access to this project.", 403);
-  if (p.practice) throw new FacilitiesError("Practice spaces cannot be used in a school plan.", 403);
-  if (!p.school_key) throw new FacilitiesError("Link this search to the school first.", 409);
-  if (p.archived_at) throw new FacilitiesError("Restore the archived search before using this space.", 409);
+  const p = await readAnalysis(q, projectId, expected !== undefined);
+  const search: SharedSearch = p.search;
+  const candidateId = search.links[choice.propertyId];
+  const windowId = search.window?.id;
+  const candidate = search.candidates.find(c => c.id === candidateId);
+  if (!windowId || !candidate || !search.canEdit) {
+    throw new FacilitiesError("Reopen this space in the school's current search.", 409);
+  }
   if (expected !== undefined && p.version !== expected) {
     throw new FacilitiesError("The space changed. Preview the latest terms again.", 409, { currentVersion: p.version });
   }
   const row = await readPlan(q, p.school_key, expected !== undefined);
-  const raw = normalizeState(p.state);
+  const raw = p.state;
   const index = propertyIndex(raw, choice.propertyId);
   if (index < 0 || !raw.spaces[index].address.trim()) throw new FacilitiesError("This space changed. Reopen the saved property.", 409);
   const planning = await schoolFacts(q, p.school_key, userId);
@@ -142,13 +146,14 @@ async function reviewChoice(q: Q, userId: string, projectId: string, choice: Cho
   try {
     draft = makeFacilityDraft(state, computed, {
       projectId: p.id, propertyId: choice.propertyId, projectVersion: p.version,
+      candidateId: candidate.id, windowId,
       appliedAt: new Date().toISOString(), startupOverlap: choice.startupOverlap ?? 0,
     });
     validateStartupOverlap(row.answers.startupCosts, draft);
   } catch (error) {
     throw new FacilitiesError(error instanceof Error ? error.message : "Check the cost assumptions before using this space.");
   }
-  return { row, preview: compare(userId, row, draft) };
+  return { row, preview: compare(userId, row, draft, candidate.revision), candidateRevision: candidate.revision };
 }
 
 export function previewFacilityDraft(userId: string, projectId: string, input: Choice) {
@@ -161,8 +166,8 @@ export function applyFacilityDraft(userId: string, projectId: string, input: App
     if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1 || (input.action !== undefined && input.action !== "apply")) {
       throw new FacilitiesError("Preview the saved space before using it in Planning.");
     }
-    const { row, preview } = await reviewChoice(q, userId, projectId, input, input.expectedVersion);
-    return save(q, userId, row, preview, input.planRevision, source);
+    const { row, preview, candidateRevision } = await reviewChoice(q, userId, projectId, input, input.expectedVersion);
+    return save(q, userId, row, preview, input.planRevision, source, candidateRevision);
   });
 }
 

@@ -3,13 +3,16 @@
 // tracker terms the landlord's letter and the signed lease reviews return, and "Fill in from the listing".
 // Runs the same way as facilities-deal.test.ts. The model, the listing site and mail are stand-ins.
 import assert from "node:assert/strict";
-import { migratePlatform } from "../db";
+import { facilityProject, cleanupFacilities } from "./facilities-fixture";
+import { closePlatformPool, migratePlatform } from "../db";
 import * as svc from "../facilities/service";
 import * as deal from "../facilities/deal";
 import * as ai from "../facilities/ai";
 import * as listing from "../facilities/listing";
 import { setMailer, type Mail } from "../mail";
-import { pool } from "../../db";
+import pg from "pg";
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
 const rejects = async (p: Promise<unknown>, re: RegExp, status?: number) => { try { await p; } catch (e: any) { assert.match(e.message, re); if (status) assert.equal(e.status, status); return; } assert.fail("expected rejection " + re); };
@@ -18,7 +21,6 @@ await migratePlatform();
 const U = Object.fromEntries((await pool.query("SELECT id, email FROM users")).rows.map((x: any) => [x.email, x.id]));
 const tl1 = U["tl1@school.org"], tl2 = U["tl2@other.org"];
 assert.ok(tl1 && tl2);
-await pool.query("DELETE FROM platform.facilities_projects WHERE name = 'Deal flow school'");
 await pool.query("UPDATE platform.feature_flags SET enabled_for_everyone = false WHERE key = 'facilities_ai'");
 
 const mail: Mail[] = []; setMailer(async (m) => { mail.push(m); });
@@ -28,8 +30,7 @@ ai.setModelCaller((async (c: ai.AiCall) => { calls.push(c); if (next instanceof 
 process.env.OPENAI_API_KEY = "test-not-a-key";
 process.env.APP_BASE_URL = "https://example.test";
 
-const p = await svc.createProject(tl1, { name: "Deal flow school", sample: true }, "web");
-await svc.addMember(tl1, p.id, "tl2@other.org", "viewer", "web");
+const p = await facilityProject(tl1, { name: "Deal flow school", sample: true });
 const LOI = "LETTER OF INTENT\nTenant: Sample Montessori. Premises: 2,400 rentable square feet.\nBase Rent: $26.00 per square foot per year, increasing 3% annually.\nRent Commencement: upon execution of the lease.\nTerm: seven (7) years.\n".repeat(3);
 const numbers = { sqft: 2400, rentPerSqft: 26, yearlyIncreasePct: 3, nnnPerSqft: 3, camPerSqft: 2, freeMonths: 0, leaseYears: 7, tiDollars: null, depositDollars: null, personalGuarantee: null, rentStart: "upon execution of the lease" };
 
@@ -68,7 +69,7 @@ await check("an uploaded LOI: reviewed against the guideline, the must-haves and
 });
 
 await check("the uploaded LOI goes to facilities support as the newest version of the school's letter", async () => {
-  await rejects(deal.shareUploadedLoi(tl2, p.id, doc.id, "web"), /Only owners and editors/, 403);
+  await rejects(deal.shareUploadedLoi(tl2, p.id, doc.id, "web"), /No facilities project/, 404);
   const r = await deal.shareUploadedLoi(tl1, p.id, doc.id, "web");
   assert.equal(r.lois.length, 1); assert.equal(r.lois[0].note, "Uploaded: broker LOI.docx"); assert.equal(r.lois[0].status, "Sent to Wildflower");
   assert.equal(r.lois[0].body, LOI.trim()); assert.equal(r.emailed, true); assert.equal(r.shareWithWildflower, true);
@@ -108,9 +109,9 @@ await check("a one-time upload link can carry an LOI, and a review of one may su
   await pool.query("DELETE FROM platform.facilities_lessons WHERE project_id = $1", [p.id]);
 });
 
-await check("fill in from the listing: editors only; a blocked site asks for the pasted text", async () => {
+await check("only teacher leaders can read a listing and a blocked site asks for pasted text", async () => {
   listing.setPageFetcher(async () => { throw new listing.FetchRefused("The site answered 403.", "status"); });
-  await rejects(deal.readListingFor(tl2, p.id, { url: "https://www.loopnet.com/x" }), /Only owners and editors/, 403);
+  await rejects(deal.readListingFor(tl2, p.id, { url: "https://www.loopnet.com/x" }), /No facilities project/, 404);
   try { await deal.readListingFor(tl1, p.id, { url: "https://www.loopnet.com/x" }); assert.fail("expected a refusal"); }
   catch (e: any) { assert.equal(e.status, 409); assert.equal(e.extra.pasteText, true); assert.match(e.message, /paste it here instead/); }
   await rejects(deal.readListingFor(tl1, p.id, { url: "http://10.0.0.8/listing" }), /private network/, 400);
@@ -121,7 +122,8 @@ await check("fill in from the listing: editors only; a blocked site asks for the
   assert.equal((await svc.getProject(tl1, p.id)).state.spaces[0].askingRent, 18);
 });
 
-await pool.query("DELETE FROM platform.facilities_projects WHERE id = $1", [p.id]);
 await pool.query("UPDATE platform.feature_flags SET enabled_for_everyone = false WHERE key = 'facilities_ai'");
 console.log(`\n${n} checks passed`);
+await cleanupFacilities();
+await closePlatformPool();
 await pool.end();

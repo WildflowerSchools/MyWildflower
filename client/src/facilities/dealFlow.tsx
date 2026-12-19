@@ -12,7 +12,7 @@ import { CONTENT } from "@shared/facilities/content";
 import type { FacilitiesState } from "@shared/facilities/model";
 import { tab, type StepKey } from "@shared/facilities/steps";
 import { api, ApiError, type Doc } from "./api";
-import { confirmSupportShare, refreshLois, useDeal } from "./deal";
+import { SupportAccess, confirmSupportShare, refreshLois, useDeal } from "./deal";
 import { AiTag, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx, TabLink, TextField, pct } from "./ui";
 
 const C: any = CONTENT;
@@ -27,15 +27,14 @@ type Msg = { tone: "good" | "bad" | "warn"; text: string } | null;
 // ---------- a listing (link or pasted text) ----------
 
 /**
- * "Fill in from the listing" for space i. On Search and screen it can also start a new space (`creating`).
  * The link is read by the server; when a site blocks that, the team is asked to paste the listing's text.
  */
-export function ListingFill({ s, i, on, creating }: { s: FacilitiesState; i: number; on: "search" | "afford"; creating?: boolean }) {
+export function ListingFill({ s, i, on }: { s: FacilitiesState; i: number; on: "search" | "afford" }) {
   const P = useContext(ProjectCtx);
   const { set, canEdit } = useContext(EditCtx);
   const info = useDeal(P.id);
   const [open, setOpen] = useState(false);
-  const [url, setUrl] = useState(s.spaces[i]?.link ?? "");
+  const [url, setUrl] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
@@ -55,37 +54,34 @@ export function ListingFill({ s, i, on, creating }: { s: FacilitiesState; i: num
         setMsg({ tone: "warn", text: "The property changed while we read the listing. Check the address and try again." });
         return;
       }
-      let changes = aiFill(live, D.listingFills(r.read, i, { source: r.source, on }));
-      if (creating && !s.spaces[i].address && !changes.some((x) => x.path === `spaces.${i}.address`)) {
-        changes = [{ path: `spaces.${i}.address`, value: r.link ? `Listing at ${new URL(r.link).hostname.replace(/^www\./, "")}` : "Space from a listing" }, ...changes];
-      }
+      // Field Guide supplies the address. Listing assistance fills the analysis only.
+      const changes = aiFill(live, D.listingFills(r.read, i, { mode, on }));
       const n = fieldsIn(changes);
-      changes = [...changes, ...D.listingLinkChange(live, i, r.link)];
+      setUrl(""); setText("");
       if (changes.length) set(changes);
-      if (creating) { setText(""); setUrl(""); setOpen(false); }
-      setMsg(n ? { tone: "good", text: `Filled ${n} empty ${n === 1 ? "field" : "fields"} from ${r.source}. Each is tagged "AI · please confirm": check it against the listing.${r.read.notes ? ` ${r.read.notes}` : ""}` }
+      setMsg(n ? { tone: "good", text: `Filled ${n} empty ${n === 1 ? "field" : "fields"} from the listing. Each is tagged "AI · please confirm": check it against the listing.${r.read.notes ? ` ${r.read.notes}` : ""}` }
         : { tone: "warn", text: `Nothing new to fill: the fields the listing gives already have values here. Type over any you want to change.${r.read.notes ? ` ${r.read.notes}` : ""}` });
     } catch (e: any) {
       if (e instanceof ApiError && e.body?.pasteText) setPaste(true);
       setMsg({ tone: "bad", text: e.message });
     } finally { setBusy(false); }
   };
-  const label = creating ? "Or start from a listing" : "Fill in from the listing";
+  const label = "Fill in from the listing";
   return (
     <div className="mt-3">
       {!open ? <button className="text-sm font-semibold text-[#007E77] underline" onClick={() => setOpen(true)}>{label}</button> : (
         <div className="rounded-lg border border-[#EAEAEA] p-3">
           <p className="text-sm font-semibold">{label}</p>
-          <p className="mt-1 text-xs text-[#6B6B6B]">Paste the listing's link, or its text. The AI fills in only empty fields ({on === "afford" ? "rent, sq ft, lease type, NNN and CAM, landlord money for renovations and lease length" : "address, sq ft, lease type, asking rent, NNN and CAM, landlord money and lease length"}) and tags each one for you to check.</p>
+          <p className="mt-1 text-xs text-[#6B6B6B]">Paste a link or text for this space. MyWildflower uses it for this lookup only. The AI fills in only empty fields ({on === "afford" ? "rent, sq ft, lease type, NNN and CAM, landlord money for renovations and lease length" : "sq ft, lease type, asking rent, NNN and CAM, landlord money and lease length"}) and tags each one for you to check.</p>
           <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-            <input className={box} type="url" placeholder="https://… link to the listing" value={url} onChange={(e) => setUrl(e.target.value)} />
+            <input className={box} type="url" autoComplete="off" aria-label="Listing URL for this lookup" disabled={busy} placeholder="https://… link to the listing" value={url} onChange={(e) => setUrl(e.target.value)} />
             <button className={btn} disabled={busy || !/^https?:\/\//i.test(url.trim())} onClick={() => read("url")}>{busy ? "Reading…" : "Read the link"}</button>
           </div>
           {paste ? <p className="mt-2 text-xs font-semibold text-[#7a5a00]">Open the listing in your browser, select its text (Ctrl+A or Cmd+A), copy it and paste it below.</p> : null}
-          <div className="mt-2"><GrowingText className={box} minRows={paste ? 4 : 2} value={text} placeholder="Or paste the listing's text here" onChange={(e) => setText(e.target.value)} /></div>
+          <div className="mt-2"><GrowingText className={box} autoComplete="off" disabled={busy} minRows={paste ? 4 : 2} value={text} placeholder="Or paste the listing's text here" onChange={(e) => setText(e.target.value)} /></div>
           <div className="mt-2 flex items-center gap-3">
             <button className={btn2} disabled={busy || text.trim().length < 40} onClick={() => read("text")}>{busy ? "Reading…" : "Read the pasted text"}</button>
-            <button className="text-xs text-[#6B6B6B] underline" onClick={() => { setOpen(false); setMsg(null); }}>Close</button>
+            <button className="text-xs text-[#6B6B6B] underline" disabled={busy} onClick={() => { setOpen(false); setMsg(null); setPaste(false); setUrl(""); setText(""); }}>Close</button>
           </div>
         </div>
       )}
@@ -226,7 +222,7 @@ export function SchoolLoiReviewView({ d, s, c }: { d: Doc; s: FacilitiesState; c
         </div>
       ) : null}
       {msg ? <Note tone={msg.tone}>{msg.text}</Note> : null}
-      {canEdit ? <div className="flex flex-wrap items-center gap-3"><button className={btn} disabled={busy} onClick={send}>{busy ? "Sending…" : "Send to Wildflower facilities support"}</button><span className="text-xs text-[#6B6B6B]">Send it to facilities support before the landlord sees it.</span></div> : null}
+      {canEdit ? <SupportAccess><div className="flex flex-wrap items-center gap-3"><button className={btn} disabled={busy} onClick={send}>{busy ? "Sending…" : "Send to Wildflower facilities support"}</button><span className="text-xs text-[#6B6B6B]">Send it to facilities support before the landlord sees it.</span></div></SupportAccess> : null}
     </div>
   );
 }

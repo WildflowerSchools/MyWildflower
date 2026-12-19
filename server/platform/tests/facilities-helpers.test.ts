@@ -3,7 +3,8 @@
 // beyond the checklist and sharing it with facilities support. The model and mail are stand-ins: nothing here reaches
 // the network. Runs the same way as facilities-deal.test.ts.
 import assert from "node:assert/strict";
-import { migratePlatform } from "../db";
+import { facilityProject, cleanupFacilities, addFixtureLeader, removeFixtureLeader } from "./facilities-fixture";
+import { closePlatformPool, migratePlatform } from "../db";
 import * as svc from "../facilities/service";
 import * as deal from "../facilities/deal";
 import * as helpers from "../facilities/helpers";
@@ -12,7 +13,10 @@ import { setMailer, type Mail } from "../mail";
 import { aiFill } from "@shared/facilities/aiMarks";
 import { applyChanges } from "@shared/facilities/changes";
 import { licensingFills } from "@shared/facilities/helpers";
-import { pool } from "../../db";
+import { zoningSubject } from "@shared/facilities/jurisdiction";
+import pg from "pg";
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 let n = 0; const check = (name: string, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => { n++; console.log("ok", name); });
 const rejects = async (p: Promise<unknown>, re: RegExp, status?: number) => { try { await p; } catch (e: any) { assert.match(e.message, re); if (status) assert.equal(e.status, status); return; } assert.fail("expected rejection " + re); };
@@ -25,7 +29,6 @@ const tl1 = U["tl1@school.org"], tl2 = U["tl2@other.org"];
 assert.ok(tl1 && tl2);
 
 await pool.query("UPDATE platform.feature_flags SET enabled_for_everyone = false WHERE key = 'facilities_ai'");
-await pool.query("DELETE FROM platform.facilities_projects WHERE name LIKE 'Helpers %'");
 await pool.query("DELETE FROM platform.facilities_city_guides WHERE place_key = 'minneapolis|MN'");
 const mail: Mail[] = []; setMailer(async (m) => { mail.push(m); });
 const calls: ai.AiCall[] = [];
@@ -34,8 +37,7 @@ ai.setModelCaller((async (c: ai.AiCall) => { calls.push(c); if (typeof next === 
 process.env.OPENAI_API_KEY = "test-not-a-key";
 process.env.APP_BASE_URL = "https://example.test";
 
-const p = await svc.createProject(tl1, { name: "Helpers school", sample: true }, "web");
-await svc.addMember(tl1, p.id, "tl2@other.org", "viewer", "web");
+const p = await facilityProject(tl1, { name: "Helpers school", sample: true });
 const QUOTE = "ACME BUILDERS QUOTE\n" + "Install exit signs and emergency lights: $4,000. Paint classrooms: $3,000. Child-size toilets (2): $9,000. ".repeat(4) + "\nTotal: $64,000";
 
 await check("off until the switch is on", async () => {
@@ -48,7 +50,7 @@ await pool.query("UPDATE platform.feature_flags SET enabled_for_everyone = true 
 // ----- licensing answers from the city guide -----
 await check("licensing: no guide yet", async () => {
   await rejects(helpers.licensingFromGuide(tl1, p.id, {}, "web"), /no licensing guide for this city yet/, 409);
-  await rejects(helpers.licensingFromGuide(tl2, p.id, {}, "web"), /Only owners and editors/, 403);
+  await rejects(helpers.licensingFromGuide(tl2, p.id, {}, "web"), /No facilities project/, 404);
 });
 const GUIDE = {
   summary: "The state licenses child care centers.",
@@ -88,22 +90,23 @@ await check("quote: split by the model, with the school's must-haves", async () 
   next = { contractor: "Acme Builders", total: 64000, required: 52000, nice: 12000, lines: [{ text: "Exit signs", amount: 4000, kind: "Required to open", why: "Fire code" }], note: "Overhead spread in proportion." };
   const r = await helpers.splitQuote(tl1, p.id, 0, { buffer: Buffer.from(QUOTE), originalname: "acme.txt" }, "web");
   assert.equal(r.required, 52000); assert.equal(r.nice, 12000); assert.equal(r.filename, "acme.txt");
-  assert.match(calls[calls.length - 1].user, /ACME BUILDERS QUOTE/); assert.match(calls[calls.length - 1].user, /Lake St \(sample\)/);
+  assert.match(calls[calls.length - 1].user, /ACME BUILDERS QUOTE/); assert.match(calls[calls.length - 1].user, /Space 1/);
+  assert.doesNotMatch(calls[calls.length - 1].user, /Lake St/);
   assert.match(calls[calls.length - 1].system, /Do not give advice/); assert.doesNotMatch(calls[calls.length - 1].user, /anything to check with the contractor/);
   await rejects(helpers.splitQuote(tl1, p.id, 0, { buffer: Buffer.from("tiny"), originalname: "q.txt" }, "web"), /ask the contractor for a PDF/);
   await rejects(helpers.splitQuote(tl1, p.id, 6, { buffer: Buffer.from(QUOTE), originalname: "q.txt" }, "web"), /Pick a space first/);
-  await rejects(helpers.splitQuote(tl2, p.id, 0, { buffer: Buffer.from(QUOTE), originalname: "q.txt" }, "web"), /Only owners and editors/, 403);
+  await rejects(helpers.splitQuote(tl2, p.id, 0, { buffer: Buffer.from(QUOTE), originalname: "q.txt" }, "web"), /No facilities project/, 404);
 });
 
 // ----- zoning first read and local funding -----
 await check("zoning read: runs in the background, kept for the team, sources checked", async () => {
   await pool.query("UPDATE platform.facilities_guidance SET playbook = 'Playbook line for the zoning test.', disclaimer = 'A closing sentence from the settings.'");
-  await svc.updateProject(tl1, p.id, [{ path: "prework1.cityState", value: "Minneapolis, MN" }], null, "web");
   let release!: () => void;
   const gate = new Promise<void>((r) => { release = r; });
   next = async () => { await gate; return { escalate: { needed: false, reasons: [] }, district: "C1", allowed: "Needs a permit or hearing", summary: "Probably needs a permit.", points: [{ text: "Schools are conditional uses.", sources: [0] }], askTheZoningOffice: ["Can you confirm in writing?"], sources: [{ title: "Zoning code", url: "https://library.municode.com/mn/minneapolis", official: true }, { title: "bad", url: "javascript:alert(1)", official: false }] }; };
   const h = await helpers.startHelper(tl1, p.id, { kind: "zoning_read", space: 0 }, "web");
-  assert.equal(h.status, "running"); assert.equal(h.subject, "Lake St (sample)"); assert.equal(h.spaceIndex, 0);
+  assert.equal(h.status, "running"); assert.equal(h.subject, zoningSubject(p.state, 0)); assert.equal(h.spaceIndex, 0);
+  assert.match(h.subject, /^[0-9a-f]{32}$/);
   const same = await helpers.startHelper(tl1, p.id, { kind: "zoning_read", space: 0 }, "web");
   assert.equal(same.id, h.id, "asking again while it runs doesn't start a second one");
   const c = calls[calls.length - 1];
@@ -114,15 +117,18 @@ await check("zoning read: runs in the background, kept for the team, sources che
   assert.equal(c.webSearch, true); assert.match(c.user, /Lake St \(sample\), Minneapolis, MN/); assert.match(c.user, /conditional use permit in residential districts/, "the city guide's zoning section goes along");
   assert.doesNotMatch(c.user, /35 square feet of indoor/, "only its zoning section");
   release(); await helpers.helpersSettled();
+  await addFixtureLeader(p.id, tl2);
   const list = await helpers.listHelpers(tl2, p.id);
+  await removeFixtureLeader(p.id, tl2);
   const done = list.find((x) => x.id === h.id)!;
+  assert.ok(done.result && "district" in done.result);
   assert.equal(done.disclaimer, "A closing sentence from the settings.");
   assert.equal(done.result.escalate.needed, true, "a permit or hearing raises the flag, whatever the model says");
   assert.ok(done.result.escalate.reasons.includes(ai.HIGH_STAKES[2]));
   await pool.query("UPDATE platform.facilities_guidance SET playbook = '', disclaimer = ''");
   assert.equal((await helpers.listHelpers(tl1, p.id))[0].disclaimer, ai.DEFAULT_DISCLAIMER, "the default closing when none is saved");
   assert.equal(done.status, "done"); assert.equal(done.result.district, "C1"); assert.equal(done.result.sources.length, 1, "a source that isn't a web link is dropped");
-  await rejects(helpers.startHelper(tl2, p.id, { kind: "zoning_read", space: 0 }, "web"), /Only owners and editors/, 403);
+  await rejects(helpers.startHelper(tl2, p.id, { kind: "zoning_read", space: 0 }, "web"), /No facilities project/, 404);
   await rejects(helpers.startHelper(tl1, p.id, { kind: "zoning_read", space: 6 }, "web"), /address first/);
   await rejects(helpers.startHelper(tl1, p.id, { kind: "rezone" }, "web"), /isn't something/);
 });
@@ -140,11 +146,12 @@ await check("local funding: a failure is kept with its reason; a stale run reads
   assert.notEqual(again.id, f.id, "a stale run can be started again");
   await helpers.helpersSettled();
   const got = (await helpers.listHelpers(tl1, p.id)).find((x) => x.kind === "local_funding")!;
+  assert.ok(got.result && "programs" in got.result);
   assert.equal(got.id, again.id); assert.equal(got.result.programs[0].name, "City facility grant");
   assert.equal(got.result.escalate.needed, false);
   assert.match(calls[calls.length - 1].system, /too important for you to advise on/);
   assert.deepEqual(helpers.escalateFor("local_funding", { summary: "The Sunlight Loan Fund could help.", programs: [] }).reasons, [ai.HIGH_STAKES[7]], "the net under the model");
-  await rejects(helpers.listHelpers(tl2, (await svc.createProject(tl1, { name: "Helpers other" }, "web")).id), /No facilities project/, 404);
+  await rejects(helpers.listHelpers(tl2, (await facilityProject(tl1, { name: "Helpers other" })).id), /No facilities project/, 404);
 });
 
 // ----- the draft lease check -----
@@ -170,7 +177,7 @@ await check("draft lease: read beyond the checklist, with the offer and the nego
 });
 await check("draft lease: share with facilities support (the same as the letter of intent)", async () => {
   const [doc] = (await deal.listDocuments(tl1, p.id)).filter((x) => x.kind === "draft_lease");
-  await rejects(deal.shareDocumentWithSupport(tl2, p.id, doc.id, "web"), /Only owners and editors/, 403);
+  await rejects(deal.shareDocumentWithSupport(tl2, p.id, doc.id, "web"), /No facilities project/, 404);
   mail.length = 0;
   const r = await deal.shareDocumentWithSupport(tl1, p.id, doc.id, "web");
   assert.equal(r.shareWithWildflower, true); assert.equal(r.emailed, true);
@@ -183,7 +190,8 @@ await check("draft lease: share with facilities support (the same as the letter 
   await rejects(deal.shareDocumentWithSupport(tl1, p.id, fresh.id, "web"), /Wait for the check to finish/, 409);
 });
 
-await pool.query("DELETE FROM platform.facilities_projects WHERE name LIKE 'Helpers %'");
 await pool.query("DELETE FROM platform.facilities_city_guides WHERE place_key = 'minneapolis|MN'");
 console.log(`\n${n} checks passed`);
-process.exit(0);
+await cleanupFacilities();
+await closePlatformPool();
+await pool.end();

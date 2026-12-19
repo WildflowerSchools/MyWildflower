@@ -93,7 +93,7 @@ export function NumField({ path, value, label, help, kind = "num", placeholder }
 }
 
 /** A text box that is as tall as what is in it (or its placeholder), and wraps long lines. */
-export function GrowingText({ minRows = 1, className, ...props }: { minRows?: number; className?: string; value: string; placeholder?: string; disabled?: boolean; onChange?: (e: any) => void; onBlur?: () => void; onKeyDown?: (e: any) => void }) {
+export function GrowingText({ minRows = 1, className, ...props }: { minRows?: number; autoComplete?: string; className?: string; value: string; placeholder?: string; disabled?: boolean; onChange?: (e: any) => void; onBlur?: () => void; onKeyDown?: (e: any) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fit = () => {
     const el = ref.current;

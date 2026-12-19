@@ -57,9 +57,34 @@ and "Sprout House (demo)" (in its Startup Journey), with the tester who runs the
 
 `*.replit.dev` is already on staging's list of hosts it may write to. The development address answers only while the
 Field Guide workspace is running, and only if its preview is public (in the workspace, turn off "Private preview"), so
-open the Field Guide workspace before a test. Then run Admin > Demo data: its last part links both demo boards to the
-Field Guide demo schools. Whatever staging writes lands in Field Guide's development database only, and is lost when
-that database is next copied from live data (the demo schools come back by themselves).
+open the Field Guide workspace before a test. Newly created demo schools and their boards use the two fixed
+development IDs in Field Guide's `scripts/dev-demo/mywildflower-demo-schools.sql`. For existing demo schools,
+check their directory links before testing. Keep the existing school records and analyses. Running **Demo data**
+again replaces the demo schools and their work. Field Guide's development data resets on its next copy from live.
+
+### Facilities checks
+
+Use the development workspace with the shared search API and a tester who is an active Teacher Leader in both
+apps. Check the exact school link, including the unique `mywildflower.schools.fg_school_id`. A board link alone
+does not grant access. Staging refuses even reads from the public Field Guide host for this feature.
+
+Apply `056_facilities_shared_search.sql` with the usual platform migrations. It requires no new settings.
+Before a production port, review older workbooks with no Field Guide window. They are excluded from the
+active interface. The migration leaves their contents untouched. Never publish a practice property or match
+an address by name. Recover any real work only after confirming the exact school, window and candidate
+IDs with the school. No production transfer is part of this staging change.
+
+1. Open **Facilities** in each demo. With no open search, cancel the lease prompt and verify that neither
+   database gained a search. A failed connection must never create a local search.
+2. Use **Start our search** on a disposable school. A second Teacher Leader must reach the same search.
+   Add a space. Field Guide gets the listing and status. MyWildflower saves private estimates and references.
+3. Change a listing in Field Guide. Refresh MyWildflower and check that the name changes without a second
+   listing and that private notes follow the same space. Withdraw the listing, then add another with the
+   same name. Confirm there are no notes on the new space. Restoring the original restores its notes.
+4. Check that **Try in plan** leaves the location alone. Test the separate planned-site confirmation only on
+   a disposable school. This creates a planned location and locks that selection for the current search.
+5. Close the window in the development workspace. Old links must refuse edits. The next search must have
+   a separate analysis. Confirm the old costs can still be removed from the working plan.
 
 ## One-time setup (in Replit)
 

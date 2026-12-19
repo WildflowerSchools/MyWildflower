@@ -1,14 +1,17 @@
 // The Wildflower staff list (server/platform/staffList.ts, sql/038_staff_list.sql): copied from Field Guide (a stand-in
 // here; nothing leaves the machine), kept when Field Guide fails or answers with nothing, and read by wf_is_staff(),
 // wf_is_program_staff(), facilities sharing and the state card refresh. Runs like service.test.ts (see README.md), with
-// the same seeded users. Run: DATABASE_URL=... npx tsx server/platform/tests/staff-list.test.ts
+// support, calendar and menu fixtures. Run: DATABASE_URL=... npx tsx server/platform/tests/staff-list.test.ts
 
 import assert from "node:assert/strict";
+import { facilityProject, cleanupFacilities } from "./facilities-fixture";
 import express from "express";
 import { asSystem, asUser, migratePlatform } from "../db";
 import { setFieldGuideFetch } from "../fieldguide";
 import * as staff from "../staffList";
 import * as svc from "../facilities/service";
+import * as deal from "../facilities/deal";
+import { setMailer } from "../mail";
 import { syncProgramStaff } from "../roadmap/service";
 import { stateCardsRouter } from "../statecards/index";
 
@@ -107,14 +110,6 @@ await check("people dropped from Field Guide's list lose staff at the next copy"
 
 await check("only administrators can ask for a copy now", () => rejects(syncProgramStaff(member), /Only MyWildflower administrators/));
 
-await check("facilities: a project shared with Wildflower is visible to staff on the list, and only to them", async () => {
-  const p = await svc.createProject(tl, { name: "Staff list test", sample: true }, "web");
-  await rejects(svc.getProject(member, p.id), /No facilities project/);
-  await svc.setWildflowerSharing(tl, p.id, true, "web");
-  assert.equal((await svc.getProject(member, p.id)).role, "staff");
-  await rejects(svc.getProject(other, p.id), /No facilities project/); // was staff a moment ago, now off the list
-});
-
 await check("state cards: refresh from Field Guide is for staff only", async () => {
   const app = express();
   app.use((req: any, _res, next) => {
@@ -141,7 +136,18 @@ await check("state cards: refresh from Field Guide is for staff only", async () 
   } finally { srv.close(); }
 });
 
-setFieldGuideFetch(null);
+await check("facilities: only listed staff see a shared letter and the school’s analysis stays private", async () => {
+  const p = await facilityProject(tl, { name: "Staff list test", sample: true });
+  await rejects(svc.getProject(member, p.id), /No facilities project/);
+  setMailer(async () => {});
+  await deal.saveLoi(tl, p.id, { body: "Letter from the school" }, "web");
+  await deal.shareLoiWithSupport(tl, p.id, "web");
+  assert.equal((await deal.listLois(member, p.id))[0].body, "Letter from the school");
+  await rejects(svc.getProject(member, p.id), /current Teacher Leader/);
+  await rejects(deal.listLois(other, p.id), /No facilities project/); // was staff a moment ago, now off the list
+});
+
+await cleanupFacilities();
 await asSystem(async (q) => {
   await q("DELETE FROM program_staff");
   await q("DELETE FROM platform_identities WHERE subject LIKE 'staff-test-%' OR subject = 'unverified-staff-test'");

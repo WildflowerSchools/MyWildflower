@@ -202,4 +202,35 @@ function server(id = "first") {
   assert.equal(session.get().state?.spaces[0].askingRent, 36);
   assert.equal(session.get().project?.version, 2);
 }
-console.log("Facilities project saves: 11 checks passed");
+{
+  const { session, change, value, requests } = server();
+  change(patch(address, "Garden"));
+  value().linkedPropertyIds = ["space-0-0"];
+  await session.reload();
+  session.set(patch(address, "Hill"));
+  assert.match(session.get().message ?? "", /Edit listing/);
+  session.set(patch(listing, 24));
+  assert.ok(await session.flush());
+  assert.equal(value().state.spaces[0].address, "Garden");
+  assert.equal(value().state.spaces[0].askingRent, 24);
+  assert.equal(requests.length, 1);
+}
+{
+  const { session, requests } = server();
+  await session.reload();
+  session.set(patch(address, "Hill"));
+  assert.match(session.get().message ?? "", /Add a space/);
+  assert.equal(session.get().state?.spaces[0].address, "");
+  assert.ok(await session.flush());
+  assert.equal(requests.length, 0, "a new lead must go through the Field Guide confirmation");
+}
+{
+  const { session, requests } = server();
+  await session.reload();
+  for (const path of ["spaces.0.link", "property.space-0-0.spaces.0.link", "ai.filled.spaces/0/link", "ai.filled.spaces/0/address"]) {
+    session.set(patch(path, "https://example.org/listings/12-Elm"));
+    assert.ok(await session.flush());
+    assert.equal(requests.length, 0, path + " should not be saved");
+  }
+}
+console.log("Facilities project saves: 14 checks passed");

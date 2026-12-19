@@ -14,7 +14,7 @@ import {
   EXERCISES, ageGroupFromName, blankInputs, cleanAnswers, cleanInputs, compute, fiscalLabel, fromExercises, indoorSquareFeet, outdoorSquareFeet, resolutionText, staffingNeeds, type Inputs,
 } from "./model";
 import { foundingPlan } from "./founding";
-import type { FacilityDraft } from "@shared/facilities/workingPlan";
+import { readFacilityDraft } from "@shared/facilities/workingPlan";
 import { adoptionStatus, queueAdoption, sendAdoptions } from "./adopt";
 
 export class BudgetError extends Error {
@@ -143,7 +143,7 @@ export async function getExercises(userId: string, schoolKey: string) {
     await canSee(q, k);
     return (await q("SELECT *, wf_facility_plan_tl(school_key) AS can_restore_space FROM plan_exercises WHERE school_key = $1", [k]))[0];
   });
-  const facilityDraft = (row?.facility_draft ?? null) as FacilityDraft | null;
+  const facilityDraft = readFacilityDraft(row?.facility_draft);
   const answers = (row?.answers ?? {}) as Record<string, unknown>;
   return {
     sections: EXERCISES, answers, facilityDraft, canRestoreSpace: row?.can_restore_space === true, updatedAt: row?.updated_at ?? null,
@@ -251,7 +251,7 @@ export async function createVersion(who: Person, b: any) {
     const answers = ex.answers as Record<string, unknown>;
     const first = Number(answers.firstYear);
     const year = Number.isInteger(first) && first > 0 && first <= fy ? fy - first : 0;
-    const facilityDraft = (ex.facility_draft ?? null) as FacilityDraft | null;
+    const facilityDraft = readFacilityDraft(ex.facility_draft);
     if (facilityDraft && year >= facilityDraft.years.length) {
       throw new BudgetError(400, "This year falls beyond the projection for your space. Check the opening year or start a separate annual draft.");
     }
