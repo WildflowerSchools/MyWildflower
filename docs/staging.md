@@ -68,11 +68,19 @@ Use the development workspace with the shared search API and a tester who is an 
 apps. Check the exact school link, including the unique `mywildflower.schools.fg_school_id`. A board link alone
 does not grant access. Staging refuses even reads from the public Field Guide host for this feature.
 
-Apply `056_facilities_shared_search.sql` with the usual platform migrations. It requires no new settings.
-Before a production port, review older workbooks with no Field Guide window. They are excluded from the
-active interface. The migration leaves their contents untouched. Never publish a practice property or match
-an address by name. Recover any real work only after confirming the exact school, window and candidate
-IDs with the school. No production transfer is part of this staging change.
+Apply Facilities migrations 056–058 in order through the usual platform migration process. The staging
+flag, exact staging origin and copy marker must be in place. No new settings are required.
+
+- 056 requires a verified Field Guide search for every new analysis.
+- 057 retires the old staging examples, empty roster and unused name field. A changed inventory stops
+  the cleanup. Check the records before proceeding. Never reset the database to fix an inventory mismatch.
+- 058 fills missing directory links for the two existing demo fixtures only. Verify each active school
+  has the expected Field Guide demo ID and the same Teacher Leader can open **Our search**. A conflicting
+  school, assigned ID or missing demo board leaves the link unchanged. Inspect those cases individually.
+  Keep the existing plans, school records and role assignments.
+
+Before any live release, review older workbooks separately. Never publish a practice property or match
+an address by name. No production transfer or cleanup is part of this staging change.
 
 1. Open **Facilities** in each demo. With no open search, cancel the lease prompt and verify that neither
    database gained a search. A failed connection must never create a local search.
