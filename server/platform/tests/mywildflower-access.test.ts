@@ -34,6 +34,7 @@ await setup.query(`DROP SCHEMA IF EXISTS mwaccess CASCADE; CREATE SCHEMA mwacces
   CREATE TABLE workflow_instance_processes (id serial PRIMARY KEY, external_identifier text, workflow_id int, definition_id int, title text, position int,
     steps_count int, completed_steps_count int DEFAULT 0, completion_status int DEFAULT 0, dependency_cache int, suggested_start_date date, due_date date,
     started_at timestamp, completed_at timestamp, deleted_at timestamp, ${STAMPS});
+  CREATE TABLE workflow_definition_processes (id serial PRIMARY KEY, title text, ${STAMPS});
   CREATE TABLE workflow_definition_steps (id serial PRIMARY KEY, process_id int, title text, description text, kind text, position int, completion_type text,
     min_worktime int, max_worktime int, decision_question text, decision_question_es text, deleted_at timestamp, ${STAMPS});
   CREATE TABLE workflow_instance_steps (id serial PRIMARY KEY, external_identifier text, process_id int, definition_id int, title text, title_es text,
@@ -235,47 +236,50 @@ try {
     delete (opts as any).fieldGuide;
     await pool.query("DELETE FROM workflow_instance_step_assignments");
   });
-  await check("a milestone that waits on unfinished ones cannot be completed, and the answer names them", async () => {
-    const r = await call("PUT", "/v1/workflow/steps/st-a2/complete", "u-tla");
-    assert.equal(r.status, 409);
-    assert.match(r.body.error, /waits on earlier milestones.*Find your partners/);
-    assert.deepEqual(r.body.waiting_on, [{ id: "pr-a1", title: "Find your partners" }]);
-    const d = await call("PUT", "/v1/workflow/steps/st-a2d/select_option", "u-tla", { step: { selected_option_id: "opt-1" } });
-    assert.equal(d.status, 409);
-    const rows = (await pool.query("SELECT count(*)::int AS n FROM workflow_instance_step_assignments")).rows[0].n;
-    assert.equal(rows, 0, "nothing was saved");
-    const s = (await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier IN ('st-a2', 'st-a2d')")).rows;
-    assert.ok(s.every((x) => x.completed === false));
-    // Admins are held to the same order.
-    assert.equal((await call("PUT", "/v1/workflow/steps/st-a2/complete", "u-admin")).status, 409);
-  });
+  // The release access check runs every permissions case. Plain invocation also checks milestone transitions.
+  if (!process.argv.includes("--permissions-only")) {
+    await check("a milestone that waits on unfinished ones cannot be completed, and the answer names them", async () => {
+      const r = await call("PUT", "/v1/workflow/steps/st-a2/complete", "u-tla");
+      assert.equal(r.status, 409);
+      assert.match(r.body.error, /Finish "Find your partners" first\. This milestone waits on it\./);
+      assert.deepEqual(r.body.waiting_on, [{ id: "pr-a1", title: "Find your partners" }]);
+      const d = await call("PUT", "/v1/workflow/steps/st-a2d/select_option", "u-tla", { step: { selected_option_id: "opt-1" } });
+      assert.equal(d.status, 409);
+      const rows = (await pool.query("SELECT count(*)::int AS n FROM workflow_instance_step_assignments")).rows[0].n;
+      assert.equal(rows, 0, "nothing was saved");
+      const s = (await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier IN ('st-a2', 'st-a2d')")).rows;
+      assert.ok(s.every((x) => x.completed === false));
+      // Admins are held to the same order.
+      assert.equal((await call("PUT", "/v1/workflow/steps/st-a2/complete", "u-admin")).status, 409);
+    });
 
-  const me = (await user("u-tla")).person_id!;
-  const run = (ext: string, fn: (db: any, step: any) => Promise<void>) =>
-    transaction(opts, async (db) => fn(db, (await db.query("SELECT * FROM workflow_instance_steps WHERE external_identifier = $1", [ext])).rows[0]));
+    const me = (await user("u-tla")).person_id!;
+    const run = (ext: string, fn: (db: any, step: any) => Promise<void>) =>
+      transaction(opts, async (db) => fn(db, (await db.query("SELECT * FROM workflow_instance_steps WHERE external_identifier = $1", [ext])).rows[0]));
 
-  await check("once the earlier milestone is done, the waiting one opens and can be completed", async () => {
-    await run("st-a1", (db, step) => actions.completeStep(db, opts, step, me));
-    const p = (await pool.query("SELECT external_identifier, completion_status, dependency_cache FROM workflow_instance_processes WHERE workflow_id = 1 ORDER BY id")).rows;
-    assert.equal(p[0].completion_status, 3);
-    assert.equal(p[1].dependency_cache, 1);
-    await run("st-a2", (db, step) => actions.completeStep(db, opts, step, me));
-    assert.equal((await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier = 'st-a2'")).rows[0].completed, true);
-  });
+    await check("once the earlier milestone is done, the waiting one opens and can be completed", async () => {
+      await run("st-a1", (db, step) => actions.completeStep(db, opts, step, me));
+      const p = (await pool.query("SELECT external_identifier, completion_status, dependency_cache FROM workflow_instance_processes WHERE workflow_id = 1 ORDER BY id")).rows;
+      assert.equal(p[0].completion_status, 3);
+      assert.equal(p[1].dependency_cache, 1);
+      await run("st-a2", (db, step) => actions.completeStep(db, opts, step, me));
+      assert.equal((await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier = 'st-a2'")).rows[0].completed, true);
+    });
 
-  await check("a stale 'up next' mark with nothing left to wait on does not block, and is corrected", async () => {
-    await pool.query("UPDATE workflow_instance_processes SET dependency_cache = NULL WHERE external_identifier = 'pr-a3'");
-    await run("st-a3", (db, step) => actions.completeStep(db, opts, step, me));
-    assert.equal((await pool.query("SELECT dependency_cache FROM workflow_instance_processes WHERE external_identifier = 'pr-a3'")).rows[0].dependency_cache, 1);
-  });
+    await check("a stale 'up next' mark with nothing left to wait on does not block, and is corrected", async () => {
+      await pool.query("UPDATE workflow_instance_processes SET dependency_cache = NULL WHERE external_identifier = 'pr-a3'");
+      await run("st-a3", (db, step) => actions.completeStep(db, opts, step, me));
+      assert.equal((await pool.query("SELECT dependency_cache FROM workflow_instance_processes WHERE external_identifier = 'pr-a3'")).rows[0].dependency_cache, 1);
+    });
 
-  await check("taking a completion back is not affected by the waiting rule", async () => {
-    // Milestone 2 is reopened as waiting by hand (as if completed before the rule); its completed step stays and can be taken back.
-    await pool.query("UPDATE workflow_instance_processes SET completion_status = 2 WHERE external_identifier = 'pr-a1'");
-    await run("st-a2", (db, step) => actions.uncompleteStep(db, opts, step, me));
-    assert.equal((await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier = 'st-a2'")).rows[0].completed, false);
-    await assert.rejects(run("st-a2", (db, step) => actions.completeStep(db, opts, step, me)), /waits on earlier milestones/);
-  });
+    await check("taking a completion back is not affected by the waiting rule", async () => {
+      // Milestone 2 is reopened as waiting by hand (as if completed before the rule); its completed step stays and can be taken back.
+      await pool.query("UPDATE workflow_instance_processes SET completion_status = 2 WHERE external_identifier = 'pr-a1'");
+      await run("st-a2", (db, step) => actions.uncompleteStep(db, opts, step, me));
+      assert.equal((await pool.query("SELECT completed FROM workflow_instance_steps WHERE external_identifier = 'st-a2'")).rows[0].completed, false);
+      await assert.rejects(run("st-a2", (db, step) => actions.completeStep(db, opts, step, me)), /Finish "Find your partners" first/);
+    });
+  }
 
   await check("the connector uses the same rule", async () => {
     const tla = (await connectorUser(opts, (await user("u-tla")).id))!;
