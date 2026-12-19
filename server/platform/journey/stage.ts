@@ -8,7 +8,7 @@
 
 import { backgroundJobsAllowed } from "../../staging";
 import { asSystem } from "../db";
-import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
+import { FieldGuideError, fieldGuide, fieldGuideConfigured, fieldGuideJobReady } from "../fieldguide";
 
 const MAX_ATTEMPTS = 8;
 let running: Promise<number> | null = null;
@@ -26,6 +26,7 @@ export function sendStagePending(): Promise<number> {
   running = (async () => {
     let sent = 0;
     try {
+      if (!(await fieldGuideJobReady())) return 0;
       const rows = await asSystem((q) => q("SELECT * FROM journey_stage_outbox WHERE status = 'pending' AND next_attempt_at <= now() ORDER BY id LIMIT 50"));
       for (const row of rows) {
         try {

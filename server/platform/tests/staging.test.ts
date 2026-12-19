@@ -19,8 +19,8 @@ assert.equal(mayUseStaging({ email: "someone@notwildflowerschools.org" }, stg), 
 assert.equal(mayUseStaging({ email: "tester@example.org" }, stg), true);
 assert.equal(mayUseStaging({ email: null }, stg), false);
 
-// Writes: reads always pass; writes only to the short list.
-assert.equal(writeAllowed("https://wftls.replit.app/api/v1/boards", "GET", stg), true);
+// Staging cannot read live Field Guide, even with a broad extra-host setting.
+assert.equal(writeAllowed("https://wftls.replit.app/api/v1/boards", "GET", stg), false);
 assert.equal(writeAllowed("https://wftls.replit.app/api/v1/boards", "POST", stg), false);
 assert.equal(writeAllowed("https://www.googleapis.com/drive/v3/files", "POST", stg), false);
 assert.equal(writeAllowed("https://api.resend.com/emails", "POST", stg), false);
@@ -60,9 +60,9 @@ const calls: string[] = [];
 globalThis.fetch = (async (u: any, i?: any) => { calls.push(`${i?.method ?? "GET"} ${u}`); return new Response("ok"); }) as any;
 installStagingGuards(stg);
 await assert.rejects(fetch("https://wftls.replit.app/api/v1/x", { method: "POST" }), /staging copy/);
-await fetch("https://wftls.replit.app/api/v1/x");
+await assert.rejects(fetch("https://wftls.replit.app/api/v1/x"), /staging copy/);
 await fetch("https://api.openai.com/v1/embeddings", { method: "POST" });
-assert.deepEqual(calls, ["GET https://wftls.replit.app/api/v1/x", "POST https://api.openai.com/v1/embeddings"]);
+assert.deepEqual(calls, ["POST https://api.openai.com/v1/embeddings"]);
 const svc = new MailService();
 await svc.send({ to: "tl@school.org", from: "a@b.org", subject: "Nope", text: "x" });
 await svc.send({ to: "tester@example.org", from: "a@b.org", subject: "Yes", text: "x" });

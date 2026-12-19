@@ -13,7 +13,7 @@
 // Nothing about a card is stored here except the last copy read from Field Guide (state_facts_cache).
 
 import { asSystem } from "../db";
-import { fieldGuide, fieldGuideConfigured } from "../fieldguide";
+import { fieldGuide, fieldGuideConfigured, fieldGuideWebOrigin } from "../fieldguide";
 
 // Each topic also says where its cards sit in Wisdom (sub-jobs of the map) and which words lead a search or a
 // question to them. A thread adding a topic (QRIS, nonprofit formation, ...) adds it here.
@@ -258,6 +258,7 @@ const NOT_FOUND = /\bnot found\b|\bno [a-z ]{0,40}\bstated\b|\bnot (?:re-)?verif
 const kindOf = (e: Entry) => String(e.data?.Kind ?? "").trim().toLowerCase();
 
 export function buildCard(topic: string, state: string, entries: Entry[], national: Entry[] = []) {
+  const webOrigin = fieldGuideWebOrigin();
   const shape = (TOPICS[topic] ?? TOPICS.licensing).shape;
   const know = entries.find((e) => kindOf(e) === "wildflower know-how") ?? null;
   const plainEntry = entries.find((e) => kindOf(e) === "plain words") ?? null;
@@ -304,7 +305,7 @@ export function buildCard(topic: string, state: string, entries: Entry[], nation
     research: rules ? { status: rules.researchStatus ?? null, confidence: rules.confidence ?? null, verification: str(r.Verification) } : null,
     fieldGuide: {
       rulesEntryId: rules?.id ?? null, knowhowEntryId: know?.id ?? null, plainEntryId: plainEntry?.id ?? null,
-      link: process.env.FIELD_GUIDE_API_URL ? `${process.env.FIELD_GUIDE_API_URL.replace(/\/+$/, "")}/state-policy` : null,
+      link: webOrigin ? `${webOrigin}/state-policy` : null,
     },
   };
 }
