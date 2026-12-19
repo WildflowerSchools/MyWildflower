@@ -7,11 +7,9 @@ switch (Admin > Beta access). It runs the same code as the live app with `MW_STA
   `STAGING_ALLOWED_EMAILS`. Everyone else is refused, and no sign-in link is emailed to them;
 - sends email only to the addresses in `STAGING_ALLOWED_EMAILS`, with `[STAGING]` before the subject. Mail to anyone
   else is dropped and logged;
-- sends no writes to outside systems: any request other than GET or HEAD to a host outside its own short list (its
-  database, its file storage, Google sign-in tokens, OpenAI) fails with "Not sent: this is the staging copy". So nothing
-  is written to Field Guide, Google Drive, Resend or Bloomfire. Reading from them still works. To let one more host
-  through for a test, add it to `STAGING_ALLOW_HOSTS`;
-- keeps the background jobs off (Library refresh, Field Guide sync). `STAGING_JOBS=1` turns them on;
+- limits outside writes to a short list of destinations and blocks all calls to live Field Guide
+- leaves scheduled writes and Library refresh off unless `STAGING_JOBS=1`. Staff refresh and user actions
+  can still trigger requests
 - shows a "STAGING COPY" banner at the bottom of every page.
 
 Without `MW_STAGING`, none of this does anything: the live app is unchanged. The code is in `server/staging.ts`.
@@ -41,30 +39,68 @@ configuration there), and a staging Repl gets that file with every pull. So in t
 Leave out the Bloomfire keys, `MW_DEV_ADMIN_PASSWORD` and any `TEST_LOGIN_*`. Never point staging at the live Field
 Guide (`wftls.replit.app`); for Field Guide, see the next section. `EMAIL_LOGIN_PATH` and `MW_MAIL_FROM` come with `.replit` and are right as they are.
 
-## Field Guide for staging: the Field Guide development workspace
+## Field Guide for staging
 
-Field Guide has no staging copy of its own. Its development workspace (the Replit App "Field Guide") stands in: its
-database is a copy of Field Guide's live data with every outside connection switched off, it follows Field Guide's
-`main` on its own, and it keeps two demo schools named exactly like staging's, "Cloudflower Montessori (demo)" (open, MN)
-and "Sprout House (demo)" (in its Startup Journey), with the tester who runs the demo data as their teacher leader (Field Guide repo:
-`scripts/dev-demo/`). Field Guide never calls MyWildflower, so only staging's settings change:
+Use a separate Field Guide Repl running the staging API with its own database and synthetic records. The API
+can run at a dedicated deployment address or a reachable development address. Only the deployment stays
+available when the workspace sleeps. Set up the Field Guide side first. No production data, credentials or
+connections are needed on that Repl. Do not copy either database or run **Demo data** to switch connections.
+That would replace existing work.
+
+### Before connecting MyWildflower
+
+1. Keep `STAGING_JOBS` off. Check pending rows in `board_fg_outbox`, `journey_stage_outbox`,
+   `journey_fact_writes`, `plan_fact_writes` and `directory_fg_writes`. Also check unlinked current staff.
+   Opening a page or making an edit can trigger a send even with scheduled jobs off. Resolve old destinations
+   and any records outside the test fixtures before configuring the new connection. Preserve existing work.
+2. Verify the two school IDs below against the local directory, boards and planning links. Check existing
+   Facilities window and candidate references separately. The new database has no history from the previous
+   workspace. Never match records by name or move an analysis to a new listing.
+3. Use the single synthetic teacher leader `teacher@example.org` for both schools. Confirm the staging tester's
+   authorized identity maps to that fixture before testing actions. The connection check alone grants no roles.
+   Do not send invitations or email to the fixture.
+4. Check the Field Guide staff roster. MyWildflower reads `/staff` at startup and hourly even with jobs off.
+   Empty or unusable results leave existing access in place. A usable nonempty result replaces the entire
+   `program_staff` list, so review its contents in advance. The two school roles do not require Foundation staff access.
+
+| Synthetic school | Field Guide school and board ID |
+| --- | --- |
+| Cloudflower Montessori (demo) | `d3e30000-0000-4000-8000-0000000000c1` |
+| Sprout House (demo) | `d3e30000-0000-4000-8000-0000000000c2` |
+
+### MyWildflower staging Secrets
+
+Set the following together on the staging Repl. Remove the old `WFTLS_MYWILDFLOWER_API_TOKEN` there.
+No `STAGING_ALLOW_HOSTS` exception is needed.
 
 | Secret | Value |
 | --- | --- |
-| `FIELD_GUIDE_API_URL` | the workspace's development address, `https://<id>.replit.dev` (the workspace's `REPLIT_DEV_DOMAIN`) |
-| `WFTLS_MYWILDFLOWER_API_TOKEN` | the value the Field Guide workspace has under that name |
-| `STAGING_JOBS` | `1`: board changes, journey milestones and adopted plans are sent to Field Guide by background jobs |
+| `FIELD_GUIDE_API_URL` | Exact HTTPS origin ending in `.replit.app` or `.replit.dev` with no custom port, path, query or credentials |
+| `FIELD_GUIDE_STAGING_ID` | The dedicated Field Guide database UUID from its `FG_STAGING_ID` |
+| `FIELD_GUIDE_STAGING_TESTER_EMAIL` | Optional. One current demo teacher leader already in `STAGING_ALLOWED_EMAILS`. Only the two fixtures' Facilities, planning facts and school stage requests use the fictional teacher as actor. Check both assignments first. Leave unset for direct identity tests. |
+| `FG_STAGING_MYWILDFLOWER_API_TOKEN` | A new random secret shared only with this test API, at least 32 printable ASCII characters without spaces |
+| `STAGING_JOBS` | Leave unset or set to `0` through verification |
 
-`*.replit.dev` is already on staging's list of hosts it may write to. The development address answers only while the
-Field Guide workspace is running, and only if its preview is public (in the workspace, turn off "Private preview"), so
-open the Field Guide workspace before a test. Newly created demo schools and their boards use the two fixed
-development IDs in Field Guide's `scripts/dev-demo/mywildflower-demo-schools.sql`. For existing demo schools,
-check their directory links before testing. Keep the existing school records and analyses. Running **Demo data**
-again replaces the demo schools and their work. Field Guide's development data resets on its next copy from live.
+The client checks `GET /api/integrations/mywildflower/v1/staging` with the staging bearer before each
+request. Verify the result has `environment=staging`, the expected `instanceId`, `ready=true` and the
+expected deployment commit in `revision`. The client checks revision format. Compare the actual commit
+to the intended release separately. Data requests carry `x-field-guide-staging-id`. Redirects, HTML,
+incomplete settings and a mismatched database stop the request. The public health page alone cannot verify
+the connection.
+
+Check both demo schools, their roles, Planning facts and Facilities before enabling any scheduled writes.
+Review all pending changes again first. `STAGING_JOBS=1` also enables unrelated jobs, including Library refresh.
+To pause every Field Guide call, unset `FIELD_GUIDE_API_URL` and restart the staging deployment.
+
+The previous development connection still works with both new Secrets absent, the development
+`WFTLS_MYWILDFLOWER_API_TOKEN` and its HTTPS `.replit.dev` origin. This mode also supports local tests
+on loopback. Never use a live token. Run the offline guard tests with
+`node --import tsx server/platform/tests/fieldguide-staging.test.ts` and
+`node --import tsx server/platform/tests/staging.test.ts`.
 
 ### Facilities checks
 
-Use the development workspace with the shared search API and a tester who is an active Teacher Leader in both
+Use the verified test copy with the shared search API and a tester who is an active Teacher Leader in both
 apps. Check the exact school link, including the unique `mywildflower.schools.fg_school_id`. A board link alone
 does not grant access. Staging refuses even reads from the public Field Guide host for this feature.
 
@@ -84,14 +120,15 @@ an address by name. No production transfer or cleanup is part of this staging ch
 
 1. Open **Facilities** in each demo. With no open search, cancel the lease prompt and verify that neither
    database gained a search. A failed connection must never create a local search.
-2. Use **Start our search** on a disposable school. A second Teacher Leader must reach the same search.
+2. Use **Start our search** on a disposable fixture. If testing a second Teacher Leader, first set up a second
+   synthetic identity with a current role in both apps. Both must reach the same search.
    Add a space. Field Guide gets the listing and status. MyWildflower saves private estimates and references.
-3. Change a listing in Field Guide. Refresh MyWildflower and check that the name changes without a second
+3. Change a listing through the test API. Refresh MyWildflower and check that the name changes without a second
    listing and that private notes follow the same space. Withdraw the listing, then add another with the
    same name. Confirm there are no notes on the new space. Restoring the original restores its notes.
 4. Check that **Try in plan** leaves the location alone. Test the separate planned-site confirmation only on
    a disposable school. This creates a planned location and locks that selection for the current search.
-5. Close the window in the development workspace. Old links must refuse edits. The next search must have
+5. With a test fixture whose search window has closed, old links must refuse edits. The next search must have
    a separate analysis. Confirm the old costs can still be removed from the working plan.
 
 ## One-time setup (in Replit)

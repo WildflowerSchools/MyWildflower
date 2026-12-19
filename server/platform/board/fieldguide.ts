@@ -12,7 +12,7 @@
 
 import { backgroundJobsAllowed } from "../../staging";
 import { asSystem, asUser, type Q } from "../db";
-import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
+import { FieldGuideError, fieldGuide, fieldGuideConfigured, fieldGuideJobReady } from "../fieldguide";
 import { BoardError, type Actor } from "./service";
 
 const isId = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
@@ -185,6 +185,7 @@ export function sendPending(): Promise<number> {
   running = (async () => {
     let sent = 0;
     try {
+      if (!(await fieldGuideJobReady())) return 0;
       const rows = await asSystem((q) => q(`SELECT o.*, b.fg_school_id FROM board_fg_outbox o JOIN board_boards b ON b.id = o.board_id
         WHERE o.status = 'pending' AND o.next_attempt_at <= now() ORDER BY o.id LIMIT 50`));
       for (const row of rows) {

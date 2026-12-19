@@ -15,7 +15,7 @@
 
 import { backgroundJobsAllowed } from "../../staging";
 import { asSystem } from "../db";
-import { FieldGuideError, fieldGuide, fieldGuideConfigured } from "../fieldguide";
+import { FieldGuideError, fieldGuide, fieldGuideConfigured, fieldGuideJobReady } from "../fieldguide";
 import { menuFor } from "../menu/service";
 import { planningTarget } from "./staff";
 
@@ -91,7 +91,7 @@ async function note(id: string, set: { written?: unknown; failed?: string; error
 
 /** Send the milestones still waiting. Each step is safe to repeat, so a half-sent one is simply sent again. */
 export async function sendMilestones(): Promise<number> {
-  if (!fieldGuideConfigured()) return 0;
+  if (!(await fieldGuideJobReady())) return 0;
   let sent = 0;
   const waiting = await asSystem((q) => q<Waiting>(
     `SELECT id, milestone, fg_school_id, acting_for, payload, completed_on FROM journey_fact_writes
