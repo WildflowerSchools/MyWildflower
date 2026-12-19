@@ -1,3 +1,4 @@
+import SourcePicker from "@components/library/SourcePicker";
 // Share your materials: what the reader has already shared (where it sits on the map, how it is doing,
 // and edit / refresh / retire), and a "Share yours" form for each kind of material plus "Something else".
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -56,10 +57,11 @@ function ShareForm({ typeKey, typeName, onDone }) {
   return (
     <Stack component="form" spacing={1.5} onSubmit={send} sx={{ mt: 2 }}>
       <Typography variant="bodySmall" lightened>
-        Share your <strong>{typeName.toLowerCase()}</strong>. The best way is a Google Doc, Sheet or Slides link shared
-        with anyone with the link; it stays yours to edit and the Library picks up changes. A Word, PowerPoint or PDF
-        upload works too.
+        Share your <strong>{typeName.toLowerCase()}</strong>. Choose one file or paste a link that Wisdom can already read.
+        A live link follows edits to the original. Staff can also keep a separate copy.
+        Only share material intended for Library readers.
       </Typography>
+      <SourcePicker onChoose={link => { setFile(null); setUrl(link); }} />
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
         <TextField
           size="small"
@@ -157,6 +159,8 @@ function MyItemEditor({ item, subs, stages, onDone }) {
         <TextField size="small" fullWidth label="One-line description" value={desc} onChange={(e) => setDesc(e.target.value)} inputProps={{ maxLength: 600 }} />
       </Stack>
       {item.nativeKind === "google" ? (
+        <Stack spacing={1}>
+        <SourcePicker onChoose={setUrl} />
         <TextField
           size="small"
           label="Point at a different Google file (optional)"
@@ -164,6 +168,7 @@ function MyItemEditor({ item, subs, stages, onDone }) {
           onChange={(e) => setUrl(e.target.value)}
           placeholder="Paste a new Google link to replace the current one"
         />
+        </Stack>
       ) : null}
       <Stack spacing={0.75}>
         <Typography variant="bodySmall" bold>
