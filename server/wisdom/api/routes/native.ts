@@ -218,7 +218,7 @@ nativeAdminRouter.use(requireStaff);
 nativeAdminRouter.get("/source-access", async (req, res) => {
   const offset = z.coerce.number().int().min(0).parse(req.query.offset ?? 0);
   const rows = await getDb().select({ id: items.id, googleFileId: items.googleFileId,
-    snapshotOf: items.snapshotOf, nativeAttachments: items.nativeAttachments }).from(items)
+    snapshotOf: items.snapshotOf, nativeAttachments: items.nativeAttachments, inlineImages: items.inlineImages }).from(items)
     .where(sql`${items.removedAt} is null`).orderBy(items.id);
   const files = sourceUses(rows);
   const checks = [];
@@ -228,7 +228,7 @@ nativeAdminRouter.get("/source-access", async (req, res) => {
     checks.push({ ...row, readable });
   }
   res.setHeader("Cache-Control", "private, no-store");
-  res.json({ total: files.length, checks, next: offset + checks.length < files.length ? offset + checks.length : null });
+  res.json({ itemsScanned: rows.length, total: files.length, checks, next: offset + checks.length < files.length ? offset + checks.length : null });
 });
 nativeAdminRouter.get("/contributions", async (req, res) => {
   const status = String(req.query.status ?? "pending");
