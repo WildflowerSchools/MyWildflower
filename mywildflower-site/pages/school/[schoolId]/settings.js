@@ -5,6 +5,7 @@ import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import useSchool from "@hooks/useSchool";
 import useAuth from "@lib/utils/useAuth";
 import AreaPage from "@components/AreaPage";
+import SupportAccess from "@components/settings/SupportAccess";
 import { AREA_SETTINGS, OLD_TAB } from "@components/settings";
 
 export default function SchoolSettings() {
@@ -25,6 +26,7 @@ export default function SchoolSettings() {
       tab={tab}
       onTab={setTab}
     >
+      {schoolId && tab === "staff" ? <SupportAccess key={schoolId} schoolId={schoolId} /> : null}
       {schoolId ? <area.Panel key={tab} schoolId={schoolId} /> : null}
     </AreaPage>
   );

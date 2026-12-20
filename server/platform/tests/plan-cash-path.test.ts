@@ -254,3 +254,21 @@ assert.equal(capacityCase(20).years[0].cashChange, 30000);
 assert.equal(capacityCase(16).years[0].cashChange, -18000);
 assert.equal(capacityCase(16).comparison!.base.negativeGap, 18000);
 console.log("Monthly cash path checks passed.");
+
+const startRisk = (settings: Partial<CashSettings> = {}) => run([
+  year({ students: 10, tuition: 12000, publicFunding: 12000, personnel: 24000 }),
+], { serviceMonths: 12, openingCash: 1500, reserve: 1000, ...settings }).comparison!.enrollment;
+const risk = startRisk()!;
+assert.equal(risk.short.endChange,-200);
+assert.equal(risk.longer.endChange,-600);
+assert.equal(risk.combined!.endChange,-1600);
+assert.equal(risk.combined!.low.closing,-100);
+assert.equal(risk.combined!.low.waiting,1000);
+assert.equal(risk.combined!.low.missed,600);
+assert.equal(risk.longer.gap,100);
+assert.equal(risk.combined!.gap,1100);
+assert.equal(startRisk({publicLagMonths:12})!.longer.endChange,-300);
+assert.equal(startRisk({familyPrepayment:100}),null);
+assert.equal(startRisk({openingCash:null}),null);
+assert.equal(run([year({students:0})]).comparison!.enrollment,null);
+assert.equal(run([year({students:1,tuition:100})]).comparison!.enrollment!.combined,null);

@@ -127,6 +127,33 @@ function CashChange({ year }) {
   </Details>;
 }
 
+function LateStart({ test }) {
+  const risk = test.enrollment;
+  if (!risk) return null;
+  const { short, longer, combined, students } = risk;
+  const example = combined || longer;
+  const { low } = example;
+  const trials = [
+    ["One month", short],
+    ...(longer.months.length > 1 ? [[longer.months.length + " months", longer]] : []),
+    ...(combined ? [["Same start and public funds one month later", combined]] : []),
+  ];
+  return <Details title="What if one child starts late?" summary={example.firstNegative
+    ? "Cash could go negative in " + example.firstNegative : example.gap ? dollars(example.gap) + " below goal" : "Reserve holds"}>
+    <Stack spacing={1}>
+      <Note>One of the {students} children expected in the first year starts later. We use average funding per child, hold costs fixed and assume no catch-up billing.</Note>
+      <DataTable title="Compare later starts" labels={["Delay", "Lowest cash", "When", "Months below goal"]}
+        rows={trials.map(([label,t]) => [label, dollars(t.low.closing), t.low.label, t.below])} />
+      <Typography>{risk.prompt}</Typography>
+      <Details title="See the calculation" summary={risk.rule}>
+        <Note>For {example.months.join(", ")}, divide each month's tuition and public funding by {students}. Across these months the school earns {dollars(example.familyLoss)} less from families and {dollars(example.claimLoss)} less from public funding.</Note>
+        <Note>In the last example, {low.label} starts from the planned month-end balance of {dollars(low.planned)}. Subtract {dollars(low.missed)} for missing receipts due by then and {dollars(low.waiting)} for the scheduled public payment pushed back a month. That leaves {dollars(low.closing)}.</Note>
+        <Note>This tests monthly cash only. Update enrollment in the plan to recalculate staffing, membership fees and future years.</Note>
+      </Details>
+    </Stack>
+  </Details>;
+}
+
 function CompareCash({ test }) {
   if (!test) return null;
   const { base, delayed } = test;
@@ -138,6 +165,7 @@ function CompareCash({ test }) {
       <Typography>Lowest projected month-end balance · {dollars(base.low)} in {base.lowMonth}</Typography>
       {test.delayed.low !== base.low && <Note>With public funding one month late, the low would be {dollars(delayed.low)} in {delayed.lowMonth}. These two scenarios illustrate the range of possible timing effects.</Note>}
       {base.firstTight && <Note>Largest reserve gap · {dollars(base.shortfall)}. {test.following ? "Cash rises in " + test.rebuilding + " of the next " + test.following + " months after the low." : "The low comes at the end of the forecast."}</Note>}
+      <LateStart test={test} />
       {test.options.length > 0 && <Details title="Compare possible responses" summary="Each option starts from the same plan">
         <Stack spacing={1.5}>
           {test.options.map(o => <Box key={o.title}>

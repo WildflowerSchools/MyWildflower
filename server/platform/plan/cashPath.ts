@@ -1,4 +1,5 @@
 // Planning only. Projected transactions never touch payroll, a bank or a family ledger.
+import { enrollmentRisk } from "./enrollmentRisk";
 import { z } from "zod";
 import type { FoundingPlan, FoundingYear } from "./founding";
 import type { Vision } from "./vision";
@@ -263,6 +264,8 @@ function compareCash(plan: FoundingPlan, v: Vision, rows: ReturnType<typeof sche
         ? m.closing : dollars(cents(m.closing) + cents(base.shortfall)) }))));
   }
   return { rule: "cash-timing-v2", severity, reserve, openingCash, publicLagMonths, tentative, base, delayed,
+    enrollment: openingCash === null ? null : enrollmentRisk(
+      rows.map((m,i) => ({ ...m, closing: baseline[i].closing })), plan.years[0].students, publicLagMonths, reserve, v.cash.familyPrepayment),
     following: following.length, rebuilding, options };
 }
 
