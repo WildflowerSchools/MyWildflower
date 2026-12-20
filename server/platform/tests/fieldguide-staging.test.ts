@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { FIELD_GUIDE_PATH, installStagingGuards, writeAllowed } from "../../staging";
 import { fieldGuide, fieldGuideConfigured, fieldGuideJobReady } from "../fieldguide";
+import { runStaffSync } from "../staffList";
 import { exchange } from "../facilities/fieldGuideSearch";
 import { sendStagePending } from "../journey/stage";
 import { buildCard } from "../statecards/service";
@@ -62,7 +63,7 @@ for (const answer of [
   () => Response.json(result, { status: 401 }),
   () => Response.redirect(live),
   () => new Response("<html>Login</html>"),
-  () => { throw new Error("unreachable"); },
+  () => Response.json({}, { status: 403 }),
 ]) {
   probe = answer;
   calls.length = 0;
@@ -74,6 +75,46 @@ for (const answer of [
   assert.equal(calls[0].init.body, undefined);
   assert.equal(calls[0].headers.has("x-acting-for"), false);
 }
+// Simulate a cold deployment. Only the unauthored GET can repeat, never the write.
+const messages: string[] = [];
+const { warn, info } = console;
+try {
+  console.warn = console.info = (...args) => { messages.push(args.join(" ")); };
+  for (const failure of [
+    () => { throw new DOMException(token, "TimeoutError"); },
+    () => new Response(token, { status: 503 }),
+  ]) {
+    calls.length = 0;
+    probe = () => { probe = () => Response.json(result); return failure(); };
+    await fieldGuide("POST", "/people/lookup", { actingFor: target.acting_email, body: { test: true } });
+    assert.deepEqual(calls.map(c => c.init.method), ["GET", "GET", "POST"]);
+    for (const c of calls.slice(0, 2)) {
+      assert.equal(c.headers.has("x-acting-for"), false);
+      assert.equal(c.init.body, undefined);
+      assert.equal(c.init.redirect, "manual");
+    }
+  }
+  calls.length = 0;
+  probe = () => { throw new Error(token); };
+  await assert.rejects(read(), { code: "staging_unverified" });
+  assert.deepEqual(calls.map(c => c.init.method), ["GET", "GET"]);
+  calls.length = 0;
+  probe = () => Response.json(result);
+  reply = () => { throw new Error(token); };
+  await assert.rejects(fieldGuide("POST", "/people/lookup"), { code: "unreachable" });
+  assert.deepEqual(calls.map(c => c.init.method), ["GET", "POST"]);
+  reply = () => Response.json({ staff: [] });
+  await runStaffSync();
+  assert.ok(messages.some(m => m.includes("existing staff access preserved")));
+  assert.ok(messages.some(m => m.includes("timeout")));
+  assert.ok(messages.some(m => m.includes("HTTP 503")));
+  assert.ok(!messages.join("").includes(token));
+} finally {
+  console.warn = warn;
+  console.info = info;
+}
+reply = () => Response.json({ window: null, candidates: [] });
+probe = () => Response.json({}, { status: 401 });
 assert.equal(await sendStagePending(), 0); // Never touches the outbox on a failed verification.
 probe = () => Response.json(result);
 assert.equal(await fieldGuideJobReady(), true);
@@ -91,7 +132,7 @@ for (const base of [origin, dev]) {
     if (i % 2 === 0) assert.equal(call.url, base + FIELD_GUIDE_PATH + "/staging");
     assert.equal(call.headers.get("authorization"), "Bearer " + token);
     assert.equal(call.headers.get("x-field-guide-staging-id"), id);
-    assert.equal(call.init.redirect, "error");
+    assert.equal(call.init.redirect, i % 2 === 0 ? "manual" : "error");
     assert.equal(call.init.cache, "no-store");
   }
   assert.equal(calls[3].headers.get("x-acting-for"), target.acting_email);
@@ -109,7 +150,7 @@ assert.equal(calls.length, 2);
 for (const c of calls) {
   assert.equal(c.headers.get("authorization"), "Bearer " + edge);
   assert.equal(c.headers.get("x-field-guide-staging-authorization"), "Bearer " + token);
-  assert.equal(c.init.redirect, "error");
+  assert.equal(c.init.redirect, c.url.endsWith("/staging") ? "manual" : "error");
   assert.equal(new URL(c.url).search, "");
 }
 for (const bad of [token, "", "bad token"]) {

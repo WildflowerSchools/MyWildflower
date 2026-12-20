@@ -56,7 +56,12 @@ function actingAddress(instanceId: string | null, path: string, actor: string): 
     ? "teacher@example.org" : actor;
 }
 
-async function request({ base, token, staging, instanceId, edgeToken }: Connection, method: Method, path: string, opts: Options) {
+// Only locally defined labels may reach the verification log. Never include response
+// bodies, fetch errors, URLs, request headers, or the identity of the caller.
+class ProbeFailure extends Error {
+  constructor(reason: string, readonly transient = false) { super(reason); }
+}
+async function request({ base, token, staging, instanceId, edgeToken }: Connection, method: Method, path: string, opts: Options, probe = false) {
   const url = base + FIELD_GUIDE_PATH + path;
   if (staging && (!path.startsWith("/") || !new URL(url).pathname.startsWith(FIELD_GUIDE_PATH + "/"))) {
     throw new FieldGuideError(503, "invalid_path", "Use the Field Guide integration API.");
@@ -73,16 +78,25 @@ async function request({ base, token, staging, instanceId, edgeToken }: Connecti
   let res: Response;
   try {
     res = await fetcher(url, {
-      ...(staging ? { redirect: "error", cache: "no-store" } : {}),
+      ...(staging ? { redirect: probe ? "manual" : "error", cache: "no-store" } : {}),
       method, headers, signal: AbortSignal.timeout(15_000), ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
     });
   } catch (e: any) {
+    if (probe) throw new ProbeFailure(e?.name === "TimeoutError" ? "timeout" : "transport", true);
     throw new FieldGuideError(0, "unreachable", `Field Guide could not be reached (${e?.name === "TimeoutError" ? "timed out" : "network error"}).`);
+  }
+  if (probe && (res.redirected || !res.ok)) {
+    void res.body?.cancel().catch(() => {});
+    if (res.redirected || (res.status >= 300 && res.status < 400)) throw new ProbeFailure("redirect");
+    throw new ProbeFailure("HTTP " + res.status, [502, 503, 504].includes(res.status));
   }
   if (staging && (res.redirected || !/^application\/json(?:\s*;|$)/i.test(res.headers.get("content-type") ?? ""))) {
     throw new FieldGuideError(503, "invalid_response", "The Field Guide test copy did not return a direct JSON response.");
   }
-  const text = await res.text();
+  const text = await res.text().catch(error => {
+    if (probe) throw new ProbeFailure("interrupted response", true);
+    throw error;
+  });
   let body: any = null;
   try { body = text ? JSON.parse(text) : null; } catch { /* checked below */ }
   if (staging && (!body || typeof body !== "object")) {
@@ -99,11 +113,26 @@ async function request({ base, token, staging, instanceId, edgeToken }: Connecti
  * A failed probe is a service outage, not a refusal by a teacher or a permanent failure of an outbox entry. */
 async function verify(target: Connection) {
   if (!target.instanceId) return;
-  try {
-    const r = await request(target, "GET", "/staging", {});
-    if (r.environment === "staging" && r.ready === true && r.instanceId === target.instanceId
-      && typeof r.revision === "string" && /^[\da-f]{7,64}$/i.test(r.revision)) return;
-  } catch { /* Never include a response from an unverified server. */ }
+  // Autoscale can take longer than one request deadline. Only retry the
+  // identity GET. Never retry an operation, even if its response was lost.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const started = Date.now();
+    try {
+      const r = await request(target, "GET", "/staging", {}, true);
+      if (r.environment !== "staging") throw new ProbeFailure("wrong environment");
+      if (r.instanceId !== target.instanceId) throw new ProbeFailure("wrong instance");
+      if (r.ready !== true) throw new ProbeFailure("not ready");
+      if (typeof r.revision !== "string" || !/^[\da-f]{7,64}$/i.test(r.revision)) throw new ProbeFailure("invalid revision");
+      if (attempt > 1) console.info("[staging] Field Guide verification recovered on retry.");
+      return;
+    } catch (error) {
+      const reason = error instanceof ProbeFailure ? error.message : "invalid response";
+      const retry = attempt === 1 && error instanceof ProbeFailure && error.transient;
+      console.warn(`[staging] Field Guide verification: ${reason} after ${Date.now() - started}ms; ${retry ? "retrying" : "stopped"}.`);
+      if (!retry) break;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
   throw new FieldGuideError(503, "staging_unverified", "Could not verify the Field Guide test copy. Check its deployment and staging settings.");
 }
 

@@ -9,6 +9,7 @@
 // The copy runs at startup and every hour. A failed call, an unreadable answer or an empty list is logged and the
 // list already in the database is kept, so a Field Guide outage never takes anyone's access away.
 
+import { isStaging, stagingFieldGuideTarget } from "../staging";
 import { asSystem } from "./db";
 import { fieldGuide, fieldGuideConfigured } from "./fieldguide";
 
@@ -88,7 +89,14 @@ export async function runStaffSync(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    const r = await syncStaffFromFieldGuide();
+    // The dedicated sandbox intentionally has no Foundation staff. Confirm the
+    // authenticated read without replacing the tester list with an empty roster.
+    const body = await fieldGuide("GET", "/staff");
+    if (isStaging() && stagingFieldGuideTarget()?.instanceId && Array.isArray(body?.staff) && body.staff.length === 0) {
+      console.info("[staging] Field Guide verified. Empty demo roster, existing staff access preserved.");
+      return;
+    }
+    const r = await replaceStaffList(parseStaffList(body));
     console.log(`[staff] staff list copied from Field Guide: ${r.people} people, ${r.count} addresses (+${r.added.length} -${r.removed.length})`);
   } catch (e: any) {
     console.error("[staff] staff list not updated; keeping the current list:", e?.message ?? e);
