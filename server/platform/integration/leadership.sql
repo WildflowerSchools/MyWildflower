@@ -271,3 +271,52 @@ RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $$
  WHERE w.id=workflow AND w.deleted_at IS NULL AND s.deleted_at IS NULL
 $$;
 REVOKE ALL ON FUNCTION school_access.journey_allowed(bigint,bigint,bigint,boolean) FROM PUBLIC;
+
+-- School document links and signature records share the same school boundary.
+-- Read permission never authorizes sharing, signature requests or external writes.
+CREATE OR REPLACE FUNCTION platform.wf_document_access(k text)
+RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT CASE WHEN count(*)=1 THEN
+   CASE min(school_access.journey_role(u.id,u.person_id,s.id,true))
+     WHEN 'School support' THEN 'review'
+     WHEN 'Authorized board chair' THEN 'manage'
+     WHEN 'Teacher Leader' THEN 'manage'
+     WHEN 'Emerging Teacher Leader' THEN 'manage'
+     WHEN 'Startup team member' THEN 'manage'
+   END END
+ FROM mywildflower.schools s CROSS JOIN mywildflower.users u
+ JOIN platform.platform_identities i ON i.subject=u.id::text AND i.provider='email'
+   AND i.user_id=platform.wf_me() AND i.email_verified
+ WHERE s.external_identifier::text=k AND s.deleted_at IS NULL
+   AND u.id=platform.wf_mw_user_id() AND u.deleted_at IS NULL
+$$;
+REVOKE ALL ON FUNCTION wf_document_access(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION wf_document_access(text) TO wf_app;
+
+ALTER POLICY sd_select ON school_documents USING (platform.wf_document_access(school_key) IS NOT NULL);
+ALTER POLICY sd_insert ON school_documents WITH CHECK
+  (created_by=platform.wf_me() AND platform.wf_document_access(school_key)='manage');
+ALTER POLICY sd_delete ON school_documents USING (platform.wf_document_access(school_key)='manage');
+ALTER POLICY sr_select ON signature_requests USING (platform.wf_document_access(school_key) IS NOT NULL);
+ALTER POLICY sr_insert ON signature_requests WITH CHECK
+  (requested_by=platform.wf_me() AND platform.wf_document_access(school_key)='manage'
+   AND template_key IN (SELECT key FROM platform.signing_templates WHERE sent_by='school' AND active));
+
+-- Never convert temporary access into a permanent Google editor grant.
+-- Require an independent current school relationship and a verified address.
+CREATE OR REPLACE FUNCTION platform.wf_school_team_emails(k text) RETURNS SETOF text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='America/Chicago' AS $$
+BEGIN
+ IF platform.wf_document_access(k) IS DISTINCT FROM 'manage' THEN RETURN; END IF;
+ RETURN QUERY
+ SELECT DISTINCT i.email::text FROM mywildflower.schools s
+ JOIN mywildflower.school_relationships r ON r.school_id=s.id AND r.deleted_at IS NULL
+ JOIN mywildflower.users u ON u.person_id=r.person_id AND u.deleted_at IS NULL
+ JOIN platform.platform_identities i ON i.subject=u.id::text AND i.provider='email' AND i.email_verified
+ WHERE s.external_identifier::text=k AND s.deleted_at IS NULL
+   AND coalesce((to_jsonb(r)->>'start_date')::date,current_date)<=current_date
+   AND (r.end_date IS NULL OR r.end_date>current_date)
+   AND i.email=lower(to_jsonb(u)->>'email')
+   AND school_access.journey_role(u.id,u.person_id,s.id,false)
+     IN ('Teacher Leader','Emerging Teacher Leader','Startup team member');
+END $$;

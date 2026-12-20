@@ -4,6 +4,7 @@
 
 import { asSystem, asUser, type Q } from "../db";
 import * as g from "./google";
+import { documentAccess } from "./access";
 import { PREFILLS, prefillCopy, type Prefill } from "./prefill";
 
 export class DocsError extends Error {
@@ -75,9 +76,10 @@ export async function deleteTemplate(userId: string, key: string) {
   return listTemplates(userId);
 }
 
-async function canUse(q: Q, schoolKey: string) {
-  const [r] = await q<{ ok: boolean }>("SELECT (wf_is_support_team() OR $1 IN (SELECT wf_my_school_keys())) AS ok", [schoolKey]);
-  if (!r?.ok) throw new DocsError(403, "You can only see and add documents for your own school.");
+async function canUse(q: Q, schoolKey: string, write = false) {
+  const access = await documentAccess(q, schoolKey);
+  if (write ? !access.write : !access.read) throw new DocsError(403, access.combined ? "You do not have permission for this document action." : "You can only see and add documents for your own school.");
+  return access;
 }
 
 /** A school's documents, newest first, with who last edited each one in Google Drive (when it can be read). */
@@ -120,7 +122,12 @@ export async function schoolFolder(schoolKey: string, schoolName: string): Promi
 }
 
 export const teamEmails = (who: Person, schoolKey: string) =>
-  run(who.userId, (q) => q<{ e: string }>("SELECT e FROM wf_school_team_emails($1) e", [schoolKey])).then((r) => [who.email, ...r.map((x) => x.e)]);
+  run(who.userId, async (q) => {
+    const access = await canUse(q, schoolKey, true);
+    const rows = await q<{ e: string }>("SELECT e FROM wf_school_team_emails($1) e", [schoolKey]);
+    const emails = rows.map((x) => x.e);
+    return access.combined ? emails : [who.email, ...emails];
+  });
 
 /**
  * Make the school's own copy of a template, in the school's Drive folder, shared (edit) with the school's
@@ -134,7 +141,7 @@ export async function addDoc(who: Person, b: { schoolKey?: unknown; schoolName?:
 
   let template: any = null;
   await run(who.userId, async (q) => {
-    await canUse(q, schoolKey);
+    await canUse(q, schoolKey, true);
     if (typeof b.templateKey === "string") {
       [template] = await q("SELECT * FROM school_doc_templates WHERE key = $1 AND active", [b.templateKey]);
       if (!template) throw new DocsError(404, "That template isn't available.");
@@ -166,7 +173,7 @@ export async function addDoc(who: Person, b: { schoolKey?: unknown; schoolName?:
   return { document: shapeDoc(row, file), shared: share.shared, notShared: share.skipped, prefilled };
 }
 
-/** Share a school document again with everyone now at the school (new staff, a new board member). */
+/** Share an app-created document again with eligible current recipients. */
 export async function shareAgain(who: Person, id: string) {
   const d = await getDoc(who.userId, id);
   if (!d.madeByApp) throw new DocsError(400, "MyWildflower only shares the documents it made; share this one from Google Drive.");
