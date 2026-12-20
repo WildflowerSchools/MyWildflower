@@ -34,7 +34,7 @@ jobs:
       - name: tests that need no database
         # main and staging do not always hold the same test files, so a file that is not on this branch is skipped
         run: |
-          for t in server/mywildflower/tests/mail-recipients.test.ts server/platform/tests/facilities-listing.test.ts server/tests/no-duplicates.test.ts; do
+          for t in server/tests/drive-workflows.test.ts server/tests/source-policy.test.ts server/tests/direct-drive.test.ts server/mywildflower/tests/mail-recipients.test.ts server/platform/tests/facilities-listing.test.ts server/tests/no-duplicates.test.ts; do
             if [ -f "$t" ]; then npx tsx "$t"; else echo "not on this branch: $t"; fi
           done
       - name: Network search paging rules

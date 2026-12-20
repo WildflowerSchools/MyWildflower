@@ -2,7 +2,7 @@ import { Router } from "express5";
 import { z } from "zod";
 import { and, desc, eq, getDb, inArray, itemMeta, itemVersions, items, jobs, placements, signals, sql, subjobs } from "../../db/index.js";
 import { requireUser } from "../auth.js";
-import { googleUrl, parseGoogleLink, refreshNativeItem } from "../services/native.js";
+import { driveMeta, googleUrl, parseGoogleLink, refreshNativeItem } from "../services/native.js";
 import { publishNative } from "./native.js";
 
 /** Everything the signed-in person has shared: its standing on the map, and the levers to edit, move, or retire it. */
@@ -30,7 +30,7 @@ myItemsRouter.patch("/:id", async (req, res) => {
   const db = getDb(); const set: Record<string, unknown> = {};
   if (body.title !== undefined) set.title = body.title.trim();
   if (body.description !== undefined) set.description = body.description?.trim() || null;
-  if (body.url !== undefined) { const g = parseGoogleLink(body.url); if (!g) { res.status(400).json({ error: "That is not a Google link" }); return; } set.googleFileId = g.id; set.googleKind = g.kind; set.url = googleUrl(g.kind, g.id); set.nativeModifiedAt = null; }
+  if (body.url !== undefined) { const g = parseGoogleLink(body.url); if (!g) { res.status(400).json({ error: "That is not a Google link" }); return; } if (!(await driveMeta(g.id))) { res.status(400).json({ error: "Wisdom needs access to this file. Choose it in Google Drive or ask its owner to share it with the Library account. Check that downloading is allowed." }); return; } set.googleFileId = g.id; set.googleKind = g.kind; set.url = googleUrl(g.kind, g.id); set.nativeModifiedAt = null; }
   if (Object.keys(set).length) await db.update(items).set(set).where(eq(items.id, it.id));
   if (body.subjobKeys) {
     const subs = await db.select({ id: subjobs.id, key: subjobs.key }).from(subjobs).where(inArray(subjobs.key, body.subjobKeys));
