@@ -519,6 +519,12 @@ function MeetingAttendance({ m, rows }: { m: any; rows?: AttRow[] }) {
 }
 
 // ---------- resolutions ----------
+const resolutionEffects = {
+  leadership: { label: "School leadership", summary: "Changes Teacher Leader access at this school on adoption." },
+  policy: { label: "Policy adoption", summary: "Files the policy in board documents and queues its link for the linked school’s governance documents." },
+  plan: { label: "Budget ratification", summary: "Ratifies the complete school plan, including the annual budget, tuition schedule and five-year outlook." },
+};
+
 function Resolutions({ h, id, canEdit }: P) {
   const g = useGuidance();
   const list = useLoad(() => api.resolutions(id), [id]);
@@ -533,7 +539,14 @@ function Resolutions({ h, id, canEdit }: P) {
   const [tpl, setTpl] = useState(() => new URLSearchParams(window.location.search).get("resolution") ?? ""); const [meetingId, setMeetingId] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const shown = (list.data ?? []).filter((r) => !q || `${r.number} ${r.title} ${r.body}`.toLowerCase().includes(q.toLowerCase()));
+  const [category, setCategory] = useState("all");
+  const [policyKey, setPolicyKey] = useState("");
+  const [policyTitle, setPolicyTitle] = useState("");
+  const [policyUrl, setPolicyUrl] = useState("");
+  const policy = tpl === "adopt_policy";
+  const shown = (list.data ?? []).filter(r =>
+    (category === "all" || (category === "actions" ? !!r.effect : category === "plan" ? r.effect === "plan" : !r.effect)) &&
+    (!q || `${r.number} ${r.title} ${r.body}`.toLowerCase().includes(q.toLowerCase())));
   const template = g?.resolutionTemplates.find((t) => t.key === tpl);
   // Meetings a resolution can go on: planned, not archived (archived meetings don't show anywhere here).
   const upcoming = (meetings.data ?? []).filter((m) => m.status === "planned" && !m.archivedAt && m.minutesStatus !== "approved").reverse();
@@ -542,22 +555,62 @@ function Resolutions({ h, id, canEdit }: P) {
     <>
       <Err msg={error || list.error || options.error} onClose={clear} />
       {canEdit && g ? (
-        <Card title="Draft a resolution" intro="Start from one of the Library's samples, then fill in every [bracket]. Check it against your bylaws. Adding it to a meeting puts it on that agenda as a decision.">
+        <Card title="Draft a resolution" intro="Choose a resolution with an action to update school records on adoption. Other resolutions record the board’s decision.">
           <div className="grid gap-2 sm:grid-cols-[1fr_14rem_auto]">
-            <select className={input} value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Your own words</option>{g.resolutionGroups.map((grp) => <optgroup key={grp.key} label={grp.title}>{g.resolutionTemplates.filter((t) => t.group === grp.key).map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</optgroup>)}</select>
-            <select className={input} value={meetingId} onChange={(e) => setMeetingId(e.target.value)}><option value="">Not on a meeting yet</option>{upcoming.map((m) => <option key={m.id} value={m.id}>{fmtDate(m.meetsOn)} {m.title}</option>)}</select>
-            <button className={btn} onClick={() => act(async () => { const r = await api.draftResolution(id, tpl ? { templateKey: tpl, meetingId: meetingId || null } : { title: "New resolution", body: "RESOLVED, that ", meetingId: meetingId || null }); setOpen(r.id); })}>Draft</button>
+            <select className={input} aria-label="Resolution type" value={tpl} onChange={e => {
+              setTpl(e.target.value);
+              if (e.target.value === "school-plan") { setCategory("plan"); setQ(""); }
+              else if (category === "plan") setCategory("all");
+            }}>
+              <option value="">Your own words</option>
+              <optgroup label="Resolutions with actions">
+                {options.data?.enabled && <option value="leadership">Appoint or remove a Teacher Leader</option>}
+                <option value="adopt_policy">Adopt and file a policy</option>
+                <option value="school-plan">Ratify the school plan and budget</option>
+              </optgroup>
+              {g.resolutionGroups.map(grp => <optgroup key={grp.key} label={grp.title}>
+                {g.resolutionTemplates.filter(t => t.group === grp.key && t.key !== "adopt_policy").map(t =>
+                  <option key={t.key} value={t.key}>{t.title}</option>)}
+              </optgroup>)}
+            </select>
+            {tpl !== "school-plan" && tpl !== "leadership" && <>
+              <select className={input} aria-label="Board meeting" value={meetingId} onChange={e => setMeetingId(e.target.value)}>
+                <option value="">Not on a meeting yet</option>
+                {upcoming.map(m => <option key={m.id} value={m.id}>{fmtDate(m.meetsOn)} {m.title}</option>)}
+              </select>
+              <button className={btn} disabled={policy && (!policyKey || !policyUrl.trim() || (policyKey === "other" && !policyTitle.trim()))}
+                onClick={() => act(async () => {
+                  const r = await api.draftResolution(id, {
+                    meetingId: meetingId || null,
+                    ...(tpl ? { templateKey: tpl } : { title: "New resolution", body: "RESOLVED, that " }),
+                    ...(policy ? { policyKey, policyTitle, policyUrl } : {}),
+                  });
+                  setCategory("all"); setQ(""); setOpen(r.id); setPolicyTitle(""); setPolicyUrl(""); setPolicyKey("");
+                })}>Draft</button>
+            </>}
           </div>
+          {policy && <div className="mt-3 space-y-2">
+            <select aria-label="Policy type" className={input} value={policyKey} onChange={e => setPolicyKey(e.target.value)}>
+              <option value="">Choose a policy</option>
+              {g.policies.map(p => <option key={p.key} value={p.key}>{p.title}</option>)}
+              <option value="other">Other policy</option>
+            </select>
+            {policyKey === "other" && <input aria-label="Policy title" placeholder="Policy title" className={input} value={policyTitle} onChange={e => setPolicyTitle(e.target.value)} />}
+            <input aria-label="Final policy link" type="url" placeholder="https://… Link to the final policy" className={input} value={policyUrl} onChange={e => setPolicyUrl(e.target.value)} />
+            <p className={muted}>Use a link to the final version that directors can open. Adoption saves the link in board documents. {h.board.fgSchoolId ? "It also queues the link for Field Guide governance documents." : "This board has no linked Field Guide school."} File sharing stays unchanged.</p>
+          </div>}
+          {tpl === "school-plan" && <p className="mt-3">A Teacher Leader submits the complete plan from Planning. Open that proposal in the log below to vote on the budget, tuition and five-year outlook together.</p>}
+          {tpl === "approve_budget" && <p className="mt-3">This sample records a vote only. To ratify a budget in Planning, use the submitted school plan.</p>}
           {template ? <p className="mt-2 text-xs text-[#6B6B6B]">When: {template.when} {template.dated ? <span className="text-[#8A5A00]">{template.dated} </span> : null}<a className="underline" href={template.cardPath} target="_blank" rel="noreferrer">See it in Wisdom</a></p> : null}
         </Card>
       ) : null}
-      {canEdit && options.data?.enabled ? (
+      {canEdit && options.data?.enabled && tpl === "leadership" ? (
         <Card title="School leadership" intro="The board may appoint anyone with a verified, linked MyWildflower account, including the chair. No current Teacher Leader is required.">
           <form className="flex flex-wrap items-end gap-2 mb-3" onSubmit={e => {
             e.preventDefault();
             void act(async () => {
               const r = await api.proposeLeadership(id, interim ? { action: "interim", email, through } : { action: "appoint", email });
-              setEmail(""); setThrough(""); setInterim(false); setQ(""); setOpen(r.id);
+              setEmail(""); setThrough(""); setInterim(false); setCategory("all"); setQ(""); setOpen(r.id);
             });
           }}>
             <label>MyWildflower email<input className={input} type="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
@@ -576,7 +629,7 @@ function Resolutions({ h, id, canEdit }: P) {
             </select>
             <button disabled={!choice} className={btn} onClick={() => choice && act(async () => {
               const r = await api.proposeLeadership(id, choice);
-              setTarget(""); setQ(""); setOpen(r.id);
+              setTarget(""); setCategory("all"); setQ(""); setOpen(r.id);
             })}>Draft for a vote</button>
           </div>
           )}
@@ -584,6 +637,12 @@ function Resolutions({ h, id, canEdit }: P) {
         </Card>
       ) : null}
       <Card title="Resolutions log" right={<input className={`${input} w-56`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />}>
+        <select className={input} aria-label="Filter resolutions" value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="all">All resolutions</option>
+          <option value="actions">Resolutions with actions</option>
+          <option value="plan">School plan votes</option>
+          <option value="other">Other resolutions</option>
+        </select>
         {list.data && !shown.length ? <p className={muted}>None yet.</p> : null}
         <ul className="divide-y divide-[#F0F0F0]">
           {shown.map((r) => <ResolutionRow key={r.id} r={r} h={h} boardId={id} canEdit={canEdit} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} act={act} upcoming={upcoming} meetingName={meetingName} />)}
@@ -603,15 +662,23 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, 
   const names = Object.fromEntries(h.members.map((m) => [m.id, m.name || m.email]));
   const myVoting = h.members.find((m) => m.id === h.myMemberId && m.voting)?.id ?? null;
   const draft = r.status === "draft";
-  const leadership = r.templateKey?.startsWith("school-access-");
+  const leadership = r.effect === "leadership";
+  const effect = r.effect ? resolutionEffects[r.effect] : null;
   return (
     <li className="py-3">
       <button className="flex w-full items-center justify-between gap-3 text-left" onClick={onToggle}>
-        <span><span className="text-xs text-[#6B6B6B]">{r.number || "Draft"}</span> <strong className="text-[#007E77]">{r.title}</strong>{draft ? <span className="ml-2 text-xs text-[#6B6B6B]">{r.meetingId && meetingName[r.meetingId] ? `On the agenda for ${meetingName[r.meetingId]}` : "Not on a meeting yet"}</span> : null}</span>
+        <span><span className="text-xs text-[#6B6B6B]">{r.number || "Draft"}</span> <strong className="text-[#007E77]">{r.title}</strong>{effect && <Badge tone="plain">{effect.label}</Badge>}{draft ? <span className="ml-2 text-xs text-[#6B6B6B]">{r.meetingId && meetingName[r.meetingId] ? `On the agenda for ${meetingName[r.meetingId]}` : "Not on a meeting yet"}</span> : null}</span>
         <span className="flex items-center gap-2 text-xs text-[#6B6B6B]">{r.adoptedOn ? fmtDate(r.adoptedOn) : null}<Badge tone={r.status === "adopted" ? "good" : r.status === "draft" ? "warn" : "plain"}>{r.status}</Badge></span>
       </button>
       {open ? (
         <div className="mt-3 space-y-3">
+          {effect && <div className="rounded-lg bg-[#eff8f6] p-3 text-sm">
+            <strong>{effect.label}</strong>
+            {draft && <p>{r.effect === "policy" && !h.board.fgSchoolId ? "Files the policy in board documents only. No Field Guide school is linked." : effect.summary}</p>}
+            {r.policyUrl && <a href={r.policyUrl} target="_blank" rel="noreferrer" className="underline">Open the policy for this vote</a>}
+          </div>}
+          {draft && !effect && r.templateKey === "adopt_policy" && <p>This earlier draft has no attached policy. To file it automatically, draft a new policy resolution with the final link.</p>}
+          {draft && !effect && r.templateKey === "approve_budget" && <p>This records a vote only. Use a submitted school plan to change the approved budget in Planning.</p>}
           {draft || r.votes?.length ? <VoteBox votes={r.votes ?? []} names={names} myId={myVoting} open={draft} onVote={(v) => act(() => api.vote(boardId, "resolution", r.id, v))} /> : null}
           {draft && canEdit ? (
             <>
@@ -623,8 +690,10 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, 
                   {upcoming.map((m) => <option key={m.id} value={m.id}>{fmtDate(m.meetsOn)} {m.title}</option>)}
                 </select>
               </Field>
+              {effect ? <p className="whitespace-pre-wrap break-words">{r.body}</p> : <>
               <Field label="Title"><Text value={r.title} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { title: v }))} /></Field>
               <Field label="Text"><Text multiline rows={6} value={r.body} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { body: v }))} /></Field>
+              </>}
               </>}
               <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[#F0F0F0] bg-[#FAFAFA] p-3">
                 {!leadership && <>
@@ -642,7 +711,7 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, 
             <>
               <pre className="whitespace-pre-wrap font-sans text-sm">{r.body}</pre>
               {r.votesYes !== null ? <p className="text-xs text-[#6B6B6B]">Vote: {r.votesYes} in favor, {r.votesNo ?? 0} against, {r.votesAbstain ?? 0} abstaining.</p> : null}
-              {r.status === "adopted" && canEdit && !leadership ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Record that the board rescinded this resolution?")) void act(() => api.decideResolution(boardId, r.id, { status: "rescinded" })); }}>Record as rescinded</button> : null}
+              {r.status === "adopted" && canEdit && !leadership && r.effect !== "plan" ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Record that the board rescinded this resolution?")) void act(() => api.decideResolution(boardId, r.id, { status: "rescinded" })); }}>Record as rescinded</button> : null}
             </>
           )}
         </div>

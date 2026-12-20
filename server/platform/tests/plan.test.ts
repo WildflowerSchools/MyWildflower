@@ -172,6 +172,7 @@ await check("the budget goes to the board; withdraw takes it back; adopted makes
   assert.ok(!(await board.listResolutions(tl.userId, boardId)).some((x: any) => /Operating budget/.test(x.title)), "its draft resolution is gone");
   r = await s.sendToBoard(tl, first.id, await reviewed(first.id));
   const res = (await board.listResolutions(tl.userId, boardId)).find((x: any) => x.id === r.resolution.id)!;
+  assert.equal(res.effect, "plan");
   assert.match(res.body, /Total income/);
   assert.match(res.body, /five-year outlook/);
   assert.ok(!res.body.includes("52,000"));

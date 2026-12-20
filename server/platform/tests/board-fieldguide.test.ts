@@ -177,6 +177,32 @@ await check("bylaws go to Field Guide; when it can't be reached the change waits
   await sendPending();
   assert.equal(sentFor("POST", `/schools/${S}/governance-docs`).length, before, "Field Guide doesn't keep budgets");
 });
+await check("only adoption files the exact policy once with the linked school", async () => {
+  const policyUrl = "https://example.org/policies/retention-v2.pdf";
+  const draft = { templateKey: "adopt_policy", policyKey: "retention", policyUrl };
+  const docs = () => sentFor("POST", `/schools/${S}/governance-docs`).filter(c => c.body.link === policyUrl);
+  const local = async () => (await b.listDocuments(tl, boardId)).documents.filter(d => d.url === policyUrl);
+  await assert.rejects(b.saveResolution(tlA, boardId, { ...draft, policyUrl: "http://example.org" }), /HTTPS/);
+  const failed = await b.saveResolution(tlA, boardId, draft);
+  await b.decideResolution(tlA, boardId, failed.id, { status: "failed", votesNo: 2 });
+  const r = await b.saveResolution(tlA, boardId, draft);
+  assert.equal(r.effect, "policy");
+  assert.equal(r.policyUrl, policyUrl);
+  await assert.rejects(b.saveResolution(tlA, boardId, { id: r.id, body: "Replace policy" }), /locked/);
+  await sendPending();
+  assert.equal(docs().length, 0);
+  assert.equal((await local()).length, 0);
+  const vote = { status: "adopted", votesYes: 2, adoptedOn: "2026-11-20" };
+  await b.decideResolution(tlA, boardId, r.id, vote);
+  await b.decideResolution(tlA, boardId, r.id, vote);
+  await sendPending();
+  assert.equal((await local()).length, 1);
+  assert.equal(docs().length, 1);
+  assert.equal(docs()[0].body.type, "Document Retention policy");
+  assert.equal(docs()[0].body.date, vote.adoptedOn);
+  const text = await b.saveResolution(tlA, boardId, { title: r.title, body: r.body, policyUrl });
+  assert.equal(text.effect, null);
+});
 await check("an adopted resolution is recorded in Field Guide", async () => {
   const r = await b.saveResolution(tlA, boardId, { title: "Open a bank account", body: "Resolved, that the school opens an account." });
   await b.decideResolution(tlA, boardId, r.id, { status: "adopted", votesYes: 2, adoptedOn: "2026-11-20" });

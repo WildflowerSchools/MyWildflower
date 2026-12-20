@@ -45,7 +45,7 @@ export interface AgendaItem {
   votesAbstain: number | null; recused: string; calendarItemId: string | null; resolutionId: string | null;
 }
 export interface CalendarItem { id: string; schoolYear: number; title: string; kind: string; detail: string; source: string | null; dueOn: string; meetingId: string | null; status: "open" | "done" | "skipped"; doneOn: string | null; note: string }
-export interface Resolution { votes?: Vote[]; id: string; number: string; title: string; body: string; templateKey: string | null; method: string; meetingId: string | null; status: "draft" | "adopted" | "failed" | "rescinded"; adoptedOn: string | null; votesYes: number | null; votesNo: number | null; votesAbstain: number | null }
+export interface Resolution { effect: "leadership" | "policy" | "plan" | null; policyUrl: string | null; votes?: Vote[]; id: string; number: string; title: string; body: string; templateKey: string | null; method: string; meetingId: string | null; status: "draft" | "adopted" | "failed" | "rescinded"; adoptedOn: string | null; votesYes: number | null; votesNo: number | null; votesAbstain: number | null }
 export interface Action { id: string; meetingId: string | null; title: string; owner: string; dueOn: string | null; doneOn: string | null }
 export interface BoardHome {
   board: Board; members: Member[]; myMemberId: string | null; checks: Check[]; upcoming: Meeting[]; recent: Meeting[]; due: CalendarItem[];
