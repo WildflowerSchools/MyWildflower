@@ -78,7 +78,6 @@ export function UserProvider({ children }) {
 
   useEffect(() => {
     if (error) {
-      console.error(error);
       // Sign out only when the sign-in itself is no good: the server refused it, the account
       // is gone, or the saved token cannot be read. A server restart or a dropped connection
       // is not a reason to sign someone out; the request is tried again by itself.

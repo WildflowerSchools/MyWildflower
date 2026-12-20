@@ -24,8 +24,8 @@ class ErrorBoundary extends Component {
     return { hasError: true };
   }
 
-  componentDidCatch(error, errorInfo) {
-    console.error("Page error", error, errorInfo?.componentStack);
+  componentDidCatch() {
+    console.error("Page error");
   }
 
   render() {
@@ -86,10 +86,13 @@ function MyApp({ Component, pageProps }) {
     return code === "ECONNABORTED" || message.includes("timeout");
   };
 
-  const reportError = (err, key) => {
+  const reportError = (err) => {
     if (!err) return;
     if (isAbortCancelError(err) || isHiddenTabTimeout(err)) return;
-    console.error("Request failed", key, err);
+    // A serialized SWR key can include a bearer token. Axios errors can include
+    // full request headers, response data and school-specific URLs.
+    const status = err.response?.status;
+    console.error("Request failed", Number.isInteger(status) && status >= 100 && status <= 599 ? status : "unavailable");
   };
 
   return (
@@ -104,10 +107,7 @@ function MyApp({ Component, pageProps }) {
           <StagingBanner />
           <SWRConfig
             value={{
-              onError: (err, key) => {
-                // AbortError is ignored;
-                reportError(err, key);
-              },
+              onError: reportError,
 
               // Only skip retries for cancels or hidden-tab timeouts
               shouldRetryOnError: (err) => {
