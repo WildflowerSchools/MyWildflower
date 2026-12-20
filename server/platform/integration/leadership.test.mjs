@@ -3,6 +3,9 @@ import pg from "pg";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 if (process.env.DATABASE_URL !== "postgresql://postgres@127.0.0.1:56187/dbstage") throw Error("Run in rehearsal only");
+process.env.MW_STAGING="1";
+const {mayReviewWorkflow,mayActForSchool,mayActForWorkflow,personMayActForWorkflow}=await import("../../mywildflower/api/access.ts");
+const {mySchools,myWorkflows,workflowFor}=await import("../../mywildflower/api/connector.ts");
 const c = new pg.Client({connectionString:process.env.DATABASE_URL});
 await c.connect();
 const q = async (sql,args=[]) => (await c.query(sql,args)).rows;
@@ -20,17 +23,28 @@ try {
  CREATE TABLE mywildflower.schools(id int,external_identifier text,fg_school_id uuid,deleted_at date,name text,workflow_id int);
  CREATE TABLE mywildflower.people(id int,fg_person_id uuid,deleted_at date);
  CREATE TABLE mywildflower.school_relationships(id int,school_id int,person_id int,deleted_at date,end_date date);
- CREATE TABLE mywildflower.taggings(tag_id int,taggable_id int,context text,taggable_type text);
+ CREATE TABLE mywildflower.taggings(tag_id int,taggable_id int,context text,taggable_type text,id int);
+ CREATE TABLE mywildflower.addresses(id int,addressable_type text,addressable_id int,city text,state text,deleted_at date);
+ CREATE TABLE mywildflower.workflow_instance_processes(id int,workflow_id int,external_identifier text,title text,position int,
+   steps_count int,completed_steps_count int,completion_status text,dependency_cache int,suggested_start_date date,due_date date,
+   completed_at date,deleted_at date);
  CREATE TABLE mywildflower.tags(id int,name text);
- CREATE TABLE mywildflower.ssj_teams(workflow_id int,ops_guide_id int,regional_growth_lead_id int,deleted_at date);
- CREATE TABLE mywildflower.workflow_instance_workflows(id int,external_identifier text,school_id int,definition_id int,deleted_at date);
- CREATE TABLE mywildflower.workflow_definition_workflows(id int,recurring boolean);
+ CREATE TABLE mywildflower.ssj_team_members(ssj_team_id int,person_id int,status text,deleted_at date);
+ CREATE TABLE mywildflower.ssj_teams(id int,temp_name text,workflow_id int,ops_guide_id int,regional_growth_lead_id int,deleted_at date);
+ CREATE TABLE mywildflower.workflow_instance_workflows(id int,current_phase text,external_identifier text,school_id int,definition_id int,deleted_at date);
+ CREATE TABLE mywildflower.workflow_definition_workflows(id int,name text,recurring boolean);
+ INSERT INTO mywildflower.workflow_instance_workflows(id,external_identifier,school_id) VALUES (10,'journey',1),(11,'other',2);
+ INSERT INTO mywildflower.ssj_teams(id,workflow_id) VALUES(5,10);
+ INSERT INTO mywildflower.ssj_team_members VALUES(5,1,'active');
  INSERT INTO mywildflower.users VALUES(1,1),(2,2);
  INSERT INTO mywildflower.school_relationships VALUES(1,1,1);
  INSERT INTO mywildflower.tags VALUES(1,'Teacher Leader');
  INSERT INTO mywildflower.taggings VALUES(1,1,'roles','SchoolRelationship')`);
  await q("INSERT INTO mywildflower.people VALUES(1,$1),(2,$2)",[tl,chair]);
  await q("INSERT INTO mywildflower.schools VALUES(1,'demo',$1)",[school]);
+ const guide=await val("INSERT INTO public.people(first_name,last_name) VALUES('Guide','Example') RETURNING id");
+ await q("INSERT INTO mywildflower.users VALUES(3,3)");
+ await q("INSERT INTO mywildflower.people VALUES(3,$1)",[guide]);
  const ids=[];
  for(let i=1;i<=3;i++){
   const email='member'+i+'@example.org';
@@ -45,6 +59,52 @@ try {
  const adopt=id=>q("UPDATE board_resolutions SET status='adopted',adopted_on=current_date WHERE id=$1",[id]);
  const deny=async fn=>{await q('SAVEPOINT denied'); await assert.rejects(fn,{code:'23514'});await q('ROLLBACK TO denied')};
  await q(await readFile(new URL("leadership.sql",import.meta.url),"utf8"));
+ await q(`CREATE ROLE journey_rehearsal NOLOGIN;
+ GRANT USAGE ON SCHEMA mywildflower,school_access TO journey_rehearsal;
+ GRANT SELECT ON ALL TABLES IN SCHEMA mywildflower TO journey_rehearsal;
+ GRANT EXECUTE ON FUNCTION school_access.journey_role(bigint,bigint,bigint,boolean),
+   school_access.journey_allowed(bigint,bigint,bigint,boolean) TO journey_rehearsal`);
+ assert.equal(await val("SELECT has_table_privilege('journey_rehearsal','school_access.decisions','SELECT')"),false);
+ assert.equal(await val("SELECT has_function_privilege('wf_app','school_access.journey_role(bigint,bigint,bigint,boolean)','EXECUTE')"),false);
+ const journey=async (person,allowed,account=person,review=allowed)=>{
+  await q("SAVEPOINT api");
+  await q("SET LOCAL ROLE journey_rehearsal");
+  await q("SET LOCAL search_path=mywildflower,platform,public");
+  const opts={pool:c,frontendUrl:"https://example.org",isStaff:async()=>true};
+  const user={id:account,person_id:person,is_admin:true};
+  const me={userId:account,personId:person,isAdmin:true,isStaff:true};
+  assert.equal(await mayReviewWorkflow(opts,user,10),review);
+  assert.equal(await mayActForSchool(opts,user,1),allowed);
+  assert.equal(await mayActForWorkflow(opts,user,10),allowed);
+  if(account===person) assert.equal(await personMayActForWorkflow(opts,c,person,10),allowed);
+  assert.equal(await mayActForWorkflow(opts,user,11),false);
+  assert.deepEqual((await myWorkflows(opts,me)).map(w=>w.id),review?[10]:[]);
+  const listing=await mySchools(opts,me);
+  assert.deepEqual(listing.schools.map(s=>s.id),review?['demo']:[]);
+  if(person===2 && review) assert.deepEqual(listing.schools[0].yourRoles,['Authorized board chair']);
+  if(review) assert.equal((await workflowFor(opts,me,'journey')).id,10);
+  else await assert.rejects(workflowFor(opts,me,'journey'),/No checklist/);
+  await q("ROLLBACK TO api");
+  await q("RELEASE api");
+ };
+ // Simulate standalone staging without changing any real schema or known role data.
+ await q("SAVEPOINT split");
+ await q("ALTER SCHEMA school_access RENAME TO hidden_for_split_test");
+ await q("SET LOCAL search_path=mywildflower,platform,public");
+ const split={pool:c};
+ assert.equal(await mayActForSchool(split,{id:1,person_id:1},1),true);
+ assert.equal(await mayActForWorkflow(split,{id:2,person_id:2},10),false);
+ assert.equal(await mayReviewWorkflow(split,{id:2,person_id:2,is_admin:true},10),true);
+ await q("ROLLBACK TO split");
+ await journey(1,true); await journey(2,false);
+ for(const role of ['Startup Ops Guide','Finance Support']){
+  const assignment=await val("INSERT INTO public.partner_school_support_assignments(person_id,school_id,type,start_date) VALUES($1,$2,$3,current_date-2) RETURNING id",[guide,school,role]);
+  await journey(3,false);
+  for(const action of ['allow','revoke']){
+   await q("INSERT INTO school_access.decisions(assignment_id,school_id,recipient,role,actor,authority,action) VALUES($1,$2,$3,$4,$5,'TL',$6)",[assignment,school,guide,role,tl,action]);
+   await journey(3,false,3,action==='allow' && role==='Startup Ops Guide');
+  }
+ }
  await q('SET LOCAL ROLE wf_app');
  await login(1);
  assert.equal(await manages(),false);
@@ -63,10 +123,11 @@ try {
   await vote(2,id); await deny(()=>adopt(id)); await vote(1,id); await adopt(id);
   await login(1); assert.equal(await manages(),true);
   await login(0); assert.equal(await manages(),kind==='delegate');
+  await journey(1,kind==='delegate'); await journey(2,true); await journey(2,false,1);
   if(kind==='delegate') {
    await q('SAVEPOINT temporary');
    await q("UPDATE board_resolutions SET status='rescinded' WHERE id=$1",[id]);
-   await login(1);assert.equal(await manages(),false);await q('ROLLBACK TO temporary');
+   await login(1);assert.equal(await manages(),false);await journey(2,false);await q('ROLLBACK TO temporary');
   }
  }
  await q("RESET ROLE");
@@ -74,5 +135,6 @@ try {
  assert.equal(await val("SELECT count(*)::int FROM public.people_schools WHERE person_id=$1",[chair]),0);
  await q("UPDATE public.board_service SET actual_service_end=current_date-1 WHERE person_id=$1",[chair]);
  await login(1);assert.equal(await manages(),false);
- console.log("Leadership handoff passed");
+ await journey(2,false);
+ console.log("Leadership handoff and journey access passed");
 } finally {await c.query("ROLLBACK"); await c.end()}

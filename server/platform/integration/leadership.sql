@@ -220,3 +220,54 @@ BEGIN
       AND t.name IN ('Teacher Leader', 'Emerging Teacher Leader')
   );
 END $$;
+
+-- Combined staging only. The legacy API passes the session's account AND person.
+-- A null account is for eligibility checks of a proposed assignee only.
+CREATE OR REPLACE FUNCTION school_access.journey_role(account bigint, person bigint, school bigint, reviewing boolean)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='America/Chicago' AS $$
+DECLARE actor uuid; destination uuid;
+BEGIN
+ SELECT p.fg_person_id,s.fg_school_id INTO actor,destination
+ FROM mywildflower.people p JOIN mywildflower.schools s ON s.id=school AND s.deleted_at IS NULL
+ JOIN public.people fp ON fp.id=p.fg_person_id AND fp.archived_at IS NULL
+ JOIN public.schools fs ON fs.id=s.fg_school_id AND fs.archived_at IS NULL
+ WHERE p.id=person AND p.deleted_at IS NULL
+ AND EXISTS (SELECT FROM mywildflower.users u JOIN platform.platform_identities i
+   ON i.subject=u.id::text AND i.provider='email' AND i.email_verified
+   WHERE u.deleted_at IS NULL AND u.person_id=p.id AND (account IS NULL OR u.id=account));
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF school_access.chair_vote(destination,actor,current_date) IS NOT NULL THEN RETURN 'Authorized board chair'; END IF;
+ IF EXISTS (SELECT FROM public.people_schools r WHERE r.person_id=actor AND r.school_id=destination
+   AND r.role='TL' AND r.archived_at IS NULL AND public.school_role_is_current(r.started_on,r.ended_on))
+ THEN RETURN 'Teacher Leader'; END IF;
+ IF reviewing AND account IS NOT NULL AND EXISTS (
+   SELECT FROM school_access.current_support a WHERE a.school_id=destination
+     AND a.person_id=actor AND a.scope='school' AND a.allowed
+ ) THEN RETURN 'School support'; END IF;
+ IF EXISTS (SELECT FROM school_access.motions m WHERE m.person_id=actor AND m.school_id=destination
+   AND m.action='remove' AND m.recorded_at IS NOT NULL) THEN RETURN NULL; END IF;
+ IF EXISTS (SELECT FROM mywildflower.ssj_teams t JOIN mywildflower.ssj_team_members m ON m.ssj_team_id=t.id
+   JOIN mywildflower.workflow_instance_workflows w ON w.id=t.workflow_id AND w.deleted_at IS NULL
+   JOIN mywildflower.schools s ON s.id=school AND (s.workflow_id=w.id OR w.school_id=s.id)
+   WHERE t.deleted_at IS NULL AND m.deleted_at IS NULL AND m.person_id=person AND m.status='active'
+   AND (w.school_id IS NULL OR w.school_id=school))
+ THEN RETURN 'Startup team member'; END IF;
+ IF EXISTS (SELECT FROM mywildflower.school_relationships sr
+   JOIN mywildflower.taggings tg ON tg.taggable_type='SchoolRelationship' AND tg.taggable_id=sr.id AND tg.context='roles'
+   JOIN mywildflower.tags tt ON tt.id=tg.tag_id
+   WHERE sr.school_id=school AND sr.person_id=person AND sr.deleted_at IS NULL
+   AND (sr.end_date IS NULL OR sr.end_date>CURRENT_DATE) AND lower(tt.name)='emerging teacher leader'
+   AND coalesce((to_jsonb(sr)->>'start_date')::date,current_date)<=current_date
+   AND to_jsonb(tg)->>'deleted_at' IS NULL AND to_jsonb(tt)->>'deleted_at' IS NULL)
+ THEN RETURN 'Emerging Teacher Leader'; END IF;
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION school_access.journey_role(bigint,bigint,bigint,boolean) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION school_access.journey_allowed(account bigint, person bigint, workflow bigint, reviewing boolean)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $$
+ SELECT CASE WHEN count(*)=1 AND bool_and(w.school_id IS NULL OR w.school_id=s.id) THEN school_access.journey_role(account,person,min(s.id),reviewing) IS NOT NULL ELSE false END
+ FROM mywildflower.workflow_instance_workflows w JOIN mywildflower.schools s ON (s.id=w.school_id OR s.workflow_id=w.id)
+ WHERE w.id=workflow AND w.deleted_at IS NULL AND s.deleted_at IS NULL
+$$;
+REVOKE ALL ON FUNCTION school_access.journey_allowed(bigint,bigint,bigint,boolean) FROM PUBLIC;
