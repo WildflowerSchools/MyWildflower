@@ -93,6 +93,13 @@ to the intended release separately. Data requests carry `x-field-guide-staging-i
 incomplete settings and a mismatched database stop the request. The public health page alone cannot verify
 the connection.
 
+After publishing, check the new MyWF runtime logs. “Field Guide verified. Empty demo roster”
+means both the identity check and the staff read succeeded and current access was preserved.
+The client retries the read-only identity check once on a timeout, interrupted connection or
+HTTP 502–504. It never replays the operation. A redirect suggests checking the Replit access
+token. For 401 or 403 check both tokens and the instance ID. For an identity mismatch, stop
+and verify the database before sending any school data. Never paste credentials into logs.
+
 Check both demo schools, their roles, Planning facts and Facilities before enabling any scheduled writes.
 Review all pending changes again first. `STAGING_JOBS=1` also enables unrelated jobs, including Library refresh.
 To pause every Field Guide call, unset `FIELD_GUIDE_API_URL` and restart the staging deployment.
