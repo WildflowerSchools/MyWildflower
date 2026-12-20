@@ -15,6 +15,7 @@
  * newer modules under server/platform are; until then every route that reads or changes school data here
  * must call it.
  */
+import { isStaging } from "../../staging";
 import type { Db } from "./records";
 import type { MwOptions, UserRow } from "./types";
 
@@ -49,6 +50,18 @@ export const actsForWorkflowSql = (person: string, workflow: string) => `(
 
 const yes = async (db: Db, sql: string, args: unknown[]) => !!(await db.query(`SELECT ${sql} AS ok`, args)).rows[0]?.ok;
 
+// Combined staging has Field Guide's school_access schema. Missing functions
+// there must fail the request, never fall back to a broad legacy grant.
+export async function combinedJourney(db: Db) {
+  return isStaging() && yes(db, "to_regnamespace('school_access') IS NOT NULL", []);
+}
+
+async function combinedAccess(db: Db, user: UserRow, target: number, workflow: boolean) {
+  if (user.person_id == null || user.id == null) return false;
+  return yes(db, workflow ? "school_access.journey_allowed($1,$2,$3,false)"
+    : "school_access.journey_role($1,$2,$3,false) IS NOT NULL", [user.id, user.person_id, target]);
+}
+
 /** MyWildflower administrators and Wildflower staff may act for every school. */
 export async function actsForEverySchool(opts: MwOptions, user: Pick<UserRow, "email" | "is_admin"> | null | undefined): Promise<boolean> {
   if (!user) return false;
@@ -73,17 +86,28 @@ export const personActsForWorkflow = (db: Db, personId: number | null | undefine
 /** Whether the signed-in user may act for this school. */
 export async function mayActForSchool(opts: MwOptions, user: UserRow | undefined, schoolId: number, db: Db = opts.pool): Promise<boolean> {
   if (!user) return false;
+  if (await combinedJourney(db)) return combinedAccess(db, user, schoolId, false);
   return (await personActsForSchool(db, user.person_id, schoolId)) || (await actsForEverySchool(opts, user));
 }
 
 /** Whether the signed-in user may read or change this checklist or startup journey. */
 export async function mayActForWorkflow(opts: MwOptions, user: UserRow | undefined, workflowId: number, db: Db = opts.pool): Promise<boolean> {
   if (!user) return false;
+  if (await combinedJourney(db)) return combinedAccess(db, user, workflowId, true);
   return (await personActsForWorkflow(db, user.person_id, workflowId)) || (await actsForEverySchool(opts, user));
+}
+
+/** A consented school support assignment is read-only. Never use for writes or assignments. */
+export async function mayReviewWorkflow(opts: MwOptions, user: UserRow | undefined, workflowId: number) {
+  if (!user) return false;
+  if (!(await combinedJourney(opts.pool))) return mayActForWorkflow(opts, user, workflowId);
+  if (user.person_id == null || user.id == null) return false;
+  return yes(opts.pool, "school_access.journey_allowed($1,$2,$3,true)", [user.id, user.person_id, workflowId]);
 }
 
 /** Whether a person (for example someone being given a step) may act for the workflow's school, as themselves. */
 export async function personMayActForWorkflow(opts: MwOptions, db: Db, personId: number, workflowId: number): Promise<boolean> {
+  if (await combinedJourney(db)) return yes(db, "school_access.journey_allowed(NULL,$1,$2,false)", [personId, workflowId]);
   if (await personActsForWorkflow(db, personId, workflowId)) return true;
   const user = (await db.query("SELECT email, is_admin FROM users WHERE person_id = $1 AND deleted_at IS NULL ORDER BY id LIMIT 1", [personId])).rows[0];
   return actsForEverySchool(opts, user);
@@ -93,5 +117,5 @@ export async function personMayActForWorkflow(opts: MwOptions, db: Db, personId:
 export const NOT_YOUR_SCHOOL = {
   status: 403,
   error:
-    "You can only do this for a school you act for: as one of its teacher leaders, on its startup team, or as Wildflower staff.",
+    "You do not have access to do this for this school. Check your school and role.",
 };

@@ -8,7 +8,7 @@
  *  - a checklist or startup journey is shown only to people who may act for its school (access.ts:
  *    its teacher leaders, its startup team and that team's guides), and to admins and Wildflower staff.
  */
-import { actsForEverySchool, actsForWorkflowSql } from "./access";
+import { actsForEverySchool, actsForWorkflowSql, combinedJourney } from "./access";
 import type { MwOptions } from "./types";
 import { FINISHED, STARTED, T } from "./workflow/data";
 
@@ -186,12 +186,19 @@ export function describeWorkflow(opts: MwOptions, w: Row) {
 
 export async function myWorkflows(opts: MwOptions, me: Me): Promise<Row[]> {
   if (me.personId == null) return [];
+  if (await combinedJourney(opts.pool)) {
+    if (me.userId == null) return [];
+    return rows(opts, `${WORKFLOWS} AND school_access.journey_allowed($1,$2,w.id,true) ORDER BY w.id`, [me.userId, me.personId]);
+  }
   return rows(opts, `${WORKFLOWS} AND ${MINE("$1::bigint")} ORDER BY w.id`, [me.personId]);
 }
 
 /** The workflow with this id, if the person may see it. */
 export async function workflowFor(opts: MwOptions, me: Me, id: string): Promise<Row> {
-  const [w] = await rows(opts, `${WORKFLOWS} AND w.external_identifier = $1 AND ($2::boolean OR ${MINE("$3::bigint")})`, [
+  const [w] = await combinedJourney(opts.pool)
+    ? await rows(opts, `${WORKFLOWS} AND w.external_identifier=$1 AND $2::bigint IS NOT NULL AND school_access.journey_allowed($2,$3,w.id,true)`,
+        [String(id ?? "").trim(), me.userId, me.personId])
+    : await rows(opts, `${WORKFLOWS} AND w.external_identifier = $1 AND ($2::boolean OR ${MINE("$3::bigint")})`, [
     String(id ?? "").trim(),
     me.isAdmin || me.isStaff === true,
     me.personId,
@@ -244,7 +251,12 @@ export async function mySchools(opts: MwOptions, me: Me) {
   const schools =
     me.personId == null
       ? []
-      : await rows(
+      : await combinedJourney(opts.pool)
+        ? await rows(opts, `SELECT s.external_identifier,s.name,a.city,a.state,ARRAY[r.role] AS roles
+            FROM schools s ${ADDRESS("School","s")}
+            CROSS JOIN LATERAL school_access.journey_role($1,$2,s.id,true) AS r(role)
+            WHERE $1::bigint IS NOT NULL AND s.deleted_at IS NULL AND r.role IS NOT NULL ORDER BY s.name`, [me.userId,me.personId])
+        : await rows(
           opts,
           `SELECT s.external_identifier, s.name, a.city, a.state, ${TAGS("SchoolRelationship", "sr.id", "roles")} AS roles
              FROM school_relationships sr JOIN schools s ON s.id = sr.school_id AND s.deleted_at IS NULL ${ADDRESS("School", "s")}

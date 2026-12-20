@@ -1,6 +1,6 @@
 /** The journey and checklist endpoints: /v1/workflow/* and /v1/dashboard/*. */
 import { Router, type Request } from "express";
-import { mayActForWorkflow, NOT_YOUR_SCHOOL } from "../access";
+import { mayActForWorkflow, mayReviewWorkflow, NOT_YOUR_SCHOOL } from "../access";
 import { requireAdmin } from "../auth/middleware";
 import { newCtx, serialize, type Ctx, type Row } from "../jsonapi";
 import { transaction, update } from "../records";
@@ -37,7 +37,7 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
    * Every read and change of a checklist or journey is for people who may act for its school (access.ts);
    * MyWildflower administrators and Wildflower staff may read them all.
    */
-  const mayRead = (req: Request, workflowId: number) => mayActForWorkflow(opts, req.mwUser, workflowId);
+  const mayRead = (req: Request, workflowId: number) => mayReviewWorkflow(opts, req.mwUser, workflowId);
 
   const allDocuments = async (ctx: Ctx, wf: Row) => [
     ...(await data.instanceDocuments(ctx, wf.id)),
@@ -86,7 +86,7 @@ export function workflowRoutes(opts: MwOptions): { workflow: Router; dashboard: 
     const ctx = ctxFor(req);
     const wf = await data.workflowByExt(ctx, String(req.params.id));
     if (!wf) return res.status(404).json(NOT_FOUND);
-    if (!(await mayRead(req, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
+    if (!(await mayActForWorkflow(opts, req.mwUser, wf.id))) return res.status(403).json(NOT_YOUR_SCHOOL);
     const params = req.body?.workflow;
     if (!params || typeof params !== "object") return res.status(400).json({ error: "param is missing or the value is empty: workflow" });
     const changes: Row = {};
