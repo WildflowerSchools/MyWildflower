@@ -54,13 +54,23 @@ type Balance = { label: string; closing: number };
 export function cashPressure(rows: readonly Balance[], reserve: number) {
   if (!rows.length) return null;
   const below = rows.filter(m => m.closing < reserve);
+  // Count separate dips and their duration. Recovery is bounded by the forecast horizon.
+  let episodes = 0, streak = 0, longest = 0, lastIndex = -1;
+  rows.forEach((row, i) => {
+    if (row.closing >= reserve) { streak = 0; return; }
+    if (!streak) episodes++;
+    longest = Math.max(longest, ++streak);
+    lastIndex = i;
+  });
   const last = below.at(-1);
-  const sustained = last && rows[rows.indexOf(last) + 1];
+  const sustained = last && rows[lastIndex + 1];
   const low = rows.reduce((a, b) => a.closing <= b.closing ? a : b);
   return {
     firstTight: below[0]?.label ?? null,
     firstNegative: rows.find(m => m.closing < 0)?.label ?? null,
-    monthsBelow: below.length,
+    monthsBelow: below.length, episodes, longest,
+    monthsAfterRecovery: sustained ? rows.length - lastIndex - 1 : 0,
+    negativeGap: dollars(Math.max(0, -cents(low.closing))),
     lowMonth: low.label, low: low.closing,
     shortfall: dollars(Math.max(0, cents(reserve) - cents(low.closing))),
     recovered: sustained?.label ?? null,
@@ -262,15 +272,29 @@ export function cashPath(plan: FoundingPlan, v: Vision) {
       });
     }
     if (pressure.firstTight) {
-      insights.push({
-        title: "Below the reserve in " + pressure.firstTight,
-        detail: "The largest gap is " + money(pressure.shortfall) + " in " + pressure.lowMonth + ". "
-          + (pressure.recovered
-            ? "Month-end balances stay at or above the goal from " + pressure.recovered + ". Check which receipts could clear earlier."
-            : "The plan ends below the goal. Compare recurring costs with reliable income before adding debt."),
-        action: pressure.recovered ? "Check receipt dates" : "Review ongoing costs",
-        section: pressure.recovered ? "cash" : "costs",
-      });
+      const negative = pressure.firstNegative;
+      const recurring = pressure.episodes > 1;
+      const months = pressure.monthsBelow === 1 ? "1 month" : pressure.monthsBelow + " months";
+      const recovery = pressure.recovered
+        ? " From " + pressure.recovered + ", the remaining " + (pressure.monthsAfterRecovery === 1
+          ? "month meets the goal." : pressure.monthsAfterRecovery + " months meet the goal.")
+        : " The forecast ends below the goal.";
+      const followUp = negative ? " Check what must be paid before the next receipt."
+        : recurring || !pressure.recovered ? " Compare regular payments with reliable income."
+        : " Check when the next receipts will clear.";
+      const insight: Insight = {
+        title: negative ? "Cash turns negative in " + negative
+          : recurring ? "Cash dips below the reserve more than once" : "Below the reserve in " + pressure.firstTight,
+        detail: (tentative ? "Without the proposed loan, cash" : "Cash") + " is below the goal for " + months
+          + ". The largest gap to the goal is " + money(pressure.shortfall) + " in " + pressure.lowMonth + "."
+          + (negative ? " That includes " + money(pressure.negativeGap) + " needed to reach zero." : "")
+          + recovery + followUp,
+        action: negative ? "Review cash timing" : recurring || !pressure.recovered ? "Review ongoing costs" : "Check receipt dates",
+        section: negative || (!recurring && pressure.recovered) ? "cash" : "costs",
+      };
+      // Only the first insight appears in the sidebar. Avoid presenting an assumed zero as known.
+      if (negative && v.cash.openingCash !== null) insights.unshift(insight);
+      else insights.push(insight);
     }
     if (last.cashChange < 0 && last.cashChange + (steady.principal ?? 0) >= 0) {
       insights.push({
