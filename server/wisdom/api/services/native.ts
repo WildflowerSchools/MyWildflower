@@ -336,6 +336,7 @@ export interface NativeContent { text: string; html: string; hash: string; modif
 export async function readNativeContent(it: { nativeKind: string | null; googleFileId: string | null; googleKind: string | null; driveMime: string | null; bodyMarkdown: string | null; title: string }): Promise<NativeContent> {
   if (it.nativeKind === "google" || it.nativeKind === "file") {
     const meta = it.googleFileId ? await driveMeta(it.googleFileId) : null;
+    if (!meta) return { text: "", html: "", hash: "", modifiedAt: null, status: "private" };
     let kind = (it.googleKind ?? "file") as GoogleKind; const mime = meta?.mimeType ?? it.driveMime ?? null;
     if (meta && GOOGLE_APPS[meta.mimeType]) kind = GOOGLE_APPS[meta.mimeType]!;
     const ex = await exportGoogle(kind, it.googleFileId!, mime);
@@ -413,7 +414,7 @@ export async function checkSnapshotSources(log: (m: string) => void): Promise<nu
 /** Nightly: pick up edits made in Google. Returns the ids whose content changed (they need re-embedding). */
 export async function refreshNativeItems(log: (m: string) => void): Promise<string[]> {
   const db = getDb();
-  const rows = await db.select({ id: items.id, googleFileId: items.googleFileId, nativeModifiedAt: items.nativeModifiedAt }).from(items).where(and(eq(items.sourceKind, "native"), eq(items.status, "published"), sql`${items.nativeKind} in ('google','file')`));
+  const rows = await db.select({ id: items.id, googleFileId: items.googleFileId, nativeModifiedAt: items.nativeModifiedAt }).from(items).where(and(eq(items.sourceKind, "native"), eq(items.status, "published"), sql`${items.removedAt} is null`, sql`${items.nativeKind} in ('google','file')`));
   const changed: string[] = [];
   for (const r of rows) {
     try {

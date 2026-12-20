@@ -13,11 +13,15 @@ export function pickerConfig(env: NodeJS.ProcessEnv) {
 }
 
 type Source = { id: string; googleFileId: string | null; snapshotOf: { googleFileId: string | null } | null;
+  linkedDocs?: { url: string }[];
   nativeAttachments: { driveId: string }[]; inlineImages: { driveId: string }[] };
 export function sourceUses(rows: Source[]) {
   const uses = new Map<string, Set<string>>();
   for (const row of rows) {
-    for (const id of [row.googleFileId, row.snapshotOf?.googleFileId, ...row.nativeAttachments.map(a => a.driveId), ...row.inlineImages.map(a => a.driveId)]) {
+    // Connected stores embedded Docs, Sheets and Slides separately from native sources.
+    const linked = (row.linkedDocs ?? []).map(doc =>
+      /^https:\/\/docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/([a-zA-Z0-9_-]{20,})(?:[/?#]|$)/.exec(doc.url)?.[1]);
+    for (const id of [...linked, row.googleFileId, row.snapshotOf?.googleFileId, ...row.nativeAttachments.map(a => a.driveId), ...row.inlineImages.map(a => a.driveId)]) {
       if (!id) continue;
       if (!uses.has(id)) uses.set(id, new Set());
       uses.get(id)!.add(row.id);
