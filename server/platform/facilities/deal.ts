@@ -497,15 +497,20 @@ export async function startReview(userId: string, projectId: string, docId: stri
           const { playbook, lessons } = await guidanceForModel();
           const { toolkit, offer } = toolkitText(ctx.p.state, computeAll(ctx.p.state));
           const kind = ctx.d.kind as DocKind, document = ctx.d.body as string;
-          const { lesson, ...r }: any = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
+          const response = kind === "landlord_loi" ? await ai.reviewLandlordLoi({ playbook, lessons, toolkit, offer, document })
             : kind === "school_loi" ? await ai.reviewSchoolLoi({ playbook, lessons, toolkit, offer, mustHaves: mustHavesText(ctx.p.state), document })
             : kind === "draft_lease" ? await ai.reviewDraftLease({ playbook, lessons, toolkit, document, offer, agreed: trackerText(ctx.p.state) })
               : await ai.reviewSignedLease({ playbook, lessons, toolkit, document });
+          const { lesson, ...r }: any = response;
           await suggestLesson(kind, projectId, lesson);
           // A net under the model: the document's own words can raise the flag too.
           const net = ai.netReasons(document.slice(0, 200_000)).filter((x) => kind !== "signed_lease" || !/guarantee/i.test(x));
-          const reasons = Array.from(new Set([...(r.escalate?.needed ? r.escalate.reasons ?? [] : []), ...(kind === "signed_lease" ? [] : net)]));
-          return { ...r, escalate: { needed: reasons.length > 0, reasons } };
+          const modelReasons: string[] = r.escalate?.needed ? r.escalate.reasons ?? [] : [];
+          const ruleReasons = kind === "signed_lease" ? [] : net;
+          const reasons = Array.from(new Set([...modelReasons, ...ruleReasons]));
+          const audit = { trace: ai.traceFor(response), attempt, rules: "document-escalation-v1",
+            sources: reasons.map(reason => ({ model: modelReasons.includes(reason), rule: ruleReasons.includes(reason) })) };
+          return { ...r, audit, escalate: { needed: reasons.length > 0, reasons } };
         })(), limits.deadlineMs, `The review took longer than ${minutes(limits.deadlineMs)} minutes, so it was stopped. Please run it again.`);
       } catch (e: any) {
         error = e instanceof ai.AiError || e instanceof DeadlineError ? e.message : "The review didn't work this time. Please try again.";

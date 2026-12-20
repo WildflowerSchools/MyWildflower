@@ -350,6 +350,16 @@ export function DocReviews({ kind, s, c }: { kind: DocKind; s: FacilitiesState; 
                 {P.propertyId && d.reviewRevision !== P.propertyVersion ? <Note tone="warn">This review used an earlier saved copy. Check the current terms before applying anything.</Note> : null}
                 <div className="mb-2"><AiTag source={`${d.filename}, read by AI`} check={kind === "signed_lease" ? "Check every date against the lease." : "Check it against the document and with facilities support."} /></div>
                 <div className="mb-3"><TalkFirst e={d.review.escalate} /></div>
+                {d.review.audit?.rules === "document-escalation-v1" && <details className="mb-3 text-sm">
+                  <summary className="cursor-pointer">How this review was checked</summary>
+                  <p>The AI read the document. The labels below show which warnings also came from fixed checks.</p>
+                  {d.review.escalate.reasons.map((reason: string, i: number) => {
+                    const source = d.review.audit.sources[i];
+                    return <p key={i}><strong>{source.rule ? source.model ? "AI and fixed check" : "Fixed check" : "AI"}</strong> · {reason}</p>;
+                  })}
+                  {d.review.audit.trace && <p className="break-words">Model · {d.review.audit.trace.model} · Reference {d.review.audit.trace.reference}</p>}
+                  <p>Rules · {d.review.audit.rules}</p>
+                </details>}
                 {kind === "landlord_loi" ? <LoiReviewView r={d.review} /> : kind === "school_loi" ? <SchoolLoiReviewView d={d} s={s} c={c} /> : kind === "draft_lease" ? <LeaseReviewView r={d.review} s={s} /> : <SignedReviewView r={d.review} s={s} filename={d.filename} />}
                 <DocFills d={d} s={s} c={c} />
                 {kind !== "school_loi" ? <NumbersToStep4 n={d.review.numbers} s={s} c={c} source={`${d.filename}, read by AI`} /> : null}

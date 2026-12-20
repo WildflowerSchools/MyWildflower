@@ -142,6 +142,9 @@ await check("draft lease: reviewed, with the model's result kept and the guarant
   await deal.reviewsSettled();
   [leaseDoc] = await deal.listDocuments(tl1, p.id);
   assert.equal(leaseDoc.reviewStatus, "done"); assert.equal(leaseDoc.review.items[0].status, "Gap"); assert.equal(leaseDoc.review.numbers.rentPerSqft, 20);
+  assert.equal(leaseDoc.review.audit.rules, "document-escalation-v1");
+  assert.ok(leaseDoc.review.audit.sources.length > 0);
+  assert.ok(leaseDoc.review.audit.sources.every((s: any) => s.rule && !s.model));
   assert.equal(leaseDoc.review.escalate.needed, true); assert.match(leaseDoc.review.escalate.reasons.join(" "), /personal guarantee/i);
   assert.equal(leaseDoc.disclaimer, ai.DEFAULT_DISCLAIMER);
   const c = calls[calls.length - 1];

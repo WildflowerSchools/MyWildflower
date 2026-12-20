@@ -5,6 +5,7 @@
 //
 // Runs on Wildflower's own account (OPENAI_API_KEY), so a school needs nothing but its MyWildflower sign-in.
 
+import { randomUUID } from "node:crypto";
 import { CONTENT as RAW } from "@shared/facilities/content";
 const CONTENT: any = RAW;
 
@@ -14,8 +15,30 @@ export const aiConfigured = () => !!process.env.OPENAI_API_KEY;
 export const model = () => process.env.FACILITIES_AI_MODEL?.trim() || "gpt-5.6-terra";
 
 export interface AiCall { system: string; user: string; schema: { name: string; schema: unknown }; maxOutput?: number; timeoutMs?: number; webSearch?: boolean }
+// Only metadata reaches the operational log. Keep the actual answer with its existing
+// access-controlled record. A WeakMap lets the review attach a server-issued reference
+// without accepting a trace from a model or adding fields to other response schemas.
+type Trace = { reference: string; model: string; task: string; webEnabled: boolean; version: string };
+const traces = new WeakMap<object, Trace>();
+export const traceFor = (result: object) => traces.get(result);
+
 /** Tests replace this with a stand-in, so no test reaches the network. */
 export let callModel = async <T>(c: AiCall): Promise<T> => {
+  const trace = { reference: randomUUID(), model: model(), task: c.schema.name,
+    webEnabled: !!c.webSearch, version: "facilities-v1" };
+  let outcome = "failed";
+  const start = Date.now();
+  try {
+    const result = await requestModel<T>(c, trace.model);
+    if (result && typeof result === "object") traces.set(result, trace);
+    outcome = "received";
+    return result;
+  } finally {
+    console.info(JSON.stringify({ event: "facilities.model", ...trace, outcome, elapsedMs: Date.now() - start }));
+  }
+};
+
+async function requestModel<T>(c: AiCall, requestedModel: string): Promise<T> {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new AiError("The review isn't set up yet.", 503);
   const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), c.timeoutMs ?? 170_000);
@@ -24,14 +47,14 @@ export let callModel = async <T>(c: AiCall): Promise<T> => {
       method: "POST", signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: model(), reasoning: { effort: "medium" }, max_output_tokens: c.maxOutput ?? 8000,
+        model: requestedModel, reasoning: { effort: "medium" }, max_output_tokens: c.maxOutput ?? 8000,
         input: [{ role: "system", content: c.system }, { role: "user", content: c.user }],
         ...(c.webSearch ? { tools: [{ type: "web_search" }] } : {}),
         text: { format: { type: "json_schema", name: c.schema.name, strict: true, schema: c.schema.schema } },
       }),
     });
     const text = await r.text();
-    if (!r.ok) { console.error(`[facilities] model call failed: ${r.status} ${text.slice(0, 300)}`); throw new AiError("The review didn't work this time. Please try again in a minute."); }
+    if (!r.ok) { console.error(`[facilities] model call failed: ${r.status}`); throw new AiError("The review didn't work this time. Please try again in a minute."); }
     const d = JSON.parse(text) as { output?: { type: string; content?: { type: string; text?: string }[] }[] };
     const out = (d.output ?? []).filter((o) => o.type === "message").flatMap((o) => o.content ?? []).filter((x) => x.type === "output_text").map((x) => x.text ?? "").join("");
     try { return JSON.parse(out) as T; } catch { throw new AiError("The review came back unreadable. Please try again."); }
@@ -39,7 +62,7 @@ export let callModel = async <T>(c: AiCall): Promise<T> => {
     if (e instanceof AiError) throw e;
     throw new AiError(e?.name === "AbortError" ? "The review took too long. Please try again." : "The review didn't work this time. Please try again in a minute.");
   } finally { clearTimeout(t); }
-};
+}
 export function setModelCaller(fn: typeof callModel): void { callModel = fn; }
 
 /** The closing sentence under every answer, unless facilities support has saved different wording. */
