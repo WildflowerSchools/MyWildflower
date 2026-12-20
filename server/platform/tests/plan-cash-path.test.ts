@@ -202,4 +202,32 @@ assert.equal(overdrawn.years[0].negativeGap, 200.25);
 assert.equal(overdrawn.years[0].shortfall, 1200.25);
 assert.match(overdrawn.insights[0].title, /negative/);
 assert.match(overdrawn.insights[0].detail, /200.25 needed to reach zero/);
+
+// A small summer dip with six months of recovery merits a different prompt than a deep one.
+const bridge = (startup: number) => run([year({ startup, tuition: 10000 })],
+  { openingCash: 1000, reserve: 1000, serviceStartMonth: 8, serviceMonths: 10 }).comparison!;
+const shallow = bridge(160);
+assert.equal(shallow.severity, "Brief dip with six months of growth");
+assert.equal(bridge(500).severity, "At least half the reserve is used");
+assert.equal(shallow.options[0].change, 160);
+assert.equal(shallow.options[0].endChange, 0);
+assert.equal(shallow.options[1].endChange, 160);
+assert.equal(shallow.options[1].monthsBelow, 0);
+assert.equal(overdrawn.comparison!.severity, "Cash goes negative");
+const unknown = run([year({ startup: 200 })], { openingCash: null }).comparison!;
+assert.equal(unknown.severity, "Check opening cash");
+assert.deepEqual(unknown.options, []);
+const timing = run([year({ publicFunding: 12000, personnel: 12000 })],
+  { openingCash: 1000, serviceMonths: 12, publicLagMonths: 1 }).comparison!;
+assert.equal(timing.base.low, 0);
+assert.equal(timing.delayed.low, -1000);
+assert.equal(timing.options[0].change, 1000);
+assert.equal(timing.options[0].endChange, 1000);
+assert.equal(timing.severity, "A delay could make cash negative");
+const proposed = run([year({ draw: 1500, publicFunding: 12000, personnel: 12000 })],
+  { serviceMonths: 12 }).comparison!;
+assert.equal(proposed.base.low, 0);
+assert.equal(proposed.delayed.low, -1000);
+assert.equal(proposed.options[0].change, 1500);
+assert.equal(proposed.rule, "cash-timing-v1");
 console.log("Monthly cash path checks passed.");

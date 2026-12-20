@@ -127,6 +127,34 @@ function CashChange({ year }) {
   </Details>;
 }
 
+function CompareCash({ test }) {
+  if (!test) return null;
+  const { base, delayed } = test;
+  const change = n => n === 0 ? "unchanged" : dollars(Math.abs(n)) + (n > 0 ? " higher" : " lower");
+  return <Details title="Across the full plan" summary={test.severity}>
+    <Stack spacing={1}>
+      {test.tentative && <Note>These comparisons start without the proposed loan or its payments.</Note>}
+      {test.openingCash === null && <Note warning>Enter opening cash to size the gap. For now the starting balance is $0.</Note>}
+      <Typography>Lowest projected balance · {dollars(base.low)} in {base.lowMonth}</Typography>
+      {test.delayed.low !== base.low && <Note>With public funding one month late, the low would be {dollars(delayed.low)} in {delayed.lowMonth}. These two scenarios illustrate the range of possible timing effects.</Note>}
+      {base.firstTight && <Note>Largest reserve gap · {dollars(base.shortfall)}. {test.following ? "Cash rises in " + test.rebuilding + " of the next " + test.following + " months after the low." : "The low comes at the end of the forecast."}</Note>}
+      {test.options.length > 0 && <Details title="Compare possible responses" summary="Each option starts from the same plan">
+        <Stack spacing={1.5}>
+          {test.options.map(o => <Box key={o.title}>
+            <Typography sx={{fontWeight:600}}>{o.title}</Typography>
+            <Note>{o.detail}</Note>
+            <Typography>Low of {dollars(o.low)} in {o.month} ({change(o.change)}). Months below goal · {o.monthsBelow}. Ending cash · {change(o.endChange)}.</Typography>
+          </Box>)}
+        </Stack>
+      </Details>}
+      <Details title="How we checked" summary={test.rule}>
+        <Note>Start at {dollars(test.openingCash ?? 0)}. Add receipts and subtract payments each month. Compare each closing balance with {dollars(test.reserve)}. Public payments arrive {test.publicLagMonths} months after earning them in the plan and {test.publicLagMonths + 1} in the delay test.</Note>
+        <Note>We check for negative cash first, then repeated or lasting gaps, then a single dip using at least half the reserve. A smaller dip counts as a quick recovery only with six rising months and no negative balance in the delay test. These checks use projections and cannot confirm a family or payer will pay.</Note>
+      </Details>
+    </Stack>
+  </Details>;
+}
+
 export function CashPath({ vision, cash, onChange, disabled, openSection, onSection, standalone = false }) {
   const [index, choose] = useState(0);
   const year = cash?.years?.[index] ?? cash?.years?.[0];
@@ -148,6 +176,7 @@ export function CashPath({ vision, cash, onChange, disabled, openSection, onSect
       {cash.tentative && <Note warning>This draft includes an unconfirmed loan. Without it or the related payments, the low is {dollars(year.without.low)} in {year.without.lowMonth} and year end is {dollars(end.withoutLoan)}.</Note>}
       {debit && <Note warning>If {vision.cash.debitBeforeReceipts === null ? "payroll of " : "a debit of "}{dollars(debit.earlyDebit)} clears before receipts in {debit.label}, the gap is {dollars(debit.debitGap)}{cash.tentative ? " without the proposed loan" : ""}. Check the bank cutoff. This test adds no expense.</Note>}
     </Box>
+    <CompareCash test={cash.comparison} />
     <Timing vision={vision} cash={cash} onChange={onChange} disabled={disabled} />
     <DataTable title="From opening to closing cash" labels={["Opening", "Annual change", "Year end"]}
       rows={[[dollars(year.opening), dollars(year.cashChange), dollars(year.closing)]]} />
