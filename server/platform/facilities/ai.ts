@@ -25,10 +25,12 @@ export const traceFor = (result: object) => traces.get(result);
 /** Tests replace this with a stand-in, so no test reaches the network. */
 export let callModel = async <T>(c: AiCall): Promise<T> => {
   const trace = { reference: randomUUID(), model: model(), task: c.schema.name,
-    webEnabled: !!c.webSearch, version: "facilities-v1" };
+    webEnabled: !!c.webSearch, version: "facilities-v2" };
   let outcome = "failed";
   const start = Date.now();
   try {
+    if (c.webSearch && !["city_guide", "local_funding", "zoning_read"].includes(c.schema.name))
+      throw new AiError("Web research is unavailable for private reviews.", 400);
     const result = await requestModel<T>(c, trace.model);
     if (result && typeof result === "object") traces.set(result, trace);
     outcome = "received";
@@ -47,7 +49,7 @@ async function requestModel<T>(c: AiCall, requestedModel: string): Promise<T> {
       method: "POST", signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: requestedModel, reasoning: { effort: "medium" }, max_output_tokens: c.maxOutput ?? 8000,
+        store: false, model: requestedModel, reasoning: { effort: "medium" }, max_output_tokens: c.maxOutput ?? 8000,
         input: [{ role: "system", content: c.system }, { role: "user", content: c.user }],
         ...(c.webSearch ? { tools: [{ type: "web_search" }] } : {}),
         text: { format: { type: "json_schema", name: c.schema.name, strict: true, schema: c.schema.schema } },
@@ -130,7 +132,7 @@ const NUMBERS = S({
 });
 /** A lesson the review suggests for the playbook; facilities support approves it before it counts. */
 const LESSON = S({ text: str, why: str });
-const LESSON_HELP = "lesson: if this document taught something general that the playbook and lessons above don't already say, and that would help Wildflower review the next school's letter or lease, write it as one short instruction in text (no school, person, landlord or street names, no addresses, nothing that identifies this school) and say in why what in this document showed it. Otherwise leave text and why empty. Most documents teach nothing new: leave it empty unless it clearly helps.";
+const LESSON_HELP = "lesson: if this document taught something general that the playbook and lessons above don't already say, and that would help Wildflower review the next school's letter or lease, write it as one short instruction in text (no school, person, landlord or street names, no addresses, nothing that identifies this school) and explain the general risk in why without quoting or identifying the document. Otherwise leave text and why empty. Most documents teach nothing new: leave it empty unless it clearly helps.";
 /** The landlord's (or the lease's) words on each negotiation tracker term. Only terms the document states. */
 export const TRACKER_TERMS: string[] = CONTENT.loi.tracker;
 const TRACKER = { type: "array", items: S({ term: { type: "string", enum: TRACKER_TERMS }, value: str, quote: str }) };

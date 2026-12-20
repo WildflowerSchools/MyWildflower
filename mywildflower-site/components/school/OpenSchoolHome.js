@@ -376,13 +376,13 @@ const ProjectionCard = ({ schoolId, fin }) => {
   );
 };
 
-// Bank and card transactions that don't have a category yet, with Claude's suggestion for each.
+// Bank and card transactions that don't have a category yet, with sample suggestions in preview.
 const UnreconciledCard = ({ schoolId, fin }) => {
   if (fin.loading) return <Card sx={{ height: "100%" }}><Skeleton height={300} /></Card>;
   const real = !!fin.qb;
   const rows = real
     ? fin.qb.uncategorized.slice(0, 5).map((r, i) => ({ id: i, what: r.what, date: shortDay(r.date), amount: r.amount, note: r.account }))
-    : F.review.map((r) => ({ ...r, note: r.suggest ? `Claude suggests ${r.suggest}` : "Claude isn't sure" }));
+    : F.review.map((r) => ({ ...r, note: r.suggest ? `Example category ${r.suggest}` : "Needs review" }));
   const count = real ? fin.qb.uncategorized.length : rows.length;
   const total = (real ? fin.qb.uncategorized : rows).reduce((n, r) => n + Math.abs(r.amount), 0);
   return (
@@ -411,7 +411,7 @@ const UnreconciledCard = ({ schoolId, fin }) => {
             </Link>
           ))}
         </Stack>
-        {real ? <Typography variant="bodySmall" lightened>Categorize them in your own Claude with QuickBooks connected.</Typography> : <SampleNote />}
+        {real ? <Typography variant="bodySmall" lightened>Open Finance to review categories or ask your bookkeeper.</Typography> : <SampleNote />}
       </Stack>
     </Card>
   );

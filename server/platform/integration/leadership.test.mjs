@@ -129,7 +129,10 @@ try {
    assert.equal(await choose('other',option.revision),false);
    assert.equal(await choose('demo',option.revision),true);
    assert.equal(await choose('demo',option.revision),false);
+   assert.equal(await val("SELECT wf_finance_access('demo')"),'manage');
    await login(2);
+   assert.equal(await val("SELECT wf_finance_access('demo')"),action==='allow'?'review':null);
+   assert.equal(await val("SELECT wf_finance_access('other')"),null);
    assert.deepEqual(await q("SELECT * FROM wf_support_choices('demo')"),[]);
    await q("RESET ROLE");
    await journey(3,false,3,action==='allow' && role==='Startup Ops Guide');

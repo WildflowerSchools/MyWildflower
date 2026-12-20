@@ -181,3 +181,14 @@ assert.equal(writeAllowed("https://sandbox-quickbooks.api.intuit.com/v3/company/
 assert.equal(writeAllowed("https://sandbox-quickbooks.api.intuit.com/v3/company/1/query?query=x", "GET", stg), true);
 
 console.log("finance-quickbooks: ok");
+
+{
+  const accounts = ["Rent", "Supplies", "Wages", "Uncategorized Expense", "Materials"].map((Name, Id) => ({ Name, Id: String(Id), AccountType: "Expense" }));
+  const bills = [0,1,1,2,3,4].map((value, i) => ({ Id: String(i), VendorRef: {name:"Sample Shop"}, TxnDate:"2026-01-01",
+    Line:[{ AccountBasedExpenseLineDetail:{AccountRef:{value:String(value)}} }] }));
+  const history = (section = "Uncategorized Expense") => qbo.expenseHistory(" Sample  SHOP ", "2026-02-01", section,
+    [...bills, bills[0], {...bills[0], Id:"future", TxnDate:"2026-02-01"}, {...bills[0], Id:"split", Line:bills[0].Line.concat(bills[1].Line)},
+      {...bills[0], Id:"other", VendorRef:{name:"Sample Shop West"}}], accounts);
+  assert.deepEqual(history(), [{category:"Supplies",count:2,total:4,rule:"open-bills-v1"}, {category:"Materials",count:1,total:4,rule:"open-bills-v1"}]);
+  assert.deepEqual(history("Uncategorized Income"), []);
+}

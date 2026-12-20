@@ -38,9 +38,17 @@ const provider = (v: unknown): Provider => {
   return v as Provider;
 };
 
-async function mustBeAtSchool(q: Q, key: string) {
+async function mustBeAtSchool(q: Q, key: string, reading = false) {
+  const [db] = await q<{ combined: boolean }>("SELECT to_regnamespace('school_access') IS NOT NULL AS combined");
+  if (db.combined) {
+    const [permission] = await q<{ mode: string | null }>("SELECT wf_finance_access($1) AS mode", [key]);
+    if (permission.mode === "manage") return true;
+    if (reading && permission.mode === "review") return false;
+    throw new FinanceError(403, "You don't have permission for this financial action at this school.");
+  }
   const ok = await q<{ ok: boolean }>("SELECT $1 IN (SELECT wf_my_school_keys()) AS ok", [key]);
   if (!ok[0]?.ok) throw new FinanceError(403, "Only people at this school can see its finances.");
+  return true;
 }
 const atSchool = (p: Person, key: string) => asUser(p.userId, (q) => mustBeAtSchool(q, key));
 
@@ -471,10 +479,10 @@ async function adoptedBudget(q: Q, key: string, planYear: number) {
  */
 export async function summary(p: Person, rawKey: unknown) {
   const key = schoolKey(rawKey);
-  const { conns, snaps } = await asUser(p.userId, async (q) => {
-    await mustBeAtSchool(q, key);
+  const { conns, snaps, canManage } = await asUser(p.userId, async (q) => {
+    const canManage = await mustBeAtSchool(q, key, true);
     return {
-      conns: await q("SELECT * FROM finance_connections WHERE school_key = $1", [key]),
+      canManage, conns: await q("SELECT * FROM finance_connections WHERE school_key = $1", [key]),
       snaps: await q("SELECT provider, data, read_at FROM finance_snapshots WHERE school_key = $1", [key]),
     };
   });
@@ -493,7 +501,8 @@ export async function summary(p: Person, rawKey: unknown) {
     stripe: stConn && st ? { ...st.data, readAt: st.read_at } : null,
     gusto: guConn && gu ? { ...gu.data, readAt: gu.read_at } : null,
     budget,
-    stale: old(conn, qb) || old(stConn, st) || old(guConn, gu),
+    canManage,
+    stale: canManage && (old(conn, qb) || old(stConn, st) || old(guConn, gu)),
   };
 }
 

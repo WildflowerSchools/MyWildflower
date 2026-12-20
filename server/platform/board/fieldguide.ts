@@ -177,32 +177,38 @@ export function documentType(kind: string, policyKey: string | null): string | n
 
 const MAX_ATTEMPTS = 8;
 let running: Promise<number> | null = null;
+let scanAgain = false;
 
 /** Send every change that is due. One run at a time; returns how many were sent. */
 export function sendPending(): Promise<number> {
   if (!fieldGuideConfigured()) return Promise.resolve(0);
-  if (running) return running;
+  // A second caller may have committed a new change after the in-flight
+  // SELECT took its snapshot. Its promise must cover that change as well.
+  if (running) { scanAgain = true; return running; }
   running = (async () => {
     let sent = 0;
     try {
       if (!(await fieldGuideJobReady())) return 0;
-      const rows = await asSystem((q) => q(`SELECT o.*, b.fg_school_id FROM board_fg_outbox o JOIN board_boards b ON b.id = o.board_id
-        WHERE o.status = 'pending' AND o.next_attempt_at <= now() ORDER BY o.id LIMIT 50`));
-      for (const row of rows) {
-        try {
-          await sendOne(row);
-          await asSystem((q) => q("UPDATE board_fg_outbox SET status = 'sent', sent_at = now(), attempts = attempts + 1, last_error = NULL WHERE id = $1", [row.id]));
-          sent++;
-        } catch (e: any) {
-          const retry = !(e instanceof FieldGuideError) || e.retryable || e.code === "wait";
-          const attempts = row.attempts + 1;
-          const failed = !retry || attempts >= MAX_ATTEMPTS;
-          const message = String(e?.message ?? e).slice(0, 1000);
-          if (!(e instanceof FieldGuideError)) console.error("field guide sync error:", message);
-          await asSystem((q) => q(`UPDATE board_fg_outbox SET attempts = $2::int, last_error = $3, status = $4,
-            next_attempt_at = now() + make_interval(mins => least(power(2, $2::int)::int, 720)) WHERE id = $1`, [row.id, attempts, message, failed ? "failed" : "pending"]));
+      do {
+        scanAgain = false;
+        const rows = await asSystem((q) => q(`SELECT o.*, b.fg_school_id FROM board_fg_outbox o JOIN board_boards b ON b.id = o.board_id
+          WHERE o.status = 'pending' AND o.next_attempt_at <= now() ORDER BY o.id LIMIT 50`));
+        for (const row of rows) {
+          try {
+            await sendOne(row);
+            await asSystem((q) => q("UPDATE board_fg_outbox SET status = 'sent', sent_at = now(), attempts = attempts + 1, last_error = NULL WHERE id = $1", [row.id]));
+            sent++;
+          } catch (e: any) {
+            const retry = !(e instanceof FieldGuideError) || e.retryable || e.code === "wait";
+            const attempts = row.attempts + 1;
+            const failed = !retry || attempts >= MAX_ATTEMPTS;
+            const message = String(e?.message ?? e).slice(0, 1000);
+            if (!(e instanceof FieldGuideError)) console.error("field guide sync error:", message);
+            await asSystem((q) => q(`UPDATE board_fg_outbox SET attempts = $2::int, last_error = $3, status = $4,
+              next_attempt_at = now() + make_interval(mins => least(power(2, $2::int)::int, 720)) WHERE id = $1`, [row.id, attempts, message, failed ? "failed" : "pending"]));
+          }
         }
-      }
+      } while (scanAgain);
     } finally { running = null; }
     return sent;
   })();

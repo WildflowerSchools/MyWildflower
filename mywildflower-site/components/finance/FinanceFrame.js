@@ -37,16 +37,17 @@ function ConnectionBar({ fin, sample }) {
   const msg = query.connected === "quickbooks" ? <Alert severity="success">QuickBooks is connected.</Alert>
     : query.connect_error ? <Alert severity="warning">{CONNECT_ERRORS[query.connect_error] || CONNECT_ERRORS.refused}</Alert> : null;
   if (fin.loading) return msg;
+  const manage = fin.summary?.canManage !== false;
   let bar;
   if (conn?.status === "needs_reconnect") {
     bar = (
-      <Alert severity="warning" action={<Button small variant="contained" onClick={() => fin.connect("quickbooks")}>Connect again</Button>}>
+      <Alert severity="warning" action={manage && <Button small variant="contained" onClick={() => fin.connect("quickbooks")}>Connect again</Button>}>
         QuickBooks asks to be connected again{conn.name ? ` (${conn.name})` : ""}. The numbers below are from the last read{fin.qb ? `, ${ago(fin.qb.readAt)}` : ""}.
       </Alert>
     );
   } else if (conn) {
     bar = (
-      <Alert severity="info" icon={false} action={
+      <Alert severity="info" icon={false} action={manage &&
         <Box sx={{ display: "flex", gap: 1 }}>
           <Button small variant="light" disabled={fin.busy} onClick={fin.refresh}>{fin.busy ? "Reading…" : "Read again"}</Button>
           <Button small variant="text" disabled={fin.busy} onClick={() => { if (window.confirm("Disconnect QuickBooks? The finance pages go back to sample numbers until it is connected again.")) fin.disconnect("quickbooks"); }}>Disconnect</Button>
@@ -59,7 +60,7 @@ function ConnectionBar({ fin, sample }) {
     );
   } else {
     bar = (
-      <Alert severity="info" action={qbState?.ready ? <Button small variant="contained" onClick={() => fin.connect("quickbooks")}>Connect QuickBooks</Button> : null}>
+      <Alert severity="info" action={manage && qbState?.ready ? <Button small variant="contained" onClick={() => fin.connect("quickbooks")}>Connect QuickBooks</Button> : null}>
         {sample ? "Sample numbers, not your school's." : "QuickBooks isn’t connected."}{" "}
         {qbState?.ready
           ? "Connect your school's QuickBooks to see your own: you sign in to Intuit and choose the company, and MyWildflower only reads from it."

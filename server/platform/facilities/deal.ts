@@ -1,3 +1,4 @@
+import { reusableLesson } from "./lessonPrivacy";
 // Tools for the deal itself (steps 6 to 8): letters of intent with their versions and status, uploaded
 // documents with their reviews, the question box, and the guidance facilities support writes.
 //
@@ -89,7 +90,7 @@ export async function guidanceForModel(): Promise<{ playbook: string; disclaimer
   // Read as the server: a school never sees the playbook itself, only answers that follow it.
   const [g, lessons] = await asSystem(async (q) => [
     (await q<{ playbook: string; disclaimer: string }>("SELECT playbook, disclaimer FROM facilities_guidance WHERE key = 'main'"))[0],
-    (await q<{ lesson: string }>("SELECT lesson FROM facilities_lessons WHERE status = 'approved' ORDER BY decided_at, created_at LIMIT 200")).map((r) => r.lesson),
+    (await q<{ lesson: string }>("SELECT lesson FROM facilities_lessons WHERE status = 'approved' ORDER BY decided_at, created_at LIMIT 200")).map((r) => r.lesson).filter(reusableLesson),
   ] as const);
   return { playbook: g?.playbook ?? "", disclaimer: g?.disclaimer?.trim() || ai.DEFAULT_DISCLAIMER, lessons };
 }
@@ -97,10 +98,10 @@ export async function guidanceForModel(): Promise<{ playbook: string; disclaimer
 /** A lesson the model suggested, for facilities support to approve or decline. Never fails the caller. */
 export async function suggestLesson(source: string, projectId: string | null, l: ai.Lesson | undefined | null): Promise<void> {
   const text = String(l?.text ?? "").trim(), why = String(l?.why ?? "").trim();
-  if (!text) return;
+  if (!reusableLesson(text)) return;
   try {
-    await asSystem((q) => q("INSERT INTO facilities_lessons(source, project_id, lesson, why) VALUES ($1, $2, $3, $4)", [source, projectId, text.slice(0, 2000), why.slice(0, 2000)]));
-  } catch (e: any) { console.warn(`[facilities] could not keep a suggested lesson: ${e?.message ?? e}`); }
+    await asSystem((q) => q("INSERT INTO facilities_lessons(source, project_id, lesson, why) VALUES ($1, $2, $3, $4)", [source, projectId, text.slice(0, 2000), reusableLesson(why) ? why : ""]));
+  } catch (e: any) { console.warn("[facilities] could not keep a suggested lesson"); }
 }
 /** The closing sentence under every answer. */
 export const disclaimer = async () => (await guidanceForModel()).disclaimer;

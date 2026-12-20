@@ -1,3 +1,4 @@
+import { reusableLesson } from "./lessonPrivacy";
 // Facilities toolkit, second round: licensing guides by city, and what facilities support sees to make the advice
 // better over time (flagged answers, where schools get stuck, suggested playbook lessons).
 // Tables: sql/045_facilities_round2.sql. A model call never runs inside a database transaction.
@@ -261,8 +262,15 @@ export async function decideLesson(userId: string, id: string, input: { status?:
   const text = typeof input.lesson === "string" ? input.lesson.trim() : null;
   if (text !== null && (!text || text.length > 2000)) throw new FacilitiesError("A lesson is one to 2,000 characters.");
   await mustBeStaff(userId);
-  const [r] = await asUser(userId, (q) => q(`UPDATE facilities_lessons SET status = $2, lesson = coalesce($3, lesson), decided_by = CASE WHEN $2 = 'suggested' THEN NULL ELSE wf_me() END,
-      decided_at = CASE WHEN $2 = 'suggested' THEN NULL ELSE now() END WHERE id = $1 RETURNING id`, [id, status, text]));
+  const [r] = await asUser(userId, async (q) => {
+    if (status === "approved" || text !== null) {
+      const [prior] = await q("SELECT lesson FROM facilities_lessons WHERE id = $1 FOR UPDATE", [id]);
+      if (!prior) throw new FacilitiesError("No lesson with that id.", 404);
+      if (!reusableLesson(text ?? prior.lesson)) throw new FacilitiesError("Remove identifying or private details before sharing this lesson.");
+    }
+    return q(`UPDATE facilities_lessons SET status = $2, lesson = coalesce($3, lesson), decided_by = CASE WHEN $2 = 'suggested' THEN NULL ELSE wf_me() END,
+      decided_at = CASE WHEN $2 = 'suggested' THEN NULL ELSE now() END WHERE id = $1 RETURNING id`, [id, status, text]);
+  });
   if (!r) throw new FacilitiesError("No lesson with that id.", 404);
   return (await listLessons(userId)).find((l) => l.id === id)!;
 }

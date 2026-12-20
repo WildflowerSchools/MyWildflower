@@ -20,7 +20,9 @@ export const PROVIDER_LABEL = { quickbooks: "QuickBooks", stripe: "Stripe", gust
  * qb is the QuickBooks snapshot (null until connected and read); budget is the adopted budget for the same year.
  */
 export function useFinance(schoolId) {
-  const [summary, setSummary] = useState(null);
+  const [snapshot, save] = useState(null);
+  const summary = snapshot?.schoolId === schoolId ? snapshot?.data : null;
+  const setSummary = useCallback(data => save({schoolId, data}), [schoolId]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -30,12 +32,14 @@ export function useFinance(schoolId) {
     if (!schoolId) return;
     setBusy(true);
     setError(null);
-    try { setSummary(await financeApi.refresh(schoolId)); } catch (e) { setError(e.message); } finally { setBusy(false); }
-  }, [schoolId]);
+    try { setSummary(await financeApi.refresh(schoolId)); } catch (e) { save(null); setError(e.message); } finally { setBusy(false); }
+  }, [schoolId, setSummary]);
 
   useEffect(() => {
     if (!schoolId) return;
     let live = true;
+    save(null);
+    setError(null);
     setLoading(true);
     financeApi.summary(schoolId).then(
       (r) => {
@@ -44,27 +48,27 @@ export function useFinance(schoolId) {
         setLoading(false);
         if (r.stale && asked.current !== schoolId) { asked.current = schoolId; refresh(); }
       },
-      (e) => { if (live) { setError(e.message); setLoading(false); } },
+      (e) => { if (live) { save(null); setError(e.message); setLoading(false); } },
     );
     return () => { live = false; };
-  }, [schoolId, refresh]);
+  }, [schoolId, refresh, setSummary]);
 
   const connect = useCallback(async (provider = "quickbooks") => {
     setError(null);
     try { const { url } = await financeApi.connect(schoolId, provider); window.location.assign(url); } catch (e) { setError(e.message); }
-  }, [schoolId]);
+  }, [schoolId, setSummary]);
 
   const disconnect = useCallback(async (provider = "quickbooks") => {
     setBusy(true);
     setError(null);
-    try { await financeApi.disconnect(schoolId, provider); setSummary(await financeApi.summary(schoolId)); } catch (e) { setError(e.message); } finally { setBusy(false); }
-  }, [schoolId]);
+    try { await financeApi.disconnect(schoolId, provider); setSummary(await financeApi.summary(schoolId)); } catch (e) { save(null); setError(e.message); } finally { setBusy(false); }
+  }, [schoolId, setSummary]);
 
   /** Stripe with the school's own read-only key. Throws the server's message (shown next to the key box). */
   const connectStripeKey = useCallback(async (key) => {
     setBusy(true);
     try { await financeApi.connectStripeKey(schoolId, key); setSummary(await financeApi.summary(schoolId)); } finally { setBusy(false); }
-  }, [schoolId]);
+  }, [schoolId, setSummary]);
 
   return { summary, qb: summary?.quickbooks ?? null, stripe: summary?.stripe ?? null, budget: summary?.budget ?? null, loading, busy, error, refresh, connect, disconnect, connectStripeKey };
 }
