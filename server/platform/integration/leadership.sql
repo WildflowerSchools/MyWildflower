@@ -1,0 +1,222 @@
+-- Install in one transaction after both schemas on the combined rehearsal only.
+SET LOCAL search_path = platform, public;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT FROM public.fg_staging_marker WHERE singleton)
+    OR to_regclass('school_access.chair_delegations') IS NULL THEN
+   RAISE EXCEPTION 'Requires combined staging';
+ END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS school_access.motions (
+ resolution_id uuid PRIMARY KEY REFERENCES platform.board_resolutions(id) ON DELETE CASCADE,
+ board_id uuid NOT NULL, school_id uuid NOT NULL, person_id uuid NOT NULL,
+ appointment uuid NOT NULL, started date, action text NOT NULL CHECK(action IN ('remove','delegate')),
+ proposed_by uuid NOT NULL, recorded_by uuid, recorded_at timestamptz
+);
+REVOKE ALL ON school_access.motions FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION platform.wf_leadership_options(b uuid)
+RETURNS TABLE(action text, appointment uuid, person uuid, started date, label text, school uuid)
+LANGUAGE sql SECURITY DEFINER SET timezone='America/Chicago' SET search_path=pg_catalog AS $$
+ WITH school AS (
+   SELECT s.id FROM platform.board_boards x JOIN public.schools s ON s.id=x.fg_school_id
+   WHERE x.id=b AND x.id=s.id AND x.archived_at IS NULL AND s.archived_at IS NULL
+     AND platform.wf_board_role(b) IN ('manage','edit')
+ ), roles AS (
+   SELECT 'remove' AS kind,r.id,r.person_id,r.started_on,r.school_id
+   FROM public.people_schools r JOIN school s ON s.id=r.school_id
+   WHERE r.archived_at IS NULL AND r.role='TL' AND public.school_role_is_current(r.started_on,r.ended_on)
+   UNION ALL
+   SELECT 'delegate',c.id,c.person_id,c.term_start,c.school_id
+   FROM public.board_service c JOIN school s ON s.id=c.school_id
+   WHERE lower(trim(c.role)) IN ('chair','chairperson','board chair','board chairperson')
+     AND c.archived_at IS NULL AND NOT coalesce(c.end_date_unknown,false)
+     AND c.term_start<=current_date AND (c.term_end IS NULL OR c.term_end>=current_date)
+     AND (c.actual_service_end IS NULL OR c.actual_service_end>=current_date)
+     AND school_access.chair_vote(s.id,c.person_id,current_date) IS NULL
+ )
+ SELECT r.kind,r.id,r.person_id,r.started_on,
+   CASE r.kind WHEN 'remove' THEN 'Remove '||concat_ws(' ',p.first_name,p.last_name)||' as Teacher Leader'
+     ELSE 'Authorize chair '||concat_ws(' ',p.first_name,p.last_name)||' to manage the school' END,r.school_id
+ FROM roles r JOIN public.people p ON p.id=r.person_id AND p.archived_at IS NULL
+ WHERE EXISTS (
+   SELECT FROM mywildflower.people mp JOIN mywildflower.users u ON u.person_id=mp.id
+   JOIN platform.platform_identities i ON i.subject=u.id::text AND i.provider='email' AND i.email_verified
+   WHERE mp.fg_person_id=p.id AND mp.deleted_at IS NULL AND u.deleted_at IS NULL
+ ) AND EXISTS (SELECT FROM mywildflower.schools ms WHERE ms.fg_school_id=r.school_id
+                 AND ms.deleted_at IS NULL AND ms.external_identifier IS NOT NULL)
+$$;
+REVOKE ALL ON FUNCTION wf_leadership_options(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION wf_leadership_options(uuid) TO wf_app;
+
+CREATE OR REPLACE FUNCTION platform.wf_propose_leadership(b uuid, target uuid, who uuid, kind text)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET timezone='America/Chicago' SET search_path=pg_catalog AS $$
+DECLARE opt record; rid uuid;
+BEGIN
+ SELECT * INTO opt FROM platform.wf_leadership_options(b)
+ WHERE appointment=target AND person=who AND action=kind;
+ IF NOT FOUND THEN
+   RAISE EXCEPTION 'That school role has changed. Refresh the list.' USING ERRCODE='23514';
+ END IF;
+ INSERT INTO platform.board_resolutions(board_id,title,body,template_key)
+ VALUES (b,opt.label, opt.label || '. ' || CASE kind WHEN 'remove' THEN
+   'This ends the named Teacher Leader role and its management access at this school immediately upon adoption. It does not terminate employment.'
+ ELSE 'The chair receives the same school-management permissions as a Teacher Leader until this vote is rescinded or this chair’s service ends. Other Teacher Leaders keep their access.' END,
+ 'school-access-'||kind) RETURNING id INTO rid;
+ INSERT INTO school_access.motions(resolution_id,board_id,school_id,person_id,appointment,started,action,proposed_by)
+ VALUES(rid,b,opt.school,who,target,opt.started,kind,platform.wf_me());
+ RETURN rid;
+END $$;
+REVOKE ALL ON FUNCTION wf_propose_leadership(uuid,uuid,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION wf_propose_leadership(uuid,uuid,uuid,text) TO wf_app;
+
+CREATE OR REPLACE FUNCTION school_access.apply_motion() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET timezone='America/Chicago' SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE m school_access.motions%ROWTYPE; yes_count int; no_count int; abstentions int; eligible int;
+BEGIN
+ SELECT * INTO m FROM school_access.motions WHERE resolution_id=OLD.id FOR UPDATE;
+ IF NOT FOUND THEN RETURN NEW; END IF;
+ IF (OLD.id,OLD.board_id,OLD.template_key,OLD.title,OLD.body,OLD.method,OLD.meeting_id)
+   IS DISTINCT FROM (NEW.id,NEW.board_id,NEW.template_key,NEW.title,NEW.body,NEW.method,NEW.meeting_id)
+   OR (OLD.status='adopted' AND (NEW.status<>'rescinded' OR m.action='remove')) THEN
+   RAISE EXCEPTION 'This leadership action is locked. A removed leader needs a new appointment.' USING ERRCODE='23514';
+ END IF;
+ IF NEW.status<>'adopted' THEN RETURN NEW; END IF;
+ IF OLD.status<>'draft' OR NEW.adopted_on IS DISTINCT FROM current_date OR m.recorded_at IS NOT NULL THEN
+   RAISE EXCEPTION 'Record the vote on the day it passes.' USING ERRCODE='23514';
+ END IF;
+ IF m.action='remove' THEN
+   PERFORM FROM public.people_schools WHERE id=m.appointment FOR UPDATE;
+ ELSE
+   PERFORM FROM public.board_service WHERE id=m.appointment FOR UPDATE;
+ END IF;
+ IF NOT EXISTS (SELECT FROM platform.wf_leadership_options(NEW.board_id) o
+   WHERE o.school=m.school_id AND o.appointment=m.appointment AND o.action=m.action AND o.person=m.person_id
+   AND o.started IS NOT DISTINCT FROM m.started AND o.label=NEW.title) THEN
+   RAISE EXCEPTION 'The role or school changed. Check the current list and draft again.' USING ERRCODE='23514';
+ END IF;
+ SELECT count(*),count(*) FILTER(WHERE v.vote='yes'),count(*) FILTER(WHERE v.vote='no'),
+   count(*) FILTER(WHERE v.vote='abstain') INTO eligible,yes_count,no_count,abstentions
+ FROM platform.board_members a LEFT JOIN platform.board_votes v
+   ON v.board_id=a.board_id AND v.member_id=a.id AND v.item_kind='resolution' AND v.item_id=NEW.id
+ WHERE a.board_id=m.board_id AND a.status='active' AND a.voting
+   AND (a.term_start IS NULL OR a.term_start<=current_date) AND (a.term_end IS NULL OR a.term_end>=current_date);
+ IF yes_count*2<=eligible OR (NEW.votes_yes,NEW.votes_no,NEW.votes_abstain)
+    IS DISTINCT FROM (yes_count,no_count,abstentions) THEN
+   RAISE EXCEPTION 'A majority of current voting members must vote yes here. Check your bylaws before recording adoption.' USING ERRCODE='23514';
+ END IF;
+ IF m.action='delegate' THEN
+   INSERT INTO school_access.chair_delegations(resolution_id,board_id,school_id,person_id,service_id,term_start,resolution_revision)
+   VALUES(NEW.id,m.board_id,m.school_id,m.person_id,m.appointment,m.started,NEW.updated_at);
+ ELSE
+   -- End dates are inclusive. Preserve same-day appointments in the archive.
+   PERFORM set_config('app.school_role_reason','Board resolution '||NEW.id::text,true);
+   UPDATE public.people_schools SET ended_on=greatest(current_date-1,started_on),
+     archived_at=CASE WHEN started_on=current_date THEN now() END
+   WHERE id=m.appointment AND school_id=m.school_id AND person_id=m.person_id AND role='TL';
+   IF EXISTS (SELECT FROM public.people_schools WHERE person_id=m.person_id AND school_id=m.school_id
+     AND role='TL' AND archived_at IS NULL AND public.school_role_is_current(started_on,ended_on)) THEN
+     RAISE EXCEPTION 'Resolve duplicate appointments before recording removal.' USING ERRCODE='23514';
+   END IF;
+ END IF;
+ UPDATE school_access.motions SET recorded_by=platform.wf_me(),recorded_at=clock_timestamp() WHERE resolution_id=NEW.id;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER leadership_action AFTER UPDATE ON platform.board_resolutions
+ FOR EACH ROW EXECUTE FUNCTION school_access.apply_motion();
+
+-- Resolve the signed-in person on each request. Never create staff or employment records.
+CREATE OR REPLACE FUNCTION platform.wf_leadership_access(k text) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET timezone='America/Chicago' SET search_path=pg_catalog AS $$
+DECLARE actor uuid; school uuid;
+BEGIN
+ SELECT p.fg_person_id,s.fg_school_id INTO actor,school FROM mywildflower.users u
+ JOIN mywildflower.people p ON p.id=u.person_id AND p.deleted_at IS NULL
+ JOIN platform.platform_identities i ON i.subject=u.id::text AND i.user_id=platform.wf_me()
+   AND i.provider='email' AND i.email_verified
+ JOIN mywildflower.schools s ON s.external_identifier::text=k AND s.deleted_at IS NULL
+ WHERE u.id=platform.wf_mw_user_id() AND u.deleted_at IS NULL;
+ IF actor IS NULL OR school IS NULL THEN RETURN NULL; END IF;
+ IF school_access.chair_vote(school,actor,current_date) IS NOT NULL THEN RETURN 'delegate'; END IF;
+ IF EXISTS (SELECT FROM school_access.motions m WHERE m.person_id=actor AND m.school_id=school
+   AND action='remove' AND recorded_at IS NOT NULL)
+   AND NOT EXISTS (SELECT FROM public.people_schools r WHERE r.school_id=school AND r.person_id=actor
+     AND r.role='TL' AND r.archived_at IS NULL AND public.school_role_is_current(r.started_on,r.ended_on))
+ THEN RETURN 'removed'; END IF;
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION wf_leadership_access(text) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION wf_my_school_keys() RETURNS SETOF text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET timezone='America/Chicago' SET search_path = platform, public AS $$
+BEGIN
+  IF wf_mw_user_id() IS NULL OR to_regclass('mywildflower.school_relationships') IS NULL THEN RETURN; END IF;
+  RETURN QUERY EXECUTE
+    'SELECT DISTINCT s.external_identifier::text
+       FROM mywildflower.users u
+       JOIN mywildflower.school_relationships sr ON sr.person_id = u.person_id AND sr.deleted_at IS NULL
+            AND (sr.end_date IS NULL OR sr.end_date >= current_date)
+       JOIN mywildflower.schools s ON s.id = sr.school_id AND s.deleted_at IS NULL
+      WHERE u.id = $1 AND u.deleted_at IS NULL AND s.external_identifier IS NOT NULL AND platform.wf_leadership_access(s.external_identifier::text) IS DISTINCT FROM ''removed''
+      UNION SELECT s.external_identifier::text FROM mywildflower.schools s WHERE s.deleted_at IS NULL AND platform.wf_leadership_access(s.external_identifier::text) = ''delegate'''
+    USING wf_mw_user_id();
+END $$;
+
+CREATE OR REPLACE FUNCTION wf_my_menu_schools()
+RETURNS TABLE (school_key text, school_name text, relation text, workflow_key text, recurring boolean)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET timezone='America/Chicago' SET search_path = platform, public AS $$
+BEGIN
+  IF wf_mw_user_id() IS NULL OR to_regclass('mywildflower.school_relationships') IS NULL OR to_regclass('mywildflower.taggings') IS NULL
+     OR to_regclass('mywildflower.ssj_teams') IS NULL OR to_regclass('mywildflower.workflow_instance_workflows') IS NULL THEN RETURN; END IF;
+  RETURN QUERY EXECUTE
+    'WITH me AS (SELECT u.person_id FROM mywildflower.users u WHERE u.id = $1 AND u.deleted_at IS NULL),
+          rel AS (
+            SELECT s.id, s.external_identifier::text AS k, s.name::text AS n, s.workflow_id,
+                   CASE WHEN EXISTS (SELECT 1 FROM mywildflower.taggings tg JOIN mywildflower.tags t ON t.id = tg.tag_id
+                                      WHERE tg.taggable_type = ''SchoolRelationship'' AND tg.taggable_id = sr.id AND tg.context = ''roles''
+                                        AND t.name IN (''Teacher Leader'', ''Emerging Teacher Leader''))
+                        THEN ''teacher_leader'' ELSE ''member'' END AS relation
+              FROM mywildflower.school_relationships sr
+              JOIN me ON me.person_id = sr.person_id
+              JOIN mywildflower.schools s ON s.id = sr.school_id AND s.deleted_at IS NULL AND s.external_identifier IS NOT NULL
+             WHERE platform.wf_leadership_access(s.external_identifier::text) IS DISTINCT FROM ''removed'' AND sr.deleted_at IS NULL AND (sr.end_date IS NULL OR sr.end_date >= current_date)
+            UNION SELECT s.id,s.external_identifier::text,s.name::text,s.workflow_id,''teacher_leader''
+              FROM mywildflower.schools s WHERE s.deleted_at IS NULL AND platform.wf_leadership_access(s.external_identifier::text) = ''delegate''
+            UNION
+            SELECT s.id, s.external_identifier::text, s.name::text, s.workflow_id, ''guide''
+              FROM mywildflower.ssj_teams t
+              JOIN me ON true
+              JOIN mywildflower.schools s ON s.workflow_id = t.workflow_id AND s.deleted_at IS NULL AND s.external_identifier IS NOT NULL
+             WHERE t.deleted_at IS NULL AND (t.ops_guide_id = me.person_id OR t.regional_growth_lead_id = me.person_id))
+     SELECT DISTINCT ON (rel.k, w.id) rel.k, rel.n, rel.relation, w.external_identifier::text, coalesce(d.recurring, false)
+       FROM rel
+       LEFT JOIN mywildflower.workflow_instance_workflows w ON w.deleted_at IS NULL AND (w.school_id = rel.id OR w.id = rel.workflow_id)
+       LEFT JOIN mywildflower.workflow_definition_workflows d ON d.id = w.definition_id
+      ORDER BY rel.k, w.id, CASE rel.relation WHEN ''teacher_leader'' THEN 0 WHEN ''member'' THEN 1 ELSE 2 END'
+    USING wf_mw_user_id();
+END $$;
+
+CREATE OR REPLACE FUNCTION wf_facility_plan_tl(k text) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET timezone='America/Chicago' SET search_path = platform, public AS $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM wf_my_menu_schools() m WHERE m.school_key = k AND m.relation = 'teacher_leader')
+    OR NOT EXISTS (SELECT FROM wf_my_school_keys() AS s(key) WHERE s.key = k) THEN
+    RETURN false;
+  END IF;
+  IF platform.wf_leadership_access(k)='delegate' THEN RETURN true; END IF;
+  RETURN EXISTS (
+    SELECT FROM mywildflower.users u
+    JOIN mywildflower.school_relationships sr ON sr.person_id = u.person_id
+    JOIN mywildflower.schools s ON s.id = sr.school_id
+    JOIN mywildflower.taggings tg ON tg.taggable_type = 'SchoolRelationship'
+      AND tg.taggable_id = sr.id AND tg.context = 'roles'
+    JOIN mywildflower.tags t ON t.id = tg.tag_id
+    WHERE u.id = wf_mw_user_id() AND s.external_identifier::text = k
+      AND EXISTS (SELECT FROM platform_identities i WHERE i.user_id = wf_me()
+                  AND i.provider = 'email' AND i.subject = u.id::text AND i.email_verified)
+      AND u.deleted_at IS NULL AND sr.deleted_at IS NULL AND s.deleted_at IS NULL
+      AND (sr.end_date IS NULL OR sr.end_date >= current_date)
+      AND coalesce((to_jsonb(sr)->>'start_date')::date, current_date) <= current_date
+      AND to_jsonb(tg)->>'deleted_at' IS NULL AND to_jsonb(t)->>'deleted_at' IS NULL
+      AND t.name IN ('Teacher Leader', 'Emerging Teacher Leader')
+  );
+END $$;

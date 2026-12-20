@@ -990,6 +990,33 @@ export async function minutesDraft(userId: string, boardId: string, meetingId: s
 }
 
 // ---------- resolutions ----------
+// Only the combined database can verify both sides of a leadership vote.
+export async function leadershipOptions(userId: string, boardId: string) {
+  return run(userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [db] = await q("SELECT to_regprocedure('platform.wf_leadership_options(uuid)') IS NOT NULL AS ready");
+    if (!db.ready) return [];
+    return q("SELECT action, appointment, person, label FROM platform.wf_leadership_options($1) ORDER BY label", [boardId]);
+  });
+}
+
+export async function proposeLeadership(a: Actor, boardId: string, input: { action?: unknown; appointment?: unknown; person?: unknown }) {
+  notThroughClaude(a);
+  if (!isId(input?.appointment) || !isId(input.person) || !["remove", "delegate"].includes(String(input.action))) {
+    throw new BoardError(400, "Choose a current school role.");
+  }
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [db] = await q("SELECT to_regprocedure('platform.wf_leadership_options(uuid)') IS NOT NULL AS ready");
+    if (!db.ready) throw new BoardError(409, "This school is waiting for the shared directory.");
+    const [draft] = await q("SELECT platform.wf_propose_leadership($1,$2,$3,$4) AS id",
+      [boardId, input.appointment, input.person, input.action]);
+    const [r] = await q("SELECT * FROM board_resolutions WHERE id=$1", [draft.id]);
+    await log(q, a, boardId, `drafted the resolution "${r.title}"`);
+    return shapeResolution(r);
+  });
+}
+
 export async function listResolutions(userId: string, boardId: string) {
   return run(userId, async (q) => {
     await need(q, boardId, "view");
@@ -1171,7 +1198,7 @@ export async function decideResolution(a: Actor, boardId: string, id: string, in
     });
     const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [id]);
     await log(q, a, boardId, `recorded the resolution "${r.title}" as ${status}`);
-    if (status === "adopted" && r0.status !== "adopted") {
+    if (status === "adopted" && r0.status !== "adopted" && !r.template_key?.startsWith("school-access-")) {
       await enqueue(q, a, boardId, "document", id, `Resolution ${r.number} ${r.title}`, {
         type: "Board resolution", date: day(r.adopted_on), link: `${APP_BASE()}/board/${boardId}?tab=resolutions&resolution=${id}`,
         notes: `Resolution ${r.number}: ${r.title}. Adopted in MyWildflower.`,

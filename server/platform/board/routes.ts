@@ -127,6 +127,8 @@ boardRouter.put("/boards/:id/meetings/:mid/agenda-order", handle((req) => svc.re
 boardRouter.put("/boards/:id/votes/:kind/:itemId", handle((req) => svc.castVote(actor(req), p(req, "id"), p(req, "kind"), p(req, "itemId"), req.body?.vote ?? null)));
 boardRouter.delete("/boards/:id/meetings/:mid/agenda/:itemId", handle((req) => svc.deleteAgendaItem(actor(req), p(req, "id"), p(req, "mid"), p(req, "itemId"))));
 
+boardRouter.get("/boards/:id/leadership", handle((req) => svc.leadershipOptions(uid(req), p(req, "id"))));
+boardRouter.post("/boards/:id/leadership", handle((req) => svc.proposeLeadership(actor(req), p(req, "id"), req.body), 201));
 boardRouter.get("/boards/:id/resolutions", handle((req) => svc.listResolutions(uid(req), p(req, "id"))));
 boardRouter.post("/boards/:id/resolutions", handle((req) => svc.saveResolution(actor(req), p(req, "id"), { ...(req.body ?? {}), id: undefined }), 201));
 boardRouter.patch("/boards/:id/resolutions/:rid", handle((req) => svc.saveResolution(actor(req), p(req, "id"), { ...(req.body ?? {}), id: p(req, "rid") })));
