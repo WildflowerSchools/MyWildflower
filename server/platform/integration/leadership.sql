@@ -320,3 +320,56 @@ BEGIN
    AND school_access.journey_role(u.id,u.person_id,s.id,false)
      IN ('Teacher Leader','Emerging Teacher Leader','Startup team member');
 END $$;
+
+-- Authenticated school settings. Reuse the existing consent ledger and current assignments.
+CREATE OR REPLACE FUNCTION school_access.approver(k text)
+RETURNS TABLE(school uuid, actor uuid, authority text, vote uuid)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='America/Chicago' AS $$
+ WITH linked AS (
+   SELECT s.fg_school_id sid,p.fg_person_id pid,count(*) OVER() matches
+   FROM mywildflower.users u JOIN mywildflower.people p ON p.id=u.person_id AND p.deleted_at IS NULL
+   JOIN platform.platform_identities i ON i.subject=u.id::text AND i.user_id=platform.wf_me()
+      AND i.provider='email' AND i.email_verified
+   JOIN public.people fp ON fp.id=p.fg_person_id AND fp.archived_at IS NULL
+   JOIN mywildflower.schools s ON s.external_identifier::text=k AND s.deleted_at IS NULL
+   JOIN public.schools fs ON fs.id=s.fg_school_id AND fs.archived_at IS NULL
+   WHERE u.id=platform.wf_mw_user_id() AND u.deleted_at IS NULL
+ ), checked AS MATERIALIZED (
+   SELECT sid,pid,EXISTS(SELECT FROM public.people_schools r WHERE r.school_id=sid AND r.person_id=pid
+     AND r.role='TL' AND r.archived_at IS NULL AND public.school_role_is_current(r.started_on,r.ended_on)) tl,
+     school_access.chair_vote(sid,pid,current_date) delegation FROM linked WHERE matches=1
+ )
+ SELECT sid,pid,CASE WHEN tl THEN 'TL' ELSE 'Chair' END,CASE WHEN NOT tl THEN delegation END
+ FROM checked WHERE tl OR delegation IS NOT NULL
+$$;
+REVOKE ALL ON FUNCTION school_access.approver(text) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION platform.wf_support_choices(k text)
+RETURNS TABLE(assignment uuid,school uuid,person uuid,name text,role text,scope text,allowed boolean,revision text,self boolean)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT a.id,a.school_id,a.person_id,concat_ws(' ',p.first_name,p.last_name),a.type::text,a.scope,
+   a.allowed,a.revision,a.person_id=b.actor
+ FROM school_access.approver(k) b JOIN school_access.current_support a ON a.school_id=b.school
+ JOIN public.people p ON p.id=a.person_id WHERE a.scope IS NOT NULL ORDER BY a.type,p.last_name,p.first_name,a.id
+$$;
+REVOKE ALL ON FUNCTION wf_support_choices(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION wf_support_choices(text) TO wf_app;
+
+CREATE OR REPLACE FUNCTION platform.wf_support_decide(k text,sid uuid,aid uuid,pid uuid,expected_role text,expected_revision text,decision text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF decision IS NULL OR decision NOT IN ('allow','revoke') THEN RETURN false; END IF;
+ PERFORM FROM public.partner_school_support_assignments a
+ WHERE a.id=aid AND a.school_id=sid AND a.person_id=pid AND a.type=expected_role
+   AND EXISTS(SELECT FROM school_access.approver(k) b WHERE b.school=sid) FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ INSERT INTO school_access.decisions(assignment_id,school_id,recipient,role,actor,authority,action,chair_resolution_id)
+ SELECT a.id,a.school_id,a.person_id,a.type,b.actor,b.authority,decision,b.vote
+ FROM school_access.approver(k) b JOIN school_access.current_support a ON a.school_id=b.school
+ WHERE a.school_id=sid AND a.id=aid AND a.person_id=pid AND a.type=expected_role
+   AND a.scope IS NOT NULL AND a.revision=expected_revision
+   AND ((decision='allow' AND NOT a.allowed AND b.actor<>a.person_id) OR (decision='revoke' AND a.allowed));
+ RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION wf_support_decide(text,uuid,uuid,uuid,text,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION wf_support_decide(text,uuid,uuid,uuid,text,text,text) TO wf_app;

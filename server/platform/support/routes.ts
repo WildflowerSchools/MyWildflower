@@ -11,6 +11,7 @@
 
 import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
+import { schoolAccess } from "./consent";
 import * as svc from "./service";
 
 export const supportRouter = Router();
@@ -45,3 +46,8 @@ supportRouter.post("/requests/:id/messages", handle((req) => svc.addMessage(who(
 supportRouter.patch("/requests/:id", handle((req) => svc.updateRequest(who(req), req.params.id, req.body ?? {})));
 supportRouter.get("/owners", handle((req) => svc.listOwners(who(req).userId)));
 supportRouter.put("/owners/:topic", handle((req) => svc.setOwner(who(req).userId, req.params.topic, req.body ?? {})));
+
+// Web session only. The database derives the decision maker from this session.
+supportRouter.get("/schools/:key/access", handle(req => schoolAccess(who(req).userId, String(req.params.key))));
+supportRouter.post("/schools/:key/access", handle(req =>
+  schoolAccess(who(req).userId, String(req.params.key), req.is("application/json") ? req.body ?? null : null)));

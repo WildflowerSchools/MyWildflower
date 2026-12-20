@@ -123,7 +123,15 @@ try {
   const assignment=await val("INSERT INTO public.partner_school_support_assignments(person_id,school_id,type,start_date) VALUES($1,$2,$3,current_date-2) RETURNING id",[guide,school,role]);
   await journey(3,false);
   for(const action of ['allow','revoke']){
-   await q("INSERT INTO school_access.decisions(assignment_id,school_id,recipient,role,actor,authority,action) VALUES($1,$2,$3,$4,$5,'TL',$6)",[assignment,school,guide,role,tl,action]);
+   await q('SET LOCAL ROLE wf_app'); await login(0);
+   const [option]=await q("SELECT * FROM wf_support_choices('demo') WHERE assignment=$1",[assignment]);
+   const choose=(key,revision)=>val("SELECT wf_support_decide($1,$2,$3,$4,$5,$6,$7)",[key,school,assignment,guide,role,revision,action]);
+   assert.equal(await choose('other',option.revision),false);
+   assert.equal(await choose('demo',option.revision),true);
+   assert.equal(await choose('demo',option.revision),false);
+   await login(2);
+   assert.deepEqual(await q("SELECT * FROM wf_support_choices('demo')"),[]);
+   await q("RESET ROLE");
    await journey(3,false,3,action==='allow' && role==='Startup Ops Guide');
    await documents(3,action==='allow' && role==='Startup Ops Guide'?'review':null);
   }
@@ -156,6 +164,13 @@ try {
   }
  }
  await q("RESET ROLE");
+ await q('SET LOCAL ROLE wf_app'); await login(0);
+ assert.deepEqual(await q("SELECT * FROM wf_support_choices('demo')"),[]);
+ await login(1);
+ const [choice]=await q("SELECT * FROM wf_support_choices('demo') WHERE role='Startup Ops Guide'");
+ assert.equal(await val("SELECT wf_support_decide('demo',$1,$2,$3,$4,$5,'allow')",[school,choice.assignment,guide,choice.role,choice.revision]),true);
+ await q("RESET ROLE");
+ assert.equal(await val("SELECT count(*)::int FROM school_access.decisions WHERE actor=$1 AND authority='Chair' AND chair_resolution_id IS NOT NULL",[chair]),1);
  assert.equal(await val("SELECT count(*)::int FROM public.people_schools WHERE person_id=$1 AND role='TL' AND school_id<>$2 AND ended_on IS NULL",[tl,school]),1);
  assert.equal(await val("SELECT count(*)::int FROM public.people_schools WHERE person_id=$1",[chair]),0);
  await q("UPDATE public.board_service SET actual_service_end=current_date-1 WHERE person_id=$1",[chair]);
