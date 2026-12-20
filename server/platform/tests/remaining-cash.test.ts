@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import {remainingCash} from "../finance/remainingCash";
+import {fiscalYear} from "../finance/quickbooks";
+import type {Outlook} from "../plan/annual";
+const labels="Jul Aug Sep Oct Nov Dec Jan Feb Mar Apr May Jun".split(" ");
+const asOf="2026-09-17";
+const qb={asOf,fiscal:fiscalYear(6,asOf),boardMonths:[{month:"2026-08",endDate:"2026-08-31",cashEnd:1000.01}]} as unknown as Parameters<typeof remainingCash>[0];
+let balance=20000;
+const months=labels.map((label,i)=>{
+ const opening=balance, receipts=i===2?0:1500, payments=1100;
+ balance+=receipts-payments;
+ return {label:label+(i<6?" 2026":" 2027"),opening,receipts,payments,closing:balance,draw:0,loanFee:0,principal:0,interest:0};
+});
+const plan={months,years:[{fiscalYear:2026,startsOn:"2026-07-01"}],assumptions:{vision:{cash:{reserve:500}}},conflict:false,tentativeLoan:false} as unknown as Outlook;
+const result=remainingCash(qb,plan)!;
+assert.equal(result.months.length,10);
+assert.equal(result.pressure.low,-99.99);
+assert.equal(result.pressure.recovered,"Nov 2026");
+assert.equal(result.ending,3500.01);
+assert.equal(remainingCash({...qb,asOf:"2026-10-01"},plan),null);
+assert.equal(remainingCash({...qb,boardMonths:qb.boardMonths!.concat(qb.boardMonths!)},plan),null);
+assert.equal(remainingCash({...qb,boardMonths:[]},plan),null);
+assert.equal(remainingCash(qb,{...plan,conflict:true}),null);
+assert.equal(remainingCash(qb,null),null);
+months[5].draw=100;
+assert.equal(remainingCash(qb,{...plan,tentativeLoan:true}),null);
+months[3].payments+=1;
+assert.equal(remainingCash(qb,plan),null);
+
+// Verify the actual annual projection format across a fiscal and calendar year boundary.
+import {prepareVision} from "../plan/vision";
+import {fromExercises} from "../plan/model";
+import {refreshOutlook} from "../plan/annual";
+const answers=prepareVision({},{firstYear:2026,loanConfirmed:true,cash:{fiscalStartMonth:7,reserve:500}});
+const outlook=refreshOutlook({assumptions:answers,facility:null,calendar:{month:6,source:"fieldguide"},sourceUpdatedAt:asOf},2026,fromExercises(answers,0));
+const live=remainingCash(qb,outlook)!;
+assert.equal(live.months[0].label,"Sep 2026");
+assert.equal(live.months.at(-1)?.label,"Jun 2027");
+assert.equal(live.ending,Math.round((1000.01+outlook.months![11].closing-outlook.months![1].closing)*100)/100);
+console.log("Remaining cash checks passed");

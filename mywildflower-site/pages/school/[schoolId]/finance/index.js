@@ -7,7 +7,7 @@ import { Box, Chip } from "@mui/material";
 import { Typography, Link, Button } from "@ui";
 import FinanceFrame, { Panel, Bar, Row, Loading } from "@components/finance/FinanceFrame";
 import { SAMPLE as S, money } from "@lib/financeSample";
-import { useFinance, shortDay, budgetToDate, cashOutlookFromBooks } from "@lib/finance";
+import { useFinance, shortDay } from "@lib/finance";
 import FacilityOutlook, { useFacilityOutlook } from "@components/finance/FacilityOutlook";
 
 const grid = (cols) => ({ display: "grid", gridTemplateColumns: { xs: "1fr", md: `repeat(${cols}, minmax(0,1fr))` }, gap: 2 });
@@ -15,16 +15,13 @@ const NotYet = ({ what, where }) => (
   <Typography variant="bodySmall" lightened>{what} will show here once {where} is connected. Until then, nothing here is made up.</Typography>
 );
 
-function FromBooks({ qb, st, gu, budget, base, withPlan }) {
-  // Project the existing books on their own. Adding the lease to a budget
-  // that may already contain it would count rent twice.
-  const outlook = withPlan ? cashOutlookFromBooks(qb, budget) : null;
-  const low = outlook?.months.filter(m => !m.actual).reduce((a, b) => !a || b.balance < a.balance ? b : a, null);
+function FromBooks({ qb, st, gu, budget, base }) {
+  const cash = budget?.cash;
   const monthBudget = (annual) => (annual == null ? null : Math.round(annual / 12));
   const late = qb.unpaidInvoices.filter((i) => i.daysLate > 0);
   const overdueBills = qb.bills.filter((b) => b.overdue);
   const monthlyOut = qb.months.length ? qb.ytd.expenses / qb.months.length : 0;
-  const incomeToDate = budgetToDate(budget?.income, qb);
+
   return (
     <>
       <Box sx={grid(3)}>
@@ -34,17 +31,16 @@ function FromBooks({ qb, st, gu, budget, base, withPlan }) {
             {monthlyOut > 0 ? `About ${(qb.cash.total / monthlyOut).toFixed(1)} months of expenses · ` : ""}as of {shortDay(qb.asOf)}
           </Typography>
           {qb.cash.accounts.map((a) => <Row key={a.id} left={a.name} right={money(a.balance)} />)}
-          {low && <Row left="Lowest projected month-end" right={money(low.balance)} sub={`${low.label} ${low.year} · Existing forecast through ${outlook.endLabel}`} />}
-          {outlook?.needsReview && <Typography variant="bodySmall" warning>{outlook.needsReview}</Typography>}
+          {cash && <Row left="Lowest planned month-end" right={money(cash.pressure.low)} sub={`${cash.pressure.lowMonth} · Based on cash at ${shortDay(cash.anchor)} and remaining planned payments and receipts`} />}
         </Panel>
         <Panel title={qb.month.label}>
-          <Typography variant="bodySmall">Money in {money(qb.month.income)}{budget ? ` of ${money(monthBudget(budget.income))} a month budgeted` : ""}</Typography>
+          <Typography variant="bodySmall">Money in {money(qb.month.income)}{budget ? ` of ${money(monthBudget(budget.income))} annual monthly average` : ""}</Typography>
           <Bar value={qb.month.income} max={budget ? monthBudget(budget.income) : Math.max(qb.month.income, qb.month.expenses)} />
           <Box sx={{ height: 12 }} />
-          <Typography variant="bodySmall">Money out {money(qb.month.expenses)}{budget ? ` of ${money(monthBudget(budget.expenses))} a month budgeted` : ""}</Typography>
+          <Typography variant="bodySmall">Money out {money(qb.month.expenses)}{budget ? ` of ${money(monthBudget(budget.expenses))} annual monthly average` : ""}</Typography>
           <Bar value={qb.month.expenses} max={budget ? monthBudget(budget.expenses) : Math.max(qb.month.income, qb.month.expenses)} color="#F2A541" />
           <Typography variant="bodySmall" lightened style={{ marginTop: 8 }}>
-            Year so far: {money(qb.ytd.income)} in{incomeToDate != null ? ` (budget to date ${money(incomeToDate)})` : ""}, {money(qb.ytd.expenses)} out.
+            Year so far: {money(qb.ytd.income)} in, {money(qb.ytd.expenses)} out.
           </Typography>
           <Box sx={{ mt: 1 }}><Link href={`${base}/budget`}><Typography variant="bodySmall">See it line by line</Typography></Link></Box>
         </Panel>
@@ -111,7 +107,7 @@ function Overview({ schoolId }) {
     <FinanceFrame tab="/" fin={fin} sample={false}>
       {plan?.draft && <FacilityOutlook schoolId={schoolId} draft={plan.draft} fiveYear={plan.fiveYear} />}
       {plan?.unavailable && <Typography variant="bodySmall" lightened>Couldn’t load the working plan. Refresh to try again.</Typography>}
-      {fin.qb && <FromBooks qb={fin.qb} st={fin.stripe} gu={fin.summary?.gusto} budget={fin.budget} base={base} withPlan={!!plan?.draft} />}
+      {fin.qb && <FromBooks qb={fin.qb} st={fin.stripe} gu={fin.summary?.gusto} budget={fin.budget} base={base} />}
     </FinanceFrame>
   );
   const lateTotal = S.tuition.late.reduce((n, l) => n + l.amount, 0);

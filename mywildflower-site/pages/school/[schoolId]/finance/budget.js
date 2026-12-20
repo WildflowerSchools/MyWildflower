@@ -1,13 +1,11 @@
-// Budget vs actual. With the school's QuickBooks connected: the fiscal year so far, income and expense accounts from
-// QuickBooks, against the budget the board adopted in the annual plan (a twelfth of it for each month that has
-// started). Without it, the sample preview.
+// Compare actual totals with the full year and project cash from the last full month.
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import { Box } from "@mui/material";
 import { useRouter } from "next/router";
 import { Typography, Link } from "@ui";
 import FinanceFrame, { Panel, Bar, Row, Loading } from "@components/finance/FinanceFrame";
 import { SAMPLE as S, money } from "@lib/financeSample";
-import { useFinance, budgetToDate, shortDay } from "@lib/finance";
+import { useFinance, shortDay } from "@lib/finance";
 
 function Lines({ kind }) {
   const rows = S.budget.filter((b) => b.kind === kind);
@@ -37,13 +35,13 @@ function Lines({ kind }) {
 function BooksSide({ qb, budget, kind }) {
   const income = kind === "income";
   const actual = income ? qb.ytd.income : qb.ytd.expenses;
-  const toDate = budgetToDate(income ? budget?.income : budget?.expenses, qb);
-  const over = toDate != null && (income ? actual < toDate : actual > toDate);
+  const annual = income ? budget?.income : budget?.expenses;
+  const over = annual != null && !income && actual > annual;
   const lines = qb.ytd.lines.filter((l) => l.kind === kind).sort((a, b) => b.amount - a.amount);
   const planned = budget ? (income ? budget.incomeLines : budget.expenseLines) : [];
   return (
-    <Panel title={income ? "Money in" : "Money out"} action={<Typography variant="bodySmall">{money(actual)}{toDate != null ? ` of ${money(toDate)} budgeted to date` : ""}</Typography>}>
-      {toDate != null ? <Bar value={actual} max={toDate} color={over ? "#C2410C" : income ? "#00A69C" : "#F2A541"} /> : null}
+    <Panel title={income ? "Money in" : "Money out"} action={<Typography variant="bodySmall">{money(actual)}{annual != null ? ` of ${money(annual)} for the year` : ""}</Typography>}>
+      {annual > 0 ? <Bar value={actual} max={annual} color={over ? "#C2410C" : income ? "#00A69C" : "#F2A541"} /> : null}
       <Typography variant="bodySmall" bold style={{ marginTop: 12 }}>In QuickBooks, this year so far</Typography>
       {lines.length ? lines.map((l) => <Row key={l.name} left={l.name} right={money(l.amount)} />) : <Typography variant="bodySmall" lightened>Nothing recorded yet.</Typography>}
       {planned.length ? (
@@ -52,6 +50,27 @@ function BooksSide({ qb, budget, kind }) {
           {planned.map((l) => <Row key={l.name} left={l.name} right={money(l.amount)} />)}
         </>
       ) : null}
+    </Panel>
+  );
+}
+
+function CashReview({ cash }) {
+  const p = cash.pressure;
+  return (
+    <Panel title="If the rest of the year follows the plan">
+      <Typography variant="bodyRegular">
+        QuickBooks showed {money(cash.actual)} at the end of {shortDay(cash.anchor)}. With the remaining receipts and payments in the ratified plan,
+        cash reaches its lowest point in {p.lowMonth} at {money(p.low)}.
+      </Typography>
+      {p.firstNegative ? <Typography variant="bodySmall" warning>Cash first goes below zero in {p.firstNegative}. Check which bills come due before tuition or funding arrives.</Typography>
+        : p.firstTight ? <Typography variant="bodySmall">The largest gap below your {money(cash.reserve)} reserve is {money(p.shortfall)}.
+          {p.recovered ? ` From ${p.recovered}, cash stays at or above the reserve through year end.` : " Cash ends the year below the reserve."}</Typography>
+        : <Typography variant="bodySmall">Each projected month ends at or above your {money(cash.reserve)} reserve.</Typography>}
+      <details style={{marginTop:12}}>
+        <summary style={{cursor:"pointer"}}>How cash changes each month</summary>
+        <Typography variant="bodySmall" lightened>The current month uses the whole plan for that month. Partial receipts and payments are excluded. Check payment dates and any restricted funds before committing to a new expense.</Typography>
+        {cash.months.map(m => <Row key={m.label} left={m.label} sub={`${money(m.receipts)} in · ${money(m.payments)} out`} right={money(m.closing)} />)}
+      </details>
     </Panel>
   );
 }
@@ -68,9 +87,10 @@ export default function Budget() {
         <Typography variant="bodyRegular">
           Fiscal year {qb.fiscal.label}, from {shortDay(qb.fiscal.startDate)} to {shortDay(qb.asOf)}.{" "}
           {budget
-            ? <>Compared with the budget your board adopted ({budget.name}), a twelfth of it for each month so far. Change it in your {planLink}.</>
-            : <>No budget has been adopted for {qb.fiscal.label} yet, so there is nothing to compare with. Build and adopt one in your {planLink}.</>}
+            ? <>Compared with the full year your board ratified ({budget.name}). Review your {planLink}.</>
+            : <>No annual budget is available here for {qb.fiscal.label}. Check your {planLink}.</>}
         </Typography>
+        {budget?.cash ? <CashReview cash={budget.cash} /> : budget ? <Typography variant="bodySmall" lightened>To project cash, check the last full month’s bank balance, the monthly plan, fiscal dates and any unconfirmed loan.</Typography> : null}
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0,1fr))" }, gap: 2 }}>
           <BooksSide qb={qb} budget={budget} kind="income" />
           <BooksSide qb={qb} budget={budget} kind="expense" />
