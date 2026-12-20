@@ -12,6 +12,34 @@ const rejects = async (p: Promise<unknown> | (() => unknown), re: RegExp, extra?
   assert.fail("expected rejection " + re);
 };
 
+await check("model receipt links to metadata without prompt, answer or provider error text", async () => {
+  const original = { fetch: globalThis.fetch, info: console.info, error: console.error, key: process.env.OPENAI_API_KEY };
+  const logs: string[] = [];
+  try {
+    process.env.OPENAI_API_KEY = "test-only";
+    console.info = console.error = (...args: unknown[]) => { logs.push(args.join(" ")); };
+    const call = { system: "private guidance", user: "private document", schema: { name: "listing", schema: {} } };
+    globalThis.fetch = async () => Response.json({ output: [{ type: "message", content: [
+      { type: "output_text", text: JSON.stringify({ summary: "private response" }) },
+    ] }] });
+    const result = await ai.callModel<object>(call);
+    const trace = ai.traceFor(result)!;
+    assert.equal(trace.task, "listing");
+    assert.equal(trace.reference, JSON.parse(logs[0]).reference);
+    assert.equal(JSON.parse(logs[0]).outcome, "received");
+    globalThis.fetch = async () => new Response("private error", { status: 400 });
+    await assert.rejects(ai.callModel(call), ai.AiError);
+    assert.equal(JSON.parse(logs.at(-1)!).outcome, "failed");
+    assert.doesNotMatch(logs.join(" "), /private|test-only/);
+  } finally {
+    globalThis.fetch = original.fetch;
+    console.info = original.info;
+    console.error = original.error;
+    if (original.key === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = original.key;
+  }
+});
+
 await check("addresses: private, loopback, link-local, metadata and reserved ranges are not public", () => {
   for (const a of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255",
     "::1", "::", "fe80::1", "fc00::1", "fd12:3456::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::ffff:7f00:1", "64:ff9b::a00:1", "::127.0.0.1", "not an ip"]) {
