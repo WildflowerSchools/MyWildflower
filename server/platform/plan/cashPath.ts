@@ -201,6 +201,60 @@ type Insight = {
   section: "cash" | "pay" | "costs" | "enrollment" | "tuition" | "space";
 };
 
+// Each trial starts from the same saved assumptions. Model timing in whole cents,
+// retaining cash beyond the last service month and any outstanding public claims.
+function compareCash(plan: FoundingPlan, v: Vision, rows: ReturnType<typeof schedule>[number]["months"], tentative: boolean) {
+  if (!rows.length) return null;
+  const { reserve, openingCash, publicLagMonths } = v.cash;
+  const baseline = rows.map(m => ({ label: m.label, closing: tentative ? m.withoutLoan : m.closing }));
+  const base = cashPressure(baseline, reserve)!;
+  const delayed = cashPressure(rows.map((m, i) => ({
+    label: m.label, closing: dollars(cents(baseline[i].closing) - cents(m.publicReceived)),
+  })), reserve)!;
+  const lowIndex = baseline.findIndex(m => m.label === base.lowMonth);
+  const following = baseline.slice(lowIndex + 1, lowIndex + 7);
+  const rebuilding = following.filter((m, i) => m.closing > baseline[lowIndex + i].closing).length;
+  const severity = openingCash === null ? "Check opening cash"
+    : base.firstNegative ? "Cash goes negative"
+    : !base.firstTight ? delayed.firstNegative ? "A delay could make cash negative"
+      : delayed.firstTight ? "A delay could use the reserve" : "Reserve covered in both cases"
+    : !base.recovered || base.episodes > 1 || base.longest > 1 ? "Reserve gap persists or returns"
+    : base.shortfall >= reserve / 2 ? "At least half the reserve is used"
+    : following.length === 6 && rebuilding === 6 && !delayed.firstNegative ? "Brief dip with six months of growth"
+    : "Check the recovery";
+  const trial = (title: string, detail: string, balances: Balance[]) => {
+    const p = cashPressure(balances, reserve)!;
+    return { title, detail, low: p.low, month: p.lowMonth, monthsBelow: p.monthsBelow,
+      change: dollars(cents(p.low) - cents(base.low)), endChange: dollars(cents(balances.at(-1)!.closing) - cents(baseline.at(-1)!.closing)) };
+  };
+  const options: ReturnType<typeof trial>[] = [];
+  const reschedule = (changes: Partial<CashSettings>) =>
+    schedule(plan.years, { ...v, cash: { ...v.cash, ...changes } }).flatMap(y =>
+      y.months.map(m => ({ label: m.label, closing: tentative ? m.withoutLoan : m.closing })));
+  if (tentative) options.push(trial("If the proposed loan closes",
+    "Includes the planned draw, fees, interest and principal payments.", rows));
+  if (publicLagMonths && rows.some(m => m.publicEarned > 0)) options.push(trial(
+    "Receive public funding one month sooner", "Check claim dates with the payer. Earnings stay the same.",
+    reschedule({ publicLagMonths: publicLagMonths - 1 })));
+  if (openingCash !== null && base.shortfall > 0) {
+    const available = Math.max(0, cents(plan.years[0].tuition) - cents(v.cash.familyPrepayment));
+    const advance = Math.min(available, cents(base.shortfall), cents(1e9) - cents(v.cash.familyPrepayment));
+    if (advance > 0) {
+      const earlier = reschedule({ familyPrepayment: dollars(cents(v.cash.familyPrepayment) + advance) });
+      if (earlier.some((m,i) => m.closing !== baseline[i].closing)) options.push(trial(
+        "Collect " + usd.format(dollars(advance)) + " more tuition in advance",
+        "Voluntary payment in the first month, credited against later bills. No extra income.", earlier));
+    }
+    const firstGap = baseline.findIndex(b => b.closing < reserve);
+    options.push(trial("Secure a " + usd.format(base.shortfall) + " unrestricted grant",
+      "One payment before the first shortfall. Assumes new funding with no restrictions or added costs. Future income is unchanged.",
+      baseline.map((m,i) => ({ label: m.label, closing: i < firstGap
+        ? m.closing : dollars(cents(m.closing) + cents(base.shortfall)) }))));
+  }
+  return { rule: "cash-timing-v1", severity, reserve, openingCash, publicLagMonths, tentative, base, delayed,
+    following: following.length, rebuilding, options };
+}
+
 export function cashPath(plan: FoundingPlan, v: Vision) {
   const years = schedule(plan.years, v);
   const all = years.flatMap(y => y.months);
@@ -321,7 +375,7 @@ export function cashPath(plan: FoundingPlan, v: Vision) {
     }
   }
   return {
-    years, pressure, tentative, insights,
+    years, pressure, tentative, insights, comparison: compareCash(plan, v, all, tentative),
     serviceStartMonth: term.start, suggestedStart: term.suggestedStart, serviceMonths: term.count,
   };
 }
