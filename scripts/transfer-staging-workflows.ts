@@ -52,7 +52,7 @@ async function main(){
   await db.connect();
   const body=await templates(db).finally(()=>db.end());
   for(const [i,t] of body.entries()){
-    if(t.processes.length!==[54,84][i]||t.steps.length!==[212,204][i])throw Error("Check template selection");
+    if(t.processes.length!==[55,84][i]||t.steps.length!==[215,204][i]||t.documents.length!==[201,41][i])throw Error("Check template selection");
     console.log(i?"Checklist":"Startup",t.processes.length,t.steps.length,t.options.length,t.documents.length,t.dependencies.length);
   }
   if(process.argv[2]!=="--install")return;
