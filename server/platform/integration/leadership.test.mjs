@@ -85,7 +85,7 @@ try {
   assert.deepEqual((await myWorkflows(opts,me)).map(w=>w.id),review?[10]:[]);
   const listing=await mySchools(opts,me);
   assert.deepEqual(listing.schools.map(s=>s.id),review?['demo']:[]);
-  if(person===2 && review) assert.deepEqual(listing.schools[0].yourRoles,['Authorized board chair']);
+  if(person===2 && review) assert.deepEqual(listing.schools[0].yourRoles,['Teacher Leader']);
   if(review) assert.equal((await workflowFor(opts,me,'journey')).id,10);
   else await assert.rejects(workflowFor(opts,me,'journey'),/No checklist/);
   await q("ROLLBACK TO api");
@@ -144,28 +144,35 @@ try {
  assert.equal(await manages(),false);
  await login(0);
  assert.equal(await manages(),true);
- for(const kind of ['delegate','remove']){
-  const id=await val("SELECT wf_propose_leadership($1,appointment,person,action) FROM wf_leadership_options($1) WHERE action=$2",[school,kind]);
-  await deny(()=>q("SELECT wf_propose_leadership($1,gen_random_uuid(),$2,$3)",[school,chair,kind]));
+ const remove=person=>val("SELECT wf_propose_leadership($1,appointment,person,action) FROM wf_leadership_options($1) WHERE person=$2",[school,person]);
+ const appoint=(email,end=null)=>val("SELECT wf_appoint_leader($1,$2,$3)",[school,email,end]);
+ const pass=async id=>{
   await deny(()=>q("UPDATE board_resolutions SET title='Changed' WHERE id=$1",[id]));
   await deny(()=>q("UPDATE board_resolutions SET status='adopted',adopted_on=current_date,votes_yes=3 WHERE id=$1",[id]));
-  await q("SAVEPOINT failed_vote");
-  await q("UPDATE board_resolutions SET status='failed' WHERE id=$1",[id]);
-  await login(1); assert.equal(await manages(),kind==='remove');
-  await login(0); assert.equal(await manages(),true);
-  await q("ROLLBACK TO failed_vote");
   await vote(2,id); await deny(()=>adopt(id)); await vote(1,id); await adopt(id);
-  await login(1); assert.equal(await manages(),true);
-  await login(0); assert.equal(await manages(),kind==='delegate');
-  await journey(1,kind==='delegate'); await journey(2,true); await journey(2,false,1);
-  await documents(1,kind==='delegate'?'manage':null,kind==='delegate'?original:[]);
-  await documents(2,'manage',kind==='delegate'?original:[]);
-  if(kind==='delegate') {
-   await q('SAVEPOINT temporary');
-   await q("UPDATE board_resolutions SET status='rescinded' WHERE id=$1",[id]);
-   await login(1);assert.equal(await manages(),false);await journey(2,false);await documents(2,null);await q('ROLLBACK TO temporary');
-  }
- }
+  await deny(()=>q("UPDATE board_resolutions SET status='rescinded' WHERE id=$1",[id]));
+ };
+ await deny(()=>q("SELECT wf_propose_leadership($1,gen_random_uuid(),$2,'delegate')",[school,chair]));
+ await deny(()=>appoint('member1@example.org'));
+ await deny(()=>appoint('unknown@example.org'));
+ await deny(()=>appoint('member2@example.org','2000-01-01'));
+ await pass(await remove(tl));
+ await login(0); assert.equal(await manages(),false);
+ await journey(1,false); await documents(1,null);
+ assert.deepEqual(await q("SELECT * FROM wf_leadership_options($1)",[school]),[]);
+ const end=await val("SELECT current_date::text");
+ const interim=await appoint('Member2@example.org',end);
+ const stale=await appoint('member2@example.org');
+ await login(1); assert.equal(await manages(),false);
+ await q("SAVEPOINT failed_vote");
+ await q("UPDATE board_resolutions SET status='failed' WHERE id=$1",[interim]);
+ assert.equal(await manages(),false);
+ await q("ROLLBACK TO failed_vote");
+ await pass(interim);
+ await vote(2,stale); await vote(1,stale); await deny(()=>adopt(stale));
+ await login(1); assert.equal(await manages(),true);
+ assert.equal(await val("SELECT wf_finance_access('demo')"),'manage');
+ await journey(2,true); await journey(2,false,1); await documents(2,'manage',[]);
  await q("RESET ROLE");
  await q('SET LOCAL ROLE wf_app'); await login(0);
  assert.deepEqual(await q("SELECT * FROM wf_support_choices('demo')"),[]);
@@ -173,12 +180,23 @@ try {
  const [choice]=await q("SELECT * FROM wf_support_choices('demo') WHERE role='Startup Ops Guide'");
  assert.equal(await val("SELECT wf_support_decide('demo',$1,$2,$3,$4,$5,'allow')",[school,choice.assignment,guide,choice.role,choice.revision]),true);
  await q("RESET ROLE");
- assert.equal(await val("SELECT count(*)::int FROM school_access.decisions WHERE actor=$1 AND authority='Chair' AND chair_resolution_id IS NOT NULL",[chair]),1);
+ assert.equal(await val("SELECT count(*)::int FROM school_access.decisions WHERE actor=$1 AND authority='TL'",[chair]),1);
  assert.equal(await val("SELECT count(*)::int FROM public.people_schools WHERE person_id=$1 AND role='TL' AND school_id<>$2 AND ended_on IS NULL",[tl,school]),1);
- assert.equal(await val("SELECT count(*)::int FROM public.people_schools WHERE person_id=$1",[chair]),0);
+ assert.equal(await val("SELECT source_evidence->>'appointmentType' FROM public.people_schools WHERE person_id=$1 AND ended_on=current_date AND started_on=current_date",[chair]),'interim');
  await q("UPDATE public.board_service SET actual_service_end=current_date-1 WHERE person_id=$1",[chair]);
- await login(1);assert.equal(await manages(),false);
- await journey(2,false);
- await documents(2,null);
+ await login(1); assert.equal(await manages(),true);
+ await q("SAVEPOINT expired");
+ await q("UPDATE public.people_schools SET started_on=current_date-2,ended_on=current_date-1 WHERE person_id=$1",[chair]);
+ assert.equal(await manages(),false);
+ await journey(2,false); await documents(2,null);
+ await q("ROLLBACK TO expired");
+ await q("SET LOCAL ROLE wf_app");
+ await pass(await remove(chair));
+ await login(1); assert.equal(await manages(),false);
+ await pass(await appoint('member1@example.org'));
+ await login(0); assert.equal(await manages(),true);
+ await journey(1,true); await documents(1,'manage',original);
+ await q("RESET ROLE");
+ assert.equal(await val("SELECT count(*)::int FROM public.people_schools WHERE person_id=$1 AND role='TL' AND ended_on IS NULL AND archived_at IS NULL",[tl]),2);
  console.log("Leadership, journeys, documents, agreements and recipients passed");
 } finally {await c.query("ROLLBACK"); await c.end()}

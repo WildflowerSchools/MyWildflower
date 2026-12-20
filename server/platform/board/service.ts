@@ -994,23 +994,33 @@ export async function minutesDraft(userId: string, boardId: string, meetingId: s
 export async function leadershipOptions(userId: string, boardId: string) {
   return run(userId, async (q) => {
     await need(q, boardId, "edit");
-    const [db] = await q("SELECT to_regprocedure('platform.wf_leadership_options(uuid)') IS NOT NULL AS ready");
-    if (!db.ready) return [];
-    return q("SELECT action, appointment, person, label FROM platform.wf_leadership_options($1) ORDER BY label", [boardId]);
+    const [db] = await q("SELECT to_regprocedure('platform.wf_appoint_leader(uuid,text,date)') IS NOT NULL AS ready");
+    if (!db.ready) return { enabled: false, roles: [] };
+    const roles = await q("SELECT action, appointment, person, label FROM platform.wf_leadership_options($1) ORDER BY label", [boardId]);
+    return { enabled: true, roles };
   });
 }
 
-export async function proposeLeadership(a: Actor, boardId: string, input: { action?: unknown; appointment?: unknown; person?: unknown }) {
+export async function proposeLeadership(a: Actor, boardId: string, input: { action?: unknown; appointment?: unknown; person?: unknown; email?: unknown; through?: unknown }) {
   notThroughClaude(a);
-  if (!isId(input?.appointment) || !isId(input.person) || !["remove", "delegate"].includes(String(input.action))) {
-    throw new BoardError(400, "Choose a current school role.");
+  const removal = input?.action === "remove";
+  if (removal) {
+    if (!isId(input.appointment) || !isId(input.person)) throw new BoardError(400, "Choose a current Teacher Leader.");
+  } else {
+    if ((input?.action !== "appoint" && input?.action !== "interim") || typeof input.email !== "string" || !input.email.includes("@")) {
+      throw new BoardError(400, "Enter a verified MyWildflower email.");
+    }
+    if (input.action === "interim" ? typeof input.through !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.through) : input.through != null) {
+      throw new BoardError(400, "Choose a last day for interim appointments only.");
+    }
   }
   return run(a.userId, async (q) => {
     await need(q, boardId, "edit");
-    const [db] = await q("SELECT to_regprocedure('platform.wf_leadership_options(uuid)') IS NOT NULL AS ready");
+    const [db] = await q("SELECT to_regprocedure('platform.wf_appoint_leader(uuid,text,date)') IS NOT NULL AS ready");
     if (!db.ready) throw new BoardError(409, "This school is waiting for the shared directory.");
-    const [draft] = await q("SELECT platform.wf_propose_leadership($1,$2,$3,$4) AS id",
-      [boardId, input.appointment, input.person, input.action]);
+    const [draft] = removal
+      ? await q("SELECT platform.wf_propose_leadership($1,$2,$3,$4) AS id", [boardId, input.appointment, input.person, input.action])
+      : await q("SELECT platform.wf_appoint_leader($1,$2,$3) AS id", [boardId, input.email, input.through ?? null]);
     const [r] = await q("SELECT * FROM board_resolutions WHERE id=$1", [draft.id]);
     await log(q, a, boardId, `drafted the resolution "${r.title}"`);
     return shapeResolution(r);

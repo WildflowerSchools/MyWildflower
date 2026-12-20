@@ -523,9 +523,12 @@ function Resolutions({ h, id, canEdit }: P) {
   const g = useGuidance();
   const list = useLoad(() => api.resolutions(id), [id]);
   const meetings = useLoad(() => api.meetings(id), [id]);
-  const options = useLoad(() => canEdit ? api.leadership(id) : Promise.resolve([]), [id, canEdit]);
+  const options = useLoad(() => canEdit ? api.leadership(id) : Promise.resolve({ enabled: false, roles: [] }), [id, canEdit]);
   const [target, setTarget] = useState("");
-  const choice = options.data?.find(o => o.appointment === target);
+  const [email, setEmail] = useState("");
+  const [interim, setInterim] = useState(false);
+  const [through, setThrough] = useState("");
+  const choice = options.data?.roles.find(o => o.appointment === target);
   const { act, error, clear } = useAct(() => { list.reload(); options.reload(); });
   const [tpl, setTpl] = useState(() => new URLSearchParams(window.location.search).get("resolution") ?? ""); const [meetingId, setMeetingId] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -548,19 +551,36 @@ function Resolutions({ h, id, canEdit }: P) {
           {template ? <p className="mt-2 text-xs text-[#6B6B6B]">When: {template.when} {template.dated ? <span className="text-[#8A5A00]">{template.dated} </span> : null}<a className="underline" href={template.cardPath} target="_blank" rel="noreferrer">See it in Wisdom</a></p> : null}
         </Card>
       ) : null}
-      {canEdit && options.data?.length ? (
-        <Card title="School leadership">
+      {canEdit && options.data?.enabled ? (
+        <Card title="School leadership" intro="The board may appoint anyone with a verified, linked MyWildflower account, including the chair. No current Teacher Leader is required.">
+          <form className="flex flex-wrap items-end gap-2 mb-3" onSubmit={e => {
+            e.preventDefault();
+            void act(async () => {
+              const r = await api.proposeLeadership(id, interim ? { action: "interim", email, through } : { action: "appoint", email });
+              setEmail(""); setThrough(""); setInterim(false); setQ(""); setOpen(r.id);
+            });
+          }}>
+            <label>MyWildflower email<input className={input} type="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
+            <label>Appointment<select className={input} value={interim ? "interim" : "appoint"} onChange={e => setInterim(e.target.value === "interim")}>
+              <option value="appoint">Teacher Leader</option>
+              <option value="interim">Interim Teacher Leader</option>
+            </select></label>
+            {interim && <label>Last day of access<input className={input} type="date" required value={through} onChange={e => setThrough(e.target.value)} /></label>}
+            <button className={btn} type="submit">Draft appointment for a vote</button>
+          </form>
+          {options.data.roles.length > 0 && (
           <div className="flex flex-wrap gap-2">
             <select className={input} aria-label="Leadership action" value={target} onChange={e => setTarget(e.target.value)}>
               <option value="">Choose a person and action</option>
-              {options.data.map(o => <option key={o.appointment} value={o.appointment}>{o.label}</option>)}
+              {options.data.roles.map(o => <option key={o.appointment} value={o.appointment}>{o.label}</option>)}
             </select>
             <button disabled={!choice} className={btn} onClick={() => choice && act(async () => {
               const r = await api.proposeLeadership(id, choice);
               setTarget(""); setQ(""); setOpen(r.id);
             })}>Draft for a vote</button>
           </div>
-          <p className={muted}>Vote separately for each person. The chair can serve alongside current Teacher Leaders. These votes only change school roles and access.</p>
+          )}
+          <p className={muted}>Check the name on the draft before voting. Both roles give full Teacher Leader access at this school upon adoption. An interim term ends after the selected day. A separate removal vote can end either role earlier.</p>
         </Card>
       ) : null}
       <Card title="Resolutions log" right={<input className={`${input} w-56`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />}>
@@ -622,7 +642,7 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, 
             <>
               <pre className="whitespace-pre-wrap font-sans text-sm">{r.body}</pre>
               {r.votesYes !== null ? <p className="text-xs text-[#6B6B6B]">Vote: {r.votesYes} in favor, {r.votesNo ?? 0} against, {r.votesAbstain ?? 0} abstaining.</p> : null}
-              {r.status === "adopted" && canEdit && r.templateKey !== "school-access-remove" ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Record that the board rescinded this resolution?")) void act(() => api.decideResolution(boardId, r.id, { status: "rescinded" })); }}>Record as rescinded</button> : null}
+              {r.status === "adopted" && canEdit && !leadership ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Record that the board rescinded this resolution?")) void act(() => api.decideResolution(boardId, r.id, { status: "rescinded" })); }}>Record as rescinded</button> : null}
             </>
           )}
         </div>
