@@ -329,6 +329,7 @@ const ProjectionCard = ({ schoolId, fin }) => {
   if (!fyEnd || fin.loading) return <Card sx={{ height: "100%" }}><Skeleton height={360} /></Card>;
   const real = !!fin.qb;
   const o = real ? cashOutlookFromBooks(fin.qb, fin.budget) : cashOutlook(fyEnd.month);
+  const cash = real && fin.budget?.cash;
   const net = o.income.projected - o.expenses.projected;
   const budgetNet = o.income.budget == null ? null : o.income.budget - o.expenses.budget;
   const line = (label, v, done) => (
@@ -349,6 +350,12 @@ const ProjectionCard = ({ schoolId, fin }) => {
     <Card sx={{ height: "100%" }} data-cy="open-school-projection">
       <Stack spacing={4}>
         <CardHead icon="pieChart" title="Financial projections" href={`/school/${schoolId}/finance/budget`} cta="Budget" />
+        {cash ? <>
+          <Typography variant="bodyRegular">QuickBooks showed {money(cash.actual)} on {shortDay(cash.anchor)}. If the remaining months follow the ratified plan, cash ends the year at {money(cash.ending)}.</Typography>
+          <Typography variant="bodySmall" warning={cash.pressure.low < cash.reserve}>Lowest month-end · {cash.pressure.lowMonth} · {money(cash.pressure.low)}</Typography>
+          {cash.pressure.firstNegative && <Typography variant="bodySmall" warning>Check payments due in {cash.pressure.firstNegative} before committing to another expense.</Typography>}
+        </> : <>
+        {real && <Typography variant="bodySmall" lightened>Rough estimate only. Amounts are spread evenly across remaining months. Check your monthly plan before relying on this estimate.</Typography>}
         <Typography variant="bodyRegular" lightened>
           Fiscal year {o.year}: a year-end {net >= 0 ? "surplus" : "deficit"} of {money(Math.abs(net))} is projected
           {budgetNet != null ? <> (the budget planned {money(Math.abs(budgetNet))}{budgetNet < 0 ? " deficit" : ""}).</> : real ? ", at the pace so far: no budget is adopted for this year yet." : "."}
@@ -369,6 +376,7 @@ const ProjectionCard = ({ schoolId, fin }) => {
             {" "}Cash is lowest in {o.low.label} {o.low.year}: {money(o.low.balance)}.
           </Typography>
         </Stack>
+        </>}
         {real ? <BooksNote qb={fin.qb} /> : <SampleNote />}
         {!real && fyEnd.source === "default" ? <Typography variant="bodyMini" lightened>Fiscal year assumed to end in June: Field Guide doesn&apos;t have this school&apos;s fiscal year end yet.</Typography> : null}
       </Stack>

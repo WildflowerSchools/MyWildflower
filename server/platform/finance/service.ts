@@ -10,6 +10,7 @@ import { appBaseUrl } from "../mcp";
 import { asSystem, asUser, type Q } from "../db";
 import { compute, cleanInputs } from "../plan/model";
 import { fiscalYearEnd } from "../plan/staff";
+import { remainingCash } from "./remainingCash";
 import * as qbo from "./quickbooks";
 import * as stripe from "./stripe";
 import * as gusto from "./gusto";
@@ -466,11 +467,12 @@ export async function readGusto(userId: string, key: string, deps: { fetch?: typ
 }
 
 /** The adopted budget for a fiscal year (the plan's year is the calendar year it starts in), as lines and totals. */
-async function adoptedBudget(q: Q, key: string, planYear: number) {
-  const [v] = await q("SELECT name, inputs, approved_on FROM plan_versions WHERE school_key = $1 AND fiscal_year = $2 AND status = 'approved' ORDER BY approved_on DESC NULLS LAST LIMIT 1", [key, planYear]);
+async function adoptedBudget(q: Q, key: string, books: qbo.QboSnapshot) {
+  const planYear = books.fiscal.planYear;
+  const [v] = await q("SELECT name, inputs, approved_on, outlook, ratification IS NOT NULL AS ratified FROM plan_versions WHERE school_key = $1 AND fiscal_year = $2 AND status = 'approved' ORDER BY approved_on DESC NULLS LAST LIMIT 1", [key, planYear]);
   if (!v) return null;
   const c = compute(cleanInputs(v.inputs));
-  return { name: v.name, approvedOn: v.approved_on, income: c.totalIncome, expenses: c.totalExpenses, incomeLines: c.income, expenseLines: c.expenses };
+  return { cash: v.ratified ? remainingCash(books, v.outlook) : null, name: v.name, approvedOn: v.approved_on, income: c.totalIncome, expenses: c.totalExpenses, incomeLines: c.income, expenseLines: c.expenses };
 }
 
 /**
@@ -493,7 +495,7 @@ export async function summary(p: Person, rawKey: unknown) {
   const gu = snaps.find((s) => s.provider === "gusto");
   const guConn = conns.find((c) => c.provider === "gusto");
   const old = (c: any, sn: any) => !!c && c.status === "connected" && (!sn || Date.now() - new Date(sn.read_at).getTime() > STALE_AFTER_MS);
-  const budget = qb ? await asUser(p.userId, (q) => adoptedBudget(q, key, qb.data.fiscal.planYear)).catch(() => null) : null;
+  const budget = qb ? await asUser(p.userId, (q) => adoptedBudget(q, key, qb.data)).catch(() => null) : null;
   const avail = available();
   return {
     connections: Object.fromEntries(PROVIDERS.map((pr) => [pr, { ...avail[pr], connection: connectionOut(conns.find((c) => c.provider === pr)) ?? null }])),
