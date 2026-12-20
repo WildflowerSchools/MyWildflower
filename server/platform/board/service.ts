@@ -175,6 +175,9 @@ const shapeCalendar = (r: any) => ({
   meetingId: r.meeting_id, status: r.status, doneOn: day(r.done_on), note: r.note,
 });
 const shapeResolution = (r: any) => ({
+  effect: r.policy_url ? "policy" : r.plan_vote ? "plan"
+    : r.template_key?.startsWith("school-access-") ? "leadership" : null,
+  policyUrl: r.policy_url ?? null,
   id: r.id, number: r.number, title: r.title, body: r.body, templateKey: r.template_key, method: r.method, meetingId: r.meeting_id,
   status: r.status, adoptedOn: day(r.adopted_on), votesYes: r.votes_yes, votesNo: r.votes_no, votesAbstain: r.votes_abstain, createdAt: r.created_at,
 });
@@ -784,7 +787,7 @@ export async function getMeeting(userId: string, boardId: string, meetingId: str
     const agenda = (await q("SELECT * FROM board_agenda_items WHERE meeting_id = $1 ORDER BY position, created_at", [meetingId])).map(shapeAgenda);
     const members = (await q("SELECT * FROM board_members WHERE board_id = $1 AND status IN ('invited', 'active') ORDER BY coalesce(name, email)", [boardId])).map(shapeMember);
     const calendar = (await q("SELECT * FROM board_calendar_items WHERE meeting_id = $1 ORDER BY due_on", [meetingId])).map(shapeCalendar);
-    const resolutions = (await q("SELECT * FROM board_resolutions WHERE meeting_id = $1 ORDER BY created_at", [meetingId])).map(shapeResolution);
+    const resolutions = (await q("SELECT *, wf_board_plan_vote(board_id, id) AS plan_vote FROM board_resolutions WHERE meeting_id = $1 ORDER BY created_at", [meetingId])).map(shapeResolution);
     const actions = (await q("SELECT * FROM board_action_items WHERE meeting_id = $1 ORDER BY created_at", [meetingId])).map(shapeAction);
     const [prev] = await q("SELECT id, title, meets_on, minutes_status FROM board_meetings WHERE board_id = $1 AND meets_on < $2 AND status = 'held' ORDER BY meets_on DESC LIMIT 1", [boardId, meeting.meetsOn]);
     const v = votingIds(members);
@@ -1030,7 +1033,7 @@ export async function proposeLeadership(a: Actor, boardId: string, input: { acti
 export async function listResolutions(userId: string, boardId: string) {
   return run(userId, async (q) => {
     await need(q, boardId, "view");
-    const rows = (await q("SELECT * FROM board_resolutions WHERE board_id = $1 ORDER BY coalesce(adopted_on, created_at::date) DESC, created_at DESC", [boardId])).map(shapeResolution);
+    const rows = (await q("SELECT *, wf_board_plan_vote(board_id, id) AS plan_vote FROM board_resolutions WHERE board_id = $1 ORDER BY coalesce(adopted_on, created_at::date) DESC, created_at DESC", [boardId])).map(shapeResolution);
     const votes = await votesFor(q, rows.map((r) => r.id));
     return rows.map((r) => ({ ...r, votes: votes[r.id] ?? [] }));
   });
@@ -1106,7 +1109,7 @@ async function placeResolution(q: Q, boardId: string, r: { id: string; title: st
 }
 
 /** Draft a resolution (from a Library template or your own words), or change a draft, or move it to another meeting. */
-export async function saveResolution(a: Actor, boardId: string, input: { id?: unknown; title?: unknown; body?: unknown; templateKey?: unknown; method?: unknown; meetingId?: unknown; number?: unknown }, onCreate?: (q: Q, resolutionId: string) => Promise<void>) {
+export async function saveResolution(a: Actor, boardId: string, input: { id?: unknown; title?: unknown; body?: unknown; templateKey?: unknown; method?: unknown; meetingId?: unknown; number?: unknown; policyUrl?: unknown; policyKey?: unknown; policyTitle?: unknown }, onCreate?: (q: Q, resolutionId: string) => Promise<void>) {
   const template = input.templateKey === undefined || input.templateKey === null ? null : RESOLUTION_TEMPLATES.find((t) => t.key === input.templateKey);
   if (input.templateKey && !template) throw new BoardError(400, `No such template. Templates: ${RESOLUTION_TEMPLATES.map((t) => t.key).join(", ")}.`);
   const meetingId: string | null | undefined = input.meetingId === undefined ? undefined : input.meetingId === null || input.meetingId === "" ? null
@@ -1139,16 +1142,30 @@ export async function saveResolution(a: Actor, boardId: string, input: { id?: un
       const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [input.id]);
       return shapeResolution(r);
     }
-    const title = cols.title || template?.title;
-    const body = cols.body || template?.body;
+    const policy = template?.key === "adopt_policy";
+    const category = POLICIES.find(p => p.key === input.policyKey);
+    let policyTitle: string | null = null;
+    let policyUrl: string | null = null;
+    if (policy) {
+      if (onCreate || (!category && input.policyKey !== "other")) throw new BoardError(400, "Choose the policy being adopted.");
+      policyTitle = category?.title ?? str(input.policyTitle, "Policy title", 240, { required: true })!;
+      policyUrl = str(input.policyUrl, "Policy link", 2000, { required: true })!;
+      if (!/^https:\/\/[^\s]+$/.test(policyUrl) || !URL.canParse(policyUrl) || new URL(policyUrl).username || new URL(policyUrl).password) {
+        throw new BoardError(400, "Provide an HTTPS link to the final policy.");
+      }
+    }
+    const title = policy ? `Adopt the ${policyTitle}` : cols.title || template?.title;
+    const body = policy ? `Resolved, the board adopts the following policy as presented.\n\n${policyTitle}\n${policyUrl}` : cols.body || template?.body;
     if (!title || !body) throw new BoardError(400, "A resolution needs a title and its text (or a template).");
-    const [r0] = await q(`INSERT INTO board_resolutions (board_id, title, body, template_key, method, number) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [boardId, title, body, cols.template_key ?? null, cols.method ?? "meeting", cols.number ?? ""]);
+    const [r0] = await q(`INSERT INTO board_resolutions
+      (board_id, title, body, template_key, method, number, policy_url, policy_key, policy_title)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      [boardId, title, body, cols.template_key ?? null, cols.method ?? "meeting", cols.number ?? "", policyUrl, policy ? category?.key ?? null : null, policyTitle]);
     if (meetingId) await placeResolution(q, boardId, r0, meetingId);
     // A proposal and its resolution must commit together, even under a concurrent edit.
     if (onCreate) await onCreate(q, r0.id);
     await log(q, a, boardId, `drafted the resolution "${title}"`);
-    const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [r0.id]);
+    const [r] = await q("SELECT *, wf_board_plan_vote(board_id, id) AS plan_vote FROM board_resolutions WHERE id = $1", [r0.id]);
     return shapeResolution(r);
   });
 }
@@ -1179,7 +1196,7 @@ export async function decideResolution(a: Actor, boardId: string, id: string, in
   return run(a.userId, async (q) => {
     await need(q, boardId, "edit");
     if (status !== "adopted") await budgetStands(id);
-    const [r0] = await q("SELECT * FROM board_resolutions WHERE id = $1 AND board_id = $2", [id, boardId]);
+    const [r0] = await q("SELECT * FROM board_resolutions WHERE id = $1 AND board_id = $2 FOR UPDATE", [id, boardId]);
     if (!r0) throw new BoardError(404, "No such resolution.");
     const yesIn = int(input.votesYes, "Yes votes", 0, 50), noIn = int(input.votesNo, "No votes", 0, 50);
     if (status === "adopted" && r0.status !== "adopted") {
@@ -1206,9 +1223,15 @@ export async function decideResolution(a: Actor, boardId: string, id: string, in
       status, number, adopted_on: status === "adopted" ? adoptedOn ?? today() : undefined,
       votes_yes: yesIn, votes_no: noIn, votes_abstain: int(input.votesAbstain, "Abstentions", 0, 50),
     });
-    const [r] = await q("SELECT * FROM board_resolutions WHERE id = $1", [id]);
+    const [r] = await q("SELECT *, wf_board_plan_vote(board_id, id) AS plan_vote FROM board_resolutions WHERE id = $1", [id]);
     await log(q, a, boardId, `recorded the resolution "${r.title}" as ${status}`);
     if (status === "adopted" && r0.status !== "adopted" && !r.template_key?.startsWith("school-access-")) {
+      if (r.policy_url) {
+        const [doc] = await q(`INSERT INTO board_documents (board_id, kind, title, url, policy_key, adopted_on)
+          VALUES ($1, 'policy', $2, $3, $4, $5) RETURNING *`,
+          [boardId, r.policy_title, r.policy_url, r.policy_key, r.adopted_on]);
+        await documentToFieldGuide(q, a, boardId, doc);
+      }
       await enqueue(q, a, boardId, "document", id, `Resolution ${r.number} ${r.title}`, {
         type: "Board resolution", date: day(r.adopted_on), link: `${APP_BASE()}/board/${boardId}?tab=resolutions&resolution=${id}`,
         notes: `Resolution ${r.number}: ${r.title}. Adopted in MyWildflower.`,
@@ -1267,7 +1290,7 @@ export async function saveAction(a: Actor, boardId: string, input: { id?: unknow
 export async function listDocuments(userId: string, boardId: string) {
   return run(userId, async (q) => {
     await need(q, boardId, "view");
-    const docs = (await q("SELECT * FROM board_documents WHERE board_id = $1 ORDER BY kind, title", [boardId])).map(shapeDocument);
+    const docs = (await q("SELECT * FROM board_documents WHERE board_id = $1 ORDER BY kind, adopted_on DESC NULLS LAST, created_at DESC, title", [boardId])).map(shapeDocument);
     const t = today();
     const policies = POLICIES.map((p) => {
       const d = docs.find((x) => x.policyKey === p.key);
