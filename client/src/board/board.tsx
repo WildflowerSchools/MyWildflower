@@ -523,7 +523,10 @@ function Resolutions({ h, id, canEdit }: P) {
   const g = useGuidance();
   const list = useLoad(() => api.resolutions(id), [id]);
   const meetings = useLoad(() => api.meetings(id), [id]);
-  const { act, error, clear } = useAct(list.reload);
+  const options = useLoad(() => canEdit ? api.leadership(id) : Promise.resolve([]), [id, canEdit]);
+  const [target, setTarget] = useState("");
+  const choice = options.data?.find(o => o.appointment === target);
+  const { act, error, clear } = useAct(() => { list.reload(); options.reload(); });
   const [tpl, setTpl] = useState(() => new URLSearchParams(window.location.search).get("resolution") ?? ""); const [meetingId, setMeetingId] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -534,7 +537,7 @@ function Resolutions({ h, id, canEdit }: P) {
   const meetingName = Object.fromEntries((meetings.data ?? []).filter((m) => !m.archivedAt).map((m) => [m.id, `${m.title}, ${fmtDate(m.meetsOn)}`]));
   return (
     <>
-      <Err msg={error || list.error} onClose={clear} />
+      <Err msg={error || list.error || options.error} onClose={clear} />
       {canEdit && g ? (
         <Card title="Draft a resolution" intro="Start from one of the Library's samples, then fill in every [bracket]. Check it against your bylaws. Adding it to a meeting puts it on that agenda as a decision.">
           <div className="grid gap-2 sm:grid-cols-[1fr_14rem_auto]">
@@ -543,6 +546,21 @@ function Resolutions({ h, id, canEdit }: P) {
             <button className={btn} onClick={() => act(async () => { const r = await api.draftResolution(id, tpl ? { templateKey: tpl, meetingId: meetingId || null } : { title: "New resolution", body: "RESOLVED, that ", meetingId: meetingId || null }); setOpen(r.id); })}>Draft</button>
           </div>
           {template ? <p className="mt-2 text-xs text-[#6B6B6B]">When: {template.when} {template.dated ? <span className="text-[#8A5A00]">{template.dated} </span> : null}<a className="underline" href={template.cardPath} target="_blank" rel="noreferrer">See it in Wisdom</a></p> : null}
+        </Card>
+      ) : null}
+      {canEdit && options.data?.length ? (
+        <Card title="School leadership">
+          <div className="flex flex-wrap gap-2">
+            <select className={input} aria-label="Leadership action" value={target} onChange={e => setTarget(e.target.value)}>
+              <option value="">Choose a person and action</option>
+              {options.data.map(o => <option key={o.appointment} value={o.appointment}>{o.label}</option>)}
+            </select>
+            <button disabled={!choice} className={btn} onClick={() => choice && act(async () => {
+              const r = await api.proposeLeadership(id, choice);
+              setTarget(""); setQ(""); setOpen(r.id);
+            })}>Draft for a vote</button>
+          </div>
+          <p className={muted}>Vote separately for each person. The chair can serve alongside current Teacher Leaders. These votes only change school roles and access.</p>
         </Card>
       ) : null}
       <Card title="Resolutions log" right={<input className={`${input} w-56`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />}>
@@ -565,6 +583,7 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, 
   const names = Object.fromEntries(h.members.map((m) => [m.id, m.name || m.email]));
   const myVoting = h.members.find((m) => m.id === h.myMemberId && m.voting)?.id ?? null;
   const draft = r.status === "draft";
+  const leadership = r.templateKey?.startsWith("school-access-");
   return (
     <li className="py-3">
       <button className="flex w-full items-center justify-between gap-3 text-left" onClick={onToggle}>
@@ -576,6 +595,7 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, 
           {draft || r.votes?.length ? <VoteBox votes={r.votes ?? []} names={names} myId={myVoting} open={draft} onVote={(v) => act(() => api.vote(boardId, "resolution", r.id, v))} /> : null}
           {draft && canEdit ? (
             <>
+              {leadership ? <div><p>{r.body}</p><p className={muted}>A majority of active voting members must vote yes here. Check your bylaws and confirm the result today. Recording adoption changes access immediately.</p></div> : <>
               <Field label="Board meeting" help="The resolution goes on that meeting's agenda as a decision. Moving it takes it off the other meeting's agenda.">
                 <select className={input} value={r.meetingId && (upcoming.some((m) => m.id === r.meetingId) || meetingName[r.meetingId]) ? r.meetingId : ""} onChange={(e) => act(() => api.updateResolution(boardId, r.id, { meetingId: e.target.value || null }))}>
                   <option value="">Not on a meeting yet</option>
@@ -585,13 +605,16 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, 
               </Field>
               <Field label="Title"><Text value={r.title} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { title: v }))} /></Field>
               <Field label="Text"><Text multiline rows={6} value={r.body} onSave={(v) => act(() => api.updateResolution(boardId, r.id, { body: v }))} /></Field>
+              </>}
               <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[#F0F0F0] bg-[#FAFAFA] p-3">
+                {!leadership && <>
                 <Field label="Adopted on"><input type="date" className={input} value={adopted} onChange={(e) => setAdopted(e.target.value)} /></Field>
                 <Field label="Yes"><Num value={yes} onSave={setYes} max={50} /></Field>
                 <Field label="No"><Num value={no} onSave={setNo} max={50} /></Field>
                 <Field label="Abstain"><Num value={ab} onSave={setAb} max={50} /></Field>
-                <button className={btn} onClick={() => { if (confirm("Record this resolution as adopted by the board? It is then locked.")) void act(() => api.decideResolution(boardId, r.id, { status: "adopted", adoptedOn: adopted, votesYes: yes, votesNo: no, votesAbstain: ab })); }}>Record as adopted</button>
-                <button className={btn2} onClick={() => act(() => api.decideResolution(boardId, r.id, { status: "failed", votesYes: yes, votesNo: no, votesAbstain: ab }))}>Failed</button>
+                </>}
+                <button className={btn} onClick={() => { if (confirm("Record this resolution as adopted by the board? It is then locked.")) void act(() => api.decideResolution(boardId, r.id, leadership ? { status: "adopted" } : { status: "adopted", adoptedOn: adopted, votesYes: yes, votesNo: no, votesAbstain: ab })); }}>Record as adopted</button>
+                <button className={btn2} onClick={() => act(() => api.decideResolution(boardId, r.id, leadership ? { status: "failed" } : { status: "failed", votesYes: yes, votesNo: no, votesAbstain: ab }))}>Failed</button>
                 <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Delete this draft?")) void act(() => api.deleteResolution(boardId, r.id)); }}>Delete draft</button>
               </div>
             </>
@@ -599,7 +622,7 @@ function ResolutionRow({ r, h, boardId, canEdit, open, onToggle, act, upcoming, 
             <>
               <pre className="whitespace-pre-wrap font-sans text-sm">{r.body}</pre>
               {r.votesYes !== null ? <p className="text-xs text-[#6B6B6B]">Vote: {r.votesYes} in favor, {r.votesNo ?? 0} against, {r.votesAbstain ?? 0} abstaining.</p> : null}
-              {r.status === "adopted" && canEdit ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Record that the board rescinded this resolution?")) void act(() => api.decideResolution(boardId, r.id, { status: "rescinded" })); }}>Record as rescinded</button> : null}
+              {r.status === "adopted" && canEdit && r.templateKey !== "school-access-remove" ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => { if (confirm("Record that the board rescinded this resolution?")) void act(() => api.decideResolution(boardId, r.id, { status: "rescinded" })); }}>Record as rescinded</button> : null}
             </>
           )}
         </div>
