@@ -8,6 +8,7 @@ import { exchange } from "../facilities/fieldGuideSearch";
 import { sendStagePending } from "../journey/stage";
 import { buildCard } from "../statecards/service";
 
+delete process.env.FIELD_GUIDE_REPLIT_ACCESS_TOKEN;
 const origin = "https://field-guide-fixture.replit.app";
 const dev = "https://fixture.workspace.replit.dev";
 const live = "https://wftls.replit.app";
@@ -96,6 +97,28 @@ for (const base of [origin, dev]) {
   assert.equal(calls[3].headers.get("x-acting-for"), target.acting_email);
   assert.equal(calls[3].headers.get("idempotency-key"), "example");
 }
+// Private Autoscale needs separate platform and application credentials on both calls.
+const edge = randomUUID();
+process.env.FIELD_GUIDE_REPLIT_ACCESS_TOKEN = edge;
+calls.length = 0;
+await assert.rejects(read(), { code: "not_configured" });
+assert.equal(calls.length, 0);
+process.env.FIELD_GUIDE_API_URL = "https://field-guide-staging.replit.app";
+await read();
+assert.equal(calls.length, 2);
+for (const c of calls) {
+  assert.equal(c.headers.get("authorization"), "Bearer " + edge);
+  assert.equal(c.headers.get("x-field-guide-staging-authorization"), "Bearer " + token);
+  assert.equal(c.init.redirect, "error");
+  assert.equal(new URL(c.url).search, "");
+}
+for (const bad of [token, "", "bad token"]) {
+  process.env.FIELD_GUIDE_REPLIT_ACCESS_TOKEN = bad;
+  assert.equal(fieldGuideConfigured(), false);
+}
+delete process.env.FIELD_GUIDE_REPLIT_ACCESS_TOKEN;
+Object.assign(process.env, pin);
+process.env.FIELD_GUIDE_API_URL = dev;
 // Only the explicitly designated, permitted tester becomes the synthetic TL on the two demo schools.
 const tester = "tester@example.org", demo = "/schools/d3e30000-0000-4000-8000-0000000000c2";
 process.env.FIELD_GUIDE_STAGING_TESTER_EMAIL = tester;
