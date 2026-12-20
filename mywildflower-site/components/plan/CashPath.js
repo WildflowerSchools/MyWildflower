@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Box, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { Action, Amount, DataTable, Details, Fields, Note, dollars } from "./AssumptionsFields";
 import { PlanSection } from "./PlanSection";
@@ -44,7 +44,7 @@ function Timing({ vision, cash, disabled, onChange }) {
       {field("publicLagMonths", "Months until public funds clear", 0, { whole: true, max: 12 })}
       {field("familyPrepayment", "First-year tuition paid up front ($)", 0)}
       {field("debitBeforeReceipts", "Monthly debit before receipts ($)", null, {
-        hint: "Leave blank to test payroll first. Enter 0 to skip." })}
+        hint: "Leave blank to check payroll, then payroll plus rent, before receipts. Enter 0 to skip." })}
     </Fields>
     {values.familyPrepayment > cash.years[0].prepayment && <Note warning>Only {dollars(cash.years[0].prepayment)} fits this year’s family tuition. Check the excess before relying on it.</Note>}
     <Note>Confirm the fiscal start with Finance. The school uses one collection calendar, suggested from the longest classroom year.
@@ -135,7 +135,7 @@ function CompareCash({ test }) {
     <Stack spacing={1}>
       {test.tentative && <Note>These comparisons start without the proposed loan or its payments.</Note>}
       {test.openingCash === null && <Note warning>Enter opening cash to size the gap. For now the starting balance is $0.</Note>}
-      <Typography>Lowest projected balance · {dollars(base.low)} in {base.lowMonth}</Typography>
+      <Typography>Lowest projected month-end balance · {dollars(base.low)} in {base.lowMonth}</Typography>
       {test.delayed.low !== base.low && <Note>With public funding one month late, the low would be {dollars(delayed.low)} in {delayed.lowMonth}. These two scenarios illustrate the range of possible timing effects.</Note>}
       {base.firstTight && <Note>Largest reserve gap · {dollars(base.shortfall)}. {test.following ? "Cash rises in " + test.rebuilding + " of the next " + test.following + " months after the low." : "The low comes at the end of the forecast."}</Note>}
       {test.options.length > 0 && <Details title="Compare possible responses" summary="Each option starts from the same plan">
@@ -156,15 +156,23 @@ function CompareCash({ test }) {
 }
 
 export function CashPath({ vision, cash, onChange, disabled, openSection, onSection, standalone = false }) {
-  const [index, choose] = useState(0);
+  // Changing the display year must never rebase a saved plan or replace historical amounts.
+  const [selected, choose] = useState(null);
+  const [today, setToday] = useState(null);
+  useEffect(() => { setToday(new Date()); }, []);
+  const current = today && vision?.cash
+    ? today.getFullYear() - Number(today.getMonth() + 1 < vision.cash.fiscalStartMonth) : null;
+  const currentIndex = current === null ? -1 : cash?.years?.findIndex(y => y.fiscalYear === current) ?? -1;
+  const index = selected !== null && cash?.years?.[selected] ? selected : Math.max(0, currentIndex);
   const year = cash?.years?.[index] ?? cash?.years?.[0];
   if (!vision?.cash || !year) return null;
-  const debit = year.months.find(m => m.debitGap > 0);
+  const debit = year.months.find(m => m.debitGap > 0 || m.payrollRentGap > 0);
   const end = year.months[11];
   const content = <Stack spacing={1.5} sx={{ minWidth: 0 }}>
     <TextField select value={index} onChange={event => choose(event.target.value)} size="small" label="Fiscal year" sx={{ maxWidth: 300 }}>
       {cash.years.map((y, i) => <MenuItem key={i} value={i}>{y.months[0].label} – {y.months[11].label}</MenuItem>)}
     </TextField>
+    {current && year.fiscalYear != null && year.fiscalYear < current && <Note>Earlier plan year · these estimates do not show current cash.</Note>}
     <Box aria-live="polite" sx={{ p: 1.5, borderRadius: 1, bgcolor: year.firstTight ? "#FFF6ED" : "#EFF7F5" }}>
       <Typography component="p" sx={{ fontWeight: 600 }}>Lowest month · {year.lowMonth} ends at {dollars(year.low)}</Typography>
       {year.firstTight && <Note warning>Below the goal for {year.monthsBelow === 1 ? "1 month" : year.monthsBelow + " months"}, starting in {year.firstTight}.
@@ -174,7 +182,7 @@ export function CashPath({ vision, cash, onChange, disabled, openSection, onSect
         {year.recovered ? " Back at the goal through year end from " + year.recovered + "." : " Still below goal at year end."}</Note>}
       {vision.cash.openingCash === null && <Note warning>Opening cash is unknown. This estimate starts the first year at $0.</Note>}
       {cash.tentative && <Note warning>This draft includes an unconfirmed loan. Without it or the related payments, the low is {dollars(year.without.low)} in {year.without.lowMonth} and year end is {dollars(end.withoutLoan)}.</Note>}
-      {debit && <Note warning>If {vision.cash.debitBeforeReceipts === null ? "payroll of " : "a debit of "}{dollars(debit.earlyDebit)} clears before receipts in {debit.label}, the gap is {dollars(debit.debitGap)}{cash.tentative ? " without the proposed loan" : ""}. Check the bank cutoff. This test adds no expense.</Note>}
+      {debit?.payrollRentGap > 0 ? <Note warning>In {debit.label}, payroll of {dollars(debit.payroll)} fits. If base rent of {dollars(debit.baseRent)} also clears before receipts, cash falls short by {dollars(debit.payrollRentGap)}{cash.tentative ? " without the proposed loan" : ""}. Check both payment dates. This changes no expense.</Note> : debit && <Note warning>If {vision.cash.debitBeforeReceipts === null ? "payroll of " : "a debit of "}{dollars(debit.earlyDebit)} clears before receipts in {debit.label}, the gap is {dollars(debit.debitGap)}{cash.tentative ? " without the proposed loan" : ""}. Check the bank cutoff. This test adds no expense.</Note>}
     </Box>
     <CompareCash test={cash.comparison} />
     <Timing vision={vision} cash={cash} onChange={onChange} disabled={disabled} />
@@ -186,6 +194,6 @@ export function CashPath({ vision, cash, onChange, disabled, openSection, onSect
     <Monthly key={index} year={year} reserve={vision.cash.reserve} />
   </Stack>;
   if (standalone) return content;
-  return <PlanSection id="cash" title="Monthly cash" summary={year.lowMonth + " low · " + dollars(year.low)}
+  return <PlanSection id="cash" title="Monthly cash" summary={vision.cash.openingCash === null ? "Check opening cash · " + year.lowMonth + " estimate " + dollars(year.low) : year.lowMonth + " low · " + dollars(year.low)}
     openSection={openSection} onSection={onSection}>{content}</PlanSection>;
 }

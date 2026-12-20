@@ -229,5 +229,28 @@ const proposed = run([year({ draw: 1500, publicFunding: 12000, personnel: 12000 
 assert.equal(proposed.base.low, 0);
 assert.equal(proposed.delayed.low, -1000);
 assert.equal(proposed.options[0].change, 1500);
-assert.equal(proposed.rule, "cash-timing-v1");
+assert.equal(proposed.rule, "cash-timing-v2");
+
+// Pebblebloom. Payroll fits and month end looks healthy, but rent can clear first.
+const ordered = (debitBeforeReceipts: number | null) => run([year({
+  personnel: 22000, rent: 72000, facility: 72000, publicFunding: 14000,
+})], { openingCash: 26000, payMonths: 1, payStartMonth: 7, serviceStartMonth: 7,
+  serviceMonths: 1, debitBeforeReceipts });
+const july = ordered(null).years[0].months[0];
+assert.equal(july.closing, 12000);
+assert.equal(july.debitGap, 0);
+assert.equal(july.payrollRentGap, 2000);
+assert.equal(ordered(0).years[0].months[0].payrollRentGap, 0);
+assert.equal(ordered(28000).years[0].months[0].debitGap, 2000);
+const waiver = ordered(null).comparison!.options.find(o => o.title.includes("base rent"))!;
+assert.equal(waiver.endChange, 6000);
+assert.equal(waiver.change, 6000);
+assert.equal(ordered(null).years[0].months[0].closing, july.closing);
+// Lanternfern. A smaller licensed cohort can reverse the result even if rent is unchanged.
+// The fixture uses net contribution per place and holds staffing and overhead constant.
+const capacityCase = (places: number) => run([year({ students: places, seats: places,
+  tuition: places * 12000, facility: 42000, personnel: 168000 })], { serviceMonths: 12 });
+assert.equal(capacityCase(20).years[0].cashChange, 30000);
+assert.equal(capacityCase(16).years[0].cashChange, -18000);
+assert.equal(capacityCase(16).comparison!.base.negativeGap, 18000);
 console.log("Monthly cash path checks passed.");

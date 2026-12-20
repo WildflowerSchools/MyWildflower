@@ -160,6 +160,10 @@ function schedule(years: FoundingYear[], v: Vision) {
       withoutLoan += receipts - draw - (payments - loanInterest - principal - fee);
       // This is an ordering test on a subset of the month's costs, never another expense.
       const earlyDebit = cash.debitBeforeReceipts === null ? payroll : cents(cash.debitBeforeReceipts);
+      // A second timing check can catch a shortfall even when payroll alone clears.
+      // An explicit debit (including zero) replaces both timing checks.
+      const payrollRentGap = cash.debitBeforeReceipts === null && payroll > 0 && rentPayment > 0
+        && beforeReceipts >= payroll ? Math.max(0, payroll + rentPayment - beforeReceipts) : 0;
       const gap = earlyDebit > 0 ? Math.max(0, earlyDebit - beforeReceipts) : 0;
       const dateYear = year.fiscalYear && year.fiscalYear + Number(m < cash.fiscalStartMonth);
       const label = monthNames[m - 1] + (dateYear ? " " + dateYear : " · Year " + (y + 1));
@@ -169,7 +173,7 @@ function schedule(years: FoundingYear[], v: Vision) {
         familyEarned: dollars(earned), familyReceived: dollars(families), advance: dollars(advance), fees: dollars(fees),
         publicEarned: dollars(claim), publicReceived: dollars(publicReceived), pending: dollars(pending),
         otherIncome: dollars(annual(otherIncome)), draw: dollars(draw), reimbursement: dollars(reimbursement),
-        payroll: dollars(payroll), facility: dollars(facility), dues: dollars(dues), other: dollars(other),
+        payroll: dollars(payroll), baseRent: dollars(rentPayment), payrollRentGap: dollars(payrollRentGap), facility: dollars(facility), dues: dollars(dues), other: dollars(other),
         startup: dollars(startup), deposit: dollars(deposit), work: dollars(work), loanFee: dollars(fee),
         principal: dollars(principal), interest: dollars(loanInterest), debt: dollars(debt),
         // If *all* public receipts clear one month later, only this month's receipt is still missing.
@@ -180,7 +184,7 @@ function schedule(years: FoundingYear[], v: Vision) {
     const delayed = cashPressure(months.map(m => ({ label: m.label, closing: m.delayedClosing })), cash.reserve)!;
     const without = cashPressure(months.map(m => ({ label: m.label, closing: m.withoutLoan })), cash.reserve)!;
     return {
-      label: year.label, months, opening: dollars(opening), closing: dollars(balance), net: year.net,
+      label: year.label, fiscalYear: year.fiscalYear, months, opening: dollars(opening), closing: dollars(balance), net: year.net,
       receipts: dollars(received), payments: dollars(paid), cashChange: dollars(received - paid),
       pending: dollars(pending), debt: dollars(debt), prepayment: dollars(prepayment),
       claimTiming: dollars(openingClaims - pending), deposit: year.deposit,
@@ -217,7 +221,7 @@ function compareCash(plan: FoundingPlan, v: Vision, rows: ReturnType<typeof sche
   const severity = openingCash === null ? "Check opening cash"
     : base.firstNegative ? "Cash goes negative"
     : !base.firstTight ? delayed.firstNegative ? "A delay could make cash negative"
-      : delayed.firstTight ? "A delay could use the reserve" : "Reserve covered in both cases"
+      : delayed.firstTight ? "A delay could use the reserve" : "Month-end reserve covered in both cases"
     : !base.recovered || base.episodes > 1 || base.longest > 1 ? "Reserve gap persists or returns"
     : base.shortfall >= reserve / 2 ? "At least half the reserve is used"
     : following.length === 6 && rebuilding === 6 && !delayed.firstNegative ? "Brief dip with six months of growth"
@@ -246,19 +250,26 @@ function compareCash(plan: FoundingPlan, v: Vision, rows: ReturnType<typeof sche
         "Voluntary payment in the first month, credited against later bills. No extra income.", earlier));
     }
     const firstGap = baseline.findIndex(b => b.closing < reserve);
+    const rentIndex = rows.findIndex(m => m.baseRent > 0);
+    if (rentIndex >= 0 && rentIndex <= lowIndex) {
+      const rent = rows[rentIndex];
+      options.push(trial("Negotiate one free month of base rent",
+        usd.format(rent.baseRent) + " waived in " + rent.label + ". This assumes a waiver in writing, with no later repayment or change to other charges.",
+        baseline.map((m,i) => ({ label: m.label, closing: i < rentIndex ? m.closing : dollars(cents(m.closing) + cents(rent.baseRent)) }))));
+    }
     options.push(trial("Secure a " + usd.format(base.shortfall) + " unrestricted grant",
       "One payment before the first shortfall. Assumes new funding with no restrictions or added costs. Future income is unchanged.",
       baseline.map((m,i) => ({ label: m.label, closing: i < firstGap
         ? m.closing : dollars(cents(m.closing) + cents(base.shortfall)) }))));
   }
-  return { rule: "cash-timing-v1", severity, reserve, openingCash, publicLagMonths, tentative, base, delayed,
+  return { rule: "cash-timing-v2", severity, reserve, openingCash, publicLagMonths, tentative, base, delayed,
     following: following.length, rebuilding, options };
 }
 
 export function cashPath(plan: FoundingPlan, v: Vision) {
   const years = schedule(plan.years, v);
   const all = years.flatMap(y => y.months);
-  const firstDebit = all.find(m => m.debitGap > 0);
+  const firstDebit = all.find(m => m.debitGap > 0 || m.payrollRentGap > 0);
   const tentative = !v.loanConfirmed && all.some(m => m.draw > 0);
   const pressure = cashPressure(all.map(m => ({
     label: m.label, closing: tentative ? m.withoutLoan : m.closing,
@@ -309,10 +320,10 @@ export function cashPath(plan: FoundingPlan, v: Vision) {
       });
     }
     if (firstDebit) {
-      const type = v.cash.debitBeforeReceipts === null ? "payroll" : "the early debit";
+      const type = firstDebit.payrollRentGap ? "the combined payroll and rent payment" : v.cash.debitBeforeReceipts === null ? "payroll" : "the early debit";
       insights.push({
         title: "Check the order of payments in " + firstDebit.label,
-        detail: "If " + type + " clears before receipts, the gap is " + money(firstDebit.debitGap)
+        detail: "If " + type + " clears before receipts, the gap is " + money(firstDebit.payrollRentGap || firstDebit.debitGap)
           + (tentative ? " without the proposed loan." : ".") + " Verify the bank cutoff and which funds can clear first.",
         action: "Review cash timing", section: "cash",
       });
