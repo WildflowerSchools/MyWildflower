@@ -19,7 +19,7 @@ try {
  await q("INSERT INTO public.board_service(person_id,school_id,role,term_start) VALUES($1,$2,'Chair',current_date-10)",[chair,school]);
  await q("INSERT INTO board_boards(id,fg_school_id,name,creator_email) VALUES($1,$1,'School','director@example.org')",[school]);
  await q(`CREATE SCHEMA IF NOT EXISTS mywildflower;
- CREATE TABLE mywildflower.users(id int, person_id int,deleted_at date);
+ CREATE TABLE mywildflower.users(id int, person_id int,deleted_at date,email text);
  CREATE TABLE mywildflower.schools(id int,external_identifier text,fg_school_id uuid,deleted_at date,name text,workflow_id int);
  CREATE TABLE mywildflower.people(id int,fg_person_id uuid,deleted_at date);
  CREATE TABLE mywildflower.school_relationships(id int,school_id int,person_id int,deleted_at date,end_date date);
@@ -53,6 +53,10 @@ try {
   await q("INSERT INTO platform_identities(provider,subject,user_id,email,email_verified) VALUES('email',$1,$2,$3,true)",[String(i),uid,email]);
   await q("INSERT INTO board_members(board_id,email,access,status) VALUES($1,$2,'edit','active')",[school,email]);
  }
+ await q("UPDATE mywildflower.users SET email='member'||id||'@example.org'");
+ await q("UPDATE platform_identities SET hosted_domain='wildflowerschools.org' WHERE user_id=$1",[ids[2]]);
+ await q("INSERT INTO school_documents(school_key,title,google_file_id,created_by) VALUES('demo','Test','document001',$1),('unrelated','Other','document002',$1)",[ids[0]]);
+ await q("INSERT INTO signature_requests(school_key,title,requested_by) VALUES('demo','Test',$1),('unrelated','Other',$1)",[ids[0]]);
  const login=async i=>val("SELECT set_config('app.user_id',$1,true)",[ids[i]]);
  const manages=()=>val("SELECT wf_facility_plan_tl('demo')");
  const vote=async (i,id)=>{await login(i);assert.ok(await val("SELECT wf_board_vote('resolution',$1,'yes')",[id]))};
@@ -87,6 +91,24 @@ try {
   await q("ROLLBACK TO api");
   await q("RELEASE api");
  };
+ const documents=async (person,mode,recipients=[])=>{
+  await q("SAVEPOINT files");
+  await q("SET LOCAL ROLE wf_app");
+  await login(person-1);
+  assert.equal(await val("SELECT wf_document_access('demo')"),mode);
+  assert.equal(await val("SELECT count(*)::int FROM school_documents"),mode?1:0);
+  assert.equal(await val("SELECT count(*)::int FROM signature_requests"),mode?1:0);
+  assert.deepEqual((await q("SELECT e FROM wf_school_team_emails('demo') e")).map(r=>r.e),recipients);
+  assert.equal((await q("DELETE FROM school_documents WHERE school_key='demo' RETURNING id")).length,mode==='manage'?1:0);
+  if(mode!=='manage'){
+   await q("SAVEPOINT no_write");
+   await assert.rejects(()=>q("INSERT INTO school_documents(school_key,title,google_file_id,created_by) VALUES('demo','Test','document003',wf_me())"),{code:'42501'});
+   await q("ROLLBACK TO no_write");
+  }
+  await q("ROLLBACK TO files"); await q("RELEASE files");
+ };
+ const original=['member1@example.org'];
+ await documents(1,'manage',original); await documents(2,null); await documents(3,null);
  // Simulate standalone staging without changing any real schema or known role data.
  await q("SAVEPOINT split");
  await q("ALTER SCHEMA school_access RENAME TO hidden_for_split_test");
@@ -103,6 +125,7 @@ try {
   for(const action of ['allow','revoke']){
    await q("INSERT INTO school_access.decisions(assignment_id,school_id,recipient,role,actor,authority,action) VALUES($1,$2,$3,$4,$5,'TL',$6)",[assignment,school,guide,role,tl,action]);
    await journey(3,false,3,action==='allow' && role==='Startup Ops Guide');
+   await documents(3,action==='allow' && role==='Startup Ops Guide'?'review':null);
   }
  }
  await q('SET LOCAL ROLE wf_app');
@@ -124,10 +147,12 @@ try {
   await login(1); assert.equal(await manages(),true);
   await login(0); assert.equal(await manages(),kind==='delegate');
   await journey(1,kind==='delegate'); await journey(2,true); await journey(2,false,1);
+  await documents(1,kind==='delegate'?'manage':null,kind==='delegate'?original:[]);
+  await documents(2,'manage',kind==='delegate'?original:[]);
   if(kind==='delegate') {
    await q('SAVEPOINT temporary');
    await q("UPDATE board_resolutions SET status='rescinded' WHERE id=$1",[id]);
-   await login(1);assert.equal(await manages(),false);await journey(2,false);await q('ROLLBACK TO temporary');
+   await login(1);assert.equal(await manages(),false);await journey(2,false);await documents(2,null);await q('ROLLBACK TO temporary');
   }
  }
  await q("RESET ROLE");
@@ -136,5 +161,6 @@ try {
  await q("UPDATE public.board_service SET actual_service_end=current_date-1 WHERE person_id=$1",[chair]);
  await login(1);assert.equal(await manages(),false);
  await journey(2,false);
- console.log("Leadership handoff and journey access passed");
+ await documents(2,null);
+ console.log("Leadership, journeys, documents, agreements and recipients passed");
 } finally {await c.query("ROLLBACK"); await c.end()}

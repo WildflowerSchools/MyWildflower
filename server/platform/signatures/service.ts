@@ -9,6 +9,7 @@
 import { asSystem, asUser, type Q } from "../db";
 import { allowedEmails, isStaging } from "../../staging";
 import * as g from "../docs/google";
+import { documentAccess } from "../docs/access";
 import { schoolFolder } from "../docs/service";
 import * as sw from "./signwell";
 
@@ -95,30 +96,32 @@ export async function deleteTemplate(userId: string, key: string) {
 
 /* ---------- a school's requests ---------- */
 
-async function canSee(q: Q, schoolKey: string) {
-  const [r] = await q<{ ok: boolean }>("SELECT (wf_is_support_team() OR $1 IN (SELECT wf_my_school_keys())) AS ok", [schoolKey]);
-  if (!r?.ok) throw new SignError(403, "You can only see your own school's agreements.");
+async function canSee(q: Q, schoolKey: string, write = false) {
+  const access = await documentAccess(q, schoolKey);
+  if (write ? !access.write : !access.read) throw new SignError(403, access.combined ? "You do not have permission for this agreement action." : "You can only see your own school's agreements.");
+  return access;
 }
 
 /** A school's signature requests, newest first. Open ones not heard about lately are checked with SignWell. */
 export async function listRequests(userId: string, schoolKey: string) {
   if (!schoolKey) throw new SignError(400, "Which school?");
-  const { rows, me, templates } = await run(userId, async (q) => {
-    await canSee(q, schoolKey);
+  const { rows, me, templates, access } = await run(userId, async (q) => {
+    const access = await canSee(q, schoolKey);
     return {
-      me: await roles(q),
+      access,
+      me: access.combined ? { support: false } : await roles(q),
       rows: await q("SELECT * FROM signature_requests WHERE school_key = $1 ORDER BY created_at DESC", [schoolKey]),
       templates: await q("SELECT * FROM signing_templates WHERE active ORDER BY position, title"),
     };
   });
-  if (sw.signWellConfigured()) {
+  if (access.write && sw.signWellConfigured()) {
     const stale = rows.filter((r) => r.signwell_document_id && !FINAL.includes(r.status) && Date.now() - new Date(r.updated_at).getTime() > 60_000).slice(0, 8);
     await Promise.all(stale.map((r) => refreshRow(r).catch((e) => console.warn(`[signatures] refresh failed: ${e.message}`))));
   }
   const fresh = await run(userId, (q) => q("SELECT * FROM signature_requests WHERE school_key = $1 ORDER BY created_at DESC", [schoolKey]));
   return {
     requests: fresh.map(shapeRequest),
-    templates: templates.filter((t) => me.support || t.sent_by === "school").map((t) => shapeTemplate(t, false)),
+    templates: !access.write ? [] : templates.filter((t) => me.support || t.sent_by === "school").map((t) => shapeTemplate(t, false)),
     canSendAll: me.support, signWellConnected: sw.signWellConfigured(), testMode: !sw.liveMode(),
   };
 }
@@ -131,7 +134,7 @@ export async function send(who: Person, b: any) {
   if (!sw.signWellConfigured()) throw new SignError(503, "SignWell isn't connected to MyWildflower yet.");
 
   const [template] = await run(who.userId, async (q) => {
-    await canSee(q, schoolKey);
+    await canSee(q, schoolKey, true);
     return q("SELECT * FROM signing_templates WHERE key = $1 AND active", [String(b.templateKey ?? "")]);
   });
   if (!template) throw new SignError(404, "That agreement isn't available.");
@@ -235,12 +238,16 @@ async function visibleRow(userId: string, id: string) {
 export async function refresh(userId: string, id: string) {
   const row = await visibleRow(userId, id);
   if (!row.signwell_document_id) return { request: shapeRequest(row) };
+  await run(userId, (q) => canSee(q, row.school_key, true));
   return { request: shapeRequest(await refreshRow(row)) };
 }
 
 /** Only the support team, or the person who sent it, may nudge or cancel. */
 async function mayManage(who: Person, row: any) {
-  const me = await run(who.userId, roles);
+  const me = await run(who.userId, async (q) => {
+    const access = await canSee(q, row.school_key, true);
+    return access.combined ? { support: false } : roles(q);
+  });
   if (!me.support && row.requested_by !== who.userId) throw new SignError(403, "Only the person who sent this, or the support team, can do that.");
   if (!row.signwell_document_id || FINAL.includes(row.status)) throw new SignError(409, "This agreement isn't waiting on anyone.");
 }
