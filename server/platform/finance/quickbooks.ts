@@ -199,6 +199,29 @@ export function fiscalYear(fyEndMonth: number, today: string) {
   };
 }
 
+// School-local evidence only. A split bill is not a vote for any single category.
+export function expenseHistory(name: string, date: string, section: string, bills: any[], accounts: any[]) {
+  const normalize = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!name?.trim() || !/^uncategori[sz]ed expense$/i.test(section)) return [];
+  const counts = new Map<string, number>();
+  const seen = new Set<string>();
+  let total = 0;
+  for (const bill of bills) {
+    if (!bill.Id || seen.has(bill.Id) || !/^\d{4}-\d{2}-\d{2}$/.test(bill.TxnDate) ||
+        bill.TxnDate >= date || normalize(bill.VendorRef?.name || "") !== normalize(name) ||
+        bill.Line?.length !== 1) continue;
+    const id = bill.Line[0]?.AccountBasedExpenseLineDetail?.AccountRef?.value;
+    const a = id && accounts.find(a => a.Id === id && a.AccountType === "Expense" && a.Active !== false);
+    if (!a?.Name || UNCATEGORIZED.test(a.Name) || /payroll|salary|wages|benefits/i.test(a.Name + " " + a.AccountSubType)) continue;
+    seen.add(bill.Id);
+    const category = a.FullyQualifiedName || a.Name;
+    counts.set(category, (counts.get(category) ?? 0) + 1);
+    total++;
+  }
+  return Array.from(counts, ([category, count]) => ({ category, count, total, rule: "open-bills-v1" }))
+    .sort((a,b) => b.count - a.count || a.category.localeCompare(b.category, "en")).slice(0,2);
+}
+
 const UNCATEGORIZED = /^(uncategori[sz]ed (expense|income|asset)|ask my accountant)$/i;
 const LOAN_SUBTYPES = new Set(["LoanPayable", "LineOfCredit", "NotesPayable", "ShareholderNotesPayable", "OtherLongTermLiabilities"]);
 
@@ -385,7 +408,7 @@ export interface QboSnapshot {
   unpaidInvoices: Array<{ id: string; customer: string; number: string | null; due: string | null; amount: number; daysLate: number }>;
   deposits: Array<{ id: string; date: string; what: string; amount: number }>;
   loans: Array<{ id: string; name: string; balance: number; kind: string }>;
-  uncategorized: Array<{ date: string; what: string; type: string; amount: number; account: string }>;
+  uncategorized: Array<{ date: string; what: string; type: string; amount: number; account: string; history?: ReturnType<typeof expenseHistory> }>;
 }
 
 const INCOME_GROUPS = new Set(["Income", "OtherIncome"]);
@@ -444,6 +467,7 @@ export async function readSnapshot(qb: QboClient, opts: { fyEndMonth: number; to
     uncategorized = reportRecords(gl)
       .filter((r) => r.Date && /^\d{4}-\d{2}-\d{2}$/.test(r.Date))
       .map((r) => ({
+        history: expenseHistory(r.Name, r.Date, r._section, bills, accounts),
         date: r.Date, type: r["Transaction Type"] ?? "",
         what: [r.Name, r["Memo/Description"]].filter(Boolean).join(" · ") || r["Transaction Type"] || "Transaction",
         amount: round(num(r.Amount)), account: r._section || "Uncategorized",

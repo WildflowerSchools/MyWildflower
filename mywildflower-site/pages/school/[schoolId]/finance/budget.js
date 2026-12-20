@@ -76,8 +76,8 @@ export default function Budget() {
           <BooksSide qb={qb} budget={budget} kind="expense" />
         </Box>
         <Typography variant="bodySmall" lightened>
-          The lines come from your QuickBooks accounts and the budget from your annual plan, so their names can differ. Ask
-          your own Claude, with QuickBooks connected, why a line is over: it can list the purchases.
+          The lines come from your QuickBooks accounts and the budget from your annual plan, so their names can differ.
+          If a line looks high, ask the bookkeeper for a breakdown of the purchases.
         </Typography>
       </FinanceFrame>
     );
@@ -97,8 +97,7 @@ export default function Budget() {
         <Lines kind="expense" />
       </Box>
       <Typography variant="bodySmall" lightened>
-        The budget comes from the one your board approved; actuals come from QuickBooks. Ask Claude "why are we over on
-        materials?" and it will list the purchases.
+        The budget comes from the one your board ratified. Actuals come from QuickBooks. Ask your bookkeeper for a breakdown by purchase.
       </Typography>
     </FinanceFrame>
   );

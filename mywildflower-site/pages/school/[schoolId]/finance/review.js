@@ -1,6 +1,3 @@
-// To review. With the school's QuickBooks connected: the transactions this fiscal year still sitting in QuickBooks'
-// uncategorized accounts. Categorizing them happens in the teacher leader's own Claude, with the QuickBooks connector,
-// not in the app; they leave this list at the next read. Without QuickBooks, the sample preview.
 import { useState } from "react";
 import { useRouter } from "next/router";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -19,12 +16,17 @@ function FromBooks({ qb, schoolId }) {
       <Panel title={rows.length ? `${rows.length} without a category, ${money(total, true)}` : "All caught up"}>
         <Typography variant="bodySmall" lightened>
           Transactions in QuickBooks' "Uncategorized" and "Ask My Accountant" accounts since {shortDay(qb.fiscal.startDate)}.
-          To sort them, ask your own Claude (with the QuickBooks connector): "categorize my uncategorized transactions". It
-          suggests a category for each from your past ones and your budget, and you say yes or change it.
+          Where available, we show the two most frequent categories from up to 100 open bills.
+          We count earlier, single-line expense bills with the same vendor name. Confirm with your bookkeeper before changing QuickBooks.
         </Typography>
         <Box sx={{ mt: 1.5 }}>
           {rows.map((r, i) => (
-            <Row key={`${r.date}-${i}`} left={r.what} sub={`${shortDay(r.date)} · ${r.type} · ${r.account}`} right={money(r.amount, true)} />
+            <Box key={`${r.date}-${i}`}>
+              <Row left={r.what} sub={`${shortDay(r.date)} · ${r.type} · ${r.account}`} right={money(r.amount, true)} />
+              {r.history?.map(h => <Typography key={h.category} variant="bodySmall" lightened>
+                {h.category} · {h.count} of {h.total} matching bills
+              </Typography>)}
+            </Box>
           ))}
         </Box>
       </Panel>
@@ -57,8 +59,7 @@ export default function Review() {
         }
       >
         <Typography variant="bodySmall" lightened>
-          Claude looked at each transaction, your past categories and your budget, and suggested where it goes. Check
-          it, change it if it's wrong, or send it to the bookkeeper.
+          Practice reviewing these examples. Your choices here do not change QuickBooks.
         </Typography>
         <Box sx={{ mt: 2, display: "grid", gap: 1.5 }}>
           {rows.map((r) => (
@@ -87,7 +88,7 @@ export default function Review() {
                     </MenuItem>
                   ))}
                 </Select>
-                <Chip size="small" color={sureColor[r.sure]} label={r.suggest ? `Claude: ${r.sure} confidence` : "Claude isn't sure"} />
+                <Chip size="small" color={sureColor[r.sure]} label={r.suggest ? `Example · ${r.sure} confidence` : "Needs review"} />
                 {r.done ? (
                   <Chip size="small" color="success" label="Saved" />
                 ) : (

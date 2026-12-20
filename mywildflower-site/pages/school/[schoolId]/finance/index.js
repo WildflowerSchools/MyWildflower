@@ -140,12 +140,12 @@ function Overview({ schoolId }) {
           </Box>
         </Panel>
         <Panel title="Needs you">
-          <Row left="Transactions to check" sub="Claude suggested a category for each" right={<Chip size="small" color="warning" label={S.review.length} />} />
+          <Row left="Transactions to check" sub="Sample categories" right={<Chip size="small" color="warning" label={S.review.length} />} />
           <Row left="Late tuition" sub={`${S.tuition.late.length} families`} right={money(lateTotal)} />
           <Row left="Receipts missing" sub="Spending over $75" right={<Chip size="small" label="2" />} />
           <Box sx={{ mt: 1.5 }}>
             <Button variant="contained" size="small" onClick={() => window.location.assign(`${base}/review`)}>
-              Review with Claude
+              Review transactions
             </Button>
           </Box>
         </Panel>

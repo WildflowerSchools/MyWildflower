@@ -373,3 +373,30 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION wf_support_decide(text,uuid,uuid,uuid,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION wf_support_decide(text,uuid,uuid,uuid,text,text,text) TO wf_app;
+
+-- Financial review never confers permission to change provider connections.
+CREATE OR REPLACE FUNCTION platform.wf_finance_access(k text)
+RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='America/Chicago' AS $$
+ WITH linked AS (
+   SELECT s.fg_school_id sid,p.fg_person_id pid,count(*) OVER() matches
+   FROM mywildflower.users u JOIN mywildflower.people p ON p.id=u.person_id AND p.deleted_at IS NULL
+   JOIN platform.platform_identities i ON i.subject=u.id::text AND i.user_id=platform.wf_me()
+      AND i.provider='email' AND i.email_verified
+   JOIN public.people fp ON fp.id=p.fg_person_id AND fp.archived_at IS NULL
+   JOIN mywildflower.schools s ON s.external_identifier::text=k AND s.deleted_at IS NULL
+   JOIN public.schools fs ON fs.id=s.fg_school_id AND fs.archived_at IS NULL
+   WHERE u.id=platform.wf_mw_user_id() AND u.deleted_at IS NULL
+ )
+ SELECT CASE WHEN EXISTS(SELECT FROM school_access.approver(k)) THEN 'manage'
+ WHEN EXISTS(SELECT FROM school_access.current_support a WHERE a.school_id=sid AND a.person_id=pid
+   AND a.allowed AND a.scope IN ('finance','school'))
+ OR EXISTS(SELECT FROM public.board_service b WHERE b.school_id=sid AND b.person_id=pid
+   AND lower(trim(b.role)) IN ('treasurer','board treasurer') AND b.archived_at IS NULL
+   AND b.term_start<=current_date AND (b.term_end IS NULL OR b.term_end>=current_date)
+   AND (b.actual_service_end IS NULL OR b.actual_service_end>=current_date) AND NOT coalesce(b.end_date_unknown,false))
+ THEN 'review' END FROM linked WHERE matches=1
+$$;
+REVOKE ALL ON FUNCTION platform.wf_finance_access(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.wf_finance_access(text) TO wf_app;
+ALTER POLICY fc_school ON platform.finance_connections USING (platform.wf_finance_access(school_key) IS NOT NULL);
+ALTER POLICY fs_school ON platform.finance_snapshots USING (platform.wf_finance_access(school_key) IS NOT NULL);
