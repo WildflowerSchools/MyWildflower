@@ -76,10 +76,15 @@ No `STAGING_ALLOW_HOSTS` exception is needed.
 | Secret | Value |
 | --- | --- |
 | `FIELD_GUIDE_API_URL` | Exact HTTPS origin ending in `.replit.app` or `.replit.dev` with no custom port, path, query or credentials |
+| `FIELD_GUIDE_REPLIT_ACCESS_TOKEN` | For the private deployment only. In Field Guide Staging open Publishing → Adjust settings → Security → External access tokens. Create a Production token for the published staging URL. Copy token only into this MyWF staging secret. Rotate before expiry. |
 | `FIELD_GUIDE_STAGING_ID` | The dedicated Field Guide database UUID from its `FG_STAGING_ID` |
 | `FIELD_GUIDE_STAGING_TESTER_EMAIL` | Optional. One current demo teacher leader already in `STAGING_ALLOWED_EMAILS`. Only the two fixtures' Facilities, planning facts and school stage requests use the fictional teacher as actor. Check both assignments first. Leave unset for direct identity tests. |
 | `FG_STAGING_MYWILDFLOWER_API_TOKEN` | A new random secret shared only with this test API, at least 32 printable ASCII characters without spaces |
 | `STAGING_JOBS` | Leave unset or set to `0` through verification |
+
+With the external token configured, the only allowed origin is `https://field-guide-staging.replit.app`.
+Replit receives the external token in Authorization. The staging API checks its independent bearer in
+X-Field-Guide-Staging-Authorization. Never log either header or put tokens into URLs.
 
 The client checks `GET /api/integrations/mywildflower/v1/staging` with the staging bearer before each
 request. Verify the result has `environment=staging`, the expected `instanceId`, `ready=true` and the

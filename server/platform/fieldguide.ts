@@ -17,7 +17,7 @@ let fetcher: Fetch = (...args) => fetch(...args);
 /** Tests replace the network with a stand-in for Field Guide. */
 export function setFieldGuideFetch(f: Fetch | null): void { fetcher = f ?? ((...args) => fetch(...args)); }
 
-interface Connection { base: string; token: string; staging: boolean; instanceId: string | null }
+interface Connection { edgeToken?: string; base: string; token: string; staging: boolean; instanceId: string | null }
 function connection(): Connection | null {
   const regular = process.env.WFTLS_MYWILDFLOWER_API_TOKEN;
   if (isStaging()) {
@@ -25,7 +25,11 @@ function connection(): Connection | null {
     if (!target) return null;
     const { origin: base, instanceId } = target;
     const token = instanceId ? process.env.FG_STAGING_MYWILDFLOWER_API_TOKEN : regular;
-    return token ? { base, token, staging: true, instanceId } : null;
+    const edgeToken = process.env.FIELD_GUIDE_REPLIT_ACCESS_TOKEN;
+    // Never send the private deployment token to an alternate workspace, or in a URL.
+    if (edgeToken !== undefined && (!instanceId || base !== "https://field-guide-staging.replit.app" ||
+        !/^[!-~]+$/.test(edgeToken) || edgeToken === token || edgeToken === regular)) return null;
+    return token ? { base, token, staging: true, instanceId, edgeToken } : null;
   }
   const base = process.env.FIELD_GUIDE_API_URL?.replace(/\/+$/, "");
   return base && regular ? { base, token: regular, staging: false, instanceId: null } : null;
@@ -52,12 +56,16 @@ function actingAddress(instanceId: string | null, path: string, actor: string): 
     ? "teacher@example.org" : actor;
 }
 
-async function request({ base, token, staging, instanceId }: Connection, method: Method, path: string, opts: Options) {
+async function request({ base, token, staging, instanceId, edgeToken }: Connection, method: Method, path: string, opts: Options) {
   const url = base + FIELD_GUIDE_PATH + path;
   if (staging && (!path.startsWith("/") || !new URL(url).pathname.startsWith(FIELD_GUIDE_PATH + "/"))) {
     throw new FieldGuideError(503, "invalid_path", "Use the Field Guide integration API.");
   }
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, accept: "application/json" };
+  if (edgeToken) {
+    headers["x-field-guide-staging-authorization"] = headers.authorization;
+    headers.authorization = `Bearer ${edgeToken}`;
+  }
   if (instanceId) headers["x-field-guide-staging-id"] = instanceId;
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   if (opts.actingFor) headers["x-acting-for"] = actingAddress(instanceId, path, opts.actingFor);
