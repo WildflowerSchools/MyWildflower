@@ -247,7 +247,7 @@ export function registerMoreTools(env: MoreToolsEnv): void {
     "Save working values (still being worked out, not yet decided) for some of the school's facts in Field Guide. A value equal to the one in force drops the working value; null proposes removing a fact in force. Read the facts and values back and get a yes first. Only the school's current teacher leaders; facts Wildflower staff keep (such as the confirmed school name) are refused. Deciding is mywildflower_decide_school_facts; the board's ratification happens in a board meeting in the app.",
     {
       school_id: z.string(),
-      facts: z.record(z.unknown()).describe("Fact key to its new working value (1 to 80 facts), keys as mywildflower_get_school_facts names them"),
+      facts: z.record(z.string(), z.unknown()).describe("Fact key to its new working value (1 to 80 facts), keys as mywildflower_get_school_facts names them"),
       note: z.string().max(500).optional(),
     },
     async (me, a) => {
