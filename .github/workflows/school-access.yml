@@ -1,0 +1,36 @@
+name: School access
+on:
+  pull_request:
+    branches: [staging]
+permissions:
+  contents: read
+jobs:
+  school-access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: access_fixture
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d access_fixture"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+        env:
+          CYPRESS_INSTALL_BINARY: "0"
+      - name: School membership and cross-school denial
+        env:
+          DATABASE_URL: postgresql://fixture:fixture@127.0.0.1:5432/access_fixture
+        run: npx --no-install tsx server/platform/tests/mywildflower-access.test.ts --permissions-only
+      - name: Gusto company isolation and refresh using simulated payroll
+        if: ${{ !cancelled() }}
+        run: npx --no-install tsx server/platform/tests/finance-gusto.test.ts
