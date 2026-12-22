@@ -110,6 +110,14 @@ on loopback. Never use a live token. Run the offline guard tests with
 `node --import tsx server/platform/tests/fieldguide-staging.test.ts` and
 `node --import tsx server/platform/tests/staging.test.ts`.
 
+### Copying the library to Field Guide Staging
+
+`npx tsx scripts/transfer-staging-library.ts` shows how many library rows would be copied, and changes nothing. With
+`--install` it sends them to Field Guide Staging. It only reads this database, and runs only in the staging workspace.
+It takes published resources, where they sit on the map and the kinds of material. It leaves out people, drafts,
+questions, searches, ratings, version history, settings and who edited what. The other side takes one copy: the same copy
+again changes nothing, and a different one is refused.
+
 ### Facilities checks
 
 Use the verified test copy with the shared search API and a tester who is an active Teacher Leader in both
