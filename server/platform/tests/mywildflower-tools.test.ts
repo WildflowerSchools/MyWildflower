@@ -236,7 +236,7 @@ const refused = async (email: string, name: string, args: Record<string, unknown
   assert.match(r.text, re);
   return r.text;
 };
-const NOT_YOURS = /only do this for a school you act for/;
+const NOT_YOURS = /You do not have access to do this for this school/;
 const stepRow = async (ext: string) => (await pool.query("SELECT * FROM workflow_instance_steps WHERE external_identifier = $1", [ext])).rows[0];
 
 try {
