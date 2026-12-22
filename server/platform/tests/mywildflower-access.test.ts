@@ -107,7 +107,7 @@ const call = async (method: string, path: string, who: string, body?: unknown) =
 const forbidden = async (method: string, path: string, who: string, body?: unknown) => {
   const r = await call(method, path, who, body);
   assert.equal(r.status, 403, `${method} ${path} as ${who}: ${JSON.stringify(r.body)}`);
-  assert.match(r.body.error, /only do this for a school you act for/);
+  assert.match(r.body.error, /You do not have access to do this for this school/);
 };
 
 try {
