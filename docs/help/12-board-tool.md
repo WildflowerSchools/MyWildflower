@@ -17,6 +17,12 @@ Through Claude a teacher leader can set up the board for their school, add membe
 invitation email first and sends only after your yes). Approving minutes, adopting resolutions and votes are never
 done through Claude: they happen in a board meeting in the app.
 
+When a board has no meetings ahead, **Propose a meeting schedule** asks how you would like to meet, in your own words
+("the second Tuesday of every other month at 6:30 pm"), and gives you a list. Change a date, time or name, or take a
+meeting out, then **Accept** to add them or **Cancel** to drop the list. Leave the box empty to start from
+Wildflower's usual calendar. Accepted meetings are not confirmed, and no invitations go out until you confirm each one.
+Your description is read by an AI service, so check the dates.
+
 To take a meeting out of the lists, press the archive icon beside it. An **Undo** link appears straight away in case it
 was a slip. Archiving a meeting people were invited to sends them a cancellation first.
 

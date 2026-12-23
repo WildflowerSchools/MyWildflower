@@ -10,6 +10,7 @@ import { OFFICERS, RESOLUTION_TEMPLATES, SKILLS } from "@shared/board/content";
 import type { ConnectorModule } from "../mcp/modules";
 import { ConfirmationError, fingerprint, previewThenSend } from "../confirm";
 import * as svc from "./service";
+import { proposeMeetings } from "./schedule";
 import * as share from "./share";
 import { invitePreview, sendInvite } from "./signin";
 
@@ -67,6 +68,20 @@ export const boardConnectorModule: ConnectorModule = {
       inputSchema: { boardId: id, schoolYear: z.number().int().min(2000).max(2100) },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     }, (a) => run(async () => ok(await svc.planSchoolYear(actor(), a.boardId, a.schoolYear))));
+
+    server.registerTool("board_schedule", {
+      title: "Propose or add a schedule of meetings",
+      description: "For a board that wants its meetings set up. Without meetings: returns Wildflower's usual calendar for this board as a list to look over; saves nothing. When the person describes their own schedule instead (\"second Tuesdays at 6:30\"), work out the dates yourself. Show the list with weekdays, let them change it, and once they agree call again with meetings and confirm: true to add them. Meetings are added unconfirmed, with an agenda and the year's required decisions; no invitations go out. One already there with the same date and title is skipped.",
+      inputSchema: {
+        boardId: id, confirm: z.boolean().optional().describe("true only after the person agreed to this list"),
+        meetings: z.array(z.object({ title: z.string().max(200).optional(), meetsOn: day, startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional() })).min(1).max(40).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    }, (a) => run(async () => {
+      if (!a.meetings) return ok({ saved: false, ...(await proposeMeetings(actor(), a.boardId, {})) });
+      if (!a.confirm) return ok({ saved: false, meetings: a.meetings, next: "Nothing is saved yet. Show the person this list, then call again with confirm: true." });
+      return ok({ saved: true, ...(await svc.acceptMeetings(actor(), a.boardId, { meetings: a.meetings })), link: link(a.boardId, "?tab=meetings") });
+    }));
 
     server.registerTool("board_calendar_update", {
       title: "Update an item on the board's year",

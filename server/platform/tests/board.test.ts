@@ -11,6 +11,7 @@ import { boardChecks } from "@shared/board/checks";
 import { asSystem, migratePlatform } from "../db";
 import { setMailer, type Mail } from "../mail";
 import * as b from "../board/service";
+import { proposeMeetings } from "../board/schedule";
 import { resolutionsForSubjob, searchResolutions } from "../board/cards";
 import { requestLink, sendInvite, useLink } from "../board/signin";
 
@@ -102,7 +103,10 @@ await check("the starter manages it; no meetings are made up, and the board is t
 });
 await b.updateBoard(tlA, boardId, { shareWithWildflower: false });
 await check("asked to, the tool proposes meetings 18 months ahead", async () => {
-  assert.ok((await b.planAhead(tlA, boardId)) > 0);
+  const proposal = await proposeMeetings(tlA, boardId, { description: "  " });
+  assert.equal(proposal.source, "standard");
+  assert.equal((await b.listMeetings(tl, boardId)).length, 0, "proposing saves nothing");
+  assert.equal((await b.acceptMeetings(tlA, boardId, proposal)).added, proposal.meetings.length);
   const t = b.today();
   const all = await b.listMeetings(tl, boardId);
   assert.ok(all.every((m) => m.meetsOn >= t), "nothing planned in the past");
@@ -113,7 +117,8 @@ await check("asked to, the tool proposes meetings 18 months ahead", async () => 
   assert.deepEqual(nextQuarterlies.map(m => m.planKey).sort(), ["q1", "q2", "q3", "q4"],
     "each quarter of the next fiscal year has its own meeting for the financial update");
   assert.ok(all.every((m) => !m.confirmed), "planned dates start unconfirmed");
-  assert.equal(await b.planAhead(tlA, boardId), 0);
+  assert.deepEqual((await proposeMeetings(tlA, boardId, {})).meetings, [], "nothing left to propose");
+  assert.deepEqual(await b.acceptMeetings(tlA, boardId, proposal), { added: 0, skipped: proposal.meetings.length });
   const y = await b.getYear(tl, boardId, created.schoolYear + 1);
   assert.ok(y.planned && y.items.length >= 16);
 });

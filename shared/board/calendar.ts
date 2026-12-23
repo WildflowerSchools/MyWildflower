@@ -62,17 +62,18 @@ export function form990Due(fyStartYear: number, startMonth: number): string {
 /**
  * Plan a school year: meetings with the decisions due at each, and the dated tasks between them.
  * Open schools meet quarterly (Board Handbook); Year 1 schools add the October check-in; new schools
- * start with the first four meetings in order.
+ * start with the first four meetings in order. `dates` gives the board's own dates by meeting key, or null for a meeting
+ * the board doesn't have, so that what must be decided lands on meetings that really happen.
  */
-export function planYear(f: BoardFacts, fyStartYear: number): YearPlan {
+export function planYear(f: BoardFacts, fyStartYear: number, dates: Record<string, string | null> = {}): YearPlan {
   const sm = f.fiscalYearStartMonth;
   const notes: string[] = [];
   const meetings: PlannedMeeting[] = [];
   const items: PlannedItem[] = [];
   const meetingOn = (n: number) => { const { year, month } = fiscalMonth(fyStartYear, sm, n); return thirdThursday(year, month); };
   const add = (key: string, title: string, n: number, topic: string, list: PlanItem[]) => {
-    const meetsOn = meetingOn(n);
-    meetings.push({ key, title, meetsOn, topic });
+    const meetsOn = dates[key] ?? meetingOn(n);
+    if (dates[key] !== null) meetings.push({ key, title, meetsOn, topic });
     for (const it of list) items.push({ title: it.title, kind: it.kind, detail: it.detail ?? null, source: it.source, dueOn: meetsOn, meetingKey: key });
   };
 
@@ -88,8 +89,9 @@ export function planYear(f: BoardFacts, fyStartYear: number): YearPlan {
     if (year1) {
       for (const c of YEAR1_CHECKINS) {
         const key = c.month === 6 ? "q2" : c.month === 9 ? "q3" : "y1oct";
-        if (key === "y1oct") meetings.push({ key, title: "Year 1 check-in", meetsOn: meetingOn(c.month), topic: c.title });
-        items.push({ title: c.title, kind: c.month === 9 ? "approval" : "review", detail: c.detail, source: "financeSupport", dueOn: meetingOn(c.month), meetingKey: key });
+        const on = dates[key] ?? meetingOn(c.month);
+        if (key === "y1oct" && dates[key] !== null) meetings.push({ key, title: "Year 1 check-in", meetsOn: on, topic: c.title });
+        items.push({ title: c.title, kind: c.month === 9 ? "approval" : "review", detail: c.detail, source: "financeSupport", dueOn: on, meetingKey: key });
       }
       notes.push("Year 1: three finance check-ins (October, December and March for a July year), from Wildflower finance support.");
     }
@@ -106,7 +108,7 @@ export function planYear(f: BoardFacts, fyStartYear: number): YearPlan {
   if (!before) notes.push(`No meeting falls before the Form 990 is due (${due990}): approve it at a special meeting or by written consent.`);
 
   if (f.hasAudit) {
-    items.push({ title: "Select the auditor", kind: "approval", source: "financeRoles", dueOn: meetingOn(12), meetingKey: meetings.find((m) => m.key === "q4")?.key ?? null, detail: null });
+    items.push({ title: "Select the auditor", kind: "approval", source: "financeRoles", dueOn: dates.q4 ?? meetingOn(12), meetingKey: meetings.find((m) => m.key === "q4")?.key ?? null, detail: null });
     const q2 = meetings.find((m) => m.key === "q2") ?? null;
     items.push({ title: "Review the audit and management letter", kind: "review", source: "financeRoles", dueOn: q2?.meetsOn ?? meetingOn(6), meetingKey: q2?.key ?? null, detail: null });
   }

@@ -47,6 +47,9 @@ board guidance from the Library is built into its defaults.
 
 ## Other common asks
 
+- **Set up a schedule of meetings:** `board_schedule` without meetings returns Wildflower's usual calendar as a list;
+  or work out the dates from what the board says it wants. Show the list with weekdays, change what they ask, and add
+  it with `confirm: true` only after they agree.
 - **Plan or change the year:** `board_year`, `board_calendar_update`, `board_calendar_add`. Meetings stay
   planned 18 months ahead (or the board's own setting).
 - **Build an agenda:** start from the meeting's agenda (the board's template), add what the year's calendar

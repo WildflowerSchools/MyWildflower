@@ -24,6 +24,7 @@ export interface Board {
   /** Settings Field Guide keeps for a linked board (shown read-only). */
   fromFieldGuide?: string[];
 }
+export interface ProposedMeeting { title: string; meetsOn: string; startTime: string | null }
 export interface TemplateItem { section: string; title: string; minutes: number | null }
 export interface Member {
   id: string; email: string; name: string | null; kind: "director" | "teacher_leader" | "advisor"; voting: boolean; officer: string | null;
@@ -135,7 +136,8 @@ export const api = {
   fgSchools: (q: string) => call<{ configured: boolean; schools: FgSchool[] }>("GET", `/field-guide/schools?q=${encodeURIComponent(q)}`),
   fgSchool: (fgid: string) => call<FgPreview>("GET", `/field-guide/schools/${fgid}`),
   fgUpdate: (id: string) => call<{ added: string[]; linked: string[]; noEmail: string[]; home: BoardHome }>("POST", b(id, "/field-guide/update")),
-  planAhead: (id: string) => call<{ added: number; home: BoardHome }>("POST", b(id, "/plan-ahead")),
+  proposeMeetings: (id: string, description: string) => call<{ meetings: ProposedMeeting[]; note: string; source: "standard" | "description" }>("POST", b(id, "/schedule/propose"), { description }),
+  acceptMeetings: (id: string, meetings: ProposedMeeting[]) => call<{ added: number; skipped: number }>("POST", b(id, "/schedule/accept"), { meetings }),
   reorderAgenda: (id: string, mid: string, ids: string[]) => call("PUT", b(id, `/meetings/${mid}/agenda-order`), { ids }),
   vote: (id: string, kind: "agenda" | "resolution", itemId: string, vote: "yes" | "no" | "abstain" | null) => call("PUT", b(id, `/votes/${kind}/${itemId}`), { vote }),
   fgRetry: (id: string) => call<{ retrying: number }>("POST", b(id, "/field-guide/retry")),

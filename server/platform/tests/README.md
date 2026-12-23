@@ -45,6 +45,9 @@ without a database. No provider credentials are needed for these four tests.
 through the real Library code (it applies the Library's migrations and seed): up at once and in the staff queue, kept or
 taken down by staff, stopped by the board, and refused when the file can't be read. Google is a stand-in.
 
+`board-schedule.test.ts` runs after `board.test.ts`, the same way. It covers proposing meetings from a plain description
+(the model is a stand-in) and accepting the list.
+
 `board-fieldguide.test.ts` runs after `board.test.ts`, the same way. It covers the Field Guide link with a stand-in
 Field Guide (no network): starting a board from a Field Guide school, updating from it again, and sending back a new
 director, an officer change, a name correction, someone leaving, bylaws (with a retry when Field Guide can't be

@@ -1,10 +1,10 @@
 // One board: overview, the year, meetings (with attendance), people (with attendance), resolutions, documents and settings;
 // and one member's page.
 import { useEffect, useState } from "react";
-import { Archive } from "lucide-react";
+import { Archive, Trash2 } from "lucide-react";
 import { Link, useLocation, useRoute } from "wouter";
 import { Card, Grid, Stat } from "@/facilities/ui";
-import { api, type BoardHome, type CalendarItem, type Member, type Resolution, type TemplateItem } from "./api";
+import { api, type BoardHome, type CalendarItem, type Member, type ProposedMeeting, type Resolution, type TemplateItem } from "./api";
 import {
   ATTEND_LABEL, Badge, btn, btn2, Checks, Err, Field, fmtDate, fmtTime, GuidanceCtx, input, KIND_LABEL, link, muted, Note, Num, OFFICER_LABEL, pageBody, pageTitle, pct,
   RSVP_LABEL, SECTION_LABEL, Select, shell, Source, tabClass, tabRow, Text, todayIso, TopBar, useAct, useGuidance, useLoad, useMovedBoard,
@@ -115,7 +115,7 @@ function Overview({ h, id, reload, canEdit }: P) {
       </Grid>
       <Card title="What needs attention"><Checks checks={h.checks} /></Card>
       <Card title="Coming up">
-        {!h.upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} act={act} /> : (
+        {!h.upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} onAdded={reload} /> : (
           <ul className="divide-y divide-[#F0F0F0]">
             {h.upcoming.map((m) => {
               const mine = h.myMemberId ? m.rsvp[h.myMemberId]?.answer : null;
@@ -312,7 +312,7 @@ function Meetings({ h, id, canEdit }: P) {
       <Err msg={error || list.error || att.error} onClose={clear} />
       {undo ? <Note tone="plain"><span role="status">"{undo.title}" is archived. <button className={link} onClick={() => void act(async () => { await api.archiveMeeting(id, undo.id, false); setUndo(null); })}>Undo</button></span></Note> : null}
       <Card title="Upcoming meetings" intro="Planned dates are placeholders until you confirm them. Confirming sends every member a calendar invitation with the board's video link.">
-        {list.data && !upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} act={act} /> : null}
+        {list.data && !upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} onAdded={list.reload} /> : null}
         <ul className="divide-y divide-[#F0F0F0]">{upcoming.map(row)}</ul>
         {canEdit ? (
           <form className="mt-4 flex flex-col gap-2 border-t border-[#F0F0F0] pt-4 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void act(async () => { const m = await api.addMeeting(id, { meetsOn: date, startTime: time || null, title: title || undefined, kind }); go(`/board/${id}/meetings/${m.meeting.id}`); }); }}>
@@ -479,12 +479,54 @@ function AttendanceTable({ cells, boardId }: { cells: { meetingId: string; title
   );
 }
 
-/** No meetings yet: the board sets them, or asks the tool to propose Wildflower's rhythm (nothing is made up unasked). */
-function ProposeSchedule({ h, id, canEdit, act }: { h: BoardHome; id: string; canEdit: boolean; act: (fn: () => Promise<unknown>) => Promise<void> | void }) {
-  return (
+// The board says what it wants in plain words and gets a list to change, accept or drop. Nothing is saved until it accepts.
+function ProposeSchedule({ h, id, canEdit, onAdded }: { h: BoardHome; id: string; canEdit: boolean; onAdded: () => unknown }) {
+  const { act, error, busy, clear } = useAct(() => {});
+  const [open, setOpen] = useState(false); const [description, setDescription] = useState("");
+  const [list, setList] = useState<(ProposedMeeting & { key: number })[] | null>(null); const [note, setNote] = useState("");
+  const close = () => { setOpen(false); setList(null); setNote(""); clear(); };
+  const propose = () => act(async () => { const r = await api.proposeMeetings(id, description); setList(r.meetings.map((m, key) => ({ ...m, key }))); setNote(r.note); });
+  const accept = () => act(async () => { await api.acceptMeetings(id, list!.map(({ key, ...m }) => m)); close(); setDescription(""); await onAdded(); });
+  const change = (key: number, v: Partial<ProposedMeeting>) => setList(list!.map((m) => (m.key === key ? { ...m, ...v } : m)));
+  if (!canEdit) return <p className={muted}>No meetings are scheduled yet.</p>;
+  if (!open) return (
     <div className="space-y-2">
-      <p className={muted}>No meetings are scheduled yet. Add your board's meetings, or have the tool propose a schedule following Wildflower's calendar for the next {h.board.planMonths} months. Proposed dates stay unconfirmed until you confirm each one.</p>
-      {canEdit ? <button className={btn2} onClick={() => act(() => api.planAhead(id))}>Propose a meeting schedule</button> : null}
+      <p className={muted}>No meetings are scheduled yet. Add them one at a time on the Meetings tab, or describe the schedule you want and get a list to look over.</p>
+      <button className={btn2} onClick={() => setOpen(true)}>Propose a meeting schedule</button>
+    </div>
+  );
+  return (
+    <div className="space-y-3">
+      <Err msg={error} onClose={clear} />
+      <Field label="When would you like to meet?">
+        <textarea className={input} rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="For example: the second Tuesday of every other month at 6:30 pm through next June, but not in July." />
+      </Field>
+      <p className={muted}>Leave this empty to start from Wildflower's usual calendar for the next {h.board.planMonths} months. Nothing is saved until you accept the list.</p>
+      <div className="flex flex-wrap gap-2">
+        <button className={list ? btn2 : btn} disabled={busy} onClick={propose}>{busy ? "Working…" : list ? "Make a new list" : "Make a list"}</button>
+        {!list ? <button className={btn2} disabled={busy} onClick={close}>Cancel</button> : null}
+      </div>
+      {list ? (
+        <div className="space-y-3 border-t border-[#F0F0F0] pt-3">
+          {note ? <Note tone="plain">{note}</Note> : null}
+          <ul className="space-y-2">
+            {list.map((m) => (
+              <li key={m.key} className="flex flex-col gap-2 border-b border-[#F0F0F0] pb-2 sm:flex-row sm:items-center sm:border-0 sm:pb-0">
+                <span className="w-10 shrink-0 text-xs text-[#6B6B6B]">{m.meetsOn ? fmtDate(m.meetsOn, { weekday: "short" }) : ""}</span>
+                <input type="date" aria-label="Date" min={todayIso()} className={`${input} sm:w-40`} value={m.meetsOn} onChange={(e) => change(m.key, { meetsOn: e.target.value })} />
+                <input type="time" aria-label="Start time" className={`${input} sm:w-32`} value={m.startTime ?? ""} onChange={(e) => change(m.key, { startTime: e.target.value || null })} />
+                <input aria-label="Title" maxLength={200} className={`${input} flex-1`} value={m.title} onChange={(e) => change(m.key, { title: e.target.value })} />
+                <button className="self-start rounded p-1.5 text-[#6B6B6B] hover:bg-[#F7F7F7] hover:text-[#8a2a1f] sm:self-auto" title="Take out" aria-label={`Take out ${m.title}, ${m.meetsOn}`} onClick={() => setList(list.filter((x) => x.key !== m.key))}><Trash2 className="h-4 w-4" aria-hidden /></button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-2">
+            <button className={btn} disabled={busy || !list.length || list.some((m) => !m.meetsOn)} onClick={accept}>Accept and add {list.length} {list.length === 1 ? "meeting" : "meetings"}</button>
+            <button className={btn2} disabled={busy} onClick={close}>Cancel</button>
+          </div>
+          <p className={muted}>Accepted meetings start as not confirmed. No invitations go out until you confirm each one.</p>
+        </div>
+      ) : null}
     </div>
   );
 }
