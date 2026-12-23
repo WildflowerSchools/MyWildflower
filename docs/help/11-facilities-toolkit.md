@@ -5,6 +5,9 @@ The Facilities Toolkit (`/facilities`) takes a school team from deciding what sp
 you need, screening addresses, visits and renovation costs, whether you can afford a space, making an offer, reviewing
 the lease and the dates after signing. Each school keeps a **project**; "Try it with sample data" makes a practice one.
 
+The **Timeline** tab works back from your opening date to show when each step has to happen. Roles and your team are on
+Prework 1.
+
 All numbers and results come from the toolkit's own formulas. Projects are private to the people on them; an owner can
 add people and can share the project with Wildflower so facilities support can read it (not change it). Every change is
 kept in the project's history.

@@ -5,7 +5,8 @@
 
 const DEFS = [
   { key: "start", name: "Start here", short: "Start", numbered: false, ref: "Start here" },
-  { key: "prework1", name: "Prework 1: Team and timeline", short: "Team and timeline", numbered: false, ref: "Prework 1" },
+  { key: "prework1", name: "Prework 1: Team and roles", short: "Team and roles", numbered: false, ref: "Prework 1" },
+  { key: "timeline", name: "Timeline", short: "Timeline", numbered: false, ref: "Timeline" },
   { key: "prework2", name: "Prework 2: What we need", short: "What we need", numbered: false, ref: "Prework 2" },
   { key: "school", name: "Our school", short: "Our school", numbered: true, ref: "Our school" },
   { key: "search", name: "Search and screen", short: "Search and screen", numbered: true, ref: "Search and screen" },

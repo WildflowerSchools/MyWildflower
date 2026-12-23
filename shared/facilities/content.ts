@@ -14,7 +14,7 @@ export const CONTENT = {
     "n": 1,
     "step": "Know what you need",
     "what": "Enrollment, budget, how much space and when you need to sign the lease. Name roles and responsibilities, list your must-haves and research your state's licensing rules.",
-    "where": `Prework 1 and 2, ${tab("school")}`
+    "where": `Prework 1, ${tab("timeline")}, Prework 2, ${tab("school")}`
    },
    {
     "n": 2,
@@ -54,7 +54,7 @@ export const CONTENT = {
    },
    {
     "n": 8,
-    "step": "Check in with Wildflower",
+    "step": "Check in with Wildflower facilities support",
     "what": "Share your shortlist before you make an offer. Wildflower facilities support should be part of your landlord negotiations from here on.",
     "where": ""
    },
@@ -67,7 +67,7 @@ export const CONTENT = {
    {
     "n": 10,
     "step": "Negotiate and sign the lease",
-    "what": "Have Wildflower help with negotiations. Check the lease against the lease checklist. Have a lawyer review it before you sign. Your board approves it, and you sign in the school's legal name (the nonprofit or company), never your own.",
+    "what": "Have Wildflower facilities support help with negotiations. Check the lease against the lease checklist. Have a lawyer review it before you sign. Your board approves it, and you sign in the school's legal name (the nonprofit or company), never your own.",
     "where": `${Tab("lease")}`
    },
    {
@@ -124,7 +124,7 @@ export const CONTENT = {
     "n": 8,
     "factor": "Timing",
     "what": "Can zoning, renovations and licensing all happen before your opening date?",
-    "where": "Prework 1"
+    "where": "Timeline"
    },
    {
     "n": 9,
@@ -210,8 +210,8 @@ export const CONTENT = {
   ]
  },
  "prework1": {
-  "whatFor": "What this is for: The groundwork before you look at spaces: about your school, roles and responsibilities, your timeline and your team.",
-  "whatToDo": "What to do: Fill in your school's basics and opening date, name who holds each part of the search, check the timeline and start lining up your team. Next: Prework 2, what your space needs.",
+  "whatFor": "What this is for: The groundwork before you look at spaces: about your school, roles and responsibilities, and your team.",
+  "whatToDo": "What to do: Fill in your school's basics and opening date, name who holds each part of the search and start lining up your team. Next: Timeline, which works back from your opening date.",
   "licensedNote": "Licensed programs have extra rules on space, bathrooms and outdoor areas.",
   "openingNote": "Your timeline below works back from this date.",
   "rolesIntro": "Wildflower uses the advice process: whoever holds a decision asks for advice from the people it affects and people with expertise, then decides. Name who holds each role so nothing falls through. One person can hold several roles.",
@@ -238,7 +238,7 @@ export const CONTENT = {
     "bigPicture": "Makes sure the space fits the school's budget for the whole lease.",
     "year0": `The guideline check on ${tab("afford")}, running the numbers through the budget, and renovation funding and financing with Wildflower and Sunlight.`,
     "onceOpen": "Tracks rent and facilities costs against the budget each year.",
-    "adviceFrom": "Treasurer, Wildflower"
+    "adviceFrom": "Treasurer, Wildflower facilities support"
    },
    {
     "role": "Landlord and broker contact",
@@ -281,7 +281,7 @@ export const CONTENT = {
     "adviceFrom": ""
    }
   ],
-  "timelineIntro": `Start from your opening date (above) and work back. The weeks come from the timing assumptions on ${tab("school")}. They assume a fairly quick project with light renovations, so adjust them to match what your city, licensor and contractor tell you. Red means the date has passed and it isn't done.`,
+  "timelineIntro": `Start from your opening date and work back. The weeks come from the timing assumptions on ${tab("school")}. They assume a fairly quick project with light renovations, so adjust them to match what your city, licensor and contractor tell you. Red means the date has passed and it isn't done.`,
   "milestones": [
    {
     "name": "Start looking for space",
@@ -600,7 +600,7 @@ export const CONTENT = {
   "zoningCall": "We want to run a small Montessori school for about [number] children at [address]. Is a school already allowed here, without a hearing, variance or rezoning? Can you confirm it in writing?",
   "help": {
    "Listing link": "Where you found it, for example LoopNet, Crexi or a broker's site.",
-   "In a CDFI investment area?": "Check the address on the CDFI map above. If not, talk to Wildflower before going further: you may not qualify for Sunlight or other CDFI loans.",
+   "In a CDFI investment area?": "Check the address on the CDFI map above. If not, talk to Wildflower facilities support before going further: you may not qualify for Sunlight or other CDFI loans.",
    "What it was used for before": "Prior use affects how much renovation is needed.",
    "Rentable sq ft": "The square feet you pay rent on. Often includes a share of hallways and lobbies.",
    "Size compared with what you need": `Uses the space you need from ${tab("school")}.`,
@@ -1094,7 +1094,7 @@ export const CONTENT = {
  },
  "lease": {
   "whatFor": "What this is for: What a good letter of intent and lease should say for a Wildflower school.",
-  "whatToDo": "What to do: Go down the list with your letter of intent or lease and mark each item. Settle deal-breakers in the letter of intent; they are much harder to fix later. Share with Wildflower before you send it.",
+  "whatToDo": "What to do: Go down the list with your letter of intent or lease and mark each item. Settle deal-breakers in the letter of intent; they are much harder to fix later. Share with Wildflower facilities support before you send it.",
   "lawyerNote": "Have a lawyer review the lease before you sign. The same goes for a church use agreement, a sublease or a license agreement: these need a lawyer too. Sign in the school's legal name (the nonprofit or company), never your own, once your board approves it.",
   "items": [
    {

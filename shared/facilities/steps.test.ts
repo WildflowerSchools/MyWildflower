@@ -8,8 +8,8 @@ const eq = (name: string, got: unknown, want: unknown) => {
   if (JSON.stringify(got) !== JSON.stringify(want)) { fails++; console.log(`FAIL ${name}\n  got:  ${JSON.stringify(got)}\n  want: ${JSON.stringify(want)}`); }
 };
 
-eq("order", STEPS.map((s) => s.key), ["start", "prework1", "prework2", "school", "search", "visit", "reno", "afford", "loi", "lease", "after"]);
-eq("numbers follow the order", STEPS.map((s) => s.n), [null, null, null, 1, 2, 3, 4, 5, 6, 7, 8]);
+eq("order", STEPS.map((s) => s.key), ["start", "prework1", "timeline", "prework2", "school", "search", "visit", "reno", "afford", "loi", "lease", "after"]);
+eq("numbers follow the order", STEPS.map((s) => s.n), [null, null, null, null, 1, 2, 3, 4, 5, 6, 7, 8]);
 eq("menu label", stepLabel("reno"), "4. Estimate renovation costs");
 eq("menu label, prework", stepLabel("prework2"), "Prework 2: What we need");
 eq("number", stepNumber("afford"), 5);

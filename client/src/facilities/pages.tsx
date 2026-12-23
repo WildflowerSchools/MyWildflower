@@ -4,7 +4,7 @@ import { Link, useLocation, useRoute } from "wouter";
 import { CityGuidesCard, FlaggedCard, LessonsCard, StuckCard } from "./round2";
 import { api, type Asked, type Guidance, type HistoryEntry, type Project, type ProjectSummary } from "./api";
 import { AnswerView } from "./deal";
-import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search, StartHere, STEPS, Visit, type StepKey, type StepProps } from "./steps";
+import { After, Afford, Lease, Loi, OurSchool, Prework1, Prework2, Reno, Search, StartHere, STEPS, Timeline, Visit, type StepKey, type StepProps } from "./steps";
 import { stepLabel } from "@shared/facilities/steps";
 import { AiCtx, Badge, Card, EditCtx, GrowingText, Note, ProjectCtx } from "./ui";
 import { unconfirmedAi } from "@shared/facilities/aiMarks";
@@ -180,7 +180,7 @@ export function GuidancePage() {
 }
 
 // ---------- one project ----------
-const STEP_VIEWS: Record<StepKey, (p: StepProps) => JSX.Element> = { start: StartHere, prework1: Prework1, prework2: Prework2, school: OurSchool, search: Search, visit: Visit, afford: Afford, reno: Reno, loi: Loi, lease: Lease, after: After };
+const STEP_VIEWS: Record<StepKey, (p: StepProps) => JSX.Element> = { start: StartHere, prework1: Prework1, timeline: Timeline, prework2: Prework2, school: OurSchool, search: Search, visit: Visit, afford: Afford, reno: Reno, loi: Loi, lease: Lease, after: After };
 
 export function ProjectPage() {
   const [, params] = useRoute("/facilities/:id");
