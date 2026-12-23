@@ -32,7 +32,7 @@ const classroomScheduleSchema = z.object({
   endTime: z.string().min(1, "End time is required"),
   programType: z.enum(["full_day", "half_day", "extended_care", "enrichment"]),
   maxCapacity: z.string().min(1, "Max capacity is required"),
-  isActive: z.boolean().default(true),
+  isActive: z.boolean(),
 });
 
 const programOfferingSchema = z.object({
@@ -41,7 +41,7 @@ const programOfferingSchema = z.object({
   ageGroups: z.array(z.string()).min(1, "At least one age group is required"),
   duration: z.string().min(1, "Duration is required"),
   frequency: z.enum(["daily", "weekly", "monthly", "seasonal"]),
-  isActive: z.boolean().default(true),
+  isActive: z.boolean(),
 });
 
 type ClassroomScheduleForm = z.infer<typeof classroomScheduleSchema>;
