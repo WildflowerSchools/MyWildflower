@@ -431,6 +431,11 @@ const Item = () => {
                 Open in Google
               </Button>
             ) : null}
+            {it.canEdit && !staff ? (
+              <Button size="small" variant="outlined" href={`/library/mine/${it.id}`}>
+                Edit
+              </Button>
+            ) : null}
             {saved === null ? null : (
               <Button size="small" variant={saved ? "contained" : "outlined"} onClick={toggleSaved}>
                 {saved ? "Bookmarked" : "Bookmark"}

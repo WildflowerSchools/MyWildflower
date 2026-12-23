@@ -109,6 +109,8 @@ export const items = pgTable("items", {
   status: text("status").notNull().default("published"), // published | pending | declined
   contributionNote: text("contribution_note"),
   declineNote: text("decline_note"),
+  /** Published, and still in the staff queue to be looked over (documents a board shared with the network). */
+  awaitingLook: boolean("awaiting_look").notNull().default(false),
   materialTypeKey: text("material_type_key"),
   childItemIds: jsonb("child_item_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   nativeModifiedAt: timestamp("native_modified_at", { withTimezone: true }),

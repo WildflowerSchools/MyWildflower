@@ -15,6 +15,16 @@ export interface ReviewRow {
   updatedAt: string | null; reviewedAt: string | null; reviewedBy: string | null; hidden: boolean; dated: string | null;
   place: string | null; flags: number; flagNote: string | null; mine: boolean;
 }
+/**
+ * The resources that are this person's: they added or shared it here, they look after it as steward, or it
+ * is credited to them by name (how resources brought over from Connected record their author).
+ */
+export function ownsWhere(me: { id: string; name: string }) {
+  const name = me.name.trim().toLowerCase();
+  const authorName = sql`lower(btrim(regexp_replace(coalesce(${itemMeta.displayAuthor}, ${items.authorName}, ''), '\\s+', ' ', 'g')))`;
+  return and(sql`${items.removedAt} is null`, sql`(${items.authorUserId} = ${me.id} or ${itemMeta.stewardUserId} = ${me.id} or (${name} <> '' and ${authorName} = ${name} and ${items.status} in ('published', 'retired')))`);
+}
+
 const iso = (d: Date | string | null) => d ? new Date(d).toISOString() : null;
 
 export async function reviewList(me: { id: string; name: string }, opts: { mine?: boolean } = {}): Promise<ReviewRow[]> {
@@ -42,13 +52,15 @@ export async function reviewList(me: { id: string; name: string }, opts: { mine?
 }
 
 /** "I have read this and it stands." Closes the open flags on it, since answering them is what a review is. */
-export async function markReviewed(id: string, actorName: string, note?: string | null): Promise<{ reviewedAt: string; flagsClosed: number }> {
+export async function markReviewed(id: string, actorName: string, note?: string | null, opts: { staff?: boolean } = {}): Promise<{ reviewedAt: string; flagsClosed: number }> {
   const db = getDb();
   const [item] = await db.select({ id: items.id }).from(items).where(eq(items.id, id));
   if (!item) throw new CurationError("Item not found", 404);
   const at = new Date();
   const set = { reviewedBy: actorName, reviewedAt: at, updatedAt: at };
   await db.insert(itemMeta).values({ itemId: id, ...set }).onConflictDoUpdate({ target: itemMeta.itemId, set });
+  // An author saying it stands does not take it out of the staff queue; only staff do.
+  if (opts.staff !== false) await db.update(items).set({ awaitingLook: false }).where(eq(items.id, id));
   const closed = await db.update(itemFlags).set({ resolvedAt: at, resolvedBy: actorName }).where(and(eq(itemFlags.itemId, id), isNull(itemFlags.resolvedAt))).returning({ id: itemFlags.id });
   await db.insert(auditLog).values({ actor: actorName, action: "item.reviewed", target: id, detail: { note: note ?? null, flagsClosed: closed.length } });
   return { reviewedAt: at.toISOString(), flagsClosed: closed.length };

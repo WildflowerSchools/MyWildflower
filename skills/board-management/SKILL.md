@@ -58,5 +58,9 @@ board guidance from the Library is built into its defaults.
   `board_member_update` changes a member's role, office, term or status. `board_member_invite` emails a sign-in
   invitation in two steps: call it without `confirmation_key` to get the preview (who gets what), show the person
   exactly that, and call again with the key only after their yes. If anything changed, preview again.
+- **Sharing a document with the network:** `board_document_share` puts one of the board's Google files in the Library,
+  where every Wildflower school can see it straight away; Wildflower staff look it over afterwards. Ask the person to
+  check it for private details (children, families, pay, account numbers, closed sessions). It works in two steps like
+  an invitation: preview, then the key after their yes. `stop: true` takes it back out.
 - **Treasurer:** the board names one. If none is named, the school names an acting treasurer; if no one is
   named, the chair acts as treasurer.

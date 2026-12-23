@@ -4,7 +4,7 @@
 
 import { randomUUID } from "node:crypto";
 import { boardChecks, meetingChecks, quorumOf, type Check, type MemberFacts } from "@shared/board/checks";
-import { addDays, planYear, schoolYearLabel, type BoardFacts } from "@shared/board/calendar";
+import { addDays, fiscalMonth, isoDate, planYear, schoolYearLabel, type BoardFacts } from "@shared/board/calendar";
 import {
   AGENDA_SECTIONS, DEFAULT_AGENDA, DOCUMENT_KINDS, OFFICERS, ONBOARDING, POLICIES, RESOLUTION_GROUPS, RESOLUTION_TEMPLATES, RESOLUTION_TIPS, ROLE_DESCRIPTIONS, SECRETARY_CERTIFICATION, resolutionByKey, resolutionForPost, SKILLS, SOURCES,
 } from "@shared/board/content";
@@ -180,7 +180,7 @@ const shapeResolution = (r: any) => ({
   status: r.status, adoptedOn: day(r.adopted_on), votesYes: r.votes_yes, votesNo: r.votes_no, votesAbstain: r.votes_abstain, createdAt: r.created_at,
 });
 const shapeAction = (r: any) => ({ id: r.id, meetingId: r.meeting_id, title: r.title, owner: r.owner, dueOn: day(r.due_on), doneOn: day(r.done_on) });
-const shapeDocument = (r: any) => ({ id: r.id, kind: r.kind, title: r.title, url: r.url, policyKey: r.policy_key, adoptedOn: day(r.adopted_on), reviewOn: day(r.review_on) });
+const shapeDocument = (r: any) => ({ id: r.id, kind: r.kind, title: r.title, url: r.url, policyKey: r.policy_key, adoptedOn: day(r.adopted_on), reviewOn: day(r.review_on), libraryItemId: (r.library_item_id ?? null) as string | null, sharedAt: r.shared_at ? new Date(r.shared_at).toISOString() : null });
 
 const facts = (b: Board): BoardFacts => ({
   stage: b.stage, kind: b.kind, state: b.state, firstSchoolYear: b.firstSchoolYear, fiscalYearStartMonth: b.fiscalYearStartMonth,
@@ -538,8 +538,9 @@ export async function planSchoolYear(a: Actor, boardId: string, schoolYear: numb
     const [row] = await q("SELECT * FROM board_boards WHERE id = $1", [boardId]);
     const board = shapeBoard(row, null);
     const plan = planYear(facts(board), schoolYear);
-    const first = plan.meetings[0]?.meetsOn ?? `${schoolYear}-01-01`;
-    const yearStart = addDays(first, -120), yearEnd = addDays(first, 400);
+    // This school year only: last June's Q4 meeting must not stand in for next June's.
+    const start = fiscalMonth(schoolYear, board.fiscalYearStartMonth, 1), next = fiscalMonth(schoolYear, board.fiscalYearStartMonth, 13);
+    const yearStart = isoDate(start.year, start.month, 1), yearEnd = addDays(isoDate(next.year, next.month, 1), -1);
     const existing = await q("SELECT id, plan_key, meets_on FROM board_meetings WHERE board_id = $1 AND plan_key IS NOT NULL AND meets_on BETWEEN $2 AND $3", [boardId, yearStart, yearEnd]);
     const byKey = new Map<string, string>(existing.map((m: any) => [m.plan_key, m.id]));
     let addedMeetings = 0, addedItems = 0;
@@ -1149,7 +1150,8 @@ export async function saveDocument(a: Actor, boardId: string, input: { id?: unkn
     await need(q, boardId, "edit");
     if (input.id !== undefined) {
       if (!isId(input.id)) throw new BoardError(404, "No such document.");
-      const [before] = await q("SELECT url, kind, policy_key, adopted_on FROM board_documents WHERE id = $1 AND board_id = $2", [input.id, boardId]);
+      const [before] = await q("SELECT url, kind, policy_key, adopted_on, library_item_id FROM board_documents WHERE id = $1 AND board_id = $2", [input.id, boardId]);
+      if (before?.library_item_id && url !== undefined && url !== before.url) throw new BoardError(400, "This document is shared with the network. Stop sharing it before changing its link.");
       await patch(q, "board_documents", input.id, boardId, cols);
       const [r] = await q("SELECT * FROM board_documents WHERE id = $1", [input.id]);
       if (before && ["url", "kind", "policy_key", "adopted_on"].some((k) => String(before[k] ?? "") !== String(r[k] ?? ""))) await documentToFieldGuide(q, a, boardId, r);
@@ -1169,6 +1171,33 @@ async function documentToFieldGuide(q: Q, a: Actor, boardId: string, r: any) {
   const type = documentType(r.kind, r.policy_key);
   if (!type) return;
   await enqueue(q, a, boardId, "document", r.id, r.title, { type, date: day(r.adopted_on), link: r.url, notes: `${r.title} (from MyWildflower)` });
+}
+
+/** One document and the board's name, for someone who may change the board (share.ts). */
+export async function documentForSharing(a: Actor, boardId: string, id: string) {
+  if (!isId(id)) throw new BoardError(404, "No such document.");
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [r] = await q("SELECT d.*, b.name AS board_name FROM board_documents d JOIN board_boards b ON b.id = d.board_id WHERE d.id = $1 AND d.board_id = $2", [id, boardId]);
+    if (!r) throw new BoardError(404, "No such document.");
+    return { doc: shapeDocument(r), boardName: r.board_name as string };
+  });
+}
+/** Records the Library's copy. Refuses if someone else shared the document in the meantime (its copy is no longer the one seen). */
+export async function markDocumentShared(a: Actor, boardId: string, id: string, seen: string | null, itemId: string) {
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [r] = await q("UPDATE board_documents SET library_item_id = $3, shared_at = now(), updated_at = now() WHERE id = $1 AND board_id = $2 AND library_item_id IS NOT DISTINCT FROM $4::uuid RETURNING title", [id, boardId, itemId, seen]);
+    if (!r) throw new BoardError(409, "Someone else just changed this document. Look at it again.");
+    await log(q, a, boardId, `shared the document "${r.title}" with the network`);
+  });
+}
+export async function markDocumentUnshared(a: Actor, boardId: string, id: string) {
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [r] = await q("UPDATE board_documents SET library_item_id = NULL, shared_at = NULL, updated_at = now() WHERE id = $1 AND board_id = $2 AND library_item_id IS NOT NULL RETURNING title", [id, boardId]);
+    if (r) await log(q, a, boardId, `stopped sharing the document "${r.title}" with the network`);
+  });
 }
 
 export async function deleteDocument(a: Actor, boardId: string, id: string) {

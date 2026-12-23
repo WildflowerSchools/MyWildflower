@@ -1,6 +1,7 @@
 // One board: overview, the year, meetings, people, attendance, resolutions, documents and settings;
 // and one member's page.
 import { useEffect, useState } from "react";
+import { Archive } from "lucide-react";
 import { Link, useLocation, useRoute } from "wouter";
 import { Card, Grid, Stat } from "@/facilities/ui";
 import { api, type BoardHome, type CalendarItem, type Member, type Resolution, type TemplateItem } from "./api";
@@ -246,14 +247,14 @@ function Meetings({ h, id, canEdit }: P) {
   const { act, error, clear } = useAct(list.reload);
   const [date, setDate] = useState(""); const [time, setTime] = useState("18:00"); const [title, setTitle] = useState(""); const [kind, setKind] = useState("regular");
   const today = todayIso();
-  const [showArchived, setShowArchived] = useState(false);
+  const [undo, setUndo] = useState<{ id: string; title: string } | null>(null);
   const live = (list.data ?? []).filter((m) => !m.archivedAt);
-  const archived = (list.data ?? []).filter((m) => m.archivedAt);
   const upcoming = live.filter((m) => m.meetsOn >= today).reverse();
   const past = live.filter((m) => m.meetsOn < today);
-  const archive = (m: any, on: boolean) => {
-    if (on && m.status === "planned" && m.invitesSentAt && !confirm("Archive this meeting? It is cancelled first, and everyone invited gets a cancellation.")) return;
-    void act(() => api.archiveMeeting(id, m.id, on));
+  const archive = (m: any) => {
+    if (m.status === "planned" && m.invitesSentAt && !confirm("Archive this meeting? It is cancelled first, and everyone invited gets a cancellation.")) return;
+    setUndo(null);
+    void act(async () => { await api.archiveMeeting(id, m.id, true); setUndo({ id: m.id, title: m.title }); });
   };
   const row = (m: any) => (
     <li key={m.id} className="flex items-center gap-2">
@@ -264,12 +265,13 @@ function Meetings({ h, id, canEdit }: P) {
           {m.minutesStatus === "approved" ? <Badge tone="good">Minutes approved</Badge> : m.minutesStatus === "draft" ? <Badge tone="warn">Minutes draft</Badge> : null}
         </span>
       </Link>
-      {canEdit ? <button className="shrink-0 text-xs text-[#566c66] hover:text-[#137070] hover:underline" title={m.archivedAt ? "Put it back in the meeting lists" : "Take it out of the meeting lists; it stays in the record"} onClick={() => archive(m, !m.archivedAt)}>{m.archivedAt ? "Bring back" : "Archive"}</button> : null}
+      {canEdit ? <button className="shrink-0 rounded p-1.5 text-[#566c66] hover:bg-[#f4f6f2] hover:text-[#137070]" title="Archive" aria-label={`Archive ${m.title}`} onClick={() => archive(m)}><Archive className="h-4 w-4" aria-hidden /></button> : null}
     </li>
   );
   return (
     <>
       <Err msg={error || list.error} onClose={clear} />
+      {undo ? <Note tone="plain"><span role="status">"{undo.title}" is archived. <button className={link} onClick={() => void act(async () => { await api.archiveMeeting(id, undo.id, false); setUndo(null); })}>Undo</button></span></Note> : null}
       <Card title="Upcoming meetings" intro="Planned dates are placeholders until you confirm them. Confirming sends every member a calendar invitation with the board's video link.">
         {list.data && !upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} act={act} /> : null}
         <ul className="divide-y divide-[#eef2ee]">{upcoming.map(row)}</ul>
@@ -284,12 +286,6 @@ function Meetings({ h, id, canEdit }: P) {
         ) : null}
       </Card>
       <Card title="Past meetings"><ul className="divide-y divide-[#eef2ee]">{past.map(row)}</ul>{list.data && !past.length ? <p className={muted}>None yet.</p> : null}</Card>
-      {archived.length ? (
-        <Card title="Archived meetings">
-          <button className="text-sm text-[#137070] hover:underline" onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide" : `Show ${archived.length} archived ${archived.length === 1 ? "meeting" : "meetings"}`}</button>
-          {showArchived ? <ul className="mt-2 divide-y divide-[#eef2ee]">{archived.map(row)}</ul> : null}
-        </Card>
-      ) : null}
     </>
   );
 }
@@ -573,6 +569,13 @@ function Documents({ id, canEdit }: P) {
   const g = useGuidance();
   const d = useLoad(() => api.documents(id), [id]);
   const { act, error, clear } = useAct(d.reload);
+  const [busy, setBusy] = useState<string | null>(null);
+  const share = async (x: any, on: boolean) => {
+    if (on && !confirm(`Share "${x.title}" with the network?\n\nEveryone who uses the Library, at every Wildflower school, will be able to see it straight away, with your name and the board's name. Check it first for anything private: names of children or families, pay, account numbers, or matters the board discussed in private.\n\nWildflower staff will look it over afterwards. You can stop sharing at any time.`)) return;
+    setBusy(x.id);
+    await act(() => (on ? api.shareDocument(id, x.id) : api.unshareDocument(id, x.id)));
+    setBusy(null);
+  };
   const [title, setTitle] = useState(""); const [url, setUrl] = useState(""); const [kind, setKind] = useState("bylaws"); const [policy, setPolicy] = useState(""); const [adopted, setAdopted] = useState("");
   return (
     <>
@@ -583,7 +586,13 @@ function Documents({ id, canEdit }: P) {
           {(d.data?.documents ?? []).map((x) => (
             <li key={x.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span><Badge tone="plain">{g?.documentKinds[x.kind] ?? x.kind}</Badge> <a className={link} href={x.url} target="_blank" rel="noreferrer">{x.title}</a>{x.adoptedOn ? <span className="text-xs text-[#566c66]"> · adopted {fmtDate(x.adoptedOn)}</span> : null}</span>
-              {canEdit ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => act(() => api.removeDocument(id, x.id))}>Remove</button> : null}
+              <span className="flex shrink-0 flex-wrap items-center justify-end gap-3 text-xs">
+                {x.shared?.state === "live" ? <a className={link} href={x.shared.path} target="_blank" rel="noreferrer">Shared with the network</a> : null}
+                {x.shared?.state === "taken_down" ? <span className="text-[#566c66]">Wildflower staff took this out of the Library{x.shared.note ? `: ${x.shared.note}` : ""}</span> : null}
+                {canEdit && x.shared?.state === "live" ? <button className="text-[#137070] hover:underline" disabled={busy === x.id} onClick={() => void share(x, false)}>{busy === x.id ? "Working…" : "Stop sharing"}</button> : null}
+                {canEdit && d.data?.canShare && !x.shared ? <button className="text-[#137070] hover:underline" disabled={busy === x.id} onClick={() => void share(x, true)}>{busy === x.id ? "Sharing…" : "Share with the network"}</button> : null}
+                {canEdit ? <button className="text-[#8a2a1f] hover:underline" onClick={() => { if (x.shared?.state !== "live" || confirm("Remove this document? It also stops being shared with the network.")) void act(() => api.removeDocument(id, x.id)); }}>Remove</button> : null}
+              </span>
             </li>
           ))}
         </ul>

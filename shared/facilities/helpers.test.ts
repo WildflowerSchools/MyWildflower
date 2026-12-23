@@ -1,5 +1,6 @@
 // Helpers from the project's own data: licensing answers from the city guide (empty rows only, checked), contractor
 // quote amounts, the two early emails and the lease calendar. Run: npx tsx shared/facilities/helpers.test.ts
+import { usDate } from "./dates";
 import assert from "node:assert/strict";
 import { aiFill, aiMark } from "./aiMarks";
 import { computeAll } from "./calc";
@@ -66,6 +67,9 @@ assert.equal(c2.after.renewalDeadline, "2032-02-29");
 const ev = leaseEvents(s, c2, "2026-12-17");
 assert.match(ev[0].title, /renewal notice deadline$/);
 assert.equal(ev[0].date, "2032-02-29");
+assert.match(ev[0].note, /by Feb 29, 2032/);
+assert.equal(usDate("2026-09-30"), "Sep 30, 2026");
+assert.equal(usDate(""), "");
 assert.ok(ev.some((e) => /decide whether to renew/.test(e.title) && e.date === "2031-08-31"));
 assert.ok(ev.some((e) => /due in 30 days/.test(e.title) && e.date === "2032-01-30"));
 assert.ok(!ev.some((e) => /rent starts/.test(e.title)), "a past one-time date is left out");

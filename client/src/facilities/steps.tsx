@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { LICENSING_BLANK, type Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
+import { usDate } from "@shared/facilities/dates";
 import { MAX_SPACES, type FacilitiesState } from "@shared/facilities/model";
 import { DocReviews, LoiLetter, QuestionBox } from "./deal";
 import { CityGuideCard, CityGuideSummary, OtherSchoolsCard, ShareTermsCard } from "./round2";
@@ -52,7 +53,7 @@ export function StartHere({ s }: StepProps) {
       </Card>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Ground rules"><ul className="list-disc space-y-2 pl-5 text-sm">{sh.groundRules.map((r: string) => <li key={r}>{r}</li>)}</ul></Card>
-        <Card title="Check in with Wildflower"><ul className="space-y-3 text-sm">{sh.checkIns.map((x: any) => <li key={x.when}><strong>{x.when}.</strong> {x.what}</li>)}</ul></Card>
+        <Card title="Check in with Wildflower facilities support"><ul className="space-y-3 text-sm">{sh.checkIns.map((x: any) => <li key={x.when}><strong>{x.when}.</strong> {x.what}</li>)}</ul></Card>
       </div>
       <Card title="What to look for in a space"><ul className="space-y-2 text-sm">{sh.factors.map((f: any) => <li key={f.n}><strong>{f.factor}</strong> {f.what}</li>)}</ul></Card>
       <Card title="Words you'll hear"><dl className="grid gap-3 text-sm sm:grid-cols-2">{sh.glossary.map((g: any) => <div key={g.term}><dt className="font-semibold">{g.term}</dt><dd className="text-[#566c66]">{g.meaning}</dd></div>)}</dl></Card>
@@ -96,7 +97,7 @@ export function Prework1({ s, c }: StepProps) {
           <SelectField path="prework1.program" value={p.program} options={o.program} label="Program" />
           <SelectField path="prework1.schoolType" value={p.schoolType} options={o.schoolType} label="School type" />
           <SelectField path="prework1.licensed" value={p.licensed} options={o.licensed} label="Licensed program?" help={C.prework1.licensedNote} />
-          <TextField path="prework1.openingDate" value={p.openingDate} type="date" label="Opening date" help={C.prework1.openingNote} />
+          <TextField path="prework1.openingDate" value={p.openingDate} type="date" label="Opening date" help="Your timeline works back from this date." />
           <TextField path="prework1.facilitiesContact" value={p.facilitiesContact} label="Wildflower facilities contact" />
         </Grid>
       </Card>
@@ -119,7 +120,30 @@ export function Prework1({ s, c }: StepProps) {
           ))}
         </div>
       </Card>
+      <Card title="Your team" intro={C.prework1.teamIntro}>
+        <Table head={["Role", "Name", "Contact", "Status", "Notes"]}>
+          {p.team.map((t, i) => (
+            <tr key={i}>
+              <td className={`${td} text-xs`}>{t.role}</td>
+              <td className={td}><TextField path={`prework1.team.${i}.name`} value={t.name} /></td>
+              <td className={td}><TextField path={`prework1.team.${i}.contact`} value={t.contact} /></td>
+              <td className={td}><SelectField path={`prework1.team.${i}.status`} value={t.status} options={o.teamStatus} /></td>
+              <td className={td}><TextField path={`prework1.team.${i}.notes`} value={t.notes} /></td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+    </div>
+  );
+}
+
+// ---------- Timeline ----------
+export function Timeline({ s, c }: StepProps) {
+  const p = s.prework1, o = C.prework1.options;
+  return (
+    <div className="space-y-5">
       <Card title="Timeline" intro={C.prework1.timelineIntro}>
+        <div className="mb-4 max-w-xs"><TextField path="prework1.openingDate" value={p.openingDate} type="date" label="Opening date" help={C.prework1.openingNote} /></div>
         {!p.openingDate ? <Note tone="warn">Enter your opening date above to see dates.</Note> : null}
         <Table head={["Milestone", "Weeks before opening", "Date", "Status", "Who", "Notes"]}>
           {p.milestones.map((m, i) => {
@@ -128,7 +152,7 @@ export function Prework1({ s, c }: StepProps) {
               <tr key={i} className={r.overdue ? "bg-[#fbe4e1]" : ""}>
                 <td className={`${td} font-medium`}>{C.prework1.milestones[i].name}</td>
                 <td className={td}>{r.weeks}</td>
-                <td className={`${td} whitespace-nowrap`}>{r.date}{r.overdue ? <span className="ml-2"><Badge tone="bad">Overdue</Badge></span> : null}</td>
+                <td className={`${td} whitespace-nowrap`}>{usDate(r.date)}{r.overdue ? <span className="ml-2"><Badge tone="bad">Overdue</Badge></span> : null}</td>
                 <td className={td}><SelectField path={`prework1.milestones.${i}.status`} value={m.status} options={o.milestoneStatus} /></td>
                 <td className={td}><TextField path={`prework1.milestones.${i}.who`} value={m.who} /></td>
                 <td className={td}><TextField path={`prework1.milestones.${i}.notes`} value={m.notes} multiline /></td>
@@ -144,7 +168,7 @@ export function Prework1({ s, c }: StepProps) {
               <tr key={i} className={c.timeline.charter[i]?.overdue ? "bg-[#fbe4e1]" : ""}>
                 <td className={`${td} font-medium`}>{C.prework1.charterMilestones[i]?.name ?? "Other"}</td>
                 <td className={td}><NumField path={`prework1.charterMilestones.${i}.weeks`} value={m.weeks} /></td>
-                <td className={td}>{c.timeline.charter[i]?.date}</td>
+                <td className={`${td} whitespace-nowrap`}>{usDate(c.timeline.charter[i]?.date ?? "")}</td>
                 <td className={td}><SelectField path={`prework1.charterMilestones.${i}.status`} value={m.status} options={o.milestoneStatus} /></td>
                 <td className={td}><TextField path={`prework1.charterMilestones.${i}.who`} value={m.who} /></td>
                 <td className={td}><TextField path={`prework1.charterMilestones.${i}.notes`} value={m.notes} multiline /></td>
@@ -153,19 +177,6 @@ export function Prework1({ s, c }: StepProps) {
           </Table>
         </Card>
       ) : null}
-      <Card title="Your team" intro={C.prework1.teamIntro}>
-        <Table head={["Role", "Name", "Contact", "Status", "Notes"]}>
-          {p.team.map((t, i) => (
-            <tr key={i}>
-              <td className={`${td} text-xs`}>{t.role}</td>
-              <td className={td}><TextField path={`prework1.team.${i}.name`} value={t.name} /></td>
-              <td className={td}><TextField path={`prework1.team.${i}.contact`} value={t.contact} /></td>
-              <td className={td}><SelectField path={`prework1.team.${i}.status`} value={t.status} options={o.teamStatus} /></td>
-              <td className={td}><TextField path={`prework1.team.${i}.notes`} value={t.notes} /></td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
     </div>
   );
 }
@@ -225,9 +236,11 @@ export function OurSchool({ s, c }: StepProps) {
   return (
     <div className="space-y-5">
       <Card title="Enrollment and revenue" intro={<Intro sec={C.ourSchool} />}>
-        <Label label="Children enrolled, years 1 to 5" help={N.children}>
-          <div className="grid grid-cols-5 gap-2">{t.children.map((k, i) => <NumField key={i} path={`school.children.${i}`} value={k} placeholder={`Year ${i + 1}`} />)}</div>
-        </Label>
+        <fieldset>
+          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#566c66]">Children enrolled</legend>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{t.children.map((k, i) => <NumField key={i} path={`school.children.${i}`} value={k} label={`Year ${i + 1}`} />)}</div>
+          <span className="mt-1 block text-xs leading-snug text-[#566c66]">{N.children}</span>
+        </fieldset>
         <div className="mt-4"><Grid>
           <NumField path="school.tuition" value={t.tuition} kind="money" label="Average tuition per child, year 1" help={N.tuition} />
           <NumField path="school.otherRevenue" value={t.otherRevenue} kind="money" label="Other reliable revenue per year" help={N.otherRevenue} />
@@ -614,12 +627,12 @@ export function Lease({ s, c }: StepProps) {
 const DATE_FIELDS = new Set(["Lease signed", "Lease start date", "Rent start date", "Next rent increase date", "Yearly extra-charges statement due", "Insurance certificate renewal date"]);
 export function After({ s, c }: StepProps) {
   const A = C.after, r = c.after;
-  const computedField: Record<string, string> = { "Lease end": r.leaseEnd || "–", "Renewal notice deadline": r.renewalDeadline || "–", "Days until the renewal deadline": r.daysToRenewal === null ? "–" : String(r.daysToRenewal) };
+  const computedField: Record<string, string> = { "Lease end": usDate(r.leaseEnd) || "–", "Renewal notice deadline": usDate(r.renewalDeadline) || "–", "Days until the renewal deadline": r.daysToRenewal === null ? "–" : String(r.daysToRenewal) };
   return (
     <div className="space-y-5">
       <DocReviews kind="signed_lease" s={s} c={c} />
       <Card title="Key lease dates and numbers" intro={<Intro sec={A} />}>
-        {r.renewalSoon ? <div className="mb-4"><Note tone="bad">The renewal notice deadline is {r.renewalDeadline}, {r.daysToRenewal} days away. Decide now whether to renew, and check in with Wildflower.</Note></div> : null}
+        {r.renewalSoon ? <div className="mb-4"><Note tone="bad">The renewal notice deadline is {usDate(r.renewalDeadline)}, {r.daysToRenewal} days away. Decide now whether to renew, and check in with Wildflower facilities support.</Note></div> : null}
         <Grid cols={3}>
           {A.fields.map((f: any) => f.label in computedField
             ? <Stat key={f.label} label={f.label} value={computedField[f.label]} help={f.help} />
