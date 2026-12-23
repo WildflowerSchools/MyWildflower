@@ -37,7 +37,7 @@
 //   POST   /api/board/boards/:id/resolutions/:rid/decide   record adopted, failed or rescinded
 //   DELETE /api/board/boards/:id/resolutions/:rid          a draft only
 //   GET    /api/board/boards/:id/actions       POST to add, PATCH .../actions/:aid to change
-//   GET    /api/board/boards/:id/documents     POST to add, PATCH/DELETE .../documents/:did
+//   GET    /api/board/boards/:id/documents     POST to add, PATCH/DELETE .../documents/:did; POST/DELETE .../documents/:did/share
 //   GET    /api/board/field-guide/schools?q=   find a school in Field Guide, to start or link a board
 //   GET    /api/board/field-guide/schools/:fgid   what Field Guide holds for it (settings, teacher leaders, board)
 //   POST   /api/board/boards/:id/field-guide/update   add and link people from Field Guide (managers)
@@ -47,6 +47,7 @@ import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
 import * as fg from "./fieldguide";
+import * as share from "./share";
 import { confirmLink, requestLink, sendInvite, siteBase, useLink } from "./signin";
 
 export const boardRouter = Router();
@@ -135,7 +136,9 @@ boardRouter.get("/boards/:id/actions", handle((req) => svc.listActions(uid(req),
 boardRouter.post("/boards/:id/actions", handle((req) => svc.saveAction(actor(req), p(req, "id"), { ...(req.body ?? {}), id: undefined }), 201));
 boardRouter.patch("/boards/:id/actions/:aid", handle((req) => svc.saveAction(actor(req), p(req, "id"), { ...(req.body ?? {}), id: p(req, "aid") })));
 
-boardRouter.get("/boards/:id/documents", handle((req) => svc.listDocuments(uid(req), p(req, "id"))));
+boardRouter.get("/boards/:id/documents", handle((req) => share.listDocuments(actor(req), p(req, "id"))));
 boardRouter.post("/boards/:id/documents", handle((req) => svc.saveDocument(actor(req), p(req, "id"), { ...(req.body ?? {}), id: undefined }), 201));
 boardRouter.patch("/boards/:id/documents/:did", handle((req) => svc.saveDocument(actor(req), p(req, "id"), { ...(req.body ?? {}), id: p(req, "did") })));
-boardRouter.delete("/boards/:id/documents/:did", handle((req) => svc.deleteDocument(actor(req), p(req, "id"), p(req, "did"))));
+boardRouter.delete("/boards/:id/documents/:did", handle((req) => share.deleteDocument(actor(req), p(req, "id"), p(req, "did"))));
+boardRouter.post("/boards/:id/documents/:did/share", handle((req) => share.shareDocument(actor(req), p(req, "id"), p(req, "did"))));
+boardRouter.delete("/boards/:id/documents/:did/share", handle((req) => share.unshareDocument(actor(req), p(req, "id"), p(req, "did"))));

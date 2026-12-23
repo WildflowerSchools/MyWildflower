@@ -15,3 +15,9 @@ done through Claude: they happen in a board meeting in the app.
 
 To take a meeting out of the lists, press the archive icon beside it. An **Undo** link appears straight away in case it
 was a slip. Archiving a meeting people were invited to sends them a cancellation first.
+
+Documents are links to where each one lives. **Share with the network** beside a document puts it in the Library, where
+every Wildflower school can see it straight away, with your name and the board's name. The app asks you to check it for
+anything private first. Wildflower staff look it over afterwards and may tidy it or take it down; if they do, the reason
+shows beside the document. **Stop sharing** takes it out of the Library again. Only Google files can be shared, and the
+Library must be able to open the file. Through Claude, sharing is previewed first and happens only after your yes.

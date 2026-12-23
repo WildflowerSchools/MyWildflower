@@ -1,5 +1,5 @@
 // Staff queue: materials teacher leaders shared, waiting for a decision (publish on the map, or decline
-// with a note). Published and declined ones can be listed too.
+// with a note), and documents boards shared, which are up already and wait to be looked over. Published and declined ones can be listed too.
 import { useEffect, useState } from "react";
 import { Stack, Alert, Skeleton, Button, TextField, Chip, FormControlLabel, Checkbox, Divider } from "@mui/material";
 import { Card, Typography, Link } from "@ui";
@@ -15,10 +15,12 @@ const kindText = (r) =>
 
 function Contribution({ r, subs, stages, types, onDone }) {
   const type = types.find((t) => t.key === r.materialTypeKey);
+  // A document a school's board shared: already up for everyone, and here to be looked over.
+  const live = r.status === "published" && r.awaitingLook;
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(r.title);
   const [desc, setDesc] = useState(r.description || "");
-  const [chosen, setChosen] = useState(() => subs.filter((s) => s.jobKey === type?.jobKey).map((s) => s.key).slice(0, 1));
+  const [chosen, setChosen] = useState(() => r.subjobKeys?.length ? r.subjobKeys : subs.filter((s) => s.jobKey === type?.jobKey).map((s) => s.key).slice(0, 1));
   const [stageKeys, setStageKeys] = useState([]);
   const [note, setNote] = useState("");
   const [copy, setCopy] = useState(true);
@@ -62,7 +64,7 @@ function Contribution({ r, subs, stages, types, onDone }) {
               </a>
             </Typography>
           </Stack>
-          {r.status === "pending" ? (
+          {r.status === "pending" || live ? (
             <Button variant={open ? "text" : "contained"} onClick={() => setOpen(!open)} sx={{ alignSelf: "flex-start" }}>
               {open ? "Close" : "Review"}
             </Button>
@@ -70,6 +72,11 @@ function Contribution({ r, subs, stages, types, onDone }) {
             <Chip size="small" color={r.status === "published" ? "success" : "error"} label={r.status === "published" ? "Published" : "Not added"} />
           )}
         </Stack>
+        {live ? (
+          <Alert severity="info">
+            This is already in the Library for everyone. Look it over: keep it, tidy its title or place, or take it down.
+          </Alert>
+        ) : null}
         {r.contributionNote ? (
           <Typography variant="bodySmall" sx={{ borderLeft: 3, borderColor: "divider", pl: 1.5 }}>
             {r.contributionNote}
@@ -102,9 +109,9 @@ function Contribution({ r, subs, stages, types, onDone }) {
             ) : null}
             {error ? <Alert severity="error">{error}</Alert> : null}
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
-              <TextField size="small" fullWidth value={note} onChange={(e) => setNote(e.target.value)} placeholder="If declining, a short note for the contributor" />
-              <Button disabled={busy} onClick={() => act(() => staffApi.post(`/native/contributions/${r.id}/decline`, { note }))}>
-                Decline
+              <TextField size="small" fullWidth value={note} onChange={(e) => setNote(e.target.value)} placeholder={live ? "If taking it down, a short note for the person who shared it" : "If declining, a short note for the contributor"} />
+              <Button disabled={busy} sx={{ flexShrink: 0 }} onClick={() => act(() => staffApi.post(`/native/contributions/${r.id}/decline`, { note }))}>
+                {live ? "Take it down" : "Decline"}
               </Button>
               <Button
                 variant="contained"
@@ -122,7 +129,7 @@ function Contribution({ r, subs, stages, types, onDone }) {
                   )
                 }
               >
-                {busy ? "Working…" : "Publish on the map"}
+                {busy ? "Working…" : live ? "Keep it" : "Publish on the map"}
               </Button>
             </Stack>
           </>
