@@ -29,7 +29,7 @@ const tuitionPlanSchema = z.object({
   amount: z.string().min(1, "Amount is required"),
   frequency: z.enum(["weekly", "monthly", "quarterly", "annually"]),
   description: z.string().optional(),
-  isActive: z.boolean().default(true),
+  isActive: z.boolean(),
 });
 
 const slidingScaleRuleSchema = z.object({

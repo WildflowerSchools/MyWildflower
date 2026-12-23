@@ -38,7 +38,7 @@
     "filepond-plugin-file-validate-type": "^1.2.8",
     "filepond-plugin-image-exif-orientation": "^1.0.11",
     "filepond-plugin-image-preview": "^4.6.11",
-    "i18next": "^23.16.5",
+    "i18next": "^26.3.4",
     "jwt-decode": "^3.1.2",
     "lodash": "^4.18.0",
     "modern-screenshot": "^4.7.0",
@@ -73,7 +73,7 @@
     "@types/react-dom": "^18.2.0",
     "babel-loader": "^9.1.0",
     "babel-plugin-styled-components": "^2.0.2",
-    "cypress": "15.21.2",
+    "cypress": "^15.21.2",
     "dotenv": "^17.2.1",
     "eslint": "^8.0.0",
     "eslint-config-next": "15.5.29",
@@ -82,6 +82,22 @@
   "resolutions": {
     "i18next-fs-backend": "^2.6.6",
     "cross-spawn": "^7.1.0",
-    "postcss": "8.5.18"
+    "postcss": "^8.5.34",
+    "qs": "^6.17.2",
+    "cookie": "^0.7.2",
+    "**/eslint/ajv": "^6.14.0",
+    "**/@eslint/eslintrc/ajv": "^6.14.0",
+    "**/ajv-formats/ajv": "^8.18.0",
+    "**/schema-utils/ajv": "^8.18.0",
+    "**/rimraf/glob": "^14.0.6",
+    "**/@typescript-eslint/typescript-estree/minimatch": "^11.0.8",
+    "**/@babel/core/semver": "^6.3.2",
+    "**/@babel/helper-compilation-targets/semver": "^6.3.2",
+    "**/@babel/helper-create-class-features-plugin/semver": "^6.3.2",
+    "**/eslint-plugin-import/semver": "^6.3.2",
+    "**/eslint-plugin-react/semver": "^6.3.2",
+    "**/@typescript-eslint/typescript-estree/semver": "^7.8.6",
+    "**/cypress/semver": "^7.8.6",
+    "**/is-bun-module/semver": "^7.8.6"
   }
 }

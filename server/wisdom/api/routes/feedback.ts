@@ -14,7 +14,7 @@ const createSchema = z.object({
   screenshotDataUrl: z.string().max(1_000_000).regex(/^data:image\/jpeg;base64,/).nullable().optional(),
   context: z.record(z.string(), z.unknown()).refine((v) => Object.keys(v).length <= 50 && JSON.stringify(v).length <= 20_000, "Context must contain at most 50 keys and 20KB").default({}),
 });
-const csv = <T extends string>(item: z.ZodType<T, string>) => z.string().max(200).transform((v) => (v ? v.split(",").filter(Boolean) : [])).pipe(z.array(item)).optional();
+const csv = <T extends z.ZodType<any, string>>(item: T) => z.string().max(200).transform((v) => (v ? v.split(",").filter(Boolean) : [])).pipe(z.array(item)).optional();
 const listSchema = z.object({
   statuses: csv(statusSchema), categories: csv(categorySchema),
   search: z.string().trim().max(200).optional(),
