@@ -56,7 +56,7 @@ export const CONTENT = {
    },
    {
     "n": 8,
-    "step": "Check in with Wildflower",
+    "step": "Check in with Wildflower facilities support",
     "what": "Review two or three promising options with Wildflower facilities support. Ask them to join your negotiations.",
     "where": ""
    },

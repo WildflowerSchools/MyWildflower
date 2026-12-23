@@ -6,6 +6,7 @@
 // Nothing here calls the AI. Every value the AI produces goes into the toolkit through aiFill (aiMarks.ts):
 // empty fields only, marked "AI · please confirm" with where it came from.
 
+import { usDate } from "./dates";
 import { searchJurisdiction } from "./jurisdiction";
 import type { Computed } from "./calc";
 import { CONTENT as RAW } from "./content";
@@ -163,10 +164,10 @@ export function leaseEvents(s: FacilitiesState, c: Computed, todayIso = new Date
   const deadline = isoDate(r.renewalDeadline);
   if (deadline) {
     const months = f["Months before lease end to give renewal notice"] || "";
-    const how = `Give the landlord written notice by ${deadline} if you want to renew${months ? ` (${months} months before the lease ends on ${r.leaseEnd})` : ""}. Renewal options: ${f["Renewal options"] || "see the lease"}. Notices go to: ${f["Landlord's address for notices"] || "the address in the lease"}. Check this date against the lease.`;
+    const how = `Give the landlord written notice by ${usDate(deadline)} if you want to renew${months ? ` (${months} months before the lease ends on ${usDate(r.leaseEnd)})` : ""}. Renewal options: ${f["Renewal options"] || "see the lease"}. Notices go to: ${f["Landlord's address for notices"] || "the address in the lease"}. Check this date against the lease.`;
     out.push({ title: `${name}: renewal notice deadline`, date: deadline, note: `Missing this date can cost you the right to renew. ${how}` });
-    out.push({ title: `${name}: decide whether to renew (deadline in 6 months)`, date: shift(deadline, -182), note: `The renewal notice deadline is ${deadline}. Start deciding now, and check in with Wildflower facilities support. ${how}` });
-    out.push({ title: `${name}: renewal notice due in 30 days`, date: shift(deadline, -30), note: `The renewal notice deadline is ${deadline}. ${how}` });
+    out.push({ title: `${name}: decide whether to renew (deadline in 6 months)`, date: shift(deadline, -182), note: `The renewal notice deadline is ${usDate(deadline)}. Start deciding now, and check in with Wildflower facilities support. ${how}` });
+    out.push({ title: `${name}: renewal notice due in 30 days`, date: shift(deadline, -30), note: `The renewal notice deadline is ${usDate(deadline)}. ${how}` });
   }
   const end = isoDate(r.leaseEnd);
   if (end) out.push({ title: `${name}: lease ends`, date: end, note: "The last day of the lease, from the lease start date and its length. Check it against the lease." });
