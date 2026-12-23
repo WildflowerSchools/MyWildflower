@@ -24,6 +24,7 @@ export interface Board {
   /** Settings Field Guide keeps for a linked board (shown read-only). */
   fromFieldGuide?: string[];
 }
+export interface ProposedMeeting { title: string; meetsOn: string; startTime: string | null }
 export interface TemplateItem { section: string; title: string; minutes: number | null }
 export interface Member {
   id: string; email: string; name: string | null; kind: "director" | "teacher_leader" | "advisor"; voting: boolean; officer: string | null;
@@ -127,13 +128,16 @@ export const api = {
   actions: (id: string, done = false) => call<Action[]>("GET", b(id, `/actions${done ? "?done=1" : ""}`)),
   addAction: (id: string, body: any) => call<Action>("POST", b(id, "/actions"), body),
   updateAction: (id: string, aid: string, body: any) => call<Action>("PATCH", b(id, `/actions/${aid}`), body),
-  documents: (id: string) => call<{ documents: any[]; policies: any[]; missing: string[] }>("GET", b(id, "/documents")),
+  documents: (id: string) => call<{ documents: any[]; policies: any[]; missing: string[]; canShare?: boolean }>("GET", b(id, "/documents")),
   addDocument: (id: string, body: any) => call("POST", b(id, "/documents"), body),
+  shareDocument: (id: string, did: string) => call("POST", b(id, `/documents/${did}/share`)),
+  unshareDocument: (id: string, did: string) => call("DELETE", b(id, `/documents/${did}/share`)),
   removeDocument: (id: string, did: string) => call("DELETE", b(id, `/documents/${did}`)),
   fgSchools: (q: string) => call<{ configured: boolean; schools: FgSchool[] }>("GET", `/field-guide/schools?q=${encodeURIComponent(q)}`),
   fgSchool: (fgid: string) => call<FgPreview>("GET", `/field-guide/schools/${fgid}`),
   fgUpdate: (id: string) => call<{ added: string[]; linked: string[]; noEmail: string[]; home: BoardHome }>("POST", b(id, "/field-guide/update")),
-  planAhead: (id: string) => call<{ added: number; home: BoardHome }>("POST", b(id, "/plan-ahead")),
+  proposeMeetings: (id: string, description: string) => call<{ meetings: ProposedMeeting[]; note: string; source: "standard" | "description" }>("POST", b(id, "/schedule/propose"), { description }),
+  acceptMeetings: (id: string, meetings: ProposedMeeting[]) => call<{ added: number; skipped: number }>("POST", b(id, "/schedule/accept"), { meetings }),
   reorderAgenda: (id: string, mid: string, ids: string[]) => call("PUT", b(id, `/meetings/${mid}/agenda-order`), { ids }),
   vote: (id: string, kind: "agenda" | "resolution", itemId: string, vote: "yes" | "no" | "abstain" | null) => call("PUT", b(id, `/votes/${kind}/${itemId}`), { vote }),
   fgRetry: (id: string) => call<{ retrying: number }>("POST", b(id, "/field-guide/retry")),

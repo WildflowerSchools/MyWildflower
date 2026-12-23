@@ -3,7 +3,7 @@
 // decided in Postgres (sql/005_board.sql); nothing here filters by user.
 
 import { boardChecks, meetingChecks, quorumOf, type Check, type MemberFacts } from "@shared/board/checks";
-import { addDays, planYear, schoolYearLabel, type BoardFacts } from "@shared/board/calendar";
+import { addDays, daysBetween, planYear, schoolYearLabel, type BoardFacts } from "@shared/board/calendar";
 import {
   AGENDA_SECTIONS, DEFAULT_AGENDA, DOCUMENT_KINDS, OFFICERS, ONBOARDING, POLICIES, RESOLUTION_GROUPS, RESOLUTION_TEMPLATES, RESOLUTION_TIPS, ROLE_DESCRIPTIONS, SECRETARY_CERTIFICATION, resolutionByKey, resolutionForPost, SKILLS, SOURCES,
 } from "@shared/board/content";
@@ -182,9 +182,9 @@ const shapeResolution = (r: any) => ({
   status: r.status, adoptedOn: day(r.adopted_on), votesYes: r.votes_yes, votesNo: r.votes_no, votesAbstain: r.votes_abstain, createdAt: r.created_at,
 });
 const shapeAction = (r: any) => ({ id: r.id, meetingId: r.meeting_id, title: r.title, owner: r.owner, dueOn: day(r.due_on), doneOn: day(r.done_on) });
-const shapeDocument = (r: any) => ({ id: r.id, kind: r.kind, title: r.title, url: r.url, policyKey: r.policy_key, adoptedOn: day(r.adopted_on), reviewOn: day(r.review_on) });
+const shapeDocument = (r: any) => ({ id: r.id, kind: r.kind, title: r.title, url: r.url, policyKey: r.policy_key, adoptedOn: day(r.adopted_on), reviewOn: day(r.review_on), libraryItemId: (r.library_item_id ?? null) as string | null, sharedAt: r.shared_at ? new Date(r.shared_at).toISOString() : null });
 
-const facts = (b: Board): BoardFacts => ({
+export const boardFacts = (b: Board): BoardFacts => ({
   stage: b.stage, kind: b.kind, state: b.state, firstSchoolYear: b.firstSchoolYear, fiscalYearStartMonth: b.fiscalYearStartMonth,
   noticeDays: b.noticeDays, hasAudit: b.hasAudit, hasLoans: b.hasLoans, insuranceRenewalMonth: b.insuranceRenewalMonth, openMeetings: b.openMeetings,
 });
@@ -555,13 +555,13 @@ export async function updateMe(a: Actor, boardId: string, input: { onboarding?: 
  * Lay out a school year from Wildflower's calendar: the meetings, with the decisions due at each, and
  * the dated tasks between them. Safe to run again: it only adds what is missing.
  */
-export async function planSchoolYear(a: Actor, boardId: string, schoolYear: number, opts: { from?: string } = {}) {
+export async function planSchoolYear(a: Actor, boardId: string, schoolYear: number) {
   if (!Number.isInteger(schoolYear) || schoolYear < 2000 || schoolYear > 2100) throw new BoardError(400, "School year must be the year it starts, like 2026.");
   return run(a.userId, async (q) => {
     await need(q, boardId, "edit");
     const [row] = await q("SELECT * FROM board_boards WHERE id = $1", [boardId]);
     const board = shapeBoard(row, null);
-    const plan = planYear(facts(board), schoolYear);
+    const plan = planYear(boardFacts(board), schoolYear);
     // Quarter keys repeat each fiscal year. Including the previous June in a
     // July-start year silently removed the next Q4 meeting from packet choices.
     const start = (y: number) => `${y}-${pad(board.fiscalYearStartMonth)}-01`;
@@ -569,16 +569,14 @@ export async function planSchoolYear(a: Actor, boardId: string, schoolYear: numb
     const existing = await q("SELECT id, plan_key, meets_on FROM board_meetings WHERE board_id = $1 AND plan_key IS NOT NULL AND meets_on BETWEEN $2 AND $3", [boardId, yearStart, yearEnd]);
     const byKey = new Map<string, string>(existing.map((m: any) => [m.plan_key, m.id]));
     let addedMeetings = 0, addedItems = 0;
-    // When planning ahead automatically, what is already past is left out.
-    const from = opts.from ?? "0000-00-00";
     for (const m of plan.meetings) {
-      if (byKey.has(m.key) || m.meetsOn < from) continue;
+      if (byKey.has(m.key)) continue;
       const [r] = await q("INSERT INTO board_meetings (board_id, title, plan_key, meets_on, topic) VALUES ($1, $2, $3, $4, $5) RETURNING id", [boardId, m.title, m.key, m.meetsOn, m.topic]);
       byKey.set(m.key, r.id); addedMeetings++;
     }
     const have = new Set((await q("SELECT title, due_on FROM board_calendar_items WHERE board_id = $1 AND school_year = $2", [boardId, schoolYear])).map((r: any) => `${r.title}|${day(r.due_on)}`));
     for (const it of plan.items) {
-      if (have.has(`${it.title}|${it.dueOn}`) || it.dueOn < from) continue;
+      if (have.has(`${it.title}|${it.dueOn}`) ) continue;
       await q(`INSERT INTO board_calendar_items (board_id, school_year, title, kind, detail, source, due_on, meeting_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [boardId, schoolYear, it.title, it.kind, it.detail ?? "", it.source, it.dueOn, it.meetingKey ? byKey.get(it.meetingKey) ?? null : null]);
       addedItems++;
@@ -595,30 +593,71 @@ export async function planSchoolYear(a: Actor, boardId: string, schoolYear: numb
   });
 }
 
+/** A meeting takes a place in Wildflower's calendar when it is within this many days of the usual date. */
+const NEAR_DAYS = 45;
+
 /**
- * Keep the board's meetings laid out at least plan_months (18 by default) ahead: plans every school year
- * from this one through that horizon that isn't planned yet, leaving out what is already past.
- * Needs edit access; for anyone else it does nothing.
+ * Add the meetings a board agreed to (schedule.ts proposes them). Each of the year's usual meetings that has none yet
+ * goes to the nearest new meeting, so the decisions Wildflower's calendar asks for come up at it. Meetings stay
+ * unconfirmed, and one already on the calendar (same date and title) is not added twice.
  */
-export async function planAhead(a: Actor, boardId: string): Promise<number> {
-  const info = await run(a.userId, async (q) => {
-    const role = await roleOf(q, boardId);
-    if (role !== "manage" && role !== "edit") return null;
-    const [b] = await q("SELECT fiscal_year_start_month, plan_months, archived_at FROM board_boards WHERE id = $1", [boardId]);
-    if (!b || b.archived_at) return null;
-    const planned = new Set((await q<{ y: number }>("SELECT DISTINCT school_year AS y FROM board_calendar_items WHERE board_id = $1", [boardId])).map((r) => r.y));
-    return { start: b.fiscal_year_start_month as number, months: b.plan_months as number, planned };
+export async function acceptMeetings(a: Actor, boardId: string, input: { meetings?: unknown }): Promise<{ added: number; skipped: number }> {
+  const list = input.meetings, t = today();
+  if (!Array.isArray(list) || !list.length || list.length > 40) throw new BoardError(400, "Give between 1 and 40 meetings.");
+  const wanted = list.map((m: any) => {
+    const c = meetingColumns({ title: m?.title, meetsOn: m?.meetsOn, startTime: m?.startTime });
+    if (!c.meets_on) throw new BoardError(400, "Give every meeting a date.");
+    if (c.meets_on < t) throw new BoardError(400, `${c.meets_on} has already passed.`);
+    return { title: c.title || "Board meeting", meetsOn: c.meets_on as string, startTime: c.start_time ?? null };
+  }).sort((x, y) => x.meetsOn.localeCompare(y.meetsOn));
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    await q("SELECT pg_advisory_xact_lock(hashtextextended('board_schedule:' || $1, 0))", [boardId]); // two clicks add one schedule
+    const [row] = await q("SELECT * FROM board_boards WHERE id = $1", [boardId]);
+    const board = shapeBoard(row, null), start = board.fiscalYearStartMonth;
+    const live = (await q("SELECT id, title, plan_key, meets_on FROM board_meetings WHERE board_id = $1 AND archived_at IS NULL AND status <> 'cancelled'", [boardId]))
+      .map((m: any) => ({ id: m.id as string, title: m.title as string, key: m.plan_key as string | null, on: day(m.meets_on)! }));
+    const added: { id: string; key: string | null; on: string; title: string }[] = [];
+    for (const m of wanted) {
+      if ([...live, ...added].some((x) => x.on === m.meetsOn && x.title === m.title)) continue;
+      const [r] = await q("INSERT INTO board_meetings (board_id, title, meets_on, start_time) VALUES ($1, $2, $3, $4) RETURNING id", [boardId, m.title, m.meetsOn, m.startTime]);
+      added.push({ id: r.id, key: null, on: m.meetsOn, title: m.title });
+    }
+    for (const y of Array.from(new Set(added.map((m) => schoolYearOf(m.on, start))))) {
+      const usual = planYear(boardFacts(board), y).meetings;
+      const byKey = new Map(live.filter((m) => m.key && schoolYearOf(m.on, start) === y).map((m) => [m.key!, m]));
+      const gap = (m: { on: string }, p: { meetsOn: string }) => Math.abs(daysBetween(m.on, p.meetsOn));
+      const pairs = usual.filter((p) => !byKey.has(p.key))
+        .flatMap((p) => added.filter((m) => schoolYearOf(m.on, start) === y && gap(m, p) <= NEAR_DAYS).map((m) => ({ p, m })))
+        .sort((x, z) => gap(x.m, x.p) - gap(z.m, z.p));
+      for (const { p, m } of pairs) {
+        if (m.key || byKey.has(p.key)) continue;
+        m.key = p.key; byKey.set(p.key, m);
+        await q("UPDATE board_meetings SET plan_key = $2, topic = $3 WHERE id = $1", [m.id, p.key, p.topic]);
+      }
+      // The year's decisions, laid out over the meetings this board really has.
+      const { items } = planYear(boardFacts(board), y, Object.fromEntries(usual.map((p) => [p.key, byKey.get(p.key)?.on ?? null])));
+      const planned = (await q("SELECT 1 FROM board_calendar_items WHERE board_id = $1 AND school_year = $2 LIMIT 1", [boardId, y])).length > 0;
+      for (const it of items) {
+        const at = it.meetingKey ? byKey.get(it.meetingKey) : undefined;
+        if (!planned) {
+          if (it.dueOn < t) continue;
+          await q("INSERT INTO board_calendar_items (board_id, school_year, title, kind, detail, source, due_on, meeting_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            [boardId, y, it.title, it.kind, it.detail ?? "", it.source, it.dueOn, at?.id ?? null]);
+        } else if (at && added.some((m) => m.id === at.id)) {
+          // The year is laid out already: what was waiting on no meeting, or on one since archived or cancelled, moves to the new one.
+          await q(`UPDATE board_calendar_items SET meeting_id = $4, due_on = $5 WHERE id = (
+              SELECT c.id FROM board_calendar_items c LEFT JOIN board_meetings m ON m.id = c.meeting_id
+              WHERE c.board_id = $1 AND c.school_year = $2 AND c.title = $3 AND c.status = 'open' AND c.kind <> 'task'
+                AND (m.id IS NULL OR m.archived_at IS NOT NULL OR m.status = 'cancelled')
+              ORDER BY abs(c.due_on - $5::date) LIMIT 1)`, [boardId, y, it.title, at.id, at.on]);
+        }
+      }
+    }
+    for (const m of added) await seedAgenda(q, boardId, m.id);
+    if (added.length) await log(q, a, boardId, `added ${added.length} ${added.length === 1 ? "meeting" : "meetings"} from a proposed schedule`, { meetings: added.map((m) => m.on) });
+    return { added: added.length, skipped: wanted.length - added.length };
   });
-  if (!info) return 0;
-  const t = today();
-  const first = schoolYearOf(t, info.start), last = schoolYearOf(addDays(t, Math.ceil(info.months * 30.44)), info.start);
-  let added = 0;
-  for (let y = first; y <= last; y++) {
-    if (info.planned.has(y)) continue;
-    const r = await planSchoolYear(a, boardId, y, { from: t });
-    added += r.addedMeetings;
-  }
-  return added;
 }
 
 /** The board's agenda template (its own, or Wildflower's default), with the year's items for this meeting. */
@@ -645,7 +684,7 @@ export async function getYear(userId: string, boardId: string, schoolYear: numbe
     await need(q, boardId, "view");
     const [row] = await q("SELECT * FROM board_boards WHERE id = $1", [boardId]);
     const items = (await q("SELECT * FROM board_calendar_items WHERE board_id = $1 AND school_year = $2 ORDER BY due_on, title", [boardId, schoolYear])).map(shapeCalendar);
-    const plan = planYear(facts(shapeBoard(row, null)), schoolYear);
+    const plan = planYear(boardFacts(shapeBoard(row, null)), schoolYear);
     const ids = Array.from(new Set(items.map((i) => i.meetingId).filter(Boolean)));
     const meetings = ids.length ? (await q("SELECT * FROM board_meetings WHERE id = ANY($1::uuid[]) ORDER BY meets_on", [ids])).map(shapeMeeting) : [];
     return { schoolYear, label: schoolYearLabel(schoolYear), planned: items.length > 0, items, meetings, notes: plan.notes };
@@ -1314,7 +1353,8 @@ export async function saveDocument(a: Actor, boardId: string, input: { id?: unkn
     await need(q, boardId, "edit");
     if (input.id !== undefined) {
       if (!isId(input.id)) throw new BoardError(404, "No such document.");
-      const [before] = await q("SELECT url, kind, policy_key, adopted_on FROM board_documents WHERE id = $1 AND board_id = $2", [input.id, boardId]);
+      const [before] = await q("SELECT url, kind, policy_key, adopted_on, library_item_id FROM board_documents WHERE id = $1 AND board_id = $2", [input.id, boardId]);
+      if (before?.library_item_id && url !== undefined && url !== before.url) throw new BoardError(400, "This document is shared with the network. Stop sharing it before changing its link.");
       await patch(q, "board_documents", input.id, boardId, cols);
       const [r] = await q("SELECT * FROM board_documents WHERE id = $1", [input.id]);
       if (before && ["url", "kind", "policy_key", "adopted_on"].some((k) => String(before[k] ?? "") !== String(r[k] ?? ""))) await documentToFieldGuide(q, a, boardId, r);
@@ -1334,6 +1374,33 @@ async function documentToFieldGuide(q: Q, a: Actor, boardId: string, r: any) {
   const type = documentType(r.kind, r.policy_key);
   if (!type) return;
   await enqueue(q, a, boardId, "document", r.id, r.title, { type, date: day(r.adopted_on), link: r.url, notes: `${r.title} (from MyWildflower)` });
+}
+
+/** One document and the board's name, for someone who may change the board (share.ts). */
+export async function documentForSharing(a: Actor, boardId: string, id: string) {
+  if (!isId(id)) throw new BoardError(404, "No such document.");
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [r] = await q("SELECT d.*, b.name AS board_name FROM board_documents d JOIN board_boards b ON b.id = d.board_id WHERE d.id = $1 AND d.board_id = $2", [id, boardId]);
+    if (!r) throw new BoardError(404, "No such document.");
+    return { doc: shapeDocument(r), boardName: r.board_name as string };
+  });
+}
+/** Records the Library's copy. Refuses if someone else shared the document in the meantime (its copy is no longer the one seen). */
+export async function markDocumentShared(a: Actor, boardId: string, id: string, seen: string | null, itemId: string) {
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [r] = await q("UPDATE board_documents SET library_item_id = $3, shared_at = now(), updated_at = now() WHERE id = $1 AND board_id = $2 AND library_item_id IS NOT DISTINCT FROM $4::uuid RETURNING title", [id, boardId, itemId, seen]);
+    if (!r) throw new BoardError(409, "Someone else just changed this document. Look at it again.");
+    await log(q, a, boardId, `shared the document "${r.title}" with the network`);
+  });
+}
+export async function markDocumentUnshared(a: Actor, boardId: string, id: string) {
+  return run(a.userId, async (q) => {
+    await need(q, boardId, "edit");
+    const [r] = await q("UPDATE board_documents SET library_item_id = NULL, shared_at = NULL, updated_at = now() WHERE id = $1 AND board_id = $2 AND library_item_id IS NOT NULL RETURNING title", [id, boardId]);
+    if (r) await log(q, a, boardId, `stopped sharing the document "${r.title}" with the network`);
+  });
 }
 
 export async function deleteDocument(a: Actor, boardId: string, id: string) {

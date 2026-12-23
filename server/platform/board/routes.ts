@@ -24,7 +24,8 @@
 //   GET    /api/board/boards/:id/attendance    plans to attend and attendance (?memberId=&from=&to=)
 //   GET    /api/board/boards/:id/meetings      POST to add one
 //   GET    /api/board/boards/:id/meetings/:mid PATCH to change, DELETE to remove
-//   POST   /api/board/boards/:id/plan-ahead       lay out meetings through the board's planning horizon (on request only)
+//   POST   /api/board/boards/:id/schedule/propose  a list of meetings from { description }, or Wildflower's calendar when blank; saves nothing
+//   POST   /api/board/boards/:id/schedule/accept   add the { meetings } the board agreed to
 //   PUT    /api/board/boards/:id/meetings/:mid/agenda-order   { ids } the agenda's new order
 //   PUT    /api/board/boards/:id/votes/:kind/:itemId   { vote: yes | no | abstain | null } my vote on a decision (agenda) or draft resolution
 //   GET    /api/board/boards/:id/meetings/:mid/minutes-draft
@@ -37,7 +38,7 @@
 //   POST   /api/board/boards/:id/resolutions/:rid/decide   record adopted, failed or rescinded
 //   DELETE /api/board/boards/:id/resolutions/:rid          a draft only
 //   GET    /api/board/boards/:id/actions       POST to add, PATCH .../actions/:aid to change
-//   GET    /api/board/boards/:id/documents     POST to add, PATCH/DELETE .../documents/:did
+//   GET    /api/board/boards/:id/documents     POST to add, PATCH/DELETE .../documents/:did; POST/DELETE .../documents/:did/share
 //   GET    /api/board/field-guide/schools?q=   find a school in Field Guide, to start or link a board
 //   GET    /api/board/field-guide/schools/:fgid   what Field Guide holds for it (settings, teacher leaders, board)
 //   POST   /api/board/boards/:id/field-guide/update   add and link people from Field Guide (managers)
@@ -47,6 +48,8 @@ import { Router, type Request, type Response } from "express";
 import { currentUser } from "../auth";
 import * as svc from "./service";
 import * as fg from "./fieldguide";
+import { proposeMeetings } from "./schedule";
+import * as share from "./share";
 import { confirmLink, requestLink, sendInvite, siteBase, useLink } from "./signin";
 
 export const boardRouter = Router();
@@ -92,7 +95,8 @@ boardRouter.get("/boards/:id", handle((req) => svc.getBoard(uid(req), p(req, "id
 // A link from before boards took their school's id (Dec 16 2026) finds the board.
 boardRouter.get("/boards/:id/moved", handle((req) => svc.boardMovedTo(uid(req), p(req, "id"))));
 // Meetings are only proposed when the board asks (Matt, Dec 11 2026: the tool shouldn't make up dates on its own).
-boardRouter.post("/boards/:id/plan-ahead", handle(async (req) => ({ added: await svc.planAhead(actor(req), p(req, "id")), home: await svc.getBoard(uid(req), p(req, "id")) })));
+boardRouter.post("/boards/:id/schedule/propose", handle((req) => proposeMeetings(actor(req), p(req, "id"), req.body ?? {})));
+boardRouter.post("/boards/:id/schedule/accept", handle((req) => svc.acceptMeetings(actor(req), p(req, "id"), req.body ?? {}), 201));
 boardRouter.patch("/boards/:id", handle((req) => svc.updateBoard(actor(req), p(req, "id"), req.body ?? {})));
 boardRouter.get("/boards/:id/history", handle((req) => svc.history(uid(req), p(req, "id"))));
 
@@ -139,7 +143,9 @@ boardRouter.get("/boards/:id/actions", handle((req) => svc.listActions(uid(req),
 boardRouter.post("/boards/:id/actions", handle((req) => svc.saveAction(actor(req), p(req, "id"), { ...(req.body ?? {}), id: undefined }), 201));
 boardRouter.patch("/boards/:id/actions/:aid", handle((req) => svc.saveAction(actor(req), p(req, "id"), { ...(req.body ?? {}), id: p(req, "aid") })));
 
-boardRouter.get("/boards/:id/documents", handle((req) => svc.listDocuments(uid(req), p(req, "id"))));
+boardRouter.get("/boards/:id/documents", handle((req) => share.listDocuments(actor(req), p(req, "id"))));
 boardRouter.post("/boards/:id/documents", handle((req) => svc.saveDocument(actor(req), p(req, "id"), { ...(req.body ?? {}), id: undefined }), 201));
 boardRouter.patch("/boards/:id/documents/:did", handle((req) => svc.saveDocument(actor(req), p(req, "id"), { ...(req.body ?? {}), id: p(req, "did") })));
-boardRouter.delete("/boards/:id/documents/:did", handle((req) => svc.deleteDocument(actor(req), p(req, "id"), p(req, "did"))));
+boardRouter.delete("/boards/:id/documents/:did", handle((req) => share.deleteDocument(actor(req), p(req, "id"), p(req, "did"))));
+boardRouter.post("/boards/:id/documents/:did/share", handle((req) => share.shareDocument(actor(req), p(req, "id"), p(req, "did"))));
+boardRouter.delete("/boards/:id/documents/:did/share", handle((req) => share.unshareDocument(actor(req), p(req, "id"), p(req, "did"))));

@@ -60,7 +60,7 @@ export async function publishNative(id: string): Promise<void> {
   try { await embedItems([id], s.embeddingModel, log); await summarizeItems([id], s.assistModel, log); await loadVectors(true); } catch (e) { console.warn(`[native] publish indexing failed for ${id}: ${(e as Error).message}`); }
 }
 
-const contributionSelect = { id: items.id, title: items.title, description: items.description, url: items.url, status: items.status, nativeKind: items.nativeKind, googleKind: items.googleKind, materialTypeKey: items.materialTypeKey, contributionNote: items.contributionNote, declineNote: items.declineNote, createdAt: items.publishedAt, authorName: users.name, authorEmail: users.email, authorUserId: items.authorUserId };
+const contributionSelect = { id: items.id, title: items.title, description: items.description, url: items.url, status: items.status, nativeKind: items.nativeKind, googleKind: items.googleKind, materialTypeKey: items.materialTypeKey, contributionNote: items.contributionNote, declineNote: items.declineNote, awaitingLook: items.awaitingLook, createdAt: items.publishedAt, authorName: users.name, authorEmail: users.email, authorUserId: items.authorUserId };
 
 /** Anyone signed in can share a Google file or upload one for staff review. */
 export const contributionsRouter = Router();
@@ -89,6 +89,34 @@ contributionsRouter.post("/", upload.single("file"), async (req, res) => {
   } catch (e) { res.status(400).json({ error: (e as Error).message }); }
 });
 
+/** What waits on staff: contributions not yet published, and documents a board shared that are up but not looked over. */
+export const waitingWhere = () => and(eq(items.sourceKind, "native"), sql`${items.removedAt} is null`, sql`(${items.status} = 'pending' or (${items.status} = 'published' and ${items.awaitingLook}))`);
+
+/**
+ * A board document shared with the network. It is published at once, without waiting for staff, and put in the staff
+ * queue to be looked over while it is up. It stays out of sight until everything about it is saved, so a failure
+ * part way leaves something waiting for staff rather than something half made on the map.
+ */
+export async function publishBoardDocument(input: { url: string; title: string; description: string | null; subjobKey: string; materialTypeKey: string | null; note: string; authorUserId: string; by: string }): Promise<{ id: string }> {
+  const db = getDb();
+  const g = parseGoogleLink(input.url);
+  if (!g) throw new Error("Only Google Docs, Sheets, Slides and Drive files can be shared with the network. Put the document in Google Drive and use its link.");
+  const [same] = await db.select({ id: items.id }).from(items).where(and(eq(items.googleFileId, g.id), eq(items.status, "published"), sql`${items.removedAt} is null`)).limit(1);
+  if (same) throw new Error("This file is already in the Library.");
+  const { id } = await createNativeItem({ kind: "google", url: input.url, title: input.title, description: input.description, materialTypeKey: input.materialTypeKey, note: input.note, status: "pending", authorUserId: input.authorUserId, by: input.by });
+  await setPlacements(id, [input.subjobKey], []);
+  await db.update(items).set({ status: "published", awaitingLook: true, publishedAt: new Date() }).where(eq(items.id, id));
+  await db.insert(auditLog).values({ actor: input.by, action: "board_document.share", target: id, detail: { url: input.url } }).catch(() => undefined);
+  await publishNative(id);
+  return { id };
+}
+/** The board stopped sharing it: off the map and out of the staff queue. Nothing is deleted. */
+export async function withdrawBoardDocument(id: string, by: string): Promise<void> {
+  const db = getDb();
+  const done = await db.update(items).set({ status: "retired", awaitingLook: false }).where(and(eq(items.id, id), eq(items.sourceKind, "native"), sql`${items.status} in ('published', 'pending')`)).returning({ id: items.id });
+  if (done.length) await db.insert(auditLog).values({ actor: by, action: "board_document.withdraw", target: id }).catch(() => undefined);
+}
+
 // The three staff decisions below are functions rather than route bodies because the Claude connector
 // makes the same decisions (apps/api/src/mcp/tools.ts) and has to make them the same way.
 export const approveSchema = z.object({ subjobKeys: z.array(z.string()).default([]), stages: z.array(z.string()).default([]), title: z.string().max(200).optional(), description: z.string().max(600).nullable().optional(),
@@ -110,7 +138,7 @@ export async function approveContribution(id: string, body: z.infer<typeof appro
     copiedFrom = it.googleFileId;
     await db.update(items).set({ googleFileId: copy.id, url: copy.webViewLink ?? googleUrl((it.googleKind ?? "document") as GoogleKind, copy.id), driveMime: copy.mimeType, nativeModifiedAt: null }).where(eq(items.id, id));
   }
-  await db.update(items).set({ status: "published", declineNote: null, ...(body.title ? { title: body.title.trim() } : {}), ...(body.description !== undefined ? { description: body.description?.trim() || null } : {}) }).where(eq(items.id, id));
+  await db.update(items).set({ status: "published", awaitingLook: false, declineNote: null, ...(body.title ? { title: body.title.trim() } : {}), ...(body.description !== undefined ? { description: body.description?.trim() || null } : {}) }).where(eq(items.id, id));
   await setPlacements(id, body.subjobKeys, body.stages);
   await refreshNativeItem(id, by); await publishNative(id);
   await db.insert(auditLog).values({ actor: by, action: "contribution.approve", target: id, detail: { ...body, ...(copiedFrom ? { copiedFrom } : {}) } as unknown as Record<string, unknown> }).catch(() => undefined);
@@ -118,7 +146,7 @@ export async function approveContribution(id: string, body: z.infer<typeof appro
 }
 export async function declineContribution(id: string, note: string | null, by: string): Promise<void> {
   const db = getDb();
-  await db.update(items).set({ status: "declined", declineNote: note }).where(and(eq(items.id, id), eq(items.sourceKind, "native")));
+  await db.update(items).set({ status: "declined", awaitingLook: false, declineNote: note }).where(and(eq(items.id, id), eq(items.sourceKind, "native")));
   await db.insert(auditLog).values({ actor: by, action: "contribution.decline", target: id, detail: { note } }).catch(() => undefined);
 }
 /**
@@ -233,9 +261,11 @@ nativeAdminRouter.get("/source-access", async (req, res) => {
 });
 nativeAdminRouter.get("/contributions", async (req, res) => {
   const status = String(req.query.status ?? "pending");
-  const rows = await getDb().select({ ...contributionSelect, bodyText: sql<string>`left(coalesce(${items.bodyText}, ''), 600)` }).from(items).leftJoin(users, eq(users.id, items.authorUserId)).where(and(eq(items.sourceKind, "native"), status === "all" ? sql`true` : eq(items.status, status))).orderBy(desc(items.publishedAt)).limit(200);
+  const rows = await getDb().select({ ...contributionSelect, bodyText: sql<string>`left(coalesce(${items.bodyText}, ''), 600)` }).from(items).leftJoin(users, eq(users.id, items.authorUserId)).where(status === "pending" ? waitingWhere() : and(eq(items.sourceKind, "native"), status === "all" ? sql`true` : eq(items.status, status))).orderBy(desc(items.publishedAt)).limit(200);
   const types = await getDb().select({ key: materialTypes.key, name: materialTypes.name, jobKey: materialTypes.jobKey }).from(materialTypes);
-  res.json({ contributions: rows, types });
+  const live = rows.filter((r) => r.awaitingLook).map((r) => r.id);
+  const places = live.length ? await getDb().select({ itemId: placements.itemId, key: subjobs.key }).from(placements).innerJoin(subjobs, eq(subjobs.id, placements.subjobId)).where(inArray(placements.itemId, live)).orderBy(desc(placements.isPrimary)) : [];
+  res.json({ contributions: rows.map((r) => ({ ...r, subjobKeys: places.filter((p) => p.itemId === r.id).map((p) => p.key) })), types });
 });
 nativeAdminRouter.post("/", upload.single("file"), async (req, res) => {
   const body = z.object({ kind: z.enum(["google", "file", "text", "series"]), title: z.string().max(200).optional(), description: z.string().max(600).optional(), url: z.string().url().max(2000).optional(), bodyMarkdown: z.string().max(200_000).optional(), childItemIds: z.string().optional(), subjobKeys: z.string().optional(), stages: z.string().optional() }).parse(req.body);

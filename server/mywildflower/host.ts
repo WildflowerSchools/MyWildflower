@@ -20,6 +20,7 @@ import { isStaffEmail } from "../platform/staffList";
 import { STATES as STATE_NAMES, TOPICS as STATE_CARD_TOPICS } from "../platform/statecards/service";
 import { providerCards } from "../platform/providers/service";
 import { resolutionCardSource } from "../platform/board/cards";
+import { setLibrarySharing } from "../platform/board/share";
 import { z } from "zod";
 import { fieldGuide } from "../platform/fieldguide";
 import { connector, connectorActions, createMyWildflowerRouter, createPool, featuresFor, startSchoolYearRollOver, tidyRecipients, userFromCookie, type Mail, type MwOptions } from "./api";
@@ -852,7 +853,18 @@ async function mountLibraryModule(app: Express, pool: import("pg").Pool, jwtSecr
     if (!mounted) notFound();
     else {
       // The Library's copy of a step's documents, for the connector's next-steps tool (when the Library is on for the person).
-      const { libraryLinksFor } = await import("../wisdom/mount");
+      const { libraryLinksFor, shareBoardDocument, sharedDocumentStatus, withdrawSharedDocument } = await import("../wisdom/mount");
+      // Board documents shared with the network go into the Library as the person who shared them.
+      const byEmail = async (email: string) => {
+        const { rows } = await pool.query("SELECT id, email, is_admin, person_id FROM users WHERE lower(email) = lower($1) AND deleted_at IS NULL", [email]);
+        return rows.length === 1 ? person(rows[0]) : null;
+      };
+      setLibrarySharing({
+        available: async (email) => !!(await byEmail(email))?.features.includes("library"),
+        publish: async (email, doc) => { const who = await byEmail(email); return who ? shareBoardDocument(who, doc) : null; },
+        withdraw: withdrawSharedDocument,
+        status: sharedDocumentStatus,
+      });
       libraryLinksOf = async (mwUserId) => {
         const { rows } = await pool.query("SELECT id, email, is_admin, person_id FROM users WHERE id = $1 AND deleted_at IS NULL", [mwUserId]);
         if (!rows[0]) return undefined;

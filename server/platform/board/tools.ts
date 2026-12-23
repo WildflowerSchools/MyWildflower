@@ -10,6 +10,8 @@ import { OFFICERS, RESOLUTION_TEMPLATES, SKILLS } from "@shared/board/content";
 import type { ConnectorModule } from "../mcp/modules";
 import { ConfirmationError, fingerprint, previewThenSend } from "../confirm";
 import * as svc from "./service";
+import { proposeMeetings } from "./schedule";
+import * as share from "./share";
 import { invitePreview, sendInvite } from "./signin";
 
 const ok = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 1) }] });
@@ -66,6 +68,20 @@ export const boardConnectorModule: ConnectorModule = {
       inputSchema: { boardId: id, schoolYear: z.number().int().min(2000).max(2100) },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     }, (a) => run(async () => ok(await svc.planSchoolYear(actor(), a.boardId, a.schoolYear))));
+
+    server.registerTool("board_schedule", {
+      title: "Propose or add a schedule of meetings",
+      description: "For a board that wants its meetings set up. Without meetings: returns Wildflower's usual calendar for this board as a list to look over; saves nothing. When the person describes their own schedule instead (\"second Tuesdays at 6:30\"), work out the dates yourself. Show the list with weekdays, let them change it, and once they agree call again with meetings and confirm: true to add them. Meetings are added unconfirmed, with an agenda and the year's required decisions; no invitations go out. One already there with the same date and title is skipped.",
+      inputSchema: {
+        boardId: id, confirm: z.boolean().optional().describe("true only after the person agreed to this list"),
+        meetings: z.array(z.object({ title: z.string().max(200).optional(), meetsOn: day, startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional() })).min(1).max(40).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    }, (a) => run(async () => {
+      if (!a.meetings) return ok({ saved: false, ...(await proposeMeetings(actor(), a.boardId, {})) });
+      if (!a.confirm) return ok({ saved: false, meetings: a.meetings, next: "Nothing is saved yet. Show the person this list, then call again with confirm: true." });
+      return ok({ saved: true, ...(await svc.acceptMeetings(actor(), a.boardId, { meetings: a.meetings })), link: link(a.boardId, "?tab=meetings") });
+    }));
 
     server.registerTool("board_calendar_update", {
       title: "Update an item on the board's year",
@@ -201,7 +217,19 @@ export const boardConnectorModule: ConnectorModule = {
       title: "List board documents",
       description: "The board's key documents (links), the Library's board policies with their review dates, and which foundational documents are missing (articles, bylaws, IRS letter, membership agreement).",
       inputSchema: { boardId: id }, annotations: { readOnlyHint: true },
-    }, (a) => run(async () => ok(await svc.listDocuments(ctx.user.id, a.boardId))));
+    }, (a) => run(async () => ok(await share.listDocuments(actor(), a.boardId))));
+
+    server.registerTool("board_document_share", {
+      title: "Share a board document with the network (preview, then share)",
+      description: "Puts one of the board's documents in the Library, where every Wildflower school can see it straight away; Wildflower staff look it over afterwards. Only Google files work. Two calls: first without confirmation_key, which shares nothing and answers what would be shared, who will see it and a confirmation_key that lasts 10 minutes; show that to the person, remind them to check it for private details, and only after a clear yes call again with the same boardId, documentId and the key. To take it back, call with stop: true (no key needed).",
+      inputSchema: { boardId: id, documentId: id, stop: z.boolean().optional().describe("true stops sharing it: it leaves the Library and stays on the board's list"), confirmation_key: z.string().max(200).optional().describe("Leave out to preview; the key from the preview to share") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, (a) => run(async () => {
+      if (a.stop) return ok(await share.unshareDocument(actor(), a.boardId, a.documentId));
+      const { doc, boardName, ...preview } = await share.sharePreview(actor(), a.boardId, a.documentId);
+      return ok(await previewThenSend(ctx.user.id, a.confirmation_key, { action: "board_document_share", record: `${a.boardId}:${a.documentId}`, version: fingerprint({ title: doc.title, url: doc.url, kind: doc.kind, boardName }), preview },
+        async () => { const r = await share.shareDocument(actor(), a.boardId, a.documentId); return { ...r, link: `${ctx.base}${r.path}` }; }));
+    }));
 
     server.registerTool("board_member_update", {
       title: "Update a board member's record",

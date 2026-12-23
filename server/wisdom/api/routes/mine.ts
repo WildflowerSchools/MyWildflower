@@ -6,7 +6,7 @@ import { and, bookmarks, chatTurns, desc, eq, getDb, inArray, itemFlags, itemMet
 import { actor, requireUser } from "../auth.js";
 import { applyMetaPatch, CurationError } from "../services/curation.js";
 import { itemSelect, toSummary, visibleWhere, type ItemRow } from "../services/items.js";
-import { markReviewed, setSteward } from "../services/stewardship.js";
+import { markReviewed, ownsWhere, setSteward } from "../services/stewardship.js";
 import { nativeEditRoutes, publishNative } from "./native.js";
 
 export const mineRouter = Router();
@@ -16,16 +16,6 @@ mineRouter.use(requireUser);
  * Resources this person wrote (credited to them by name, which is how resources brought over from
  * Connected record their author), submitted through the Library (any status), or stewards.
  */
-/**
- * The resources that are this person's: they added or shared it here, they look after it as steward, or it
- * is credited to them by name (how resources brought over from Connected record their author).
- */
-function ownsWhere(me: { id: string; name: string }) {
-  const name = me.name.trim().toLowerCase();
-  const authorName = sql`lower(btrim(regexp_replace(coalesce(${itemMeta.displayAuthor}, ${items.authorName}, ''), '\\s+', ' ', 'g')))`;
-  return and(sql`${items.removedAt} is null`, sql`(${items.authorUserId} = ${me.id} or ${itemMeta.stewardUserId} = ${me.id} or (${name} <> '' and ${authorName} = ${name} and ${items.status} in ('published', 'retired')))`);
-}
-
 /** A resource is due for a look when no one has reviewed it in a year. */
 const REVIEW_DUE_DAYS = 365;
 
@@ -106,7 +96,7 @@ mineRouter.use("/resources", editRouter);
 
 /** "I have checked it and it stands": records the review and closes readers' open flags on it. */
 mineRouter.post("/resources/:id/reviewed", ownerOnly, async (req, res) => {
-  try { res.json(await markReviewed(String(req.params.id), actor(req), "by its author or steward")); } catch (e) { fail(res, e); }
+  try { res.json(await markReviewed(String(req.params.id), actor(req), "by its author or steward", { staff: false })); } catch (e) { fail(res, e); }
 });
 /** Mark it out of date (it stays searchable but leaves Start here and Most used), or take that back. */
 mineRouter.post("/resources/:id/dated", ownerOnly, async (req, res) => {

@@ -26,7 +26,7 @@ function Section({ id, title, blurb, children }) {
 
 const Review = () => (
   <StaffPage section="review" title="Review" blurb="Everything waiting on staff, newest needs first: materials people shared, items flagged as dated, then every published resource, the longest unreviewed first.">
-    <Section id="shared" title="Newly shared" blurb="Materials teacher leaders shared from Share your materials. Publish one on the map, or decline it with a note.">
+    <Section id="shared" title="Newly shared" blurb="Materials teacher leaders shared from Share your materials. Publish one on the map, or decline it with a note. Documents a board shared with the network are here too: they are already up.">
       <SharedPanel />
     </Section>
     <Divider />

@@ -5,6 +5,7 @@ import { PropertyAddress } from "./SharedSearch";
 import { VisitPriorities } from "./Priorities";
 import { LICENSING_BLANK, type Computed } from "@shared/facilities/calc";
 import { CONTENT } from "@shared/facilities/content";
+import { usDate } from "@shared/facilities/dates";
 import { type FacilitiesState } from "@shared/facilities/model";
 import { DocReviews, LoiLetter, QuestionBox } from "./deal";
 import { CityGuideCard, CityGuideSummary, OtherSchoolsCard, ShareTermsCard } from "./round2";
@@ -82,7 +83,7 @@ export function Timeline({ s, c }: StepProps) {
               <tr key={i} className={r.overdue ? "bg-[#fbe4e1]" : ""}>
                 <td className={`${td} font-medium`}>{C.prework1.milestones[i].name}</td>
                 <td className={td}>{r.weeks}</td>
-                <td className={`${td} whitespace-nowrap`}>{r.date}{r.overdue ? <span className="ml-2"><Badge tone="bad">Overdue</Badge></span> : null}</td>
+                <td className={`${td} whitespace-nowrap`}>{usDate(r.date)}{r.overdue ? <span className="ml-2"><Badge tone="bad">Overdue</Badge></span> : null}</td>
                 <td className={td}><SelectField path={`prework1.milestones.${i}.status`} value={m.status} options={o.milestoneStatus} /></td>
                 <td className={td}><TextField path={`prework1.milestones.${i}.who`} value={m.who} /></td>
                 <td className={td}><TextField path={`prework1.milestones.${i}.notes`} value={m.notes} multiline /></td>
@@ -98,7 +99,7 @@ export function Timeline({ s, c }: StepProps) {
               <tr key={i} className={c.timeline.charter[i]?.overdue ? "bg-[#fbe4e1]" : ""}>
                 <td className={`${td} font-medium`}>{C.prework1.charterMilestones[i]?.name ?? "Other"}</td>
                 <td className={td}><NumField path={`prework1.charterMilestones.${i}.weeks`} value={m.weeks} /></td>
-                <td className={td}>{c.timeline.charter[i]?.date}</td>
+                <td className={`${td} whitespace-nowrap`}>{usDate(c.timeline.charter[i]?.date ?? "")}</td>
                 <td className={td}><SelectField path={`prework1.charterMilestones.${i}.status`} value={m.status} options={o.milestoneStatus} /></td>
                 <td className={td}><TextField path={`prework1.charterMilestones.${i}.who`} value={m.who} /></td>
                 <td className={td}><TextField path={`prework1.charterMilestones.${i}.notes`} value={m.notes} multiline /></td>
@@ -522,12 +523,12 @@ export function Lease({ s, c }: StepProps) {
 const DATE_FIELDS = new Set(["Lease signed", "Lease start date", "Rent start date", "Next rent increase date", "Yearly extra-charges statement due", "Insurance certificate renewal date"]);
 export function After({ s, c }: StepProps) {
   const A = C.after, r = c.after;
-  const computedField: Record<string, string> = { "Lease end": r.leaseEnd || "–", "Renewal notice deadline": r.renewalDeadline || "–", "Days until the renewal deadline": r.daysToRenewal === null ? "–" : String(r.daysToRenewal) };
+  const computedField: Record<string, string> = { "Lease end": usDate(r.leaseEnd) || "–", "Renewal notice deadline": usDate(r.renewalDeadline) || "–", "Days until the renewal deadline": r.daysToRenewal === null ? "–" : String(r.daysToRenewal) };
   return (
     <div className="space-y-5">
       <DocReviews kind="signed_lease" s={s} c={c} />
       <Card title="Key lease dates and numbers" intro={<Intro sec={A} />}>
-        {r.renewalSoon ? <div className="mb-4"><Note tone="bad">The renewal notice deadline is {r.renewalDeadline}, {r.daysToRenewal} days away. Decide now whether to renew, and check in with Wildflower.</Note></div> : null}
+        {r.renewalSoon ? <div className="mb-4"><Note tone="bad">The renewal notice deadline is {usDate(r.renewalDeadline)}, {r.daysToRenewal} days away. Decide now whether to renew, and check in with Wildflower facilities support.</Note></div> : null}
         <Grid cols={3}>
           {A.fields.filter((f: any) => !f.label.includes("% of revenue")).map((f: any) => f.label in computedField
             ? <Stat key={f.label} label={f.label} value={computedField[f.label]} help={f.help} />

@@ -8,7 +8,7 @@ import { DOC_TYPES, STAGES, creditLine, type ItemSummary, type SessionUser, type
 import { env } from "../env.js";
 import { dropDuplicateByline, mergeAdjacentLists, stripContentTokens } from "../lib/html.js";
 import { logger } from "../logger.js";
-import { approveContribution, createNativeItem, declineContribution, detachToHeld, freshenBriefly, setPlacements, toGoogleDoc } from "../routes/native.js";
+import { approveContribution, createNativeItem, declineContribution, detachToHeld, freshenBriefly, setPlacements, toGoogleDoc, waitingWhere } from "../routes/native.js";
 import { expertMap } from "../services/experts.js";
 import { CurationError, applyMetaPatch, moveItem } from "../services/curation.js";
 import { RESOURCE_LIST, filterWhere, itemSelect, itemsByIds, itemsForSubjob, mostUsed, postsBySourceId, startHere, subjobItemCounts, toSummary, visibleWhere, type ItemRow } from "../services/items.js";
@@ -643,25 +643,25 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
 
   server.registerTool("staff_pending_contributions", {
     title: "Staff: contributions waiting for review",
-    description: "Resources teacher leaders have offered that are waiting for a staff decision. With no arguments, lists them with the start of each. With id, returns one in full so it can be read before deciding.",
+    description: "Resources teacher leaders have offered that are waiting for a staff decision, and documents a school's board shared with the network, which are already up (already_live) and wait to be looked over. With no arguments, lists them with the start of each. With id, returns one in full so it can be read before deciding.",
     inputSchema: { id: z.string().uuid().optional().describe("A contribution to read in full.") },
     annotations: READ,
   }, run("staff_pending_contributions", async (a) => {
     const db = getDb();
-    const waiting = and(eq(items.sourceKind, "native"), eq(items.status, "pending"), sql`${items.removedAt} is null`);
+    const waiting = waitingWhere();
     if (a.id) {
-      const [r] = await db.select({ id: items.id, title: items.title, description: items.description, url: items.url, note: items.contributionNote, type: items.materialTypeKey, kind: items.nativeKind, at: items.publishedAt, by: users.name, byEmail: users.email, text: items.bodyText, markdown: items.bodyMarkdown }).from(items).leftJoin(users, eq(users.id, items.authorUserId)).where(and(waiting, eq(items.id, a.id)));
+      const [r] = await db.select({ id: items.id, title: items.title, description: items.description, url: items.url, note: items.contributionNote, type: items.materialTypeKey, live: items.awaitingLook, kind: items.nativeKind, at: items.publishedAt, by: users.name, byEmail: users.email, text: items.bodyText, markdown: items.bodyMarkdown }).from(items).leftJoin(users, eq(users.id, items.authorUserId)).where(and(waiting, eq(items.id, a.id)));
       if (!r) throw new ToolError("There is no contribution waiting with that id.");
       const text = r.markdown ?? r.text ?? "";
-      return { detail: { id: r.id }, data: { id: r.id, title: r.title, description: r.description, kind: r.kind, link: r.url.startsWith("/") ? null : r.url, shared_by: r.by, email: r.byEmail, on: r.at ? r.at.toISOString().slice(0, 10) : null, note_from_contributor: r.note, review_type: r.type, text: text.slice(0, 40_000), text_total_chars: text.length, ...(text ? {} : { reading: "Wisdom could not read any text from this file. Open the link to look at it." }) } };
+      return { detail: { id: r.id }, data: { id: r.id, title: r.title, description: r.description, kind: r.kind, already_live: r.live, link: r.url.startsWith("/") ? null : r.url, shared_by: r.by, email: r.byEmail, on: r.at ? r.at.toISOString().slice(0, 10) : null, note_from_contributor: r.note, review_type: r.type, text: text.slice(0, 40_000), text_total_chars: text.length, ...(text ? {} : { reading: "Wisdom could not read any text from this file. Open the link to look at it." }) } };
     }
-    const rows = await db.select({ id: items.id, title: items.title, description: items.description, url: items.url, note: items.contributionNote, type: items.materialTypeKey, kind: items.nativeKind, at: items.publishedAt, by: users.name, start: sql<string>`left(coalesce(${items.bodyMarkdown}, ${items.bodyText}, ''), 400)` }).from(items).leftJoin(users, eq(users.id, items.authorUserId)).where(waiting).orderBy(desc(items.publishedAt)).limit(50);
-    return { data: { review_page: `${base()}/admin/queues/contributions`, waiting: rows.map((r) => ({ id: r.id, title: r.title, description: r.description, kind: r.kind, link: r.url.startsWith("/") ? null : r.url, shared_by: r.by, on: r.at ? r.at.toISOString().slice(0, 10) : null, note_from_contributor: r.note, review_type: r.type, starts: r.start })) } };
+    const rows = await db.select({ id: items.id, title: items.title, description: items.description, url: items.url, note: items.contributionNote, type: items.materialTypeKey, live: items.awaitingLook, kind: items.nativeKind, at: items.publishedAt, by: users.name, start: sql<string>`left(coalesce(${items.bodyMarkdown}, ${items.bodyText}, ''), 400)` }).from(items).leftJoin(users, eq(users.id, items.authorUserId)).where(waiting).orderBy(desc(items.publishedAt)).limit(50);
+    return { data: { review_page: `${base()}/admin/queues/contributions`, waiting: rows.map((r) => ({ id: r.id, title: r.title, description: r.description, kind: r.kind, already_live: r.live, link: r.url.startsWith("/") ? null : r.url, shared_by: r.by, on: r.at ? r.at.toISOString().slice(0, 10) : null, note_from_contributor: r.note, review_type: r.type, starts: r.start })) } };
   }));
 
   server.registerTool("staff_review_contribution", {
     title: "Staff: approve or decline a contribution",
-    description: "Decide a waiting contribution. Approving publishes it to every teacher leader and places it on the map, so it needs at least one sub-job. Declining keeps it out and records a note the contributor can see. Read it first, and confirm the decision, placement and any new title with the staff member before calling.",
+    description: "Decide a waiting contribution. For one that is already live (a shared board document), approving keeps it and declining takes it down. Approving publishes it to every teacher leader and places it on the map, so it needs at least one sub-job. Declining keeps it out and records a note the contributor can see. Read it first, and confirm the decision, placement and any new title with the staff member before calling.",
     inputSchema: {
       id: z.string().uuid(),
       decision: z.enum(["approve", "decline"]),
@@ -674,9 +674,9 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
     },
     annotations: WRITE,
   }, run("staff_review_contribution", async (a) => {
-    const [it] = await getDb().select({ status: items.status }).from(items).where(and(eq(items.id, a.id), eq(items.sourceKind, "native")));
+    const [it] = await getDb().select({ status: items.status, awaitingLook: items.awaitingLook }).from(items).where(and(eq(items.id, a.id), eq(items.sourceKind, "native")));
     if (!it) throw new ToolError("There is no contribution with that id.");
-    if (it.status !== "pending") throw new ToolError(`That contribution is already ${it.status}.`);
+    if (it.status !== "pending" && !(it.status === "published" && it.awaitingLook)) throw new ToolError(`That contribution is already ${it.status}.`);
     if (a.decision === "decline") {
       await declineContribution(a.id, a.note ?? null, actor);
       return { detail: { id: a.id, decision: "decline" }, data: { id: a.id, status: "declined", note_recorded: !!a.note, next: "The contributor sees this under their contributions. Nothing is sent to them, so tell them yourself if they should know." } };

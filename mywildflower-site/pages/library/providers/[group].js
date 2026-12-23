@@ -34,7 +34,12 @@ export default function ProvidersPage() {
     for (const p of inGroup) for (const s of p.services) if (s.current) seen.set(s.service, s.label);
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [inGroup]);
-  const states = useMemo(() => [...new Set(inGroup.flatMap((p) => p.servesStates || []))].sort(), [inGroup]);
+  // The state remembered from elsewhere in Wisdom stays in the menu even when nobody here lists it, so the
+  // menu always shows the filter that is on.
+  const states = useMemo(
+    () => [...new Set([...inGroup.flatMap((p) => p.servesStates || []), ...(state ? [state] : [])])].sort(),
+    [inGroup, state]
+  );
   const shown = inGroup.filter((p) => {
     if (service && !p.services.some((s) => s.current && s.service === service)) return false;
     if (state && p.servesStates?.length && !p.servesStates.includes(state)) return false;

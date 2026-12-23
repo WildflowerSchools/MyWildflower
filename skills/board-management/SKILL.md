@@ -47,6 +47,9 @@ board guidance from the Library is built into its defaults.
 
 ## Other common asks
 
+- **Set up a schedule of meetings:** `board_schedule` without meetings returns Wildflower's usual calendar as a list;
+  or work out the dates from what the board says it wants. Show the list with weekdays, change what they ask, and add
+  it with `confirm: true` only after they agree.
 - **Plan or change the year:** `board_year`, `board_calendar_update`, `board_calendar_add`. Meetings stay
   planned 18 months ahead (or the board's own setting).
 - **Build an agenda:** start from the meeting's agenda (the board's template), add what the year's calendar
@@ -58,5 +61,9 @@ board guidance from the Library is built into its defaults.
   `board_member_update` changes a member's role, office, term or status. `board_member_invite` emails a sign-in
   invitation in two steps: call it without `confirmation_key` to get the preview (who gets what), show the person
   exactly that, and call again with the key only after their yes. If anything changed, preview again.
+- **Sharing a document with the network:** `board_document_share` puts one of the board's Google files in the Library,
+  where every Wildflower school can see it straight away; Wildflower staff look it over afterwards. Ask the person to
+  check it for private details (children, families, pay, account numbers, closed sessions). It works in two steps like
+  an invitation: preview, then the key after their yes. `stop: true` takes it back out.
 - **Treasurer:** the board names one. If none is named, the school names an acting treasurer; if no one is
   named, the chair acts as treasurer.
