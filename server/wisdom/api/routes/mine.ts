@@ -96,7 +96,7 @@ mineRouter.use("/resources", editRouter);
 
 /** "I have checked it and it stands": records the review and closes readers' open flags on it. */
 mineRouter.post("/resources/:id/reviewed", ownerOnly, async (req, res) => {
-  try { res.json(await markReviewed(String(req.params.id), actor(req), "by its author or steward")); } catch (e) { fail(res, e); }
+  try { res.json(await markReviewed(String(req.params.id), actor(req), "by its author or steward", { staff: false })); } catch (e) { fail(res, e); }
 });
 /** Mark it out of date (it stays searchable but leaves Start here and Most used), or take that back. */
 mineRouter.post("/resources/:id/dated", ownerOnly, async (req, res) => {

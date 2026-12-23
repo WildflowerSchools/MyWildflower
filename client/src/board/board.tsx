@@ -721,6 +721,13 @@ function Documents({ id, canEdit }: P) {
   const g = useGuidance();
   const d = useLoad(() => api.documents(id), [id]);
   const { act, error, clear } = useAct(d.reload);
+  const [busy, setBusy] = useState<string | null>(null);
+  const share = async (x: any, on: boolean) => {
+    if (on && !confirm(`Share "${x.title}" with the network?\n\nEveryone who uses the Library, at every Wildflower school, will be able to see it straight away, with your name and the board's name. Check it first for anything private: names of children or families, pay, account numbers, or matters the board discussed in private.\n\nWildflower staff will look it over afterwards. You can stop sharing at any time.`)) return;
+    setBusy(x.id);
+    await act(() => (on ? api.shareDocument(id, x.id) : api.unshareDocument(id, x.id)));
+    setBusy(null);
+  };
   const [title, setTitle] = useState(""); const [url, setUrl] = useState(""); const [kind, setKind] = useState("bylaws"); const [policy, setPolicy] = useState(""); const [adopted, setAdopted] = useState("");
   return (
     <>
@@ -731,7 +738,13 @@ function Documents({ id, canEdit }: P) {
           {(d.data?.documents ?? []).map((x) => (
             <li key={x.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span><Badge tone="plain">{g?.documentKinds[x.kind] ?? x.kind}</Badge> <a className={link} href={x.url} target="_blank" rel="noreferrer">{x.title}</a>{x.adoptedOn ? <span className="text-xs text-[#6B6B6B]"> · adopted {fmtDate(x.adoptedOn)}</span> : null}</span>
-              {canEdit ? <button className="text-xs text-[#8a2a1f] hover:underline" onClick={() => act(() => api.removeDocument(id, x.id))}>Remove</button> : null}
+              <span className="flex shrink-0 flex-wrap items-center justify-end gap-3 text-xs">
+                {x.shared?.state === "live" ? <a className={link} href={x.shared.path} target="_blank" rel="noreferrer">Shared with the network</a> : null}
+                {x.shared?.state === "taken_down" ? <span className="text-[#6B6B6B]">Wildflower staff took this out of the Library{x.shared.note ? `: ${x.shared.note}` : ""}</span> : null}
+                {canEdit && x.shared?.state === "live" ? <button className="text-[#007E77] hover:underline" disabled={busy === x.id} onClick={() => void share(x, false)}>{busy === x.id ? "Working…" : "Stop sharing"}</button> : null}
+                {canEdit && d.data?.canShare && !x.shared ? <button className="text-[#007E77] hover:underline" disabled={busy === x.id} onClick={() => void share(x, true)}>{busy === x.id ? "Sharing…" : "Share with the network"}</button> : null}
+                {canEdit ? <button className="text-[#8a2a1f] hover:underline" onClick={() => { if (x.shared?.state !== "live" || confirm("Remove this document? It also stops being shared with the network.")) void act(() => api.removeDocument(id, x.id)); }}>Remove</button> : null}
+              </span>
             </li>
           ))}
         </ul>

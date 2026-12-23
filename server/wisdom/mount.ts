@@ -33,10 +33,10 @@ import { DOC_TYPES, REGION_FILTER_OPTIONS, RESOURCE_LANGUAGES, STAGES, regionLab
 import { searchRouter } from "./api/routes/search.js";
 import { signalsRouter } from "./api/routes/signals.js";
 import { filesRouter } from "./api/routes/files.js";
-import { nativeFilesRouter } from "./api/routes/native.js";
+import { nativeFilesRouter, publishBoardDocument, withdrawBoardDocument } from "./api/routes/native.js";
 import { typesRouter } from "./api/routes/types.js";
 import { OpenAIError } from "./api/lib/openai.js";
-import { eq, getDb, getPool, users } from "./db/index.js";
+import { eq, getDb, getPool, inArray, items, users } from "./db/index.js";
 import { migrateWisdom } from "./db/migrate.js";
 import { seed } from "./db/seed.js";
 import { loadVectors } from "./api/services/vectors.js";
@@ -190,6 +190,20 @@ export async function libraryLinksFor(who: Who, urls: string[], base: string): P
   const found = await libraryLinks(urls, !!(who.isAdmin || who.isStaff));
   const root = base.replace(/\/$/, "");
   return Object.fromEntries(Object.entries(found).map(([url, r]) => [url, { ...r, link: `${root}/library/item/${r.id}` }]));
+}
+
+/** Board documents shared with the network (the board tool, server/platform/board/share.ts). Null when the Library is off for the person. */
+export async function shareBoardDocument(who: Who, doc: Omit<Parameters<typeof publishBoardDocument>[0], "authorUserId" | "by">): Promise<{ id: string } | null> {
+  if (!who.features.includes(LIBRARY_FEATURE)) return null;
+  const user = await wisdomUserFor(who);
+  return user ? publishBoardDocument({ ...doc, authorUserId: user.id, by: `${user.name} <${user.email}>` }) : null;
+}
+export const withdrawSharedDocument = withdrawBoardDocument;
+/** Where each shared document stands in the Library now: published, retired (its author archived it) or declined (staff took it down). */
+export async function sharedDocumentStatus(ids: string[]): Promise<Record<string, { status: string; note: string | null }>> {
+  if (!ids.length) return {};
+  const rows = await getDb().select({ id: items.id, status: items.status, note: items.declineNote, removedAt: items.removedAt }).from(items).where(inArray(items.id, ids));
+  return Object.fromEntries(rows.map((r) => [r.id, { status: r.removedAt ? "retired" : r.status, note: r.note }]));
 }
 
 const LIBRARY_INSTRUCTIONS = `The Library (Wildflower Wisdom, inside MyWildflower): guides, templates, examples and policies for teacher leaders starting or running a school. It is in beta, so only people it has been turned on for can use these tools.

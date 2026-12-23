@@ -10,6 +10,7 @@ import { OFFICERS, RESOLUTION_TEMPLATES, SKILLS } from "@shared/board/content";
 import type { ConnectorModule } from "../mcp/modules";
 import { ConfirmationError, fingerprint, previewThenSend } from "../confirm";
 import * as svc from "./service";
+import * as share from "./share";
 import { invitePreview, sendInvite } from "./signin";
 
 const ok = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 1) }] });
@@ -201,7 +202,19 @@ export const boardConnectorModule: ConnectorModule = {
       title: "List board documents",
       description: "The board's key documents (links), the Library's board policies with their review dates, and which foundational documents are missing (articles, bylaws, IRS letter, membership agreement).",
       inputSchema: { boardId: id }, annotations: { readOnlyHint: true },
-    }, (a) => run(async () => ok(await svc.listDocuments(ctx.user.id, a.boardId))));
+    }, (a) => run(async () => ok(await share.listDocuments(actor(), a.boardId))));
+
+    server.registerTool("board_document_share", {
+      title: "Share a board document with the network (preview, then share)",
+      description: "Puts one of the board's documents in the Library, where every Wildflower school can see it straight away; Wildflower staff look it over afterwards. Only Google files work. Two calls: first without confirmation_key, which shares nothing and answers what would be shared, who will see it and a confirmation_key that lasts 10 minutes; show that to the person, remind them to check it for private details, and only after a clear yes call again with the same boardId, documentId and the key. To take it back, call with stop: true (no key needed).",
+      inputSchema: { boardId: id, documentId: id, stop: z.boolean().optional().describe("true stops sharing it: it leaves the Library and stays on the board's list"), confirmation_key: z.string().max(200).optional().describe("Leave out to preview; the key from the preview to share") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, (a) => run(async () => {
+      if (a.stop) return ok(await share.unshareDocument(actor(), a.boardId, a.documentId));
+      const { doc, boardName, ...preview } = await share.sharePreview(actor(), a.boardId, a.documentId);
+      return ok(await previewThenSend(ctx.user.id, a.confirmation_key, { action: "board_document_share", record: `${a.boardId}:${a.documentId}`, version: fingerprint({ title: doc.title, url: doc.url, kind: doc.kind, boardName }), preview },
+        async () => { const r = await share.shareDocument(actor(), a.boardId, a.documentId); return { ...r, link: `${ctx.base}${r.path}` }; }));
+    }));
 
     server.registerTool("board_member_update", {
       title: "Update a board member's record",
