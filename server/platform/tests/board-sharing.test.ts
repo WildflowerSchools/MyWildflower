@@ -4,7 +4,7 @@
 // Run: DATABASE_URL=... npx tsx server/platform/tests/board-sharing.test.ts
 
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
 process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: "library@example.org", private_key: privateKey });
@@ -43,7 +43,7 @@ const tl: import("../board/service").Actor = { userId: u.id, email: "tl1@school.
 const staff: import("../board/service").Actor = { userId: s.id, email: "staff.member@wildflowerschools.org", source: "web" };
 await asSystem((q) => q("INSERT INTO feature_flag_members (flag_key, mw_user_id) VALUES ('board', 901) ON CONFLICT DO NOTHING"));
 await asSystem((q) => q("DELETE FROM board_boards WHERE name = 'Test board Sharing'"));
-const boardId = (await b.createBoard(tl, { name: "Test board Sharing", state: "ma", stage: "open", firstSchoolYear: 2020 })).board.id;
+const boardId = (await b.createBoard(tl, { name: "Test board Sharing", fgSchoolId: randomUUID(), state: "ma", stage: "open", firstSchoolYear: 2020 })).board.id;
 const add = (title: string, url: string, extra: object = {}) => b.saveDocument(tl, boardId, { title, url, ...extra });
 const docUrl = (id: string) => `https://docs.google.com/document/d/${id}/edit`;
 const doc = await add("COI policy", docUrl("policyfile00000000000001"), { policyKey: "coi" });
