@@ -1,7 +1,10 @@
 // The reader's own shelf: resources they wrote, submitted or look after, and their bookmarks. Shown at the
 // foot of the Documents tab (it was on the old "Start here" page).
 import { useEffect, useState } from "react";
-import { Stack, Box, Skeleton, Button } from "@mui/material";
+import { Stack, Box, Skeleton, Button, IconButton } from "@mui/material";
+import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import NextLink from "next/link";
 import { Card, Typography, Link } from "@ui";
 import { libraryApi, shortDate, kindLabel } from "@lib/library";
 
@@ -16,15 +19,16 @@ const roleText = (roles = []) => roles.map((r) => roleWords[r] || r).join(", ");
 const SHOWN = 6;
 
 /** A card listing some of the reader's own resources, with "Show all" past the first few. */
-function MyList({ title, empty, load, ready, note, linked, href, hrefLabel }) {
+function MyList({ title, empty, load, ready, note, linked, href, hrefLabel, tools }) {
   const [rows, setRows] = useState(null);
   const [failed, setFailed] = useState(false);
   const [all, setAll] = useState(false);
-  useEffect(() => {
-    if (!ready) return;
+  const reload = () =>
     load()
       .then(setRows)
       .catch(() => setFailed(true));
+  useEffect(() => {
+    if (ready) reload();
   }, [ready]);
   const shown = rows ? (all ? rows : rows.slice(0, SHOWN)) : [];
   return (
@@ -54,19 +58,22 @@ function MyList({ title, empty, load, ready, note, linked, href, hrefLabel }) {
         ) : (
           <Stack spacing={1.5}>
             {shown.map((r) => (
-              <Stack key={r.id} spacing={0.25}>
-                {linked(r) ? (
-                  <Link href={`/library/item/${r.id}`}>
+              <Stack key={r.id} direction="row" spacing={1} justifyContent="space-between" alignItems="flex-start">
+                <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+                  {linked(r) ? (
+                    <Link href={`/library/item/${r.id}`}>
+                      <Typography variant="bodyRegular">{r.title}</Typography>
+                    </Link>
+                  ) : (
                     <Typography variant="bodyRegular">{r.title}</Typography>
-                  </Link>
-                ) : (
-                  <Typography variant="bodyRegular">{r.title}</Typography>
-                )}
-                {note(r) ? (
-                  <Typography variant="bodySmall" lightened>
-                    {note(r)}
-                  </Typography>
-                ) : null}
+                  )}
+                  {note(r) ? (
+                    <Typography variant="bodySmall" lightened>
+                      {note(r)}
+                    </Typography>
+                  ) : null}
+                </Stack>
+                {tools?.(r, reload)}
               </Stack>
             ))}
             {rows.length > SHOWN ? (
@@ -81,6 +88,44 @@ function MyList({ title, empty, load, ready, note, linked, href, hrefLabel }) {
   );
 }
 
+/** Edit and archive one of the reader's own resources. Those not held in the Library yet can't be changed here. */
+function MyTools({ r, reload }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  if (!r.editable) return null;
+  const archive = async () => {
+    if (!window.confirm(`Archive "${r.title}"? Other people will no longer see it. You can put it back from Manage.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await libraryApi.mine(r.id, "retire", { retired: true });
+      await reload();
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Stack alignItems="flex-end" sx={{ flexShrink: 0 }}>
+      <Stack direction="row">
+        <IconButton size="small" component={NextLink} href={`/library/mine/${r.id}`} title="Edit" aria-label={`Edit ${r.title}`}>
+          <EditOutlinedIcon fontSize="small" />
+        </IconButton>
+        {r.status === "published" ? (
+          <IconButton size="small" disabled={busy} onClick={archive} title="Archive" aria-label={`Archive ${r.title}`}>
+            <ArchiveOutlinedIcon fontSize="small" />
+          </IconButton>
+        ) : null}
+      </Stack>
+      {error ? (
+        <Typography variant="bodySmall" lightened role="alert">
+          {error}
+        </Typography>
+      ) : null}
+    </Stack>
+  );
+}
+
 export default function MyShelf({ ready }) {
   return (
     <>
@@ -90,7 +135,7 @@ export default function MyShelf({ ready }) {
           href="/library/mine"
           hrefLabel="Manage"
           empty="Resources you wrote, submitted or look after as steward will show here."
-          load={() => libraryApi.myResources().then((d) => d.resources)}
+          load={() => libraryApi.myResources().then((d) => d.resources.filter((r) => r.status !== "retired"))}
           ready={ready}
           note={(r) =>
             [roleText(r.roles), r.status !== "published" ? statusText[r.status] || r.status : null]
@@ -98,6 +143,7 @@ export default function MyShelf({ ready }) {
               .join(" · ")
           }
           linked={(r) => r.status === "published"}
+          tools={(r, reload) => <MyTools r={r} reload={reload} />}
         />
         <MyList
           title="Bookmarks"

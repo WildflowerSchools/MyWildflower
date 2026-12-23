@@ -12,3 +12,6 @@ A board can choose to share with Wildflower, so Foundation staff can read it.
 Through Claude a teacher leader can set up the board for their school, add members and invite them (Claude shows the
 invitation email first and sends only after your yes). Approving minutes, adopting resolutions and votes are never
 done through Claude: they happen in a board meeting in the app.
+
+To take a meeting out of the lists, press the archive icon beside it. An **Undo** link appears straight away in case it
+was a slip. Archiving a meeting people were invited to sends them a cancellation first.
