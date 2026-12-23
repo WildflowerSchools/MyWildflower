@@ -15,6 +15,16 @@ export interface ReviewRow {
   updatedAt: string | null; reviewedAt: string | null; reviewedBy: string | null; hidden: boolean; dated: string | null;
   place: string | null; flags: number; flagNote: string | null; mine: boolean;
 }
+/**
+ * The resources that are this person's: they added or shared it here, they look after it as steward, or it
+ * is credited to them by name (how resources brought over from Connected record their author).
+ */
+export function ownsWhere(me: { id: string; name: string }) {
+  const name = me.name.trim().toLowerCase();
+  const authorName = sql`lower(btrim(regexp_replace(coalesce(${itemMeta.displayAuthor}, ${items.authorName}, ''), '\\s+', ' ', 'g')))`;
+  return and(sql`${items.removedAt} is null`, sql`(${items.authorUserId} = ${me.id} or ${itemMeta.stewardUserId} = ${me.id} or (${name} <> '' and ${authorName} = ${name} and ${items.status} in ('published', 'retired')))`);
+}
+
 const iso = (d: Date | string | null) => d ? new Date(d).toISOString() : null;
 
 export async function reviewList(me: { id: string; name: string }, opts: { mine?: boolean } = {}): Promise<ReviewRow[]> {

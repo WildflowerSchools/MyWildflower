@@ -10,6 +10,7 @@ import { courseHolding, seriesPartsWithTitles, itemsForSubjob, mostUsed, parseTy
 import { dropDuplicateByline, mergeAdjacentLists, stripContentTokens } from "../lib/html.js";
 import { freshenBriefly } from "./native.js";
 import { googleKindOfMime, googleUrl, isGoogleAppsMime, parseGoogleLink } from "../services/native.js";
+import { ownsWhere } from "../services/stewardship.js";
 import { readerLanguage, readerRegions } from "../services/language-pref.js";
 
 /** The region filter for the stage counts, which are raw SQL over an aliased items table. */
@@ -149,6 +150,8 @@ mapRouter.get("/item/:id", async (req, res) => {
   const withoutVideo = video ? stripped.replace(new RegExp(`<figure class="wf-media" data-(?:content|drive)-id="${video.key.slice(1)}">[\\s\\S]*?</figure>`, "g"), "") : stripped;
   const [reviewed] = await db.select({ reviewedAt: itemMeta.reviewedAt, reviewedBy: itemMeta.reviewedBy }).from(itemMeta).where(eq(itemMeta.itemId, r.id));
   const [myFlag] = req.wisdomUser ? await db.select({ id: itemFlags.id }).from(itemFlags).where(and(eq(itemFlags.itemId, r.id), eq(itemFlags.userId, req.wisdomUser.id), isNull(itemFlags.resolvedAt))).limit(1) : [];
+  // The reader's own resource, held in the Library, so its page can offer them the editor (ownerGuard checks again).
+  const [own] = req.wisdomUser && r.sourceKind === "native" ? await db.select({ id: items.id }).from(items).leftJoin(itemMeta, eq(itemMeta.itemId, items.id)).where(and(eq(items.id, r.id), ownsWhere(req.wisdomUser))).limit(1) : [];
   // The author's network profile, when the name belongs to exactly one person there.
   const authorPersonId = await personIdFor(author?.name ?? r.authorName);
   // Live or snapshot, in the reader's terms: a Google file Wisdom reads (edits there show up here), or a copy held
@@ -165,7 +168,7 @@ mapRouter.get("/item/:id", async (req, res) => {
       }
     : r.nativeKind === "file" ? { mode: "file" as const, at: iso(r.importedAt ?? r.nativeModifiedAt) }
     : null;
-  res.json({ item: { ...toSummary(r as ItemRow), authorName: r.authorName, authorPersonId, reviewedAt: staff ? reviewed?.reviewedAt ?? null : null, reviewedBy: staff ? reviewed?.reviewedBy ?? null : null, flagged: !!myFlag, publishedAt: r.publishedAt, categories: r.categories, audiences: r.audiences, bodyHtml: libraryLinks(withoutVideo), primaryVideo: video, attachments, linkedDocs: r.linkedDocs.map((d) => ({ url: d.url, kind: d.kind, status: d.status })), contents, seriesNav, provenance, native: r.sourceKind === "native" ? { kind: r.nativeKind, googleKind: r.googleKind, googleFileId: r.googleFileId, status: r.status, author, imported: !!r.importedFrom } : null, // So a page with nothing on it can say whether the source is empty or the last import failed.
+  res.json({ item: { ...toSummary(r as ItemRow), authorName: r.authorName, authorPersonId, reviewedAt: staff ? reviewed?.reviewedAt ?? null : null, reviewedBy: staff ? reviewed?.reviewedBy ?? null : null, flagged: !!myFlag, canEdit: !!own, publishedAt: r.publishedAt, categories: r.categories, audiences: r.audiences, bodyHtml: libraryLinks(withoutVideo), primaryVideo: video, attachments, linkedDocs: r.linkedDocs.map((d) => ({ url: d.url, kind: d.kind, status: d.status })), contents, seriesNav, provenance, native: r.sourceKind === "native" ? { kind: r.nativeKind, googleKind: r.googleKind, googleFileId: r.googleFileId, status: r.status, author, imported: !!r.importedFrom } : null, // So a page with nothing on it can say whether the source is empty or the last import failed.
     importError: staff ? r.importError ?? null : null }, placements: pl, votes: { yes: votes?.yes ?? 0, no: votes?.no ?? 0, mine: mine[0]?.kind ?? null } });
 });
 

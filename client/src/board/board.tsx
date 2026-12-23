@@ -1,6 +1,7 @@
 // One board: overview, the year, meetings (with attendance), people (with attendance), resolutions, documents and settings;
 // and one member's page.
 import { useEffect, useState } from "react";
+import { Archive } from "lucide-react";
 import { Link, useLocation, useRoute } from "wouter";
 import { Card, Grid, Stat } from "@/facilities/ui";
 import { api, type BoardHome, type CalendarItem, type Member, type Resolution, type TemplateItem } from "./api";
@@ -284,14 +285,14 @@ function Meetings({ h, id, canEdit }: P) {
   const { act, error, clear } = useAct(list.reload);
   const [date, setDate] = useState(""); const [time, setTime] = useState("18:00"); const [title, setTitle] = useState(""); const [kind, setKind] = useState("regular");
   const today = todayIso();
-  const [showArchived, setShowArchived] = useState(false);
+  const [undo, setUndo] = useState<{ id: string; title: string } | null>(null);
   const live = (list.data ?? []).filter((m) => !m.archivedAt);
-  const archived = (list.data ?? []).filter((m) => m.archivedAt);
   const upcoming = live.filter((m) => m.meetsOn >= today).reverse();
   const past = live.filter((m) => m.meetsOn < today);
-  const archive = (m: any, on: boolean) => {
-    if (on && m.status === "planned" && m.invitesSentAt && !confirm("Archive this meeting? It is cancelled first, and everyone invited gets a cancellation.")) return;
-    void act(() => api.archiveMeeting(id, m.id, on));
+  const archive = (m: any) => {
+    if (m.status === "planned" && m.invitesSentAt && !confirm("Archive this meeting? It is cancelled first, and everyone invited gets a cancellation.")) return;
+    setUndo(null);
+    void act(async () => { await api.archiveMeeting(id, m.id, true); setUndo({ id: m.id, title: m.title }); });
   };
   const row = (m: any) => (
     <li key={m.id} className="flex items-center gap-2">
@@ -303,12 +304,13 @@ function Meetings({ h, id, canEdit }: P) {
         </span>
         <MeetingAttendance m={m} rows={att.data?.members} />
       </Link>
-      {canEdit ? <button className="shrink-0 text-xs text-[#6B6B6B] hover:text-[#007E77] hover:underline" title={m.archivedAt ? "Put it back in the meeting lists" : "Take it out of the meeting lists; it stays in the record"} onClick={() => archive(m, !m.archivedAt)}>{m.archivedAt ? "Bring back" : "Archive"}</button> : null}
+      {canEdit ? <button className="shrink-0 rounded p-1.5 text-[#6B6B6B] hover:bg-[#F7F7F7] hover:text-[#007E77]" title="Archive" aria-label={`Archive ${m.title}`} onClick={() => archive(m)}><Archive className="h-4 w-4" aria-hidden /></button> : null}
     </li>
   );
   return (
     <>
       <Err msg={error || list.error || att.error} onClose={clear} />
+      {undo ? <Note tone="plain"><span role="status">"{undo.title}" is archived. <button className={link} onClick={() => void act(async () => { await api.archiveMeeting(id, undo.id, false); setUndo(null); })}>Undo</button></span></Note> : null}
       <Card title="Upcoming meetings" intro="Planned dates are placeholders until you confirm them. Confirming sends every member a calendar invitation with the board's video link.">
         {list.data && !upcoming.length ? <ProposeSchedule h={h} id={id} canEdit={canEdit} act={act} /> : null}
         <ul className="divide-y divide-[#F0F0F0]">{upcoming.map(row)}</ul>
@@ -323,12 +325,6 @@ function Meetings({ h, id, canEdit }: P) {
         ) : null}
       </Card>
       <Card title="Past meetings" intro="Attendance for each meeting held: who was there in person or remotely, of the members expected."><ul className="divide-y divide-[#F0F0F0]">{past.map(row)}</ul>{list.data && !past.length ? <p className={muted}>None yet.</p> : null}</Card>
-      {archived.length ? (
-        <Card title="Archived meetings">
-          <button className="text-sm text-[#007E77] hover:underline" onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide" : `Show ${archived.length} archived ${archived.length === 1 ? "meeting" : "meetings"}`}</button>
-          {showArchived ? <ul className="mt-2 divide-y divide-[#F0F0F0]">{archived.map(row)}</ul> : null}
-        </Card>
-      ) : null}
     </>
   );
 }
