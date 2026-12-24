@@ -3,7 +3,7 @@ import { cardsFor } from "../services/cards.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { and, asc, auditLog, chatTurnNotes, chatTurns, desc, eq, getDb, gt, inArray, itemMeta, items, jobs, materialTypes, mcpCalls, placements, searchLog, signals, sql, subjobs, typeResources, users } from "../../db/index.js";
+import { and, asc, auditLog, chatTurnNotes, chatTurns, desc, eq, getDb, gt, inArray, indexRuns, itemMeta, items, jobs, materialTypes, mcpCalls, placements, searchLog, signals, sql, subjobs, typeResources, users } from "../../db/index.js";
 import { DOC_TYPES, STAGES, creditLine, type ItemSummary, type SessionUser, type StageKey } from "../../shared/index.js";
 import { env } from "../env.js";
 import { dropDuplicateByline, mergeAdjacentLists, stripContentTokens } from "../lib/html.js";
@@ -12,6 +12,7 @@ import { approveContribution, createNativeItem, declineContribution, detachToHel
 import { expertMap } from "../services/experts.js";
 import { CurationError, applyMetaPatch, moveItem } from "../services/curation.js";
 import { RESOURCE_LIST, filterWhere, itemSelect, itemsByIds, itemsForSubjob, mostUsed, postsBySourceId, startHere, subjobItemCounts, toSummary, visibleWhere, type ItemRow } from "../services/items.js";
+import { importStatus, isImporting, runImport } from "../services/import-connected.js";
 import { googleKindOfMime, googleUrl, isGoogleAppsMime } from "../services/native.js";
 import { addNote, getStaffQuestion, listStaffQuestions, updateQuestion } from "../services/questions.js";
 import { currentBasePrompt } from "../services/review.js";
@@ -701,6 +702,35 @@ export function registerWisdomTools(server: Pick<McpServer, "registerTool">, use
     let r: { url: string | null };
     try { r = await toGoogleDoc(a.id, actor); } catch (e) { throw new ToolError((e as Error).message); }
     return { detail: { id: a.id }, data: { id: a.id, google_doc: r.url, link: link(a.id) } };
+  }));
+
+  server.registerTool("staff_import_from_connected", {
+    title: "Staff: bring chosen resources over from Connected",
+    description: "Move chosen resources that are still read from Connected into the Library for good, so they can be edited and archived here. Their files go to the Library's Drive folder (Office files become Google Docs, Slides and Sheets), a post with real text becomes a Google Doc, and a series or question becomes a Library item. Ids, places on the map, curation and votes are kept. This cannot be undone from here, so pass dry_run true first: it changes nothing and its log says what each resource would become. The run carries on after this returns; read it with staff_import_status. Resources already in the Library are skipped. Confirm with the staff member first.",
+    inputSchema: { ids: z.array(z.string().uuid()).min(1).max(100).describe("The resources to bring over."), dry_run: z.boolean().optional().describe("true: change and upload nothing, only say what would happen.") },
+    annotations: { ...WRITE, openWorldHint: true },
+  }, run("staff_import_from_connected", async (a) => {
+    if (isImporting()) throw new ToolError("An import is already running. Read it with staff_import_status and try again when it has finished.");
+    let runId: string;
+    try { runId = await runImport(actor, { ids: a.ids, dryRun: !!a.dry_run }); } catch (e) { throw new ToolError((e as Error).message); }
+    await getDb().insert(auditLog).values({ actor, action: "import.start", target: runId, detail: { ids: a.ids, dryRun: !!a.dry_run } }).catch(() => undefined);
+    return { detail: { runId, count: a.ids.length, dryRun: !!a.dry_run }, data: { run_id: runId, dry_run: !!a.dry_run, asked_for: a.ids.length, next: "Call staff_import_status with this run_id to see what happened." } };
+  }));
+
+  server.registerTool("staff_import_status", {
+    title: "Staff: how the move off Connected stands",
+    description: "How many resources are still read from Connected, how many have been brought into the Library, any that failed last time and why, and whether an import is running. With run_id, also that run's result and log, one line per resource.",
+    inputSchema: { run_id: z.string().uuid().optional() },
+    annotations: READ,
+  }, run("staff_import_status", async (a) => {
+    const st = await importStatus();
+    const [r] = a.run_id ? await getDb().select().from(indexRuns).where(and(eq(indexRuns.id, a.run_id), eq(indexRuns.kind, "import"))) : [];
+    if (a.run_id && !r) throw new ToolError("There is no import run with that id.");
+    return { data: {
+      running: st.running, still_in_connected: st.counts.remainingPosts + st.counts.remainingSeries + st.counts.remainingQuestions, imported: st.counts.imported,
+      failed: st.failed.map((f) => ({ id: f.id, title: f.title, error: f.error })),
+      ...(r ? { run: { id: r.id, status: r.status, started: r.startedAt, finished: r.finishedAt, error: r.error, stats: r.stats, log: r.log } } : {}),
+    } };
   }));
 
   server.registerTool("staff_hold_in_wisdom", {

@@ -52,7 +52,7 @@ adminRouter.post("/apply-seeds", async (req, res) => { await applySeeds(); await
 // ---- moving off Connected
 adminRouter.get("/import/status", async (_req, res) => res.json(await importStatus()));
 adminRouter.post("/import/start", async (req, res) => {
-  const b = z.object({ limit: z.number().int().positive().max(5000).optional(), dryRun: z.boolean().optional() }).parse(req.body ?? {});
+  const b = z.object({ limit: z.number().int().positive().max(5000).optional(), dryRun: z.boolean().optional(), ids: z.array(z.string().uuid()).min(1).max(100).optional() }).parse(req.body ?? {});
   if (isImporting()) { res.status(409).json({ error: "An import is already running" }); return; }
   try { const id = await runImport(actor(req), b); await audit(req, "import.start", id, b); res.status(202).json({ runId: id }); }
   catch (e) { res.status(400).json({ error: (e as Error).message }); }
