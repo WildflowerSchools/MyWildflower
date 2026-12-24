@@ -124,9 +124,13 @@ const Person = ({}) => {
     return matchingItems;
   };
 
+  // A school relationship can have no start date (someone added but not yet
+  // started); date-fns throws on an invalid date, so show "Unknown" instead.
   const formatHumanDate = (date) => {
-    const parsedDate = parseISO(date);
-    return format(parsedDate, "MMMM d, yyyy");
+    const parsedDate = typeof date === "string" ? parseISO(date) : null;
+    return parsedDate && isValid(parsedDate)
+      ? format(parsedDate, "MMMM d, yyyy")
+      : "Unknown";
   };
 
   let hasInfo;
@@ -144,14 +148,14 @@ const Person = ({}) => {
       included?.filter(
         (item) =>
           item.type === "schoolRelationship" &&
-          item.attributes.roleList.includes("Teacher Leader")
+          item.attributes?.roleList?.includes("Teacher Leader")
       ) || [];
 
     schoolHistory = includedSchools
       .map((school) => {
         const relationship = schoolsWhereRoleTeacherLeader.find(
           (relationship) =>
-            relationship.relationships.school.data.id === school.id
+            relationship.relationships?.school?.data?.id === school.id
         );
 
         if (relationship) {
@@ -173,14 +177,14 @@ const Person = ({}) => {
       included?.filter(
         (item) =>
           item.type === "schoolRelationship" &&
-          item.attributes.roleList.includes("Board Member")
+          item.attributes?.roleList?.includes("Board Member")
       ) || [];
 
     boardHistory = includedSchools
       .map((school) => {
         const relationship = schoolsWhereRoleBoardMember.find(
           (relationship) =>
-            relationship.relationships.school.data.id === school.id
+            relationship.relationships?.school?.data?.id === school.id
         );
 
         if (relationship) {
