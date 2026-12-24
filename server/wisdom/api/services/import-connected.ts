@@ -1,4 +1,4 @@
-import { and, desc, eq, getDb, indexRuns, items, sql, users } from "../../db/index.js";
+import { and, desc, eq, getDb, inArray, indexRuns, items, sql, users } from "../../db/index.js";
 import { env } from "../env.js";
 import { Bloomfire, type BfContent, type BfItem } from "../lib/bloomfire.js";
 import { extractText } from "../lib/extract.js";
@@ -166,7 +166,11 @@ async function importSeries(ctx: Ctx, row: Row, detail: BfItem): Promise<void> {
   await refreshNativeItem(row.id, "Connected import");
 }
 
-export async function runImport(triggeredBy: string, opts: { limit?: number; dryRun?: boolean } = {}): Promise<string> {
+/**
+ * Starts a run. With ids, only those items are imported (the rest stay in Connected), so a few can be moved and
+ * checked before the whole Library is.
+ */
+export async function runImport(triggeredBy: string, opts: { limit?: number; dryRun?: boolean; ids?: string[] } = {}): Promise<string> {
   if (running) throw new Error("An import is already running");
   if (isIndexing()) throw new Error("Wait for the running re-index to finish first");
   if (!opts.dryRun && (!env.googleServiceAccountJson || !env.googleSharedDriveId)) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_SHARED_DRIVE_ID must be set to import files into Drive");
@@ -186,8 +190,9 @@ export async function runImport(triggeredBy: string, opts: { limit?: number; dry
       for (const u of people) { const k = u.name.trim().toLowerCase(); userByName.set(k, userByName.has(k) ? null : u.id); }
       const ctx: Ctx = { bf, root, userByName, log, stats, dryRun: !!opts.dryRun };
       // Posts and questions first; series point at the imported posts.
-      const pending = await db.select().from(items).where(pendingWhere).orderBy(sql`case ${items.sourceKind} when 'series' then 1 else 0 end`, items.sourceId);
+      const pending = await db.select().from(items).where(opts.ids?.length ? and(pendingWhere, inArray(items.id, opts.ids)) : pendingWhere).orderBy(sql`case ${items.sourceKind} when 'series' then 1 else 0 end`, items.sourceId);
       const work = opts.limit ? pending.slice(0, opts.limit) : pending;
+      if (opts.ids?.length) log(`chosen items only: ${opts.ids.length} asked for, ${pending.length} still in Connected`);
       log(`${pending.length} items to import (${pending.filter((p) => p.sourceKind === "series").length} series)${opts.limit ? `; doing ${work.length} this run` : ""}`);
       const done: string[] = []; let n = 0;
       const runQueue = async (queue: Row[]) => {
