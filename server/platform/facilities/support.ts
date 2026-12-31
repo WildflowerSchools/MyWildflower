@@ -76,6 +76,9 @@ export async function getCityGuide(userId: string, input: { city?: unknown; stat
   return r ? guideOf(r) : null;
 }
 
+/** Field Guide's "Rules as of" can be a paragraph for a state. The guide keeps its first 100 characters, all its column holds. */
+export const shortDate = (asOf: string) => asOf.length > 100 ? `${asOf.slice(0, 99).trimEnd()}\u2026` : asOf;
+
 /** The state's rules from Field Guide, in words, as the starting point. Empty when Field Guide has none or can't be reached. */
 async function stateRulesText(state: string): Promise<{ text: string; asOf: string }> {
   if (!fieldGuideConfigured()) return { text: "", asOf: "" };
@@ -151,9 +154,14 @@ export async function buildCityGuide(userId: string, input: { city?: unknown; st
       // Only this attempt may save: a newer start (Try again) or a stale mark has moved the row on.
       const saved = await asSystem((q) => q(`UPDATE facilities_city_guides SET build_status = $2, build_error = $3, guide = COALESCE($4, guide), state_rules_as_of = $5, model = $6,
         built_at = CASE WHEN $4::jsonb IS NULL THEN built_at ELSE now() END WHERE id = $1 AND build_attempt = $7 RETURNING id`,
-        [id, error ? "failed" : "done", error, guide ? JSON.stringify(guide) : null, asOf, ai.model(), attempt]));
+        [id, error ? "failed" : "done", error, guide ? JSON.stringify(guide) : null, shortDate(asOf), ai.model(), attempt]));
       console.log(`[facilities] city guide ${error ? "failed" : "done"}: ${p.city}, ${p.state} (${id}) after ${Math.round((Date.now() - t0) / 1000)} s${saved.length ? "" : "; not saved, a newer attempt replaced it"}${error ? `: ${error}` : ""}`);
-    } catch (e: any) { console.error("[facilities] could not save a city guide:", e?.message ?? e); }
+    } catch (e: any) {
+      console.error("[facilities] could not save a city guide:", e?.message ?? e);
+      // Say so on the page, instead of leaving the guide "being made" for good.
+      await asSystem((q) => q("UPDATE facilities_city_guides SET build_status = 'failed', build_error = $2 WHERE id = $1 AND build_attempt = $3",
+        [id, "The guide was made but couldn't be saved. Please try again.", attempt])).catch(() => {});
+    }
     finally { if (building.get(id) === attempt) building.delete(id); }
   })();
   const [r] = await asSystem((q) => q(`${G_SELECT} WHERE g.id = $1`, [id]));

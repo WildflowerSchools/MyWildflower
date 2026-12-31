@@ -77,6 +77,16 @@ await check("city guide: reused, not built again; 'St. Paul' and 'Saint Paul' ar
   assert.deepEqual(terms.parsePlace("Brooklyn, New York"), { city: "Brooklyn", state: "NY" });
   assert.deepEqual(terms.parsePlace("Denver CO"), { city: "Denver", state: "CO" });
 });
+await check("city guide: a long 'rules as of' note is shortened to fit, and a guide that can't be saved says so", async () => {
+  assert.equal(support.shortDate("2025-11-12"), "2025-11-12");
+  assert.equal(support.shortDate("Rules as published November 12, 2025; ".repeat(8)).length, 100);
+  next = { ...GUIDE, summary: Array.from({ length: 60_000 }, () => Math.random().toString(36).slice(2)).join("") }; // more than the table holds
+  const g = await support.buildCityGuide(tl1, { city: "Rochester", state: "MN" });
+  await support.guidesSettled();
+  const after = (await support.getCityGuide(tl1, { id: g.id }))!;
+  assert.equal(after.buildStatus, "failed"); assert.match(after.buildError!, /couldn't be saved/);
+  await pool.query("DELETE FROM platform.facilities_city_guides WHERE id = $1", [g.id]); next = GUIDE;
+});
 await check("city guide: only staff review it, rebuild it, or list them; a rebuild is a draft again", async () => {
   await rejects(support.reviewCityGuide(tl1, guideId, { reviewed: true }), /Only Wildflower staff/, 403);
   await rejects(support.listCityGuides(tl1), /Only Wildflower staff/, 403);
